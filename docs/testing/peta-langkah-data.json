@@ -64,7 +64,7 @@
       "title": "Excel Pengujian PMPL: Test Scenario, Test Case & Bug Report",
       "file": "docs/testing/Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx",
       "status": "sudah ada",
-      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-052)"
+      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-058)"
     },
     {
       "code": "D3",
@@ -76,9 +76,9 @@
     {
       "code": "D4",
       "title": "Rekap Laporan Bug, Audit Teknis & Automated Test Suite",
-      "file": "Bagian #bug-report (BUG-FF-001..052), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
+      "file": "Bagian #bug-report (BUG-FF-001..058), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
       "status": "sudah ada",
-      "note": "52 temuan defect & security audit (51 Done, 1 Open P3), 51 berkas Feature Test PHPUnit (termasuk PriorityBugsFixTest.php), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
+      "note": "58 temuan defect & security audit (57 Done, 1 Open P3), 52 berkas Feature Test PHPUnit (termasuk PriorityBugsFixTest.php & RetestFixesTest.php), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
     },
     {
       "code": "D5",
@@ -592,10 +592,58 @@
       "status": "Open",
       "pic": "Audit Prioritas 13 Des 2026",
       "solution": "Belum termasuk dalam commit e539c19 (fd244e9); dijadwalkan perbaikan minor UI/formatting pada iterasi berikutnya (pembulatan tampilan float resep, sinkronisasi hitungan tab rencana, dan penyesuaian lebar placeholder email)."
+    },
+    {
+      "id": "BUG-FF-053",
+      "title": "[P1] DEMO_ROLE_SWITCHER=false belum mematikan switcher/banner Demo karena cast (bool) env() menganggap string 'false'/'off'/'0' sebagai true",
+      "severity": "Critical",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "Ganti parsing di config/demo.php dan DemoRoleSwitcherService::isEnabled() menjadi filter_var(..., FILTER_VALIDATE_BOOLEAN) serta pastikan hasActiveSession() mengembalikan false saat flag mati sehingga switcher, banner, dan endpoint switch/return menolak 403 bahkan untuk sesi lama (RetestFixesTest test_01, commit b87f4aa)."
+    },
+    {
+      "id": "BUG-FF-054",
+      "title": "[P1] Akun Demo masih melihat nomor telepon pelanggan di daftar Pesanan Katering, kontak Supplier asli, serta tombol ekspor/tambah Supplier",
+      "severity": "Critical",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "Buat presenter DemoPrivacyMask untuk menyamarkan telepon/email/alamat di controller Pesanan (index/show/invoice), Supplier (index/show), Pelanggan, dan Laporan Supplier; batasi pencarian mode demo agar tidak bisa mem-probe nomor telepon; sembunyikan tombol tambah/edit/ekspor di UI dan blokir direct URL create/store/export dengan 403 (RetestFixesTest test_02..04, commit b87f4aa)."
+    },
+    {
+      "id": "BUG-FF-055",
+      "title": "[P2] Bahan baku hasil import lama (Beras Melati Arunika 3 kg, Minyak Kelapa Arunika 2 L) belum memiliki mutasi Saldo Awal di Kartu Stok",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "Tambahkan command Artisan idempoten foodflow:backfill-ingredient-opening-stock (default dry-run, --execute dalam satu DB::transaction()) untuk mengisi Saldo Awal khusus bahan berstok > 0 dengan 0 mutasi dan melaporkan anomali rekonsiliasi secara terpisah tanpa mengarang histori (RetestFixesTest test_05..07, commit b87f4aa)."
+    },
+    {
+      "id": "BUG-FF-056",
+      "title": "[P2] Sitemap produksi sempat memuat /menu-paket, /cara-kerja, dan /kontak (404) akibat file statis public/sitemap.xml lama menimpa SitemapController",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "Tambahkan rm -f public/sitemap.xml pada .github/workflows/deploy.yml agar Nginx selalu meneruskan /sitemap.xml ke SitemapController dinamis yang hanya memuat 3 URL canonical 200 OK (/, /tentang-foodflow, /fitur-foodflow) (RetestFixesTest test_08, commit b87f4aa)."
+    },
+    {
+      "id": "BUG-FF-057",
+      "title": "[P2] Tombol Hapus/Ajukan masih tampil pada Rencana Produksi terkunci/selesai/dibatalkan dan rencana baru langsung berstatus Dijadwalkan bukan Draft",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "Tetapkan satu sumber kebenaran aksi pada ProductionPlan (canEdit, canSubmitMaterialRequest, canDelete, canCancel), ubah status awal rencana baru menjadi Draft agar bisa dihapus bersih sebelum dijadwalkan, samakan visibilitas tombol di production-plans/show.blade.php, dan tolak direct submit permintaan bahan di MaterialRequestController::storeFromPlan() (RetestFixesTest test_09, commit b87f4aa)."
+    },
+    {
+      "id": "BUG-FF-058",
+      "title": "[P3] Footer aplikasi menampilkan 'buildfd244e9' tanpa spasi pemisah dan terlihat oleh akun Demo",
+      "severity": "Low",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "Ubah &nbsp; menjadi spasi ASCII normal 'build <hash>' di resources/views/layouts/app.blade.php dan batasi tampil hanya untuk Admin asli (non-demo) (RetestFixesTest test_10, commit b87f4aa)."
     }
   ],
   "catatanPenting": [
-    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 52 laporan bug (BUG-FF-001..BUG-FF-052).",
+    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 58 laporan bug (BUG-FF-001..BUG-FF-058).",
     "2. Aturan Bisnis inti yang wajib dijaga di semua modul: BR-01 (1 user 1 role), BR-02 (SoftDeletes), BR-03 (Stok = IN - OUT +/- ADJUSTMENT, tidak diedit langsung), BR-04 (Hanya bahan kondisi Baik menambah stok), BR-05 (Stok berkurang saat verifikasi Gudang, bukan saat realisasi masak), BR-11 (RBAC ditegakkan di server).",
     "3. Catatan kesesuaian WBS Notion vs implementasi aktual: fitur Stok Produk Jadi (tabel product_stock_transactions di Supabase) tidak dipakai di aplikasi saat ini; sebaliknya, sistem menambahkan Google SSO, Pengajuan Akun Staf (/account-request), Kalender Masak FullCalendar, Analisis Varians Biaya, TTD Digital Canvas, dan akses Buat PO untuk Gudang (pasca BUG-FF-013).",
     "4. Pada Mode Edit HTML ini, Anda dapat mengubah langsung teks Expected/kode error, menambah Test Step baru, atau mengubah status keputusan (selected/deferred/needs-clarification), lalu mengunduh file HTML hasil editan tanpa memerlukan server atau alat build eksternal."
