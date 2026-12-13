@@ -69,12 +69,21 @@ class DemoRoleSwitcherService
             return null;
         }
 
+        $cacheKey = self::SESSION_KEY.'.resolved_original_user.'.(int) $originalId;
+        if ($request->attributes->has($cacheKey)) {
+            $cached = $request->attributes->get($cacheKey);
+
+            return $cached instanceof User ? $cached : null;
+        }
+
         $original = User::query()
             ->whereKey((int) $originalId)
             ->where('is_demo', true)
             ->where('status', UserStatus::Aktif)
             ->where('role', UserRole::Admin)
             ->first();
+
+        $request->attributes->set($cacheKey, $original);
 
         return $original;
     }
