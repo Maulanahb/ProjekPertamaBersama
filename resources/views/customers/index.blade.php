@@ -2,7 +2,6 @@
     <x-page-header eyebrow="Master Data" :title="__('Master Data Pelanggan')">
         <x-slot name="actions">
             <div class="flex flex-wrap items-center gap-2">
-                @if (! auth()->user()->isDemo())
                 <a href="{{ route('export.data', ['module' => 'customers', 'format' => 'excel', 'search' => request('search')]) }}"
                     target="_blank"
                     class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
@@ -17,8 +16,7 @@
                     <x-icon name="printer" class="h-4 w-4 text-primary" />
                     <span>PDF</span>
                 </a>
-                @endif
-                @if (auth()->user()->isAdmin() && ! auth()->user()->isDemo())
+                @if (auth()->user()->isAdmin())
                 <x-button :href="route('customers.create')">
                     <x-icon name="plus" class="h-4 w-4" />
                     Tambah Pelanggan Baru
@@ -119,7 +117,7 @@
                                         Detail
                                     </a>
 
-                                    @if (auth()->user()->isAdmin() && ! auth()->user()->isDemo())
+                                    @if (auth()->user()->isAdmin())
                                     <!-- Edit -->
                                     <a href="{{ route('customers.edit', $item) }}"
                                        class="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary shadow-sm transition hover:bg-primary/20">

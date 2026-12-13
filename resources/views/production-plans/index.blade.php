@@ -226,7 +226,7 @@
                                     @if (! $plan->isLockedForEdit())
                                     <a href="{{ route('production-plans.edit', $plan) }}" class="text-primary transition hover:text-primary-dark">Edit</a>
                                     @endif
-                                    @if ($plan->canBeDeleted() && ! auth()->user()->isDemo())
+                                    @if ($plan->canDelete())
                                     <form id="delete-plan-{{ $plan->id }}" method="POST" action="{{ route('production-plans.destroy', $plan) }}" class="inline-block">
                                         @csrf
                                         @method('DELETE')
