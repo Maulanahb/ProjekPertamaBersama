@@ -27,8 +27,7 @@ $groups = collect(config('menu.' . $role, []))
 // Hitung total item menu navigasi pada sidebar role ini
 $totalMenuItems = collect($groups)->sum(fn ($g) => count($g['items'] ?? []));
 
-// Logika: jika isi menu pada sidebar role 6 ke bawah (5-6 menu termasuk dashboard), tampilkan flat tanpa dropdown.
-// Hanya role dengan menu lebih dari 6 (seperti Admin dengan 13 menu) yang menggunakan accordion dropdown.
+// Role dengan menu lebih dari 6 (mis. Admin) memakai accordion dropdown; sisanya flat.
 $isDropdownRole = $totalMenuItems > 6;
 
 $resolve = function ($candidates) {
@@ -85,7 +84,7 @@ $isActive = function (?string $name) {
         });
         $groupActive = $items->contains('active', true);
 
-        // Hanya buat dropdown jika role memiliki menu > 6 dan grup bukan 'Utama'
+        // Dropdown hanya untuk role dengan menu > 6 dan grup bukan 'Utama'
         $isDropdown = $isDropdownRole && ($group['title'] !== 'Utama');
         @endphp
 
@@ -93,7 +92,7 @@ $isActive = function (?string $name) {
         {{-- Grup dengan Accordion Dropdown --}}
         <div x-data="{ open: {{ $groupActive ? 'true' : 'false' }} }" class="pt-3 first:pt-0.5">
             <button type="button" @click="open = !open" :aria-expanded="open.toString()" data-sidebar-toggle="true"
-                class="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200">
+                class="flex min-h-[40px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200">
                 <span class="truncate">{{ $group['title'] }}</span>
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition-transform" :class="{ 'rotate-180 text-blue-400': open }">
                     <x-icon name="chevron" class="h-3.5 w-3.5" />
@@ -104,12 +103,12 @@ $isActive = function (?string $name) {
                 @foreach ($items as $item)
                 <li>
                     @if ($item['resolved'])
-                    <a href="{{ route($item['resolved']) }}"
+                    <a href="{{ route($item['resolved']) }}" @click="sidebarOpen = false"
                         @if ($item['active']) aria-current="page" @endif
-                        class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition
-                                          {{ $item['active']
-                                              ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
-                                              : 'text-slate-300 hover:bg-slate-800/80 hover:text-white' }}">
+                        class="flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition lg:min-h-0
+                               {{ $item['active']
+                                   ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
+                                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white' }}">
                         <x-icon :name="$item['icon']" class="h-4 w-4 shrink-0 {{ $item['active'] ? 'text-white' : 'text-slate-400' }}" />
                         <span class="truncate">{{ $item['label'] }}</span>
                     </a>
@@ -134,12 +133,12 @@ $isActive = function (?string $name) {
                 @foreach ($items as $item)
                 <li>
                     @if ($item['resolved'])
-                    <a href="{{ route($item['resolved']) }}"
+                    <a href="{{ route($item['resolved']) }}" @click="sidebarOpen = false"
                         @if ($item['active']) aria-current="page" @endif
-                        class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition
-                                          {{ $item['active']
-                                              ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
-                                              : 'text-slate-300 hover:bg-slate-800/80 hover:text-white' }}">
+                        class="flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition lg:min-h-0
+                               {{ $item['active']
+                                   ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
+                                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white' }}">
                         <x-icon :name="$item['icon']" class="h-4 w-4 shrink-0 {{ $item['active'] ? 'text-white' : 'text-slate-400' }}" />
                         <span class="truncate">{{ $item['label'] }}</span>
                     </a>
@@ -159,8 +158,8 @@ $isActive = function (?string $name) {
         @endforeach
     </nav>
 
-    {{-- 3. Bawah: Kartu Profil Pengguna (tetap menempel, tidak ikut scroll) --}}
-    <div class="shrink-0 border-t border-slate-800 bg-[#0B132B] p-3">
+    {{-- 3. Bawah: Kartu Profil Pengguna (menempel, tidak ikut scroll) --}}
+    <div class="shrink-0 border-t border-slate-800 bg-[#0B132B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-900/90 p-2.5 shadow-inner">
             <div class="flex min-w-0 flex-1 items-center gap-2.5">
                 <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-display text-xs font-bold text-white shadow-sm ring-1 ring-blue-400/40">
@@ -168,19 +167,20 @@ $isActive = function (?string $name) {
                 </div>
                 <div class="min-w-0 flex-1 leading-tight">
                     <div class="truncate text-xs font-bold text-white" title="{{ $user->name }}">{{ $user->name }}</div>
+                    <div class="truncate text-[10px] text-slate-400">{{ $roleLabel }}</div>
                 </div>
             </div>
 
             <div class="flex shrink-0 items-center gap-0.5">
                 @if (\Illuminate\Support\Facades\Route::has('profile.edit'))
                 <a href="{{ route('profile.edit') }}" title="Pengaturan Akun &amp; Profil"
-                   class="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white">
+                   class="flex h-9 w-9 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white lg:h-7 lg:w-7">
                     <x-icon name="settings" class="h-3.5 w-3.5" />
                 </a>
                 @endif
 
                 <button type="button" @click="sidebarOpen = false; $dispatch('open-logout')" title="Keluar Sistem"
-                        class="flex h-7 w-7 items-center justify-center rounded-md text-rose-400 transition hover:bg-rose-950/40 hover:text-rose-300">
+                        class="flex h-9 w-9 items-center justify-center rounded-md text-rose-400 transition hover:bg-rose-950/40 hover:text-rose-300 lg:h-7 lg:w-7">
                     <x-icon name="logout" class="h-3.5 w-3.5" />
                 </button>
             </div>

@@ -9,6 +9,8 @@
     <meta name="theme-color" content="#1D4ED8">
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
     <link rel="icon" type="image/png" href="{{ asset('images/Logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/Logo.png') }}">
+    <link rel="manifest" href="{{ asset('site.webmanifest') }}">
 
     @php
         $appName = config('app.name', 'FoodFlow');
@@ -77,7 +79,11 @@
     $roleLabel = ['admin' => 'Admin', 'gudang' => 'Staf Gudang', 'produksi' => 'Staf Produksi', 'owner' => 'Owner'][$roleValue] ?? ucfirst($roleValue);
 @endphp
 
-    <div x-data="{ sidebarOpen: false }" class="flex min-h-screen">
+    {{-- Kunci scroll halaman saat sidebar terbuka (HP) + tombol Esc untuk menutup --}}
+    <div x-data="{ sidebarOpen: false }"
+         x-effect="document.body.classList.toggle('overflow-hidden', sidebarOpen)"
+         @keydown.escape.window="sidebarOpen = false"
+         class="flex min-h-screen">
 
         <x-sidebar />
 
@@ -88,12 +94,12 @@
         <div class="flex min-w-0 flex-1 flex-col">
 
             {{-- Topbar Operasional Katering --}}
-            <header class="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-line bg-white/95 px-6 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div class="flex items-center gap-3">
+            <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:px-6">
+                <div class="flex min-w-0 items-center gap-3">
                     <button type="button" class="rounded-lg p-2 text-ink hover:bg-slate-100 lg:hidden" @click="sidebarOpen = true" aria-label="Buka menu">
                         <x-icon name="menu" class="h-5 w-5" />
                     </button>
-                    
+
                     {{-- Status Operasional Dapur Katering --}}
                     <div class="hidden items-center gap-3 whitespace-nowrap md:flex">
                         <div class="inline-flex shrink-0 items-center gap-2 rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200/60">
@@ -105,6 +111,12 @@
                             <x-icon name="calendar" class="h-3.5 w-3.5 text-slate-400" />
                             <span>{{ now()->locale('id')->translatedFormat('l, d F Y') }}</span>
                         </div>
+                    </div>
+
+                    {{-- Tanggal ringkas khusus HP --}}
+                    <div class="flex items-center gap-1.5 truncate text-xs font-medium text-slate-500 md:hidden">
+                        <x-icon name="calendar" class="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span class="truncate">{{ now()->locale('id')->translatedFormat('d M Y') }}</span>
                     </div>
                 </div>
 
@@ -154,15 +166,15 @@
 
             {{-- Slot header lama tetap didukung --}}
             @isset($header)
-            <div class="px-6 pt-6">{{ $header }}</div>
+            <div class="px-4 pt-4 sm:px-6 sm:pt-6">{{ $header }}</div>
             @endisset
 
-            <main class="min-w-0 flex-1 p-6">
+            <main class="min-w-0 flex-1 p-4 sm:p-6">
                 {{ $slot }}
             </main>
 
             @if (config('app.release_commit') && auth()->user()?->isAdmin() && ! auth()->user()?->isDemo())
-            <footer class="border-t border-line/60 px-6 py-2.5 text-right text-[11px] text-muted">
+            <footer class="border-t border-line/60 px-4 py-2.5 text-right text-[11px] text-muted sm:px-6">
                 FoodFlow ERP &middot; build <span class="font-mono">{{ config('app.release_commit') }}</span>
             </footer>
             @endif

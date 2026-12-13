@@ -15,7 +15,14 @@ $mitra = [
     'tagline' => 'Katering nasi kotak, prasmanan, dan acara instansi dari dapur di Kediri.',
 ];
 
-$nav = [['#beranda', 'Beranda'], ['#menu-pilihan', 'Menu & Paket'], ['#alur', 'Cara Kerja'], ['#kontak', 'Kontak']];
+// Urutan disamakan dengan urutan section di halaman. Dipakai di navbar, menu mobile, dan footer.
+$nav = [
+    ['#beranda', 'Beranda'],
+    ['#menu-pilihan', 'Menu & Paket'],
+    ['#keunggulan', 'Kelebihan Sistem'],
+    ['#alur', 'Cara Kerja'],
+    ['#kontak', 'Kontak'],
+];
 
 // Sesuaikan angka dengan data riil mitra sebelum dipublikasikan
 $stats = [
@@ -49,7 +56,8 @@ $standar = ['Sertifikat Laik Higiene Sanitasi Jasa Boga', 'Standar Keamanan Pang
 $btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-body font-semibold text-white transition hover:bg-primary-container hover:shadow-glow active:scale-[0.98]';
 $btnLight = 'inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-body font-semibold text-primary shadow-sm border border-line transition hover:bg-sky-50 active:scale-[0.98]';
 
-$judul = 'FoodFlow — '.$mitra['nama'].' (Katering Nasi Kotak & Prasmanan '.$mitra['kota'].')';
+// Judul tab dibuat pendek supaya tidak terpotong
+$judul = 'FoodFlow — Dapur Sentral Katering '.$mitra['kota'];
 $deskripsi = 'FoodFlow ERP Katering — '.$mitra['nama'].' melayani nasi kotak, prasmanan, dan acara di '.$mitra['kota'].' dengan operasional dapur terpadu.';
 $seoSchema = [
 '@context' => 'https://schema.org',
@@ -78,6 +86,12 @@ $seoSchema = [
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $judul }}</title>
+
+    <meta name="theme-color" content="#1D4ED8">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
+    <link rel="icon" type="image/png" href="{{ asset('images/Logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/Logo.png') }}">
+    <link rel="manifest" href="{{ asset('site.webmanifest') }}">
 
     <x-seo-meta :title="$judul" :description="$deskripsi"
         keywords="FoodFlow, FoodFlow ERP, FoodFlow katering, katering {{ $mitra['kota'] }}, nasi kotak {{ $mitra['kota'] }}, prasmanan, katering instansi, {{ $mitra['nama'] }}"
@@ -140,6 +154,10 @@ $seoSchema = [
 
         @media (prefers-reduced-motion: reduce) {
 
+            html {
+                scroll-behavior: auto;
+            }
+
             .reveal,
             .reveal-group>* {
                 opacity: 1;
@@ -150,7 +168,7 @@ $seoSchema = [
     </style>
 </head>
 
-<body class="overflow-x-clip bg-white font-sans text-ink antialiased" x-data="{ mobileMenuOpen: false, scrolled: false }" @scroll.window="scrolled = window.scrollY > 20">
+<body class="overflow-x-clip bg-white font-sans text-ink antialiased" x-data="{ mobileMenuOpen: false, scrolled: false }" @scroll.window="scrolled = window.scrollY > 20" @keydown.escape.window="mobileMenuOpen = false">
 
     {{-- ===== STRIP FOODFLOW (ikut tergulung) ===== --}}
     <div class="bg-ink px-4 py-1 text-center text-small text-white/90 print:hidden">
@@ -165,21 +183,21 @@ $seoSchema = [
             class="fixed left-1/2 top-11 z-50 w-[calc(100%-1.5rem)] max-w-6xl -translate-x-1/2 rounded-full border border-line transition-[top,background-color,box-shadow] duration-300 print:hidden sm:top-12 sm:w-[calc(100%-3rem)]"
             :class="scrolled ? '!top-3 sm:!top-4 bg-white/95 shadow-[0_10px_30px_-10px_rgba(29,78,216,0.25)] backdrop-blur-md' : 'bg-white/85 shadow-sm backdrop-blur-md'">
             <div class="grid h-14 grid-cols-[auto_1fr] items-center gap-3 pl-3 pr-2 sm:h-16 sm:pl-4 sm:pr-3 lg:grid-cols-[1fr_auto_1fr] lg:pl-5">
-                <a href="#beranda" class="flex min-h-[44px] min-w-0 items-center gap-2.5 justify-self-start" @click="mobileMenuOpen = false" aria-label="{{ $mitra['nama'] }}, ke beranda">
-                    @if ($mitra['logo'])
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-white p-1 sm:h-11 sm:w-11">
-                        <img src="{{ asset($mitra['logo']) }}" alt="" class="h-full w-full object-contain">
+
+                {{-- Brand: FoodFlow (nama mitra jadi teks kecil) --}}
+                <a href="#beranda" class="flex min-h-[44px] min-w-0 items-center gap-2.5 justify-self-start" @click="mobileMenuOpen = false" aria-label="FoodFlow, ke beranda">
+                    <span class="flex h-10 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-white p-1 sm:h-11 sm:w-14">
+                        <x-brand-logo class="h-full w-full object-contain" />
                     </span>
-                    @endif
                     <span class="min-w-0 leading-tight">
-                        <span class="block truncate font-display text-body font-bold text-ink sm:text-h3">{{ $mitra['nama'] }}</span>
-                        <span class="hidden truncate text-small text-muted sm:block">{{ $mitra['kota'] }}</span>
+                        <span class="block truncate font-display text-body font-bold text-ink sm:text-h3">FoodFlow</span>
+                        <span class="hidden truncate text-small text-muted sm:block">{{ $mitra['nama'] }} · {{ $mitra['kota'] }}</span>
                     </span>
                 </a>
 
                 <div class="hidden items-center gap-1 lg:flex">
                     @foreach ($nav as [$href, $label])
-                    <a href="{{ $href }}" class="inline-flex min-h-[44px] items-center rounded-full px-4 py-2 text-body font-medium text-slate-700 transition hover:bg-primary/10 hover:text-primary">{{ $label }}</a>
+                    <a href="{{ $href }}" class="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full px-3 py-2 text-body font-medium text-slate-700 transition hover:bg-primary/10 hover:text-primary xl:px-4">{{ $label }}</a>
                     @endforeach
                 </div>
 
@@ -211,27 +229,38 @@ $seoSchema = [
 
     <main id="konten-utama">
 
+        {{-- Tiap section dibungkus elemen ber-id agar link navbar selalu nyambung.
+             Kalau komponen di dalamnya sudah punya id yang sama, hapus salah satunya. --}}
+
         {{-- ===== HERO: foto penuh + judul raksasa ===== --}}
-        <x-mitra.hero :mitra="$mitra" />
+        <div id="beranda" class="scroll-mt-24">
+            <x-mitra.hero :mitra="$mitra" />
+        </div>
 
         {{-- ===== MENU PILIHAN (carousel) ===== --}}
-        <x-mitra.menu :mitra="$mitra" />
+        <div id="menu-pilihan" class="scroll-mt-24">
+            <x-mitra.menu :mitra="$mitra" />
+        </div>
 
         {{-- ===== KEUNGGULAN SISTEM ===== --}}
-        <x-mitra.keunggulan />
+        <div id="keunggulan" class="scroll-mt-24">
+            <x-mitra.keunggulan />
+        </div>
 
         {{-- ===== CARA KERJA (alur terintegrasi) ===== --}}
-        <x-mitra.alur :mitra="$mitra" />
+        <div id="alur" class="scroll-mt-24">
+            <x-mitra.alur :mitra="$mitra" />
+        </div>
 
         {{-- ===== PESAN + PORTAL PETUGAS (kiri: pesan, kanan: portal) ===== --}}
         <section id="kontak" class="relative scroll-mt-24 overflow-hidden bg-gradient-to-br from-wash-from via-wash-via to-wash-to py-20">
-            {{-- Bercak cahaya (bercak kanan digeser turun supaya tidak terpotong di tepi atas) --}}
+            {{-- Bercak cahaya --}}
             <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
                 <div class="absolute -right-40 top-24 h-[520px] w-[520px] rounded-full bg-primary-container/20 blur-3xl"></div>
                 <div class="absolute -bottom-24 -left-28 h-96 w-96 rounded-full bg-cyan-ops/20 blur-3xl"></div>
             </div>
 
-            {{-- Sambungan dari section Cara Kerja: warna canvas memudar ke gradien section ini --}}
+            {{-- Sambungan dari section Cara Kerja --}}
             <div class="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-canvas to-transparent" aria-hidden="true"></div>
 
             <div class="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:px-8">
@@ -271,7 +300,7 @@ $seoSchema = [
         </section>
     </main>
 
-    {{-- ===== FOOTER (lebar penuh kiri-kanan) ===== --}}
+    {{-- ===== FOOTER ===== --}}
     <footer class="overflow-hidden bg-ink text-white/80">
         <div class="mx-auto w-full max-w-[120rem] px-6 pb-8 pt-14 sm:px-10 lg:px-16">
             <div class="flex flex-col gap-10 lg:flex-row lg:justify-between lg:gap-12">
@@ -293,8 +322,12 @@ $seoSchema = [
                         @foreach ($nav as [$href, $label])
                         <li><a href="{{ $href }}" class="inline-flex min-h-[44px] items-center text-body transition hover:text-white">{{ $label }}</a></li>
                         @endforeach
+                        @if (Route::has('pages.about-foodflow'))
                         <li><a href="{{ route('pages.about-foodflow') }}" class="inline-flex min-h-[44px] items-center text-body transition hover:text-white">Tentang FoodFlow</a></li>
+                        @endif
+                        @if (Route::has('pages.features-foodflow'))
                         <li><a href="{{ route('pages.features-foodflow') }}" class="inline-flex min-h-[44px] items-center text-body transition hover:text-white">Fitur FoodFlow ERP</a></li>
+                        @endif
                     </ul>
                 </div>
 
@@ -321,7 +354,7 @@ $seoSchema = [
             <div class="mt-8 flex flex-col items-center gap-3">
                 <span class="text-label uppercase text-slate-300">Didukung oleh</span>
 
-                <a href="{{ route('pages.about-foodflow') }}" class="inline-flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-white shadow-sm transition hover:bg-white/15">
+                <a href="{{ Route::has('pages.about-foodflow') ? route('pages.about-foodflow') : '#beranda' }}" class="inline-flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-white shadow-sm transition hover:bg-white/15">
                     <span class="flex h-8 w-10 items-center justify-center rounded-lg bg-white p-1 shadow-sm">
                         <x-brand-logo loading="lazy" class="h-full w-full" />
                     </span>

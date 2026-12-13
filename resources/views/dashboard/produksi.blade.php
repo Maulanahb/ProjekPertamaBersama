@@ -35,7 +35,7 @@
             'caption' => 'Porsi matang yang sudah dicatat',
             'href'    => route('productions.index'),
             'icon'    => 'check',
-            'valueClass' => 'text-primary',
+            'valueClass' => 'text-[#2563EB]',
         ],
         [
             'label'   => 'Permintaan Bahan',
@@ -106,9 +106,9 @@
                         <h3 class="font-display text-h3 text-ink">Target vs realisasi</h3>
                         <p class="text-small text-muted">Porsi target dan porsi matang selama 7 hari terakhir.</p>
                     </div>
-                    <div class="flex items-center gap-4 text-small text-muted">
-                        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-primary"></span>Target</span>
-                        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-accent"></span>Realisasi</span>
+                    <div class="flex flex-wrap items-center gap-4 text-small text-muted">
+                        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-[#7C5CE0]"></span>Target</span>
+                        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-[#2563EB]"></span>Realisasi</span>
                         <span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-muted"></span>Rata-rata realisasi</span>
                     </div>
                 </div>
@@ -125,7 +125,7 @@
                 <div class="relative mx-auto my-6 h-48">
                     <canvas id="todayProgressChart" role="img" aria-label="Grafik donat capaian target hari ini"></canvas>
                     <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                        <span class="font-display text-h2 text-primary">{{ number_format($completionRate, 1, ',', '.') }}%</span>
+                        <span class="font-display text-h2 text-[#2563EB]">{{ number_format($completionRate, 1, ',', '.') }}%</span>
                         <span class="text-small text-muted">Tercapai</span>
                     </div>
                 </div>
@@ -133,15 +133,15 @@
                 <dl class="space-y-2">
                     <div class="flex items-center justify-between rounded-input bg-canvas px-4 py-3">
                         <dt class="flex items-center gap-2 text-small text-muted">
-                            <span class="h-2.5 w-2.5 rounded-full bg-primary"></span>Target
+                            <span class="h-2.5 w-2.5 rounded-full bg-[#7C5CE0]"></span>Target
                         </dt>
                         <dd class="font-display text-body font-semibold text-ink">{{ number_format($todayTarget, 0, ',', '.') }} <span class="font-sans text-small font-normal text-muted">porsi</span></dd>
                     </div>
                     <div class="flex items-center justify-between rounded-input bg-canvas px-4 py-3">
                         <dt class="flex items-center gap-2 text-small text-muted">
-                            <span class="h-2.5 w-2.5 rounded-full bg-success-text"></span>Terealisasi
+                            <span class="h-2.5 w-2.5 rounded-full bg-[#2563EB]"></span>Terealisasi
                         </dt>
-                        <dd class="font-display text-body font-semibold text-success-text">{{ number_format($todayActual, 0, ',', '.') }} <span class="font-sans text-small font-normal text-muted">porsi</span></dd>
+                        <dd class="font-display text-body font-semibold text-[#2563EB]">{{ number_format($todayActual, 0, ',', '.') }} <span class="font-sans text-small font-normal text-muted">porsi</span></dd>
                     </div>
                 </dl>
 
@@ -218,7 +218,7 @@
                             <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-ink">
                                 {{ number_format($plan->totalPlannedQuantity(), 0, ',', '.') }}
                             </td>
-                            <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-success-text">
+                            <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-[#2563EB]">
                                 {{ number_format($plan->totalActualQuantity(), 0, ',', '.') }}
                             </td>
                             <td class="whitespace-nowrap px-6 py-4">
@@ -261,11 +261,12 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            // Warna chart mengikuti token di tailwind.config.js (Chart.js tidak bisa membaca class Tailwind)
+            // Warna chart ditulis langsung (Chart.js tidak bisa membaca class Tailwind).
+            // Target = ungu, Realisasi = biru. Samakan dengan titik legend di atas.
             const C = {
-                primary: '#7C5CE0', // primary
-                accent:     '#06B6D4', // accent (batang)
-                accentDark: '#0891B2', // accent-dark (garis tren)
+                primary: '#7C5CE0', // ungu (target)
+                accent:     '#2563EB', // biru (realisasi)
+                accentDark: '#1D4ED8', // biru tua (garis tren realisasi)
                 ink:     '#1E1B4B', // ink
                 muted:   '#6B7280', // muted
                 line:    '#ECE8F7', // line
@@ -421,7 +422,7 @@
                         labels: ['Tercapai', 'Sisa'],
                         datasets: [{
                             data: [rate, Math.max(0, 100 - rate)],
-                            backgroundColor: [C.primary, C.canvas],
+                            backgroundColor: [C.accent, C.canvas],
                             borderWidth: 0
                         }]
                     },
