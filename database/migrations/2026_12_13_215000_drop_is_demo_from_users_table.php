@@ -12,6 +12,12 @@ return new class extends Migration
     public function up(): void
     {
         if (Schema::hasColumn('users', 'is_demo')) {
+            if (Schema::hasIndex('users', 'users_is_demo_status_role_idx')) {
+                Schema::table('users', function (Blueprint $table): void {
+                    $table->dropIndex('users_is_demo_status_role_idx');
+                });
+            }
+
             Schema::table('users', function (Blueprint $table): void {
                 $table->dropColumn('is_demo');
             });
@@ -26,6 +32,7 @@ return new class extends Migration
         if (! Schema::hasColumn('users', 'is_demo')) {
             Schema::table('users', function (Blueprint $table): void {
                 $table->boolean('is_demo')->default(false)->after('status');
+                $table->index(['is_demo', 'status', 'role'], 'users_is_demo_status_role_idx');
             });
         }
     }
