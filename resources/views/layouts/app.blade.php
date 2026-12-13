@@ -45,7 +45,7 @@
                             { "not": { "selector_matches": "[download], [target='_blank'], [data-no-prefetch]" } }
                         ]
                     },
-                    "eagerness": "moderate"
+                    "eagerness": "conservative"
                 }
             ]
         }
