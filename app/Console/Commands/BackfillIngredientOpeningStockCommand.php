@@ -126,7 +126,6 @@ class BackfillIngredientOpeningStockCommand extends Command
 
         $actorId = User::query()
             ->where('role', UserRole::Admin)
-            ->where('is_demo', false)
             ->orderBy('id')
             ->value('id') ?? User::query()->orderBy('id')->value('id');
 

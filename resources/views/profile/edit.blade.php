@@ -24,15 +24,6 @@
             </div>
         </div>
 
-        @if ($user->isDemo())
-        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 flex items-start gap-3" role="status">
-            <x-icon name="info" class="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-                <span class="font-bold">Mode Demo — Pengaturan Keamanan Dibatasi:</span>
-                Ubah kata sandi, Autentikasi Dua Faktor (2FA), tautan Google, perubahan email/peran/status, dan penghapusan akun dinonaktifkan pada akun mode demo.
-            </div>
-        </div>
-        @else
         {{-- Kartu Perbarui Password --}}
         <div class="rounded-xl border border-line bg-white p-6 shadow-card">
             <div class="max-w-xl">
@@ -70,7 +61,6 @@
                 guna menjaga keutuhan riwayat transaksi pesanan, mutasi kartu stok, dan jadwal masak katering.
             </div>
         </div>
-        @endif
         @endif
     </div>
 </x-app-layout>

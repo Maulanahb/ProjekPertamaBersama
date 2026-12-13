@@ -332,33 +332,23 @@ vendor/bin/pint --format agent
 
 ---
 
-## 🎭 7. Panduan Skenario Demo & Sidang Presentasi
+## 🎭 7. Panduan Alur Presentasi End-to-End (4 Peran)
 
-Untuk mempermudah demonstrasi di hadapan dosen penguji tanpa membuang waktu bolak-balik login/logout, manfaatkan fitur **1-Click Demo Role Switcher**:
+Untuk mendemonstrasikan alur kerja FoodFlow secara autentik sesuai hak akses RBAC masing-masing divisi, gunakan akun staf resmi tiap peran (**Admin**, **Produksi**, **Gudang**, dan **Owner**) melalui halaman login `/login`:
 
-### A. Fitur Demo Role Switcher
-1. Login menggunakan akun apa saja (contoh: `admin@foodflow.test`).
-2. Perhatikan dua widget navigasi demo yang tersedia di layar:
-   - **Header Bar Navigasi:** Di samping foto profil pengguna pada bagian kanan atas.
-   - **Floating Action Bar:** Melayang di pojok kanan bawah layar.
-3. Cukup klik tombol peran (**Admin**, **Gudang**, **Produksi**, atau **Owner**) $\rightarrow$ Sesi akun akan langsung berganti dalam waktu kurang dari 1 detik dan otomatis membuka dashboard divisi terkait.
-
-### B. Alur Cerita Skenario Demo End-to-End:
+### Alur Cerita End-to-End:
 1. **Sebagai Admin:**
    - Buka menu **Pesanan Katering** (`/catering-orders`).
-   - Tunjukkan pembuatan pesanan katering sekolah SD di Malang (gunakan Alpine.js repeater untuk menambah baris pesanan menu secara dinamis).
-2. **Beralih ke Produksi (1-Click Switcher):**
+   - Tunjukkan pembuatan pesanan katering menggunakan Alpine.js repeater untuk menambah baris pesanan menu secara dinamis.
+2. **Sebagai Staff Produksi:**
    - Buka menu **Rencana Produksi** (`/production-plans`).
-   - Tunjukkan kalkulator kebutuhan bahan otomatis (`ProductionIngredientCalculator`): dari target 1.250 porsi, sistem otomatis menghitung kebutuhan kg beras, daging, dan sayur.
-   - Ajukan permintaan bahan baku digital ke gudang.
-3. **Beralih ke Gudang (1-Click Switcher):**
+   - Tunjukkan kalkulator kebutuhan bahan otomatis (`ProductionIngredientCalculator`) dan ajukan permintaan bahan baku digital ke gudang.
+3. **Sebagai Staff Gudang:**
    - Buka menu **Permintaan Bahan Masuk** & **Kartu Stok** (`/ingredients`).
-   - Tunjukkan stok berkurang secara otomatis dan tercatat dalam kartu mutasi stok secara atomik (`lockForUpdate`).
-4. **Beralih ke Owner (1-Click Switcher):**
+   - Tunjukkan verifikasi stok keluar atomik (`lockForUpdate`) serta pencatatan mutasi Kartu Stok.
+4. **Sebagai Owner:**
    - Buka **Dashboard Live Monitoring KPI** (`/owner/dashboard`).
-   - Tunjukkan metrik porsi harian, kepatuhan gizi, dan alert bahan kritis.
-   - Buka menu **Pusat Cetak Laporan Eksekutif** (`/owner/reports`).
-   - Klik tombol **Cetak Laporan Inventaris / Produksi** $\rightarrow$ Dialog print browser akan membuka dokumen dalam tata letak rapi **A4 Portrait**, header tabel berulang, dan widget demo switcher otomatis tersembunyi berkat class `print:hidden`.
+   - Tunjukkan metrik porsi harian, kepatuhan gizi, alert bahan kritis, serta **Pusat Cetak Laporan Eksekutif** (`/owner/reports`) dengan tata letak cetak **A4 Portrait**.
 
 ---
 

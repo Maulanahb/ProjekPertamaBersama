@@ -68,13 +68,6 @@ $tim = $foto('images/tim/tim');
         </div>
 
         <p class="mx-auto mt-6 min-h-[3rem] max-w-md text-center text-body text-muted" aria-live="polite" x-text="desc[a]"></p>
-        <div class="mt-4 text-center">
-            <button type="button" disabled aria-disabled="true" title="Demo belum tersedia"
-                class="inline-flex min-h-[44px] cursor-not-allowed select-none items-center gap-2 rounded-full border border-slate-300 bg-slate-100 px-7 py-3 text-body font-semibold text-slate-700">
-                Demo
-                <span class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-800">Segera</span>
-            </button>
-        </div>
     </div>
 </section>
 

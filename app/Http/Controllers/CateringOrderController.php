@@ -6,7 +6,6 @@ use App\Http\Requests\StoreCateringOrderRequest;
 use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\Product;
-use App\Support\DemoPrivacyMask;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -22,19 +21,15 @@ class CateringOrderController extends Controller
     {
         $baseQuery = CateringOrder::query();
 
-        $isDemo = (bool) $request->user()?->isDemo();
-
-        // 1. Pencarian: No order atau nama pelanggan (nomor telepon tidak dicari di mode demo agar PII tidak bisa di-probe)
+        // 1. Pencarian: No order atau nama pelanggan / nomor telepon
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
             $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $baseQuery->where(function ($q) use ($search, $like, $isDemo) {
+            $baseQuery->where(function ($q) use ($search, $like) {
                 $q->where('order_number', $like, "%{$search}%")
-                    ->orWhereHas('customer', function ($cq) use ($search, $like, $isDemo) {
-                        $cq->where('name', $like, "%{$search}%");
-                        if (! $isDemo) {
-                            $cq->orWhere('phone', $like, "%{$search}%");
-                        }
+                    ->orWhereHas('customer', function ($cq) use ($search, $like) {
+                        $cq->where('name', $like, "%{$search}%")
+                            ->orWhere('phone', $like, "%{$search}%");
                     });
             });
         }
@@ -104,12 +99,6 @@ class CateringOrderController extends Controller
             ->orderByDesc('id')
             ->paginate(10)
             ->withQueryString();
-
-        if ($isDemo) {
-            $orders->getCollection()->each(function (CateringOrder $order): void {
-                DemoPrivacyMask::maskCustomer($order->customer);
-            });
-        }
 
         return view('catering-orders.index', [
             'orders' => $orders,
@@ -209,7 +198,7 @@ class CateringOrderController extends Controller
     /**
      * Menampilkan detail rincian pesanan katering.
      */
-    public function show(Request $request, CateringOrder $cateringOrder): View
+    public function show(CateringOrder $cateringOrder): View
     {
         $cateringOrder->load([
             'customer',
@@ -217,10 +206,6 @@ class CateringOrderController extends Controller
             'details.product',
             'productionPlans:id,catering_order_id,plan_number,production_date,status',
         ]);
-
-        if ($request->user()?->isDemo() && $cateringOrder->customer) {
-            DemoPrivacyMask::maskCustomer($cateringOrder->customer);
-        }
 
         return view('catering-orders.show', [
             'order' => $cateringOrder,

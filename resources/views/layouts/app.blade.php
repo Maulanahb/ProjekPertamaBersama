@@ -38,7 +38,6 @@
                             { "href_matches": "/*" },
                             { "not": { "href_matches": "/logout" } },
                             { "not": { "href_matches": "/auth/*" } },
-                            { "not": { "href_matches": "/demo/*" } },
                             { "not": { "href_matches": "/export/*" } },
                             { "not": { "href_matches": "/*/export" } },
                             { "not": { "href_matches": "/*/export/*" } },
@@ -121,8 +120,6 @@
                 </div>
 
                 <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-                    <x-demo-role-switcher />
-
                     {{-- User Profile Pill (bisa diklik menuju Pengaturan Profil) --}}
                     <a href="{{ route('profile.edit') }}" title="Buka Pengaturan Akun & Profil"
                        class="flex items-center gap-3 group">
@@ -137,33 +134,6 @@
                 </div>
             </header>
 
-            @php
-                $demoSwitcher = app(\App\Services\DemoRoleSwitcherService::class);
-                $showDemoBanner = $demoSwitcher->canUseSwitcher($user, request());
-                $demoActiveSession = $demoSwitcher->hasActiveSession(request());
-                $demoShortRole = $user->role instanceof \App\Enums\UserRole
-                    ? \App\Services\DemoRoleSwitcherService::shortLabel($user->role)
-                    : ucfirst($roleValue);
-            @endphp
-            @if ($showDemoBanner)
-                <div role="status" aria-live="polite"
-                     class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 sm:px-6 print:hidden">
-                    <div class="flex items-center gap-2 font-medium">
-                        <span class="inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true"></span>
-                        <span>Mode Demo — Role: <strong>{{ $demoShortRole }}</strong> — data demo</span>
-                    </div>
-                    @if ($demoActiveSession && ! $user->isAdmin())
-                        <form method="POST" action="{{ route('demo.switch-role.return') }}" class="inline-flex">
-                            @csrf
-                            <button type="submit"
-                                    class="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 shadow-xs transition hover:bg-amber-100">
-                                Kembali ke Demo Admin
-                            </button>
-                        </form>
-                    @endif
-                </div>
-            @endif
-
             {{-- Slot header lama tetap didukung --}}
             @isset($header)
             <div class="px-4 pt-4 sm:px-6 sm:pt-6">{{ $header }}</div>
@@ -173,7 +143,7 @@
                 {{ $slot }}
             </main>
 
-            @if (config('app.release_commit') && auth()->user()?->isAdmin() && ! auth()->user()?->isDemo())
+            @if (config('app.release_commit') && auth()->user()?->isAdmin())
             <footer class="border-t border-line/60 px-4 py-2.5 text-right text-[11px] text-muted sm:px-6">
                 FoodFlow ERP &middot; build <span class="font-mono">{{ config('app.release_commit') }}</span>
             </footer>

@@ -85,20 +85,17 @@ Route::middleware('auth')->group(function () {
     Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
 
     Route::put('password', [PasswordController::class, 'update'])
-        ->middleware('demo.restrict')
         ->name('password.update');
 
-    // Pengaturan Autentikasi Dua Faktor (khusus Admin & Owner, diblokir untuk akun demo)
-    Route::middleware('demo.restrict')->group(function () {
-        Route::post('profile/two-factor/enable', [TwoFactorSettingsController::class, 'enable'])
-            ->name('profile.two-factor.enable');
-        Route::post('profile/two-factor/confirm', [TwoFactorSettingsController::class, 'confirm'])
-            ->name('profile.two-factor.confirm');
-        Route::post('profile/two-factor/recovery-codes', [TwoFactorSettingsController::class, 'regenerateRecoveryCodes'])
-            ->name('profile.two-factor.recovery-codes');
-        Route::delete('profile/two-factor', [TwoFactorSettingsController::class, 'destroy'])
-            ->name('profile.two-factor.destroy');
-    });
+    // Pengaturan Autentikasi Dua Faktor (khusus Admin & Owner)
+    Route::post('profile/two-factor/enable', [TwoFactorSettingsController::class, 'enable'])
+        ->name('profile.two-factor.enable');
+    Route::post('profile/two-factor/confirm', [TwoFactorSettingsController::class, 'confirm'])
+        ->name('profile.two-factor.confirm');
+    Route::post('profile/two-factor/recovery-codes', [TwoFactorSettingsController::class, 'regenerateRecoveryCodes'])
+        ->name('profile.two-factor.recovery-codes');
+    Route::delete('profile/two-factor', [TwoFactorSettingsController::class, 'destroy'])
+        ->name('profile.two-factor.destroy');
 
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
         ->name('logout');

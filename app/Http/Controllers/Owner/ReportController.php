@@ -10,7 +10,6 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\Supplier;
 use App\Services\OwnerProductionMetricsService;
-use App\Support\DemoPrivacyMask;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
@@ -161,12 +160,7 @@ class ReportController extends Controller
             ->orderBy('name')
             ->get();
 
-        $isDemo = (bool) $request->user()?->isDemo();
-
-        $reportData = $suppliers->map(function ($supplier) use ($isDemo) {
-            if ($isDemo) {
-                DemoPrivacyMask::maskSupplier($supplier);
-            }
+        $reportData = $suppliers->map(function ($supplier) {
             $allPos = $supplier->purchaseOrders;
             $activePos = $allPos->reject(fn ($po): bool => $po->status === PurchaseOrderStatus::Cancelled);
             $cancelledPos = $allPos->filter(fn ($po): bool => $po->status === PurchaseOrderStatus::Cancelled);

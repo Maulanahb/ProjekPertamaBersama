@@ -107,14 +107,13 @@
     ];
 
     // ---------- Perlu tindakan ----------
-    $isDemoUser = Auth::user()->isDemo();
-    $actions = array_values(array_filter([
-        $isDemoUser ? null : ['label' => 'Permintaan akun staf baru',     'caption' => 'Menunggu persetujuan admin',        'count' => $pendingAccountRequestCount, 'tone' => 'warning', 'href' => $r('admin.account-requests.index')],
+    $actions = [
+        ['label' => 'Permintaan akun staf baru',     'caption' => 'Menunggu persetujuan admin',        'count' => $pendingAccountRequestCount, 'tone' => 'warning', 'href' => $r('admin.account-requests.index')],
         ['label' => 'Permintaan bahan menunggu',   'caption' => 'Perlu diverifikasi gudang',         'count' => $pendingRequestCount, 'tone' => 'warning', 'href' => $r('material-requests.index')],
-        $isDemoUser ? null : ['label' => 'Permintaan reset password',   'caption' => 'Menunggu diproses admin',            'count' => $pendingResetCount,   'tone' => 'warning', 'href' => $firstRoute(['admin.password-resets.index', 'admin.password-reset-requests.index'])],
+        ['label' => 'Permintaan reset password',   'caption' => 'Menunggu diproses admin',            'count' => $pendingResetCount,   'tone' => 'warning', 'href' => $firstRoute(['admin.password-resets.index', 'admin.password-reset-requests.index'])],
         ['label' => 'Stok menipis atau habis',     'caption' => 'Di bawah batas minimum',             'count' => $attentionCount,      'tone' => 'danger',  'href' => $r('stock-cards.index')],
         ['label' => 'Rencana produksi draft',      'caption' => 'Belum dijadwalkan',                  'count' => $draftPlanCount,      'tone' => 'warning', 'href' => $r('production-plans.index', ['status' => 'draft'])],
-    ]));
+    ];
 
     // ---------- Ringkasan divisi ----------
     $divisions = [
@@ -137,12 +136,12 @@
             ],
         ],
         [
-            'title' => 'Admin', 'href' => $isDemoUser ? $r('catering-orders.index') : $firstRoute(['admin.users.index']),
+            'title' => 'Admin', 'href' => $firstRoute(['admin.users.index']),
             'bar' => ['label' => 'Pengguna aktif', 'text' => $fmt($userActive) . ' / ' . $fmt($userTotal), 'pct' => $pct($userActive, $userTotal)],
             'rows' => [
                 ['Pesanan hari ini', $fmt($ordersToday)],
                 ['Pelanggan terdaftar', $fmt($customerCount)],
-                ['Reset password menunggu', $isDemoUser ? '0' : $fmt($pendingResetCount)],
+                ['Reset password menunggu', $fmt($pendingResetCount)],
             ],
         ],
     ];

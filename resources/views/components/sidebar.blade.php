@@ -7,28 +7,7 @@ $roleLabel = [
     'produksi' => 'Staf Produksi',
     'owner' => 'Owner',
 ][$role] ?? ucfirst($role);
-$isDemoUser = method_exists($user, 'isDemo') && $user->isDemo();
-$demoBlockedRoutes = ['admin.users.index', 'admin.account-requests.index', 'admin.password-resets.index'];
-$groups = collect(config('menu.' . $role, []))
-    ->map(function (array $group) use ($isDemoUser, $demoBlockedRoutes): array {
-        if (! $isDemoUser) {
-            return $group;
-        }
-
-        $group['items'] = collect($group['items'] ?? [])
-            ->reject(function (array $item) use ($demoBlockedRoutes): bool {
-                $routes = (array) ($item['route'] ?? []);
-
-                return count(array_intersect($routes, $demoBlockedRoutes)) > 0;
-            })
-            ->values()
-            ->all();
-
-        return $group;
-    })
-    ->filter(fn (array $group): bool => ! empty($group['items']))
-    ->values()
-    ->all();
+$groups = config('menu.' . $role, []);
 
 // Hitung total item menu navigasi pada sidebar role ini
 $totalMenuItems = collect($groups)->sum(fn ($g) => count($g['items'] ?? []));

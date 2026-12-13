@@ -51,19 +51,7 @@ class ProfileController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $validated = $request->validated();
-
-        if ($user->isDemo()) {
-            if (isset($validated['email']) && strcasecmp((string) $validated['email'], (string) $user->email) !== 0) {
-                abort(403, 'Email akun demo tidak dapat diubah.');
-            }
-
-            $user->forceFill(['name' => $validated['name']])->save();
-
-            return Redirect::route('profile.edit')->with('status', 'profile-updated');
-        }
-
-        $user->fill($validated);
+        $user->fill($request->validated());
 
         if ($user->isDirty('email')) {
             $user->email_verified_at = null;
