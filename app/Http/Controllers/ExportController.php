@@ -32,9 +32,9 @@ class ExportController extends Controller
             abort(404, 'Modul ekspor tidak ditemukan.');
         }
 
-        // P1-1: Lindungi PII pelanggan & pesanan dari ekspor oleh akun mode demo
-        if ($request->user()?->isDemo() && in_array($module, ['customers', 'catering-orders'], true)) {
-            abort(403, 'Ekspor data pelanggan dan pesanan dibatasi pada akun mode demo.');
+        // P1-1 & Bug 2: Lindungi PII pelanggan, pesanan & supplier dari ekspor oleh akun mode demo
+        if ($request->user()?->isDemo() && in_array($module, ['customers', 'catering-orders', 'suppliers'], true)) {
+            abort(403, 'Ekspor data pelanggan, pesanan, dan supplier dibatasi pada akun mode demo.');
         }
 
         // Format 1: Background Queue Worker Job (Materi Pertemuan 9 - Langkah 8)

@@ -46,7 +46,7 @@ class DemoRoleSwitcherService
      */
     public function isEnabled(): bool
     {
-        return (bool) config('demo.role_switcher', false);
+        return filter_var(config('demo.role_switcher', false), FILTER_VALIDATE_BOOLEAN);
     }
 
     /**
@@ -54,6 +54,10 @@ class DemoRoleSwitcherService
      */
     public function hasActiveSession(Request $request): bool
     {
+        if (! $this->isEnabled()) {
+            return false;
+        }
+
         return $request->session()->get(self::SESSION_KEY.'.active') === true
             && $this->resolveOriginalUser($request) !== null;
     }

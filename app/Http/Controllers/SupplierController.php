@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreSupplierRequest;
 use App\Http\Requests\UpdateSupplierRequest;
 use App\Models\Supplier;
+use App\Support\DemoPrivacyMask;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,16 +19,19 @@ class SupplierController extends Controller
      */
     public function index(Request $request): View
     {
+        $isDemo = (bool) $request->user()?->isDemo();
         $query = Supplier::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search) {
-                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
+            $query->where(function ($q) use ($search, $isDemo) {
+                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
+                if (! $isDemo) {
+                    $q->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
+                        ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
+                        ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
+                        ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
+                }
             });
         }
 
@@ -41,6 +45,10 @@ class SupplierController extends Controller
         }
 
         $suppliers = $query->orderBy('name')->paginate(10)->withQueryString();
+
+        if ($isDemo) {
+            $suppliers->getCollection()->each(fn (Supplier $supplier) => DemoPrivacyMask::maskSupplier($supplier));
+        }
 
         return view('suppliers.index', [
             'suppliers' => $suppliers,
@@ -77,8 +85,12 @@ class SupplierController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Supplier $supplier): View
+    public function show(Request $request, Supplier $supplier): View
     {
+        if ($request->user()?->isDemo()) {
+            DemoPrivacyMask::maskSupplier($supplier);
+        }
+
         return view('suppliers.show', [
             'supplier' => $supplier,
         ]);

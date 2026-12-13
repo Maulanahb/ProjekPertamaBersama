@@ -217,6 +217,47 @@ class ProductionPlan extends Model
     }
 
     /**
+     * Satu sumber kebenaran apakah rencana boleh diedit.
+     */
+    public function canEdit(): bool
+    {
+        return ! $this->isLockedForEdit();
+    }
+
+    /**
+     * Satu sumber kebenaran apakah rencana boleh mengajukan permintaan bahan ke gudang.
+     */
+    public function canSubmitMaterialRequest(): bool
+    {
+        if (! in_array($this->status, [ProductionPlanStatus::Draft, ProductionPlanStatus::Scheduled], true)) {
+            return false;
+        }
+
+        return ! $this->hasOperationalActivity();
+    }
+
+    /**
+     * Satu sumber kebenaran apakah rencana boleh dihapus.
+     * Hanya rencana berstatus Draft tanpa aktivitas operasional yang boleh dihapus.
+     */
+    public function canDelete(): bool
+    {
+        return $this->canBeDeleted();
+    }
+
+    /**
+     * Satu sumber kebenaran apakah rencana boleh dibatalkan.
+     */
+    public function canCancel(): bool
+    {
+        if (in_array($this->status, [ProductionPlanStatus::Completed, ProductionPlanStatus::Cancelled], true)) {
+            return false;
+        }
+
+        return ! $this->hasOperationalActivity();
+    }
+
+    /**
      * Hanya rencana berstatus Draft tanpa aktivitas operasional yang boleh dihapus.
      */
     public function canBeDeleted(): bool

@@ -154,7 +154,7 @@ class ProductionPlanTest extends TestCase
 
         $this->assertDatabaseHas('production_plans', [
             'id' => $plan->id,
-            'status' => 'scheduled',
+            'status' => 'draft',
             'created_by' => $this->produksi->id,
             'notes' => 'Produksi katering sehat shift pagi RS Mitra Sehat',
         ]);

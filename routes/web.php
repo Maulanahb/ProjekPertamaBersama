@@ -152,12 +152,12 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang,owner')
         ->name('suppliers.index');
 
-    // 2. Form create & store (khusus Admin) - harus sebelum wildcard {supplier}
+    // 2. Form create & store (khusus Admin, diblokir untuk akun demo) - harus sebelum wildcard {supplier}
     Route::get('/suppliers/create', [SupplierController::class, 'create'])
-        ->middleware('role:admin')
+        ->middleware(['role:admin', 'demo.restrict'])
         ->name('suppliers.create');
     Route::post('/suppliers', [SupplierController::class, 'store'])
-        ->middleware('role:admin')
+        ->middleware(['role:admin', 'demo.restrict'])
         ->name('suppliers.store');
 
     // 3. Rute detail view (Admin, Gudang, Owner)
@@ -181,12 +181,12 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,owner')
         ->name('customers.index');
 
-    // 2. Form create & store (khusus Admin) - harus sebelum wildcard {customer}
+    // 2. Form create & store (khusus Admin, diblokir untuk akun demo) - harus sebelum wildcard {customer}
     Route::get('/customers/create', [CustomerController::class, 'create'])
-        ->middleware('role:admin')
+        ->middleware(['role:admin', 'demo.restrict'])
         ->name('customers.create');
     Route::post('/customers', [CustomerController::class, 'store'])
-        ->middleware('role:admin')
+        ->middleware(['role:admin', 'demo.restrict'])
         ->name('customers.store');
 
     // 3. Rute detail view (Admin & Owner)

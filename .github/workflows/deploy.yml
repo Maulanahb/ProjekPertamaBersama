@@ -23,6 +23,7 @@ jobs:
             git fetch origin main
             git checkout -B main origin/main
             git reset --hard origin/main
+            rm -f public/sitemap.xml
             git rev-parse --short HEAD | tee storage/app/release-commit.txt
             ls -lh public/images/menu/nasi-lemak.webp public/images/menu/sate-thumb.webp
             npm run build
