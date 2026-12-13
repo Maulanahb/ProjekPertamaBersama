@@ -81,6 +81,32 @@ exit
 
 ---
 
+## 3.1. Optimasi & Hardening Produksi EC2
+
+Gunakan perintah berikut saat ingin memastikan server EC2 memakai disk lokal untuk session & cache (`<1 ms`, tidak bolak-balik ke Supabase), serta memastikan mode debug mati di produksi:
+
+```bash
+cd /var/www/Foodflow
+
+# Ubah session & cache ke file (disk lokal EC2 -> <1 ms, tidak bolak-balik ke Supabase)
+sed -i 's/^SESSION_DRIVER=.*/SESSION_DRIVER=file/' .env
+sed -i 's/^CACHE_STORE=.*/CACHE_STORE=file/' .env
+
+# Pastikan debug mati di produksi
+sed -i 's/^APP_DEBUG=.*/APP_DEBUG=false/' .env
+
+# Bersihkan & rebuild cache Laravel + reload PHP-FPM
+rm -f public/sitemap.xml
+php artisan optimize:clear
+php artisan view:clear
+php artisan optimize
+sudo systemctl reload php8.4-fpm
+```
+
+> **Catatan:** Setiap kali mengubah `.env` di server produksi yang menjalankan `php artisan optimize` (config cache), wajib menjalankan `php artisan optimize:clear && php artisan optimize` dan `sudo systemctl reload php8.4-fpm` agar perubahan terbaca oleh PHP-FPM.
+
+---
+
 ## 4. Perbedaan: Manual Deployment vs CI/CD (GitHub Actions)
 
 | Aspek | Deployment Manual (SSH) | Otomatisasi CI/CD (GitHub Actions) |
