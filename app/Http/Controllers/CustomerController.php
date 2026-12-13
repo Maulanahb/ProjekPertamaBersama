@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreCustomerRequest;
 use App\Http\Requests\UpdateCustomerRequest;
 use App\Models\Customer;
+use App\Support\DemoPrivacyMask;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,16 +19,19 @@ class CustomerController extends Controller
      */
     public function index(Request $request): View
     {
+        $isDemo = (bool) $request->user()?->isDemo();
         $query = Customer::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search) {
-                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
+            $query->where(function ($q) use ($search, $isDemo) {
+                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
+                if (! $isDemo) {
+                    $q->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
+                        ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
+                        ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
+                        ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
+                }
             });
         }
 
@@ -42,8 +46,8 @@ class CustomerController extends Controller
 
         $customers = $query->orderBy('name')->paginate(10)->withQueryString();
 
-        if ($request->user()?->isDemo()) {
-            $customers->getCollection()->each(fn (Customer $customer) => $this->maskCustomerPii($customer));
+        if ($isDemo) {
+            $customers->getCollection()->each(fn (Customer $customer) => DemoPrivacyMask::maskCustomer($customer));
         }
 
         return view('customers.index', [
@@ -84,28 +88,12 @@ class CustomerController extends Controller
     public function show(Request $request, Customer $customer): View
     {
         if ($request->user()?->isDemo()) {
-            $this->maskCustomerPii($customer);
+            DemoPrivacyMask::maskCustomer($customer);
         }
 
         return view('customers.show', [
             'customer' => $customer,
         ]);
-    }
-
-    /**
-     * Samarkan informasi kontak sensitif (PII) pelanggan saat dilihat oleh akun mode demo.
-     */
-    private function maskCustomerPii(Customer $customer): void
-    {
-        if (! empty($customer->phone)) {
-            $customer->phone = substr((string) $customer->phone, 0, 3).'•••••••';
-        }
-        if (! empty($customer->email)) {
-            $customer->email = '***@disamarkan.demo';
-        }
-        if (! empty($customer->address)) {
-            $customer->address = 'Alamat lengkap disamarkan (Mode Demo)';
-        }
     }
 
     /**

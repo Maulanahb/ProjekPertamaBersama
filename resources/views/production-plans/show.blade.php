@@ -107,7 +107,7 @@
                 Kembali ke Daftar
             </a>
 
-            @if ($canManage && ! $plan->isLockedForEdit())
+            @if ($canManage && $plan->canEdit())
             <a href="{{ route('production-plans.edit', $plan) }}"
                 class="inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark">
                 Edit Rencana
@@ -167,7 +167,7 @@
                     <a href="{{ route('material-requests.show', $planPendingMR) }}" class="text-primary transition hover:text-primary-dark">Pantau verifikasi gudang</a>
                     @elseif ($planApprovedMR)
                     <a href="{{ route('material-requests.show', $planApprovedMR) }}" class="text-primary transition hover:text-primary-dark">Lihat bukti serah terima</a>
-                    @elseif ($canManage && $hasMissingRecipes)
+                    @elseif ($canManage && $plan->canSubmitMaterialRequest() && $hasMissingRecipes)
                     <div class="flex flex-col items-start gap-1 sm:items-end">
                         <button type="button" disabled
                             class="inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-gray-200 px-4 py-2 text-sm font-medium text-gray-500">
@@ -175,7 +175,7 @@
                         </button>
                         <span class="text-xs text-amber-800">Lengkapi resep seluruh menu terlebih dahulu.</span>
                     </div>
-                    @elseif ($canManage)
+                    @elseif ($canManage && $plan->canSubmitMaterialRequest())
                     <form id="mr-store-form" method="POST" action="{{ route('production-plans.material-requests.store', $plan) }}">
                         @csrf
                         <button type="button" @click="$dispatch('open-confirm', @js($mrConfirm))"
@@ -232,7 +232,7 @@
                     <span class="font-medium text-ink">{{ $plan->created_at ? $plan->created_at->locale('id')->diffForHumans() : '-' }}</span>
                 </p>
 
-                @if ($canManage)
+                @if ($canManage && $plan->canDelete())
                 <form id="delete-production-plan-form" method="POST" action="{{ route('production-plans.destroy', $plan) }}">
                     @csrf
                     @method('DELETE')

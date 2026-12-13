@@ -127,6 +127,12 @@ class MaterialRequestController extends Controller
                 ->with('info', "Rencana produksi {$productionPlan->plan_number} sudah memiliki pengajuan permintaan bahan yang sedang menunggu verifikasi gudang (#MR-".str_pad($existingPending->id, 4, '0', STR_PAD_LEFT).').');
         }
 
+        if (! $productionPlan->canSubmitMaterialRequest()) {
+            return redirect()
+                ->route('production-plans.show', $productionPlan)
+                ->with('error', "Rencana produksi {$productionPlan->plan_number} sudah terkunci atau berstatus {$productionPlan->status->label()}, sehingga tidak dapat mengajukan permintaan bahan baru.");
+        }
+
         $calculation = $calculator->calculateForPlan($productionPlan);
         $items = $calculation['items'] ?? [];
         $missingRecipes = $calculation['missing_recipes'] ?? [];
@@ -154,6 +160,10 @@ class MaterialRequestController extends Controller
                     'unit' => $item['unit'] ?? 'satuan',
                     'notes' => null,
                 ]);
+            }
+
+            if ($productionPlan->status === ProductionPlanStatus::Draft) {
+                $productionPlan->update(['status' => ProductionPlanStatus::Scheduled]);
             }
 
             return $req;
@@ -229,6 +239,10 @@ class MaterialRequestController extends Controller
                     'unit' => $item['unit'],
                     'notes' => null,
                 ]);
+            }
+
+            if ($plan && $plan->status === ProductionPlanStatus::Draft) {
+                $plan->update(['status' => ProductionPlanStatus::Scheduled]);
             }
 
             return $req;

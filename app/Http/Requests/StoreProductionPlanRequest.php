@@ -26,6 +26,7 @@ class StoreProductionPlanRequest extends FormRequest
             'catering_order_id' => ['nullable', 'integer', 'exists:catering_orders,id'],
             'plan_date' => ['required', 'date'],
             'production_date' => ['required', 'date', 'after_or_equal:plan_date'],
+            'status' => ['nullable', 'string', 'in:draft,scheduled'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id', 'distinct'],
