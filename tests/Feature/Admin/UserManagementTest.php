@@ -147,12 +147,13 @@ class UserManagementTest extends TestCase
 
         // Nonaktifkan
         $response = $this->actingAs($admin)->patch(route('admin.users.toggle-status', $targetUser));
-        $response->assertRedirect(route('admin.users.index'));
+        $response->assertRedirect(route('admin.users.index', ['status' => UserStatus::TidakAktif->value]));
         $targetUser->refresh();
         $this->assertSame(UserStatus::TidakAktif, $targetUser->status);
 
         // Aktifkan kembali
-        $this->actingAs($admin)->patch(route('admin.users.toggle-status', $targetUser));
+        $response = $this->actingAs($admin)->patch(route('admin.users.toggle-status', $targetUser));
+        $response->assertRedirect(route('admin.users.index', ['status' => UserStatus::Aktif->value]));
         $targetUser->refresh();
         $this->assertSame(UserStatus::Aktif, $targetUser->status);
     }
