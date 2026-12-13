@@ -24,8 +24,6 @@ class ProductActiveCheckboxTest extends TestCase
 
     private User $owner;
 
-    private User $demoProduksi;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -34,10 +32,6 @@ class ProductActiveCheckboxTest extends TestCase
         $this->produksi = User::factory()->create(['role' => UserRole::Produksi]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $this->owner = User::factory()->create(['role' => UserRole::Owner]);
-        $this->demoProduksi = User::factory()->create([
-            'role' => UserRole::Produksi,
-            'is_demo' => true,
-        ]);
     }
 
     public function test_1_create_menu_with_checkbox_checked_saves_as_active(): void
@@ -326,7 +320,7 @@ class ProductActiveCheckboxTest extends TestCase
         $orderShow->assertSee('ORD-20261213-0001');
     }
 
-    public function test_10_unauthorized_roles_cannot_change_menu_status_and_demo_guard_still_blocks_delete(): void
+    public function test_10_unauthorized_roles_cannot_change_menu_status(): void
     {
         $product = Product::factory()->create(['is_active' => true]);
 
@@ -346,12 +340,5 @@ class ProductActiveCheckboxTest extends TestCase
         }
 
         $this->assertTrue($product->fresh()->is_active);
-
-        // Akun demo Produksi tetap diblokir demo.restrict saat mencoba menghapus menu (DELETE)
-        $this->actingAs($this->demoProduksi)
-            ->delete(route('products.destroy', $product))
-            ->assertForbidden();
-
-        $this->assertDatabaseHas('products', ['id' => $product->id, 'deleted_at' => null]);
     }
 }

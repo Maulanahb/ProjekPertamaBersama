@@ -2,17 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Enums\AccountRequestStatus;
 use App\Enums\MaterialCondition;
-use App\Enums\PasswordResetStatus;
 use App\Enums\ProductionPlanStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\UserRole;
-use App\Models\AccountRequest;
-use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
-use App\Models\PasswordResetRequest;
 use App\Models\Product;
 use App\Models\Production;
 use App\Models\ProductionPlan;
@@ -33,17 +28,6 @@ class PriorityBugsFixTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function createDemoAdmin(): User
-    {
-        return User::factory()->create([
-            'name' => 'Demo Admin',
-            'email' => 'demo.admin@foodflow.test',
-            'role' => UserRole::Admin,
-            'status' => 'aktif',
-            'is_demo' => true,
-        ]);
-    }
-
     private function createRealAdmin(): User
     {
         return User::factory()->create([
@@ -51,153 +35,7 @@ class PriorityBugsFixTest extends TestCase
             'email' => 'admin.asli@foodflow.id',
             'role' => UserRole::Admin,
             'status' => 'aktif',
-            'is_demo' => false,
         ]);
-    }
-
-    public function test_01_demo_cannot_open_real_users_account_requests_or_password_resets_and_sidebar_hides_them(): void
-    {
-        $demoAdmin = $this->createDemoAdmin();
-
-        $this->actingAs($demoAdmin)->get(route('admin.users.index'))->assertForbidden();
-        $this->actingAs($demoAdmin)->get(route('admin.account-requests.index'))->assertForbidden();
-        $this->actingAs($demoAdmin)->get(route('admin.password-resets.index'))->assertForbidden();
-
-        $dashboard = $this->actingAs($demoAdmin)->get(route('admin.dashboard'));
-        $dashboard->assertOk();
-        $dashboard->assertDontSee(route('admin.users.index'));
-        $dashboard->assertDontSee(route('admin.account-requests.index'));
-        $dashboard->assertDontSee(route('admin.password-resets.index'));
-    }
-
-    public function test_02_demo_cannot_change_password_2fa_email_or_delete_account_and_profile_hides_security_controls(): void
-    {
-        $demoAdmin = $this->createDemoAdmin();
-
-        $profile = $this->actingAs($demoAdmin)->get(route('profile.edit'));
-        $profile->assertOk();
-        $profile->assertSee('Mode Demo');
-        $profile->assertDontSee(route('password.update'));
-        $profile->assertDontSee(route('profile.two-factor.enable'));
-        $profile->assertDontSee('name="_method" value="delete"', false);
-
-        $this->actingAs($demoAdmin)
-            ->patch(route('profile.update'), [
-                'name' => 'Demo Admin Baru',
-                'email' => 'hacked@example.com',
-            ])
-            ->assertForbidden();
-
-        $this->actingAs($demoAdmin)
-            ->put(route('password.update'), [
-                'current_password' => 'password',
-                'password' => 'NewPassword123!',
-                'password_confirmation' => 'NewPassword123!',
-            ])
-            ->assertForbidden();
-
-        $this->actingAs($demoAdmin)
-            ->post(route('profile.two-factor.enable'))
-            ->assertForbidden();
-
-        $this->actingAs($demoAdmin)
-            ->delete(route('profile.destroy'), ['password' => 'password'])
-            ->assertForbidden();
-
-        $demoAdmin->refresh();
-        $this->assertSame('demo.admin@foodflow.test', $demoAdmin->email);
-        $this->assertSame(UserRole::Admin, $demoAdmin->role);
-        $this->assertTrue($demoAdmin->isActive());
-    }
-
-    public function test_03_demo_cannot_edit_delete_approve_reject_real_records_and_customer_pii_is_masked(): void
-    {
-        $demoAdmin = $this->createDemoAdmin();
-        $realUser = $this->createRealAdmin();
-
-        $customer = Customer::create([
-            'name' => 'PT Mitra Nusantara',
-            'phone' => '081234567890',
-            'email' => 'kontak@mitranusantara.id',
-            'address' => 'Jl. Merdeka No. 45, Kediri',
-            'is_active' => true,
-        ]);
-
-        $supplier = Supplier::create([
-            'name' => 'CV Sumber Tani',
-            'contact_person' => 'Budi',
-            'phone' => '081299998888',
-            'address' => 'Jl. Pahlawan No. 12, Kediri',
-            'is_active' => true,
-        ]);
-
-        $accountReq = AccountRequest::create([
-            'name' => 'Calon Staf',
-            'email' => 'calon@foodflow.id',
-            'phone' => '081233334444',
-            'requested_role' => UserRole::Gudang->value,
-            'status' => AccountRequestStatus::Diajukan->value,
-        ]);
-
-        $resetReq = PasswordResetRequest::create([
-            'user_id' => $realUser->id,
-            'email' => $realUser->email,
-            'status' => PasswordResetStatus::Diajukan->value,
-        ]);
-
-        $indexResp = $this->actingAs($demoAdmin)->get(route('customers.index'));
-        $indexResp->assertOk();
-        $indexResp->assertDontSee('081234567890');
-        $indexResp->assertDontSee('kontak@mitranusantara.id');
-        $indexResp->assertDontSee('Jl. Merdeka No. 45, Kediri');
-        $indexResp->assertDontSee(route('customers.edit', $customer));
-
-        $this->actingAs($demoAdmin)->get(route('customers.edit', $customer))->assertForbidden();
-        $this->actingAs($demoAdmin)->put(route('customers.update', $customer), ['name' => 'Diubah Demo'])->assertForbidden();
-        $this->actingAs($demoAdmin)->patch(route('customers.toggle-status', $customer))->assertForbidden();
-        $this->actingAs($demoAdmin)->get(route('suppliers.edit', $supplier))->assertForbidden();
-        $this->actingAs($demoAdmin)->patch(route('suppliers.toggle-status', $supplier))->assertForbidden();
-
-        $this->actingAs($demoAdmin)->get('/export/customers/excel')->assertForbidden();
-        $this->actingAs($demoAdmin)->get('/export/catering-orders/excel')->assertForbidden();
-
-        $this->actingAs($demoAdmin)->put(route('admin.account-requests.approve', $accountReq))->assertForbidden();
-        $this->actingAs($demoAdmin)->patch(route('admin.account-requests.reject', $accountReq))->assertForbidden();
-        $this->actingAs($demoAdmin)->put(route('admin.password-resets.approve', $resetReq), [
-            'password' => 'NewPassword123',
-            'password_confirmation' => 'NewPassword123',
-        ])->assertForbidden();
-    }
-
-    public function test_04_direct_login_demo_gudang_produksi_owner_cannot_see_switcher_or_escalate_to_admin(): void
-    {
-        Config::set('demo.role_switcher', true);
-        $this->createDemoAdmin();
-
-        $demoRoles = [
-            ['email' => 'demo.gudang@foodflow.test', 'role' => UserRole::Gudang, 'route' => 'gudang.dashboard'],
-            ['email' => 'demo.produksi@foodflow.test', 'role' => UserRole::Produksi, 'route' => 'produksi.dashboard'],
-            ['email' => 'demo.owner@foodflow.test', 'role' => UserRole::Owner, 'route' => 'owner.dashboard'],
-        ];
-
-        foreach ($demoRoles as $info) {
-            $user = User::factory()->create([
-                'email' => $info['email'],
-                'role' => $info['role'],
-                'status' => 'aktif',
-                'is_demo' => true,
-            ]);
-
-            $resp = $this->actingAs($user)->get(route($info['route']));
-            $resp->assertOk();
-            $resp->assertDontSee('demo-role-switcher');
-
-            $this->actingAs($user)
-                ->post(route('demo.switch-role'), ['role' => UserRole::Admin->value])
-                ->assertForbidden();
-
-            $this->assertSame($user->id, auth()->id());
-        }
     }
 
     public function test_05_test_labels_are_rejected_in_ingredient_form_and_csv_import(): void
