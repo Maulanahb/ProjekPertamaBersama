@@ -13,35 +13,55 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UserController extends Controller
 {
     /**
-     * Tampilkan daftar seluruh pengguna dengan filter dan pencarian.
+     * Tampilkan daftar pengguna dengan tab Aktif (default), Nonaktif, Terarsip, dan Semua.
      * Sesuai UC-22: Mengelola Data Pengguna dan Hak Akses.
      */
     public function index(Request $request): View
     {
-        $query = User::query();
+        $rawStatus = $request->filled('status') ? trim((string) $request->string('status')) : 'aktif';
+        $activeTab = in_array($rawStatus, ['aktif', 'tidak_aktif', 'archived', 'all'], true)
+            ? $rawStatus
+            : 'aktif';
 
-        if ($request->filled('search')) {
-            $search = $request->string('search')->trim();
-            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $query->where(function ($q) use ($search, $like) {
-                $q->where('name', $like, "%{$search}%")
-                    ->orWhere('email', $like, "%{$search}%");
-            });
-        }
+        $applySearchAndRole = function ($q) use ($request): void {
+            if ($request->filled('search')) {
+                $search = $request->string('search')->trim();
+                $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+                $q->where(function ($sq) use ($search, $like): void {
+                    $sq->where('name', $like, "%{$search}%")
+                        ->orWhere('email', $like, "%{$search}%");
+                });
+            }
 
-        if ($request->filled('role')) {
-            $query->where('role', $request->string('role'));
-        }
+            if ($request->filled('role')) {
+                $q->where('role', $request->string('role'));
+            }
+        };
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->string('status'));
-        }
+        // Hitungan tiap tab konsisten dengan filter search & role aktif
+        $tabCounts = [
+            'aktif' => User::notArchived()->where('status', UserStatus::Aktif)->tap($applySearchAndRole)->count(),
+            'tidak_aktif' => User::notArchived()->where('status', UserStatus::TidakAktif)->tap($applySearchAndRole)->count(),
+            'archived' => User::archived()->tap($applySearchAndRole)->count(),
+            'all' => User::withTrashed()->tap($applySearchAndRole)->count(),
+        ];
+
+        $query = match ($activeTab) {
+            'tidak_aktif' => User::notArchived()->where('status', UserStatus::TidakAktif),
+            'archived' => User::archived(),
+            'all' => User::withTrashed(),
+            default => User::notArchived()->where('status', UserStatus::Aktif),
+        };
+
+        $applySearchAndRole($query);
 
         $users = $query->latest()->paginate(10)->withQueryString();
 
@@ -49,7 +69,13 @@ class UserController extends Controller
             'users' => $users,
             'roles' => UserRole::cases(),
             'statuses' => UserStatus::cases(),
-            'filters' => $request->only(['search', 'role', 'status']),
+            'activeTab' => $activeTab,
+            'tabCounts' => $tabCounts,
+            'filters' => [
+                'search' => (string) $request->query('search', ''),
+                'role' => (string) $request->query('role', ''),
+                'status' => $activeTab,
+            ],
         ]);
     }
 
@@ -98,6 +124,8 @@ class UserController extends Controller
      */
     public function edit(User $user): View
     {
+        $this->abortIfArchived($user);
+
         return view('admin.users.edit', [
             'user' => $user,
             'roles' => UserRole::cases(),
@@ -111,6 +139,8 @@ class UserController extends Controller
      */
     public function update(UpdateUserRequest $request, User $user): RedirectResponse
     {
+        $this->abortIfArchived($user);
+
         $validated = $request->validated();
 
         // Mencegah admin menonaktifkan dirinya sendiri
@@ -152,6 +182,8 @@ class UserController extends Controller
      */
     public function unlinkGoogle(User $user): RedirectResponse
     {
+        $this->abortIfArchived($user);
+
         if ($user->google_id === null) {
             return back()->with('status', "Akun {$user->name} belum tertaut ke Google SSO.");
         }
@@ -172,6 +204,8 @@ class UserController extends Controller
      */
     public function toggleStatus(Request $request, User $user): RedirectResponse
     {
+        $this->abortIfArchived($user);
+
         if ($user->id === $request->user()->id) {
             return back()->withErrors([
                 'status' => 'Anda tidak dapat mengubah status akun Anda sendiri.',
@@ -179,13 +213,99 @@ class UserController extends Controller
         }
 
         $newStatus = $user->isActive() ? UserStatus::TidakAktif : UserStatus::Aktif;
+
+        if ($newStatus === UserStatus::Aktif && $user->hasInvalidArchiveEmail()) {
+            return back()->withErrors([
+                'status' => 'Akun dengan email arsip (.invalid) tidak dapat diaktifkan sebelum email diganti dengan alamat yang valid.',
+            ]);
+        }
+
         $user->update(['status' => $newStatus]);
+
+        Log::info('admin.user.status_toggled', [
+            'actor_id' => $request->user()->id,
+            'target_user_id' => $user->id,
+            'new_status' => $newStatus->value,
+            'ip' => $request->ip(),
+        ]);
 
         $statusText = $newStatus === UserStatus::Aktif ? 'diaktifkan' : 'dinonaktifkan';
 
         return redirect()
-            ->route('admin.users.index')
+            ->route('admin.users.index', ['status' => $newStatus->value])
             ->with('status', "Akun {$user->name} berhasil {$statusText}.");
+    }
+
+    /**
+     * Pulihkan akun terarsip (soft-deleted atau email .invalid) ke status Nonaktif.
+     * Admin wajib mengaktifkan akun secara terpisah setelah memeriksa email/Google/2FA.
+     */
+    public function restore(Request $request, User $user): RedirectResponse
+    {
+        if (! $user->isArchived()) {
+            return back()->withErrors([
+                'restore' => 'Akun tersebut tidak berstatus terarsip.',
+            ]);
+        }
+
+        $needsNewEmail = $user->hasInvalidArchiveEmail();
+        $newEmail = null;
+
+        if ($needsNewEmail) {
+            $validated = $request->validate([
+                'email' => [
+                    'required',
+                    'string',
+                    'email',
+                    'max:255',
+                    Rule::unique('users', 'email')->ignore($user->id),
+                    function (string $attribute, mixed $value, \Closure $fail): void {
+                        if (str_ends_with(strtolower(trim((string) $value)), '.invalid')) {
+                            $fail('Alamat email baru tidak boleh menggunakan domain arsip (.invalid).');
+                        }
+                    },
+                ],
+            ], [
+                'email.required' => 'Alamat email baru wajib diisi untuk memulihkan akun dengan email arsip (.invalid).',
+                'email.email' => 'Format alamat email baru tidak valid.',
+                'email.unique' => 'Alamat email tersebut sudah digunakan oleh akun lain (termasuk akun terarsip).',
+            ]);
+
+            $newEmail = Str::lower(trim((string) $validated['email']));
+        }
+
+        $oldEmail = (string) $user->email;
+
+        DB::transaction(function () use ($user, $newEmail): void {
+            if ($user->trashed()) {
+                $user->restore();
+            }
+
+            $payload = [
+                'status' => UserStatus::TidakAktif,
+            ];
+
+            if ($newEmail !== null) {
+                $payload['email'] = $newEmail;
+                $payload['google_id'] = null;
+                $payload['avatar'] = null;
+            }
+
+            $user->update($payload);
+        });
+
+        Log::info('admin.user.restored', [
+            'actor_id' => $request->user()->id,
+            'target_user_id' => $user->id,
+            'old_email' => $oldEmail,
+            'new_email' => $newEmail ?? $oldEmail,
+            'role' => $user->role?->value,
+            'ip' => $request->ip(),
+        ]);
+
+        return redirect()
+            ->route('admin.users.index', ['status' => UserStatus::TidakAktif->value])
+            ->with('status', "Akun {$user->name} berhasil dipulihkan dalam status Nonaktif. Periksa email, Google SSO, dan 2FA sebelum mengaktifkan akun secara terpisah.");
     }
 
     /**
@@ -194,6 +314,7 @@ class UserController extends Controller
      */
     public function resetPassword(ResetUserPasswordRequest $request, User $user): RedirectResponse
     {
+        $this->abortIfArchived($user);
         $isAuto = $request->input('mode') === 'auto';
         $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $request->validated('password');
 
@@ -212,6 +333,16 @@ class UserController extends Controller
         }
 
         return $redirect;
+    }
+
+    /**
+     * Tolak aksi edit, reset sandi, lepas Google, atau aktivasi langsung pada akun terarsip.
+     */
+    private function abortIfArchived(User $user): void
+    {
+        if ($user->isArchived()) {
+            abort(403, 'Akun terarsip tidak dapat diedit, direset kata sandinya, atau diaktifkan langsung. Gunakan aksi Pulihkan terlebih dahulu.');
+        }
     }
 
     /**

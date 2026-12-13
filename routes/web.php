@@ -49,11 +49,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
-    Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
-    Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
-    Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
-    Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
-    Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->name('users.unlink-google');
+    Route::get('/users/{user}/edit', [UserController::class, 'edit'])->withTrashed()->name('users.edit');
+    Route::put('/users/{user}', [UserController::class, 'update'])->withTrashed()->name('users.update');
+    Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->withTrashed()->name('users.toggle-status');
+    Route::patch('/users/{user}/restore', [UserController::class, 'restore'])->withTrashed()->name('users.restore');
+    Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->withTrashed()->name('users.reset-password');
+    Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->withTrashed()->name('users.unlink-google');
 
     // Permintaan Pemulihan Kata Sandi (UC-02)
     Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');

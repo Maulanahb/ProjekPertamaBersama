@@ -99,27 +99,30 @@
         </x-card>
 
         {{-- Status & Kontrol Tautan Google SSO --}}
+        @php
+            $googleStatus = $user->googleSsoStatus();
+        @endphp
         <x-card class="w-full sm:p-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
                         <h2 class="text-base font-semibold text-ink">Integrasi Google SSO</h2>
-                        @if ($user->google_id)
+                        @if ($googleStatus['code'] === 'connected')
                             <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                                Terhubung ke Google
+                                {{ $googleStatus['label'] }}
+                            </span>
+                        @elseif ($googleStatus['code'] === 'ready')
+                            <span class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                                {{ $googleStatus['label'] }}
                             </span>
                         @else
                             <span class="inline-flex items-center rounded-full border border-line bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-muted">
-                                Belum Tertaut
+                                {{ $googleStatus['label'] }}
                             </span>
                         @endif
                     </div>
                     <p class="mt-1 text-small text-muted">
-                        @if ($user->google_id)
-                            Akun ini sudah tertaut ke profil Google SSO. Anda dapat memutus tautan jika staf berganti akun Google atau terjadi kesalahan penautan.
-                        @else
-                            Selama akun berstatus Aktif, staf dapat masuk memakai tombol <strong>Masuk dengan Google</strong> menggunakan email <strong>{{ $user->email }}</strong>, dan tautan akan otomatis terhubung saat login pertama.
-                        @endif
+                        {{ $googleStatus['description'] }}
                     </p>
                 </div>
 
