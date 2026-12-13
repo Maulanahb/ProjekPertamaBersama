@@ -13,57 +13,64 @@
     $number = fn ($m, array $fields, string $prefix) => collect($fields)->map(fn ($f) => $m->{$f} ?? null)->first(fn ($v) => filled($v)) ?? ($prefix . $m->id);
     $fmt = fn ($v) => number_format((float) $v, 0, ',', '.');
     $todayStr = $today->toDateString();
+    $todayStart = $today->copy()->startOfDay()->toDateTimeString();
+    $todayEnd = $today->copy()->endOfDay()->toDateTimeString();
 
-    // ---------- Pesanan katering ----------
-    $ordersToday = \App\Models\CateringOrder::whereDate('delivery_date', $todayStr)->count();
-    $customerCount = \App\Models\Customer::count();
+    // ---------- Agregasi seluruh metrik skalar dalam 1 round-trip SQL (efisien untuk remote DB) ----------
+    $kpis = \Illuminate\Support\Facades\DB::selectOne(
+        "SELECT
+            (SELECT COUNT(*) FROM catering_orders WHERE deleted_at IS NULL AND DATE(delivery_date) = ?) AS orders_today,
+            (SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL) AS customer_count,
+            (SELECT COUNT(*) FROM production_plans WHERE deleted_at IS NULL AND status IN ('scheduled', 'in_progress')) AS active_plan_count,
+            (SELECT COUNT(*) FROM production_plans WHERE deleted_at IS NULL AND status = 'draft') AS draft_plan_count,
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ?) AS ingredient_total,
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > minimum_stock) AS ingredient_safe,
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS attention_count,
+            (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count,
+            (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ?) AS requests_today,
+            (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting') AND created_at BETWEEN ? AND ?) AS requests_today_pending,
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND DATE(receipt_date) = ?) AS receipts_today,
+            (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS user_total,
+            (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND status = ?) AS user_active,
+            (SELECT COUNT(*) FROM password_reset_requests WHERE deleted_at IS NULL AND status = ?) AS pending_reset_count,
+            (SELECT COUNT(*) FROM account_requests WHERE deleted_at IS NULL AND status = ?) AS pending_account_request_count",
+        [
+            $todayStr,
+            true, true, true,
+            $todayStart, $todayEnd,
+            $todayStart, $todayEnd,
+            $todayStr,
+            \App\Enums\UserStatus::Aktif->value,
+            \App\Enums\PasswordResetStatus::Diajukan->value,
+            \App\Enums\AccountRequestStatus::Diajukan->value,
+        ]
+    );
 
-    // ---------- Produksi ----------
-    $todayPlans = \App\Models\ProductionPlan::with('details')
+    $ordersToday = (int) ($kpis->orders_today ?? 0);
+    $customerCount = (int) ($kpis->customer_count ?? 0);
+    $activePlanCount = (int) ($kpis->active_plan_count ?? 0);
+    $draftPlanCount = (int) ($kpis->draft_plan_count ?? 0);
+    $ingredientTotal = (int) ($kpis->ingredient_total ?? 0);
+    $ingredientSafe = (int) ($kpis->ingredient_safe ?? 0);
+    $attentionCount = (int) ($kpis->attention_count ?? 0);
+    $pendingRequestCount = (int) ($kpis->pending_request_count ?? 0);
+    $requestsToday = (int) ($kpis->requests_today ?? 0);
+    $requestsTodayPending = (int) ($kpis->requests_today_pending ?? 0);
+    $receiptsToday = (int) ($kpis->receipts_today ?? 0);
+    $userTotal = (int) ($kpis->user_total ?? 0);
+    $userActive = (int) ($kpis->user_active ?? 0);
+    $pendingResetCount = (int) ($kpis->pending_reset_count ?? 0);
+    $pendingAccountRequestCount = (int) ($kpis->pending_account_request_count ?? 0);
+
+    // ---------- Produksi hari ini (eager load details.production untuk hindari N+1) ----------
+    $todayPlans = \App\Models\ProductionPlan::with('details.production')
         ->whereDate('production_date', $todayStr)
-        ->get()
-        ->filter(fn ($p) => in_array($val($p->status), ['scheduled', 'in_progress', 'completed'], true));
+        ->whereIn('status', ['scheduled', 'in_progress', 'completed'])
+        ->get();
     $todayTarget = (int) $todayPlans->sum(fn ($p) => $p->totalPlannedQuantity());
     $todayActual = (int) $todayPlans->sum(fn ($p) => $p->totalActualQuantity());
     $plansToday = $todayPlans->count();
     $plansDoneToday = $todayPlans->filter(fn ($p) => $val($p->status) === 'completed')->count();
-
-    $planStats = \App\Models\ProductionPlan::query()
-        ->selectRaw("SUM(CASE WHEN status IN ('scheduled', 'in_progress') THEN 1 ELSE 0 END) as active_count")
-        ->selectRaw("SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) as draft_count")
-        ->first();
-    $activePlanCount = (int) ($planStats->active_count ?? 0);
-    $draftPlanCount = (int) ($planStats->draft_count ?? 0);
-
-    // ---------- Gudang ----------
-    $ingredientStats = \App\Models\Ingredient::query()
-        ->where('is_active', true)
-        ->selectRaw('COUNT(*) as total_count')
-        ->selectRaw('SUM(CASE WHEN current_stock > minimum_stock THEN 1 ELSE 0 END) as safe_count')
-        ->selectRaw('SUM(CASE WHEN current_stock <= minimum_stock THEN 1 ELSE 0 END) as attention_count')
-        ->first();
-    $ingredientTotal = (int) ($ingredientStats->total_count ?? 0);
-    $ingredientSafe = (int) ($ingredientStats->safe_count ?? 0);
-    $attentionCount = (int) ($ingredientStats->attention_count ?? 0);
-
-    $pendingReqStatuses = ['pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting'];
-    $pendingRequestCount = \App\Models\MaterialRequest::whereIn('status', $pendingReqStatuses)->count();
-    $requestsToday = \App\Models\MaterialRequest::whereDate('created_at', $todayStr)->count();
-    $requestsTodayPending = \App\Models\MaterialRequest::whereIn('status', $pendingReqStatuses)->whereDate('created_at', $todayStr)->count();
-
-    $receiptsToday = \App\Models\MaterialReceipt::whereDate('receipt_date', $todayStr)->count();
-
-    // ---------- Pengguna ----------
-    $userStats = \App\Models\User::query()
-        ->selectRaw('COUNT(*) as total_count')
-        ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as active_count', [\App\Enums\UserStatus::Aktif->value])
-        ->first();
-    $userTotal = (int) ($userStats->total_count ?? 0);
-    $userActive = (int) ($userStats->active_count ?? 0);
-
-    $pendingResetCount = \App\Models\PasswordResetRequest::where('status', \App\Enums\PasswordResetStatus::Diajukan->value)->count();
-
-    $pendingAccountRequestCount = \App\Models\AccountRequest::where('status', \App\Enums\AccountRequestStatus::Diajukan)->count();
 
     $actionTotal = $pendingRequestCount + $pendingResetCount + $pendingAccountRequestCount + $attentionCount + $draftPlanCount;
 
@@ -146,34 +153,28 @@
         ],
     ];
 
-    // ---------- Log aktivitas lintas divisi ----------
-    $feed = collect();
-    \App\Models\CateringOrder::latest()->limit(5)->get()->each(fn ($m) => $feed->push([
-        'at' => $m->created_at, 'divisi' => 'Admin',
-        'text' => 'Pesanan katering ' . $number($m, ['order_number', 'number'], '#'),
-        'href' => $r('catering-orders.show', $m),
-    ]));
-    \App\Models\PurchaseOrder::latest()->limit(5)->get()->each(fn ($m) => $feed->push([
-        'at' => $m->created_at, 'divisi' => 'Admin',
-        'text' => 'Purchase order ' . $number($m, ['po_number', 'number'], '#'),
-        'href' => $r('purchase-orders.show', $m),
-    ]));
-    \App\Models\ProductionPlan::latest()->limit(5)->get()->each(fn ($m) => $feed->push([
-        'at' => $m->created_at, 'divisi' => 'Produksi',
-        'text' => 'Rencana produksi ' . $number($m, ['plan_number'], '#'),
-        'href' => $r('production-plans.show', $m),
-    ]));
-    \App\Models\MaterialRequest::latest()->limit(5)->get()->each(fn ($m) => $feed->push([
-        'at' => $m->created_at, 'divisi' => 'Produksi',
-        'text' => 'Permintaan bahan ' . $number($m, ['request_number', 'number'], '#'),
-        'href' => $r('material-requests.show', $m),
-    ]));
-    \App\Models\MaterialReceipt::latest()->limit(5)->get()->each(fn ($m) => $feed->push([
-        'at' => $m->created_at, 'divisi' => 'Gudang',
-        'text' => 'Penerimaan bahan ' . $number($m, ['receipt_number', 'number'], '#'),
-        'href' => $r('material-receipts.show', $m),
-    ]));
-    $feed = $feed->filter(fn ($i) => $i['at'])->sortByDesc('at')->take(8)->values();
+    // ---------- Log aktivitas lintas divisi (1 query UNION ALL menggantikan 5 query terpisah) ----------
+    $feedRows = \Illuminate\Support\Facades\DB::select(
+        "SELECT id, divisi, label, route_name, created_at FROM (
+            SELECT id, 'Admin' AS divisi, 'Pesanan katering ' || COALESCE(order_number, '#' || id) AS label, 'catering-orders.show' AS route_name, created_at FROM (SELECT id, order_number, created_at FROM catering_orders WHERE deleted_at IS NULL AND created_at IS NOT NULL ORDER BY created_at DESC LIMIT 5) AS t1
+            UNION ALL
+            SELECT id, 'Admin' AS divisi, 'Purchase order ' || COALESCE(order_number, '#' || id) AS label, 'purchase-orders.show' AS route_name, created_at FROM (SELECT id, order_number, created_at FROM purchase_orders WHERE deleted_at IS NULL AND created_at IS NOT NULL ORDER BY created_at DESC LIMIT 5) AS t2
+            UNION ALL
+            SELECT id, 'Produksi' AS divisi, 'Rencana produksi ' || COALESCE(plan_number, '#' || id) AS label, 'production-plans.show' AS route_name, created_at FROM (SELECT id, plan_number, created_at FROM production_plans WHERE deleted_at IS NULL AND created_at IS NOT NULL ORDER BY created_at DESC LIMIT 5) AS t3
+            UNION ALL
+            SELECT id, 'Produksi' AS divisi, 'Permintaan bahan #' || id AS label, 'material-requests.show' AS route_name, created_at FROM (SELECT id, created_at FROM material_requests WHERE deleted_at IS NULL AND created_at IS NOT NULL ORDER BY created_at DESC LIMIT 5) AS t4
+            UNION ALL
+            SELECT id, 'Gudang' AS divisi, 'Penerimaan bahan ' || COALESCE(receipt_number, '#' || id) AS label, 'material-receipts.show' AS route_name, created_at FROM (SELECT id, receipt_number, created_at FROM material_receipts WHERE deleted_at IS NULL AND created_at IS NOT NULL ORDER BY created_at DESC LIMIT 5) AS t5
+        ) AS combined_feed
+        ORDER BY created_at DESC
+        LIMIT 8"
+    );
+    $feed = collect($feedRows)->map(fn ($row) => [
+        'at' => \Illuminate\Support\Carbon::parse($row->created_at),
+        'divisi' => $row->divisi,
+        'text' => $row->label,
+        'href' => $r($row->route_name, $row->id),
+    ]);
 
     $divisiTone = [
         'Admin'    => 'bg-info-bg text-info-text',
