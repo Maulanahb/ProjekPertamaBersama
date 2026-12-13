@@ -8,11 +8,13 @@ use App\Enums\UserStatus;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'google_id', 'avatar', 'password', 'role', 'status'])]
@@ -64,7 +66,99 @@ class User extends Authenticatable
 
     public function isActive(): bool
     {
-        return $this->status === UserStatus::Aktif;
+        return ! $this->isArchived() && $this->status === UserStatus::Aktif;
+    }
+
+    /**
+     * Apakah email akun merupakan email arsip placeholder berakhiran .invalid.
+     */
+    public function hasInvalidArchiveEmail(): bool
+    {
+        return str_ends_with(strtolower((string) $this->email), '.invalid');
+    }
+
+    /**
+     * Akun dianggap terarsip bila soft-deleted (deleted_at terisi) atau ber-email arsip .invalid.
+     */
+    public function isArchived(): bool
+    {
+        return $this->trashed() || $this->hasInvalidArchiveEmail();
+    }
+
+    /**
+     * Tanggal pengarsipan akun (deleted_at bila soft-deleted, atau updated_at untuk arsip .invalid).
+     */
+    public function archivedAt(): ?Carbon
+    {
+        if ($this->deleted_at !== null) {
+            return $this->deleted_at instanceof Carbon
+                ? $this->deleted_at
+                : Carbon::parse($this->deleted_at);
+        }
+
+        if ($this->hasInvalidArchiveEmail() && $this->updated_at !== null) {
+            return $this->updated_at instanceof Carbon
+                ? $this->updated_at
+                : Carbon::parse($this->updated_at);
+        }
+
+        return null;
+    }
+
+    /**
+     * Satu sumber kebenaran status integrasi Google SSO untuk tampilan Daftar & Edit Kelola Staf.
+     *
+     * @return array{code: string, label: string, description: string}
+     */
+    public function googleSsoStatus(): array
+    {
+        if ($this->google_id !== null) {
+            return [
+                'code' => 'connected',
+                'label' => 'Google Terhubung',
+                'description' => 'Akun ini sudah tertaut ke profil Google SSO. Anda dapat memutus tautan jika staf berganti akun Google atau terjadi kesalahan penautan.',
+            ];
+        }
+
+        if (! $this->isArchived() && $this->isActive()) {
+            return [
+                'code' => 'ready',
+                'label' => 'Siap Google SSO',
+                'description' => "Selama akun berstatus Aktif, staf dapat masuk memakai tombol Masuk dengan Google menggunakan email {$this->email}, dan tautan akan otomatis terhubung saat login pertama.",
+            ];
+        }
+
+        return [
+            'code' => 'unlinked',
+            'label' => 'Belum Tertaut',
+            'description' => 'Akun belum tertaut ke Google SSO dan tidak dapat masuk melalui Google selama berstatus Nonaktif atau Terarsip.',
+        ];
+    }
+
+    /**
+     * Scope khusus akun terarsip (soft-deleted atau email arsip .invalid).
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeArchived(Builder $query): Builder
+    {
+        return $query->withTrashed()->where(function (Builder $q): void {
+            $q->whereNotNull('deleted_at')
+                ->orWhereRaw('LOWER(email) LIKE ?', ['%.invalid']);
+        });
+    }
+
+    /**
+     * Scope akun operasional non-arsip (bukan soft-deleted dan bukan email .invalid).
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeNotArchived(Builder $query): Builder
+    {
+        return $query->whereNull('deleted_at')
+            ->whereRaw('LOWER(email) NOT LIKE ?', ['%.invalid']);
     }
 
     /**

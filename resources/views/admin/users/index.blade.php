@@ -2,9 +2,9 @@
     @php
     $search = $filters['search'] ?? '';
     $role = $filters['role'] ?? '';
-    $status = $filters['status'] ?? '';
-    $hasFilter = $search !== '' || $role !== '' || $status !== '';
-    $total = method_exists($users, 'total') ? $users->total() : null;
+    $status = $activeTab ?? ($filters['status'] ?? 'aktif');
+    $hasFilter = $search !== '' || $role !== '' || $status !== 'aktif';
+    $counts = $tabCounts ?? ['aktif' => 0, 'tidak_aktif' => 0, 'archived' => 0, 'all' => 0];
 
     $selectClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
     $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
@@ -14,15 +14,17 @@
     'search' => $search,
     'role' => $role,
     'status' => $s,
-    ]));
+    ], fn ($v) => $v !== ''));
 
-    $tabs = [['label' => 'Semua', 'value' => '']];
-    foreach ($statuses as $statusOption) {
-    $tabs[] = ['label' => $statusOption->label(), 'value' => $statusOption->value];
-    }
+    $tabs = [
+        ['label' => 'Aktif', 'value' => 'aktif', 'count' => $counts['aktif'] ?? 0],
+        ['label' => 'Nonaktif', 'value' => 'tidak_aktif', 'count' => $counts['tidak_aktif'] ?? 0],
+        ['label' => 'Terarsip', 'value' => 'archived', 'count' => $counts['archived'] ?? 0],
+        ['label' => 'Semua', 'value' => 'all', 'count' => $counts['all'] ?? 0],
+    ];
     foreach ($tabs as $i => $tab) {
-    $tabs[$i]['active'] = (string) $status === (string) $tab['value'];
-    $tabs[$i]['text'] = $tab['label'] . (($tabs[$i]['active'] && $total !== null) ? ' (' . $total . ')' : '');
+        $tabs[$i]['active'] = (string) $status === (string) $tab['value'];
+        $tabs[$i]['text'] = $tab['label'] . ' (' . $tab['count'] . ')';
     }
     @endphp
 
@@ -36,7 +38,13 @@
         </x-slot>
     </x-page-header>
 
-    <div class="space-y-6" x-data="{ resetModalOpen: false, selectedUser: null, resetAction: '' }">
+    <div class="space-y-6" x-data="{
+        resetModalOpen: false,
+        selectedUser: null,
+        resetAction: '',
+        restoreModalOpen: false,
+        restoreUser: { name: '', email: '', role: '', archivedAt: '', needsNewEmail: false, action: '' }
+    }">
 
         <x-flash-alert />
 
@@ -130,34 +138,62 @@
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
                         @forelse ($users as $userItem)
-                        <tr class="transition hover:bg-primary/5">
+                        @php
+                            $isArchived = $userItem->isArchived();
+                            $archivedAt = $userItem->archivedAt();
+                            $hasInvalidEmail = $userItem->hasInvalidArchiveEmail();
+                            $googleStatus = $userItem->googleSsoStatus();
+                        @endphp
+                        <tr class="transition {{ $isArchived ? 'bg-slate-50/70 hover:bg-slate-100/70' : 'hover:bg-primary/5' }}">
                             <td class="px-4 py-3.5">
                                 <div class="max-w-[14rem] truncate font-medium text-ink" title="{{ $userItem->name }}">{{ $userItem->name }}</div>
                                 <div class="max-w-[14rem] truncate text-small text-muted" title="{{ $userItem->email }}">{{ $userItem->email }}</div>
-                                <div class="mt-1">
-                                    @if ($userItem->google_id)
+                                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                    @if ($googleStatus['code'] === 'connected')
                                         <span class="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                                            Google Terhubung
+                                            {{ $googleStatus['label'] }}
+                                        </span>
+                                    @elseif ($googleStatus['code'] === 'ready')
+                                        <span class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                            {{ $googleStatus['label'] }}
                                         </span>
                                     @else
                                         <span class="inline-flex items-center gap-1 rounded-full border border-line bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-muted">
-                                            Siap Google SSO
+                                            {{ $googleStatus['label'] }}
+                                        </span>
+                                    @endif
+
+                                    @if ($hasInvalidEmail)
+                                        <span class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                            Email arsip (.invalid)
                                         </span>
                                     @endif
                                 </div>
                             </td>
 
-                            <td class="whitespace-nowrap px-4 py-3.5 text-ink">{{ $userItem->role?->label() ?? 'Tanpa Role' }}</td>
+                            <td class="whitespace-nowrap px-4 py-3.5 text-ink">
+                                <div>{{ $userItem->role?->label() ?? 'Tanpa Role' }}</div>
+                                @if ($isArchived)
+                                    <div class="text-[11px] text-muted">Peran tidak aktif selama terarsip</div>
+                                @endif
+                            </td>
 
                             <td class="whitespace-nowrap px-4 py-3.5">
-                                @if ($userItem->isActive())
-                                <span class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-small font-medium text-primary">
-                                    <span class="h-1.5 w-1.5 rounded-full bg-primary"></span> Aktif
-                                </span>
+                                @if ($isArchived)
+                                    <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-small font-medium text-amber-800">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span> Terarsip
+                                    </span>
+                                    @if ($archivedAt)
+                                        <div class="mt-1 text-[11px] text-muted">Diarsipkan: {{ $archivedAt->format('d/m/Y') }}</div>
+                                    @endif
+                                @elseif ($userItem->isActive())
+                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-small font-medium text-primary">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-primary"></span> Aktif
+                                    </span>
                                 @else
-                                <span class="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-small font-medium text-gray-600">
-                                    <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span> Nonaktif
-                                </span>
+                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-small font-medium text-gray-600">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span> Nonaktif
+                                    </span>
                                 @endif
                             </td>
 
@@ -166,40 +202,55 @@
                             <!-- Aksi (teks, bukan tombol) -->
                             <td class="whitespace-nowrap px-4 py-3.5 text-right text-small font-medium">
                                 <div class="flex items-center justify-end gap-2.5">
-                                    <a href="{{ route('admin.users.edit', $userItem) }}" class="text-primary transition hover:text-primary-dark">Edit</a>
-
-                                    @if (empty($userItem->google_id))
-                                    <button type="button"
-                                        @click="resetModalOpen = true; selectedUser = @js($userItem->name); resetAction = @js(route('admin.users.reset-password', $userItem))"
-                                        class="text-primary transition hover:text-primary-dark">Atur Ulang Sandi</button>
-                                    @else
-                                    <span class="cursor-not-allowed text-muted" title="Akun ini terhubung dengan Google SSO; gunakan Masuk dengan Google atau putuskan tautan Google pada halaman Edit.">Google SSO</span>
-                                    @endif
-
-                                    @if ($userItem->id !== Auth::id())
-                                    @php
-                                    $toggleConfirm = [
-                                    'formId' => 'toggle-user-' . $userItem->getKey(),
-                                    'tone' => $userItem->isActive() ? 'danger' : 'primary',
-                                    'eyebrow' => 'Ubah status akun',
-                                    'title' => $userItem->isActive() ? 'Nonaktifkan akun ini?' : 'Aktifkan akun ini?',
-                                    'subjectLabel' => 'Pengguna',
-                                    'subject' => $userItem->name,
-                                    'message' => 'Apakah Anda yakin ingin mengubah status akun ini?',
-                                    'detail' => '',
-                                    'confirmLabel' => $userItem->isActive() ? 'Ya, Nonaktifkan Akun' : 'Ya, Aktifkan Akun',
-                                    ];
-                                    @endphp
-                                    <form id="toggle-user-{{ $userItem->getKey() }}" method="POST" action="{{ route('admin.users.toggle-status', $userItem) }}" class="inline-block">
-                                        @csrf
-                                        @method('PATCH')
-                                        <button type="button" @click="$dispatch('open-confirm', @js($toggleConfirm))"
-                                            class="text-small font-medium transition {{ $userItem->isActive() ? 'text-danger-text hover:underline' : 'text-primary hover:text-primary-dark' }}">
-                                            {{ $userItem->isActive() ? 'Nonaktifkan' : 'Aktifkan' }}
+                                    @if ($isArchived)
+                                        <button type="button"
+                                            @click="restoreUser = @js([
+                                                'name' => $userItem->name,
+                                                'email' => $userItem->email,
+                                                'role' => $userItem->role?->label() ?? 'Tanpa Role',
+                                                'archivedAt' => $archivedAt?->format('d/m/Y H:i') ?? '-',
+                                                'needsNewEmail' => $hasInvalidEmail,
+                                                'action' => route('admin.users.restore', $userItem),
+                                            ]); restoreModalOpen = true"
+                                            class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 transition hover:bg-amber-100">
+                                            Pulihkan
                                         </button>
-                                    </form>
                                     @else
-                                    <span class="text-muted">(Akun Anda)</span>
+                                        <a href="{{ route('admin.users.edit', $userItem) }}" class="text-primary transition hover:text-primary-dark">Edit</a>
+
+                                        @if (empty($userItem->google_id))
+                                        <button type="button"
+                                            @click="resetModalOpen = true; selectedUser = @js($userItem->name); resetAction = @js(route('admin.users.reset-password', $userItem))"
+                                            class="text-primary transition hover:text-primary-dark">Atur Ulang Sandi</button>
+                                        @else
+                                        <span class="cursor-not-allowed text-muted" title="Akun ini terhubung dengan Google SSO; gunakan Masuk dengan Google atau putuskan tautan Google pada halaman Edit.">Google SSO</span>
+                                        @endif
+
+                                        @if ($userItem->id !== Auth::id())
+                                        @php
+                                        $toggleConfirm = [
+                                        'formId' => 'toggle-user-' . $userItem->getKey(),
+                                        'tone' => $userItem->isActive() ? 'danger' : 'primary',
+                                        'eyebrow' => 'Ubah status akun',
+                                        'title' => $userItem->isActive() ? 'Nonaktifkan akun ini?' : 'Aktifkan akun ini?',
+                                        'subjectLabel' => 'Pengguna',
+                                        'subject' => $userItem->name,
+                                        'message' => 'Apakah Anda yakin ingin mengubah status akun ini?',
+                                        'detail' => '',
+                                        'confirmLabel' => $userItem->isActive() ? 'Ya, Nonaktifkan Akun' : 'Ya, Aktifkan Akun',
+                                        ];
+                                        @endphp
+                                        <form id="toggle-user-{{ $userItem->getKey() }}" method="POST" action="{{ route('admin.users.toggle-status', $userItem) }}" class="inline-block">
+                                            @csrf
+                                            @method('PATCH')
+                                            <button type="button" @click="$dispatch('open-confirm', @js($toggleConfirm))"
+                                                class="text-small font-medium transition {{ $userItem->isActive() ? 'text-danger-text hover:underline' : 'text-primary hover:text-primary-dark' }}">
+                                                {{ $userItem->isActive() ? 'Nonaktifkan' : 'Aktifkan' }}
+                                            </button>
+                                        </form>
+                                        @else
+                                        <span class="text-muted">(Akun Anda)</span>
+                                        @endif
                                     @endif
                                 </div>
                             </td>
@@ -285,6 +336,49 @@
                         <div class="flex items-center justify-end gap-3 border-t border-line pt-4">
                             <x-button type="button" variant="outline" @click="resetModalOpen = false">Batal</x-button>
                             <x-button type="submit">Simpan Kata Sandi Baru</x-button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal Pulihkan Akun Terarsip -->
+        <div x-show="restoreModalOpen" x-cloak class="fixed inset-0 z-50 overflow-y-auto"
+            aria-labelledby="restore-modal-title" role="dialog" aria-modal="true"
+            @keydown.escape.window="restoreModalOpen = false">
+            <div class="flex min-h-screen items-center justify-center px-4 py-8">
+                <div class="fixed inset-0 bg-black/50" @click="restoreModalOpen = false" aria-hidden="true"></div>
+
+                <div x-show="restoreModalOpen" x-transition
+                    class="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                    <h3 class="text-lg font-semibold text-ink" id="restore-modal-title">Pulihkan Akun Terarsip?</h3>
+                    <div class="mt-3 rounded-input border border-amber-200 bg-amber-50 p-3.5 text-small text-amber-950 space-y-1.5">
+                        <p class="font-semibold">Peringatan Pemulihan Akun Arsip:</p>
+                        <ul class="list-inside list-disc space-y-1 text-xs">
+                            <li>Akun ini berstatus <strong>Terarsip</strong> (<span x-text="restoreUser.archivedAt"></span>).</li>
+                            <li>Email saat ini: <strong class="font-mono" x-text="restoreUser.email"></strong></li>
+                            <li>Peran yang akan dipulihkan: <strong x-text="restoreUser.role"></strong></li>
+                            <li>Setelah dipulihkan, akun akan berstatus <strong>Nonaktif</strong> terlebih dahulu. Pastikan Anda memeriksa <strong>email, tautan Google SSO, dan 2FA</strong> sebelum mengaktifkan akun secara terpisah.</li>
+                        </ul>
+                    </div>
+
+                    <form :action="restoreUser.action" method="POST" class="mt-4 space-y-4">
+                        @csrf
+                        @method('PATCH')
+
+                        <div x-show="restoreUser.needsNewEmail" x-cloak>
+                            <label for="restore_email" class="mb-1.5 block text-label uppercase text-muted">Alamat Email Baru (Wajib untuk Email .invalid) *</label>
+                            <input type="email" name="email" id="restore_email"
+                                x-bind:required="restoreUser.needsNewEmail"
+                                x-bind:disabled="!restoreUser.needsNewEmail"
+                                placeholder="nama.staf@contoh.id"
+                                class="{{ $inputClass }}">
+                            <p class="mt-1 text-xs text-muted">Email baru harus valid, unik (termasuk terhadap akun terarsip), dan tidak boleh berakhiran .invalid.</p>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-3 border-t border-line pt-4">
+                            <x-button type="button" variant="outline" @click="restoreModalOpen = false">Batal</x-button>
+                            <x-button type="submit">Ya, Pulihkan sebagai Nonaktif</x-button>
                         </div>
                     </form>
                 </div>

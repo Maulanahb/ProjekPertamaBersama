@@ -72,7 +72,7 @@ class NavigationPerformanceTest extends TestCase
         $response = $this->actingAs($admin)->get(route('admin.dashboard'));
         $response->assertOk();
         $response->assertSee('type="speculationrules"', false);
-        $response->assertSee('"eagerness": "moderate"', false);
+        $response->assertSee('"eagerness": "conservative"', false);
         $response->assertSee('"/logout"', false);
         $response->assertSee('"/export/*"', false);
         $response->assertSee('id="ff-nav-progress"', false);
