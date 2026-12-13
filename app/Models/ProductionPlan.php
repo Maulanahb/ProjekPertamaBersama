@@ -173,6 +173,58 @@ class ProductionPlan extends Model
     }
 
     /**
+     * Apakah rencana produksi sudah memiliki aktivitas operasional (permintaan/pengeluaran bahan, realisasi, atau pemakaian bahan).
+     */
+    public function hasOperationalActivity(): bool
+    {
+        if ($this->relationLoaded('materialRequests')) {
+            if ($this->materialRequests->isNotEmpty()) {
+                return true;
+            }
+        } elseif ($this->materialRequests()->exists()) {
+            return true;
+        }
+
+        if ($this->relationLoaded('materialUsages')) {
+            if ($this->materialUsages->isNotEmpty()) {
+                return true;
+            }
+        } elseif ($this->materialUsages()->exists()) {
+            return true;
+        }
+
+        if ($this->relationLoaded('details')) {
+            foreach ($this->details as $detail) {
+                if ($detail->relationLoaded('production') && $detail->production !== null) {
+                    return true;
+                }
+            }
+        }
+
+        return $this->details()->whereHas('production')->exists();
+    }
+
+    /**
+     * Rencana terkunci untuk diedit setelah selesai, dibatalkan, atau sudah memiliki pengeluaran/realisasi/pemakaian.
+     */
+    public function isLockedForEdit(): bool
+    {
+        if (in_array($this->status, [ProductionPlanStatus::Completed, ProductionPlanStatus::Cancelled], true)) {
+            return true;
+        }
+
+        return $this->hasOperationalActivity();
+    }
+
+    /**
+     * Hanya rencana berstatus Draft tanpa aktivitas operasional yang boleh dihapus.
+     */
+    public function canBeDeleted(): bool
+    {
+        return $this->status === ProductionPlanStatus::Draft && ! $this->hasOperationalActivity();
+    }
+
+    /**
      * Menghitung kalkulasi otomatis seluruh kebutuhan bahan baku dan ketersediaan stok gudang.
      *
      * @return array{

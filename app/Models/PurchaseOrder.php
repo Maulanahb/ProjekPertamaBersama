@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MaterialCondition;
 use App\Enums\PurchaseOrderStatus;
 use Database\Factories\PurchaseOrderFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -78,6 +79,75 @@ class PurchaseOrder extends Model
         return Attribute::make(
             set: fn (mixed $value): ?string => $value !== null && $value !== '' ? Carbon::parse($value)->toDateString() : null,
         );
+    }
+
+    /**
+     * Hitung progres penerimaan PO per bahan (dipesan, diterima baik, rusak/ditolak, dan sisa).
+     *
+     * @return array{
+     *     items: array<int, array{ordered: float, accepted: float, rejected: float, remaining: float}>,
+     *     total_ordered: float,
+     *     total_accepted: float,
+     *     total_rejected: float,
+     *     total_remaining: float,
+     *     is_fully_received: bool
+     * }
+     */
+    public function receiptProgress(): array
+    {
+        $this->loadMissing(['details', 'materialReceipts.details']);
+
+        $items = [];
+        foreach ($this->details as $detail) {
+            $ingId = (int) $detail->ingredient_id;
+            if (! isset($items[$ingId])) {
+                $items[$ingId] = ['ordered' => 0.0, 'accepted' => 0.0, 'rejected' => 0.0, 'remaining' => 0.0];
+            }
+            $items[$ingId]['ordered'] += (float) $detail->quantity;
+        }
+
+        foreach ($this->materialReceipts as $receipt) {
+            foreach ($receipt->details as $rDetail) {
+                $ingId = (int) $rDetail->ingredient_id;
+                if (! isset($items[$ingId])) {
+                    $items[$ingId] = ['ordered' => 0.0, 'accepted' => 0.0, 'rejected' => 0.0, 'remaining' => 0.0];
+                }
+                $qty = (float) $rDetail->quantity;
+                if ($rDetail->condition instanceof MaterialCondition && $rDetail->condition->isAccepted()) {
+                    $items[$ingId]['accepted'] += $qty;
+                } else {
+                    $items[$ingId]['rejected'] += $qty;
+                }
+            }
+        }
+
+        $totalOrdered = 0.0;
+        $totalAccepted = 0.0;
+        $totalRejected = 0.0;
+        $totalRemaining = 0.0;
+        $isFullyReceived = ! empty($items);
+
+        foreach ($items as $ingId => $row) {
+            $remaining = max(0.0, round($row['ordered'] - $row['accepted'], 4));
+            $items[$ingId]['remaining'] = $remaining;
+            $totalOrdered += $row['ordered'];
+            $totalAccepted += $row['accepted'];
+            $totalRejected += $row['rejected'];
+            $totalRemaining += $remaining;
+
+            if ($remaining > 0.0001) {
+                $isFullyReceived = false;
+            }
+        }
+
+        return [
+            'items' => $items,
+            'total_ordered' => round($totalOrdered, 4),
+            'total_accepted' => round($totalAccepted, 4),
+            'total_rejected' => round($totalRejected, 4),
+            'total_remaining' => round($totalRemaining, 4),
+            'is_fully_received' => $isFullyReceived,
+        ];
     }
 
     /**

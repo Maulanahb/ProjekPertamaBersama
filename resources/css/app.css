@@ -146,6 +146,18 @@
         inset-block-start: 0;
         z-index: 1;
     }
+
+    /* Kompakkan padding & tipografi tabel pada viewport laptop 1024px–1279px agar kolom Status & Aksi tidak terpotong */
+    @media (min-width: 1024px) and (max-width: 1279px) {
+        .table-region table th,
+        .table-region table td,
+        .overflow-x-auto > table th,
+        .overflow-x-auto > table td {
+            padding-inline: 0.75rem !important;
+            padding-block: 0.75rem !important;
+            font-size: 0.8125rem;
+        }
+    }
 }
 
     /* Angka rata untuk kg, porsi, Rp, dst. */

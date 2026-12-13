@@ -51,10 +51,11 @@ class AccountRequestController extends Controller
             }
 
             if ($search !== '') {
-                $baseQuery->where(function ($q) use ($search): void {
-                    $q->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%")
-                        ->orWhere('phone', 'like', "%{$search}%");
+                $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+                $baseQuery->where(function ($q) use ($search, $like): void {
+                    $q->where('name', $like, "%{$search}%")
+                        ->orWhere('email', $like, "%{$search}%")
+                        ->orWhere('phone', $like, "%{$search}%");
                 });
             }
 

@@ -3,7 +3,12 @@
     view()->share('resolvedPageTitle', 'Detail Purchase Order ' . $order->order_number);
     $canManagePo = Auth::user()->isAdmin() || Auth::user()->isGudang();
     $hasReceipts = $order->materialReceipts->isNotEmpty();
-    $canReceivePo = in_array($order->status, [\App\Enums\PurchaseOrderStatus::Draft, \App\Enums\PurchaseOrderStatus::Ordered], true);
+    $canReceivePo = in_array($order->status, [
+        \App\Enums\PurchaseOrderStatus::Draft,
+        \App\Enums\PurchaseOrderStatus::Ordered,
+        \App\Enums\PurchaseOrderStatus::PartiallyReceived,
+    ], true);
+    $receiptProgress = $order->receiptProgress();
     @endphp
 
     {{-- Header: breadcrumb + nomor + status, tombol di kanan --}}
@@ -63,8 +68,11 @@
                     <span class="font-medium text-ink">{{ $order->created_at?->locale('id')->translatedFormat('d F Y, H:i') ?? '-' }}</span>
                 </p>
 
-                {{-- Ubah status (Admin & Gudang; Diterima wajib lewat Penerimaan Bahan; wajib konfirmasi) --}}
-                @if ($canManagePo)
+                {{-- Ubah status (Admin & Gudang; Diterima wajib lewat Penerimaan Bahan; terkunci jika sudah Diterima/Dibatalkan) --}}
+                @php
+                    $isPoLocked = in_array($order->status, [\App\Enums\PurchaseOrderStatus::Received, \App\Enums\PurchaseOrderStatus::Cancelled], true);
+                @endphp
+                @if ($canManagePo && ! $isPoLocked)
                 <form id="po-status-form" method="POST" action="{{ route('purchase-orders.update-status', $order) }}"
                     x-data="{
                         currentStatus: '{{ $order->status?->value ?? '' }}',
@@ -72,6 +80,7 @@
                         statusLabels: {
                             draft: 'Draft',
                             ordered: 'Dipesan',
+                            partially_received: 'Diterima Sebagian',
                             received: 'Diterima',
                             cancelled: 'Dibatalkan'
                         },
@@ -111,6 +120,10 @@
                         Simpan Status
                     </button>
                 </form>
+                @elseif ($canManagePo && $isPoLocked)
+                <span class="inline-flex items-center rounded-input bg-slate-100 px-3 py-1.5 text-small text-muted print:hidden">
+                    {{ $order->status === \App\Enums\PurchaseOrderStatus::Received ? 'PO sudah diterima (terkunci)' : 'PO telah dibatalkan (terkunci)' }}
+                </span>
                 @endif
             </div>
 
@@ -162,7 +175,9 @@
                         <tr>
                             <th scope="col" class="w-12 px-6 py-3.5 text-center text-label uppercase text-muted">#</th>
                             <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Bahan Baku</th>
-                            <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Jumlah</th>
+                            <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Dipesan</th>
+                            <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Diterima Baik</th>
+                            <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Sisa</th>
                             <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Satuan</th>
                             <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Harga / Satuan</th>
                             <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Subtotal</th>
@@ -170,24 +185,36 @@
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
                         @forelse ($order->details as $i => $detail)
+                        @php
+                            $itemProg = $receiptProgress['items'][$detail->ingredient_id] ?? ['accepted' => 0, 'rejected' => 0, 'remaining' => (float) $detail->quantity];
+                        @endphp
                         <tr class="transition hover:bg-primary/5">
                             <td class="px-6 py-4 text-center text-small text-muted">{{ $i + 1 }}</td>
-                            <td class="px-6 py-4 font-medium text-ink">{{ $detail->ingredient?->name ?? '-' }}</td>
+                            <td class="px-6 py-4 font-medium text-ink">
+                                {{ $detail->ingredient?->name ?? '-' }}
+                                @if (($itemProg['rejected'] ?? 0) > 0)
+                                    <span class="mt-0.5 block text-[11px] font-normal text-danger-text">
+                                        Rusak/Ditolak: {{ number_format((float) $itemProg['rejected'], 2, ',', '.') }} {{ $detail->unit }}
+                                    </span>
+                                @endif
+                            </td>
                             <td class="whitespace-nowrap px-6 py-4 text-right text-ink">{{ number_format((float) $detail->quantity, 2, ',', '.') }}</td>
+                            <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-success-text">{{ number_format((float) $itemProg['accepted'], 2, ',', '.') }}</td>
+                            <td class="whitespace-nowrap px-6 py-4 text-right font-medium {{ ($itemProg['remaining'] ?? 0) > 0 ? 'text-warning-text' : 'text-muted' }}">{{ number_format((float) $itemProg['remaining'], 2, ',', '.') }}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-muted">{{ $detail->unit }}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-right text-ink">Rp {{ number_format((float) $detail->price, 0, ',', '.') }}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-ink">Rp {{ number_format((float) $detail->subtotal, 0, ',', '.') }}</td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-8 text-center text-muted">Tidak ada detail bahan baku dalam PO ini.</td>
+                            <td colspan="8" class="px-6 py-8 text-center text-muted">Tidak ada detail bahan baku dalam PO ini.</td>
                         </tr>
                         @endforelse
                     </tbody>
                     @if ($order->details->isNotEmpty())
                     <tfoot class="border-t border-line bg-primary/5">
                         <tr>
-                            <td colspan="5" class="px-6 py-4 text-right text-label uppercase text-muted">Grand Total Estimasi</td>
+                            <td colspan="7" class="px-6 py-4 text-right text-label uppercase text-muted">Grand Total Estimasi</td>
                             <td class="px-6 py-4 text-right text-lg font-semibold text-primary">Rp {{ number_format($order->grandTotal(), 0, ',', '.') }}</td>
                         </tr>
                     </tfoot>

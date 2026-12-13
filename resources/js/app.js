@@ -9,6 +9,13 @@ document.querySelectorAll('link[data-async-font]').forEach((link) => {
     link.setAttribute('media', 'all');
 });
 
+// Cegah scroll mouse mengubah angka input harga/stok secara tidak sengaja (mis. 13000 -> 12998)
+document.addEventListener('wheel', () => {
+    if (document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'number') {
+        document.activeElement.blur();
+    }
+}, { passive: true });
+
 // Indikator progres navigasi instan & respons klik sidebar untuk seluruh halaman ERP
 (() => {
     const bar = document.getElementById('ff-nav-progress');

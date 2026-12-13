@@ -30,11 +30,12 @@ class PurchaseOrderController extends Controller
             ->withCount('details');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'LIKE', "%{$search}%")
-                    ->orWhereHas('vendor', function ($vendorQuery) use ($search) {
-                        $vendorQuery->where('name', 'LIKE', "%{$search}%");
+            $search = trim((string) $request->input('search'));
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $like) {
+                $q->where('order_number', $like, "%{$search}%")
+                    ->orWhereHas('vendor', function ($vendorQuery) use ($search, $like) {
+                        $vendorQuery->where('name', $like, "%{$search}%");
                     });
             });
         }
@@ -199,6 +200,12 @@ class PurchaseOrderController extends Controller
      */
     public function updateStatus(Request $request, PurchaseOrder $purchaseOrder): RedirectResponse
     {
+        if (in_array($purchaseOrder->status, [PurchaseOrderStatus::Received, PurchaseOrderStatus::Cancelled], true)) {
+            return redirect()
+                ->back()
+                ->with('error', 'Purchase Order yang sudah diterima atau dibatalkan tidak dapat diubah statusnya lagi.');
+        }
+
         $validated = $request->validate([
             'status' => ['required', 'string', Rule::enum(PurchaseOrderStatus::class)],
         ]);

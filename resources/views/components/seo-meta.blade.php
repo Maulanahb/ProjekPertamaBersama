@@ -1,7 +1,7 @@
 @props([
     'title' => config('app.name', 'FoodFlow') . ' — ERP Manajemen Bisnis Katering & Dapur Produksi',
     'description' => 'FoodFlow — Sistem ERP Manajemen Katering Modern & Dapur Produksi MBG. Kelola pesanan katering, resep menu bergizi, stok bahan baku, jadwal masak, dan rekapitulasi laporan dalam satu platform terintegrasi.',
-    'keywords' => 'FoodFlow, ERP katering, sistem manajemen katering, manajemen stok bahan baku, sistem informasi gizi MBG, aplikasi dapur produksi, kalkulator resep katering, katering Malang',
+    'keywords' => 'FoodFlow, ERP katering, sistem manajemen katering, manajemen stok bahan baku, sistem informasi gizi MBG, aplikasi dapur produksi, kalkulator resep katering, katering Kediri',
     'canonical' => url()->current(),
     'robots' => 'index, follow',
     'ogType' => 'website',

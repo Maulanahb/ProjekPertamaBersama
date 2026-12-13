@@ -41,6 +41,22 @@
 
         <x-flash-alert />
 
+        @if (session('generated_password'))
+        <div class="rounded-input border border-emerald-300 bg-emerald-50 p-4 text-body text-emerald-950 space-y-2" role="status" x-data="{ copied: false }">
+            <div class="font-semibold text-emerald-900">Kata Sandi Sementara Otomatis Berhasil Dibuat</div>
+            <p class="text-small text-emerald-900/90">
+                Pengguna: <strong>{{ session('generated_password_user') }}</strong>. Kata sandi ini hanya ditampilkan <strong>satu kali</strong> — salin dan kirimkan melalui kanal internal ke staf terkait.
+            </p>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+                <code class="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-mono text-sm font-bold tracking-wider text-ink select-all">{{ session('generated_password') }}</code>
+                <button type="button"
+                    @click="navigator.clipboard?.writeText(@js(session('generated_password'))); copied = true; setTimeout(() => copied = false, 2000)"
+                    class="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
+                    x-text="copied ? 'Tersalin!' : 'Salin Kata Sandi'"></button>
+            </div>
+        </div>
+        @endif
+
         @if ($errors->any())
         <div class="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body text-danger-text" role="alert">
             <p class="mb-1.5 font-semibold">Permintaan reset kata sandi tidak dapat diproses:</p>
@@ -126,7 +142,7 @@
                                 <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                                     @if (empty($item->user?->google_id))
                                     <button type="button"
-                                        @click="processModalOpen = true; selectedRequest = @js(($item->user?->name ?? '-') . ' (' . $item->email . ')'); processAction = @js(route('admin.password-resets.approve', $item))"
+                                        @click="processModalOpen = true; selectedRequest = @js(($item->user?->name ?? '-') . ' (' . $item->email . ')'); processAction = @js(route('admin.password-resets.approve', $item)); $nextTick(() => $dispatch('auto-generate-reset-pass'))"
                                         class="text-primary transition hover:text-primary-dark">Proses</button>
                                     @else
                                     <span class="cursor-not-allowed text-muted" title="Akun Google SSO tidak memerlukan reset kata sandi manual">Masuk via Google</span>
@@ -174,58 +190,47 @@
                 </p>
 
                 <form :action="processAction" method="POST" novalidate class="space-y-4"
-                    x-data="{
-                        generatedPass: '',
-                        copied: false,
-                        generateRandomPassword() {
-                            const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-                            const lower = 'abcdefghijkmnopqrstuvwxyz';
-                            const digits = '23456789';
-                            const all = upper + lower + digits;
-                            let pwd = upper[Math.floor(Math.random() * upper.length)]
-                                + lower[Math.floor(Math.random() * lower.length)]
-                                + digits[Math.floor(Math.random() * digits.length)];
-                            for (let i = 0; i < 9; i++) {
-                                pwd += all[Math.floor(Math.random() * all.length)];
-                            }
-                            this.generatedPass = pwd.split('').sort(() => Math.random() - 0.5).join('');
-                            this.$refs.pwdInput.value = this.generatedPass;
-                            this.$refs.pwdConfirmInput.value = this.generatedPass;
-                            this.copied = false;
-                        }
-                    }">
+                    x-data="{ mode: 'auto' }">
                     @csrf
                     @method('PUT')
 
-                    <div class="rounded-input border border-blue-200 bg-blue-50/70 p-3 space-y-2">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-blue-900">Generator Kata Sandi Acak</span>
-                            <button type="button" @click="generateRandomPassword()"
-                                class="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-primary-dark">
-                                Buat Kata Sandi Acak
-                            </button>
+                    <div class="grid grid-cols-2 gap-2 rounded-input bg-primary/5 p-1">
+                        <button type="button" @click="mode = 'auto'"
+                            :class="mode === 'auto' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'"
+                            class="rounded-lg px-3 py-2 text-xs font-semibold transition">
+                            Otomatis Sistem
+                        </button>
+                        <button type="button" @click="mode = 'manual'"
+                            :class="mode === 'manual' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'"
+                            class="rounded-lg px-3 py-2 text-xs font-semibold transition">
+                            Ketik Manual
+                        </button>
+                    </div>
+                    <input type="hidden" name="mode" :value="mode">
+
+                    <div x-show="mode === 'auto'" class="rounded-input border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900 space-y-1">
+                        <div class="font-semibold">Kata Sandi Sementara Dibuat Otomatis oleh Sistem</div>
+                        <p class="text-blue-800/90">Admin tidak perlu mengetik kata sandi manual. Sistem akan membuat kata sandi kuat 12 karakter (huruf besar, huruf kecil, dan angka) dan menampilkannya satu kali setelah disetujui.</p>
+                    </div>
+
+                    <div x-show="mode === 'manual'" x-cloak class="space-y-4">
+                        <div>
+                            <x-input-label for="approve_password" value="Kata Sandi Baru" />
+                            <x-text-input type="password" name="password" id="approve_password"
+                                x-bind:required="mode === 'manual'"
+                                x-bind:disabled="mode === 'auto'"
+                                minlength="10" placeholder="Min. 10 karakter (huruf besar, kecil & angka)" class="mt-1.5 block" />
+                            <p class="mt-1 text-xs text-muted">Minimal 10 karakter, terdiri dari huruf besar, huruf kecil, dan angka, serta tidak mengandung alamat email.</p>
+                            <x-input-error :messages="$errors->get('password')" class="mt-1" />
                         </div>
-                        <template x-if="generatedPass">
-                            <div class="flex items-center justify-between gap-2 rounded bg-white px-2.5 py-1.5 border border-blue-200">
-                                <code class="font-mono text-xs font-bold text-ink select-all" x-text="generatedPass"></code>
-                                <button type="button"
-                                    @click="navigator.clipboard?.writeText(generatedPass); copied = true; setTimeout(() => copied = false, 2000)"
-                                    class="text-xs font-semibold text-primary hover:underline"
-                                    x-text="copied ? 'Tersalin!' : 'Salin'"></button>
-                            </div>
-                        </template>
-                    </div>
 
-                    <div>
-                        <x-input-label for="approve_password" value="Kata Sandi Baru" />
-                        <x-text-input x-ref="pwdInput" type="password" name="password" id="approve_password" required minlength="10" placeholder="Min. 10 karakter (huruf besar, kecil & angka)" class="mt-1.5 block" />
-                        <p class="mt-1 text-xs text-muted">Minimal 10 karakter, terdiri dari huruf besar, huruf kecil, dan angka, serta tidak mengandung alamat email.</p>
-                        <x-input-error :messages="$errors->get('password')" class="mt-1" />
-                    </div>
-
-                    <div>
-                        <x-input-label for="approve_password_confirmation" value="Konfirmasi Kata Sandi Baru" />
-                        <x-text-input x-ref="pwdConfirmInput" type="password" name="password_confirmation" id="approve_password_confirmation" required minlength="10" placeholder="Ulangi kata sandi" class="mt-1.5 block" />
+                        <div>
+                            <x-input-label for="approve_password_confirmation" value="Konfirmasi Kata Sandi Baru" />
+                            <x-text-input type="password" name="password_confirmation" id="approve_password_confirmation"
+                                x-bind:required="mode === 'manual'"
+                                x-bind:disabled="mode === 'auto'"
+                                minlength="10" placeholder="Ulangi kata sandi" class="mt-1.5 block" />
+                        </div>
                     </div>
 
                     <div>

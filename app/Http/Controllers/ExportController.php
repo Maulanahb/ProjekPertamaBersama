@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Jobs\ExportDataJob;
 use App\Services\ExportService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -16,10 +18,9 @@ class ExportController extends Controller
     ) {}
 
     /**
-     * Ekspor data modul ke CSV (Streaming lazyById), Cetak PDF, atau delegasikan ke background Queue Worker.
-     * Mengimplementasikan materi Pertemuan 9 (Langkah 3: Streaming CSV O(1), Langkah 8: Queue Worker).
+     * Ekspor data modul ke CSV (Streaming lazyById), Unduh PDF (DomPDF limit 50), atau delegasikan ke background Queue Worker.
      */
-    public function export(Request $request, string $module, string $format): StreamedResponse|View|RedirectResponse
+    public function export(Request $request, string $module, string $format): StreamedResponse|Response|View|RedirectResponse
     {
         $rawSearch = $request->query('search');
         $search = is_string($rawSearch) && trim($rawSearch) !== '' ? trim($rawSearch) : null;
@@ -29,6 +30,11 @@ class ExportController extends Controller
         // Validasi modul yang didukung
         if (! in_array($module, ['customers', 'ingredients', 'catering-orders', 'suppliers', 'products'], true)) {
             abort(404, 'Modul ekspor tidak ditemukan.');
+        }
+
+        // P1-1: Lindungi PII pelanggan & pesanan dari ekspor oleh akun mode demo
+        if ($request->user()?->isDemo() && in_array($module, ['customers', 'catering-orders'], true)) {
+            abort(403, 'Ekspor data pelanggan dan pesanan dibatasi pada akun mode demo.');
         }
 
         // Format 1: Background Queue Worker Job (Materi Pertemuan 9 - Langkah 8)
@@ -103,16 +109,34 @@ class ExportController extends Controller
             ],
         };
 
-        // Format 3: Printable PDF View (Materi Pertemuan 9 - Langkah 6)
+        // Format 3: Direct PDF Download via DomPDF (batas maksimal 50 baris agar hemat memori sesuai Jobsheet P9)
         if ($format === 'pdf') {
-            return view('exports.print', [
+            if ($request->query('mode') === 'print') {
+                return view('exports.print', [
+                    'title' => $dataset['title'],
+                    'module' => $module,
+                    'headers' => $dataset['data']['headers'],
+                    'rows' => $dataset['data']['rows'],
+                    'printedAt' => now(),
+                    'user' => auth()->user(),
+                ]);
+            }
+
+            $allRows = $dataset['data']['rows'];
+            $limitedRows = array_slice($allRows, 0, 50);
+
+            $pdf = Pdf::loadView('exports.pdf', [
                 'title' => $dataset['title'],
                 'module' => $module,
                 'headers' => $dataset['data']['headers'],
-                'rows' => $dataset['data']['rows'],
+                'rows' => $limitedRows,
+                'totalCount' => count($allRows),
+                'displayedCount' => count($limitedRows),
                 'printedAt' => now(),
                 'user' => auth()->user(),
-            ]);
+            ])->setPaper('a4', 'landscape');
+
+            return $pdf->download($dataset['filename'].'.pdf');
         }
 
         // Format 4: Excel / Spreadsheet Download (Materi Pertemuan 9 - Langkah 5)

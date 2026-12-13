@@ -6,9 +6,11 @@ use App\Http\Requests\StoreIngredientRequest;
 use App\Http\Requests\UpdateIngredientRequest;
 use App\Jobs\ProcessIngredientImport;
 use App\Models\Ingredient;
+use App\Models\IngredientStockTransaction;
+use App\Services\IngredientImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -156,7 +158,25 @@ class IngredientController extends Controller
         $data['standard_price'] = $data['standard_price'] ?? 0;
         $data['is_active'] = $request->boolean('is_active', true);
 
-        $ingredient = Ingredient::create($data);
+        $ingredient = DB::transaction(function () use ($data, $request): Ingredient {
+            $ingredient = Ingredient::create($data);
+            $initialStock = (float) ($ingredient->current_stock ?? 0);
+
+            if ($initialStock > 0) {
+                IngredientStockTransaction::create([
+                    'ingredient_id' => $ingredient->id,
+                    'transaction_type' => 'in',
+                    'quantity' => $initialStock,
+                    'transaction_date' => now()->toDateString(),
+                    'reference_type' => 'initial_stock',
+                    'reference_id' => $ingredient->id,
+                    'notes' => 'Saldo Awal pendaftaran master bahan baku.',
+                    'created_by' => $request->user()?->id,
+                ]);
+            }
+
+            return $ingredient;
+        });
 
         return redirect()
             ->route('ingredients.index')
@@ -291,50 +311,10 @@ class IngredientController extends Controller
             return back()->with('success', 'Berkas CSV berhasil diunggah dan sedang diproses di antrean latar belakang.');
         }
 
-        $created = 0;
-        $updated = 0;
-        $skipped = 0;
-
-        foreach ($rows as $row) {
-            if (count($row) !== count($header)) {
-                $skipped++;
-
-                continue;
-            }
-
-            $rowData = array_combine($header, $row);
-
-            $validator = Validator::make($rowData, [
-                'name' => ['required', 'string', 'max:255'],
-                'category' => ['nullable', 'string', 'max:100'],
-                'unit' => ['required', 'string', 'max:50'],
-                'minimum_stock' => ['nullable', 'numeric', 'min:0'],
-                'current_stock' => ['nullable', 'numeric', 'min:0'],
-                'price_per_unit' => ['nullable', 'numeric', 'min:0'],
-            ]);
-
-            if ($validator->fails()) {
-                $skipped++;
-
-                continue;
-            }
-
-            $validated = $validator->validated();
-
-            $ingredient = Ingredient::updateOrCreate(
-                ['name' => trim($validated['name'])],
-                [
-                    'category' => ! empty($validated['category']) ? trim($validated['category']) : 'Umum',
-                    'unit' => trim($validated['unit']),
-                    'minimum_stock' => isset($validated['minimum_stock']) ? (float) $validated['minimum_stock'] : 0,
-                    'current_stock' => isset($validated['current_stock']) ? (float) $validated['current_stock'] : 0,
-                    'price_per_unit' => isset($validated['price_per_unit']) ? (float) $validated['price_per_unit'] : null,
-                    'is_active' => true,
-                ]
-            );
-
-            $ingredient->wasRecentlyCreated ? $created++ : $updated++;
-        }
+        $result = app(IngredientImportService::class)->importRows($rows, $header, auth()->id());
+        $created = $result['created'];
+        $updated = $result['updated'];
+        $skipped = $result['skipped'];
 
         $skippedMsg = $skipped > 0 ? " ({$skipped} baris dilewati karena format tidak sesuai)" : '';
 

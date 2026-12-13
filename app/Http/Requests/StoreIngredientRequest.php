@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Rules\NoTestLabel;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -28,8 +29,8 @@ class StoreIngredientRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255', 'unique:ingredients,name'],
-            'category' => ['nullable', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:255', 'unique:ingredients,name', new NoTestLabel],
+            'category' => ['nullable', 'string', 'max:100', new NoTestLabel],
             'unit' => ['required', 'string', 'max:50'],
             'minimum_stock' => ['required', 'numeric', 'min:0'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],

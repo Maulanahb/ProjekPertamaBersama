@@ -1,11 +1,11 @@
 @php
 $items = [
     ['big' => 'Database<br>Terintegrasi', 'desc' => 'Pesanan, gudang, dapur, dan laporan memakai satu database yang sama, tanpa input ulang.'],
-    ['big' => '4 Role',                    'desc' => 'Kasir, gudang, chef, dan owner bekerja di satu sistem dengan hak akses masing-masing.'],
+    ['big' => '4 Role',                    'desc' => 'Admin, Gudang, Produksi, dan Owner bekerja di satu sistem dengan hak akses masing-masing.'],
     ['big' => 'Stok<br>Realtime',          'desc' => 'Stok terpotong otomatis setiap bahan keluar, dan peringatan muncul sebelum bahan habis.'],
     ['big' => 'Laporan<br>PDF A4',         'desc' => 'Rekap produksi dan mutasi persediaan siap cetak kapan saja.'],
 ];
-$roles = [['Gudang', 'gudang', 'package'], ['Produksi', 'produksi', 'book'], ['Admin', 'admin', 'user'], ['Owner', 'owner', 'activity']];
+$roles = [['Admin', 'admin', 'cart'], ['Gudang', 'gudang', 'package'], ['Produksi', 'produksi', 'book'], ['Owner', 'owner', 'activity']];
 $foto = function ($base) {
     foreach (['webp', 'avif', 'jpg', 'jpeg', 'png'] as $ext) {
         if (file_exists(public_path("$base.$ext"))) return asset("$base.$ext");
@@ -32,7 +32,7 @@ $tim = $foto('images/tim/tim');
 
                 <div class="kl-card absolute left-1/2 top-1/2 h-[16rem] w-full overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-primary to-sidebar-end shadow-popover" :style="card()">
                     @if ($tim)
-                    <img src="{{ $tim }}" alt="Gudang, Produksi, Admin  dan owner" class="absolute inset-0 h-full w-full object-cover">
+                    <img src="{{ $tim }}" alt="Tim Admin, Gudang, Produksi, dan Owner" class="absolute inset-0 h-full w-full object-cover">
                     @endif
                     <div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/50 to-primary/30"></div>
 

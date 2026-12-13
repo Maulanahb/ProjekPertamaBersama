@@ -79,6 +79,13 @@
                     <p class="mt-0.5 text-[11px] text-muted">HPP bahan baku saja — belum termasuk tenaga kerja &amp; overhead.</p>
                 </div>
             </dl>
+            <div x-show="sellingPrice > 0 && totalHpp() > sellingPrice" x-cloak
+                 class="mt-4 flex items-start gap-2.5 rounded-input border border-danger-text/25 bg-danger-bg px-4 py-3 text-small font-medium text-danger-text" role="alert">
+                <x-icon name="alert" class="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                    Peringatan: Estimasi HPP bahan (<strong x-text="formatRupiah(totalHpp())"></strong>) melebihi harga jual (<strong x-text="formatRupiah(sellingPrice)"></strong>), potensi rugi <strong x-text="formatRupiah(Math.abs(marginAmount()))"></strong> per {{ $unitLabel }}.
+                </span>
+            </div>
         </x-card>
 
         <!-- Form Komposisi -->

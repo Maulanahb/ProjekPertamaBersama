@@ -65,7 +65,7 @@ $titik = collect($jam)->map(fn ($j, $k) => round(($k + .5) / count($jam) * 100, 
                 <div class="bg-gradient-to-r from-sidebar-start to-sidebar-end px-5 py-3">
                     <span class="font-display text-h3 text-white">Monitoring Dashboard</span>
                 </div>
-                <div class="grid grid-cols-3 gap-3 border-b border-line p-4">
+                <div class="grid grid-cols-1 gap-3 border-b border-line p-4 sm:grid-cols-3">
                     @foreach ([['Stok kritis', '3'], ['PO berjalan', '2'], ['Pesanan hari ini', '1.250']] as [$l, $v])
                     <div class="rounded-input bg-canvas p-3"><div class="text-small text-muted">{{ $l }}</div><div class="tabular font-display text-h2 text-ink">{{ $v }}</div></div>
                     @endforeach

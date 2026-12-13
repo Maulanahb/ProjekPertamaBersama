@@ -8,13 +8,13 @@ use App\Http\Requests\UpdateProductionPlanRequest;
 use App\Models\CateringOrder;
 use App\Models\Product;
 use App\Models\ProductionPlan;
+use App\Models\ProductionPlanDetail;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class ProductionPlanController extends Controller
@@ -40,21 +40,19 @@ class ProductionPlanController extends Controller
         $productionDate = $request->input('production_date');
         $statusInput = $request->input('status');
 
-        $query = ProductionPlan::query()
-            ->with(['creator', 'cateringOrder:id,order_number', 'details.product'])
-            ->withCount('details')
-            ->withSum('details as total_portions', 'planned_quantity');
+        $baseQuery = ProductionPlan::query();
 
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
-            $query->where('plan_number', 'LIKE', "%{$search}%");
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $baseQuery->where('plan_number', $like, "%{$search}%");
         }
 
         if ($request->filled('production_date')) {
             try {
                 $parsedDate = Carbon::createFromFormat('Y-m-d', (string) $productionDate);
                 if ($parsedDate && $parsedDate->format('Y-m-d') === $productionDate) {
-                    $query->productionDate($productionDate);
+                    $baseQuery->productionDate($productionDate);
                 } else {
                     $filterWarning = 'Format tanggal produksi tidak valid. Gunakan format YYYY-MM-DD.';
                 }
@@ -62,6 +60,23 @@ class ProductionPlanController extends Controller
                 $filterWarning = 'Format tanggal produksi tidak valid. Gunakan format YYYY-MM-DD.';
             }
         }
+
+        $rawStatusCounts = (clone $baseQuery)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $statusCounts = [
+            'all' => (int) $rawStatusCounts->sum(),
+            'scheduled' => (int) ($rawStatusCounts[ProductionPlanStatus::Scheduled->value] ?? 0),
+            'in_progress' => (int) ($rawStatusCounts[ProductionPlanStatus::InProgress->value] ?? 0),
+            'completed' => (int) ($rawStatusCounts[ProductionPlanStatus::Completed->value] ?? 0),
+        ];
+
+        $query = (clone $baseQuery)
+            ->with(['creator', 'cateringOrder:id,order_number', 'details.product'])
+            ->withCount('details')
+            ->withSum('details as total_portions', 'planned_quantity');
 
         $activeStatus = null;
         if ($request->filled('status')) {
@@ -75,18 +90,6 @@ class ProductionPlanController extends Controller
                     : 'Status rencana produksi yang dipilih tidak valid.';
             }
         }
-
-        $rawStatusCounts = ProductionPlan::query()
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $statusCounts = [
-            'all' => (int) $rawStatusCounts->sum(),
-            'scheduled' => (int) ($rawStatusCounts[ProductionPlanStatus::Scheduled->value] ?? 0),
-            'in_progress' => (int) ($rawStatusCounts[ProductionPlanStatus::InProgress->value] ?? 0),
-            'completed' => (int) ($rawStatusCounts[ProductionPlanStatus::Completed->value] ?? 0),
-        ];
 
         $plans = $query->orderByDesc('production_date')
             ->orderByDesc('id')
@@ -270,12 +273,20 @@ class ProductionPlanController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
+            $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
+            $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+
             foreach ($validated['items'] as $item) {
-                $productionPlan->details()->create([
+                $product = $productsById->get($item['product_id']);
+                $snapshot = $product
+                    ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
+                    : [];
+
+                $productionPlan->details()->create(array_merge([
                     'product_id' => $item['product_id'],
                     'planned_quantity' => $item['planned_quantity'],
                     'notes' => $item['notes'] ?? null,
-                ]);
+                ], $snapshot));
             }
 
             return $productionPlan;
@@ -346,8 +357,14 @@ class ProductionPlanController extends Controller
     /**
      * Menampilkan formulir edit rencana produksi.
      */
-    public function edit(ProductionPlan $productionPlan): View
+    public function edit(ProductionPlan $productionPlan): View|RedirectResponse
     {
+        if ($productionPlan->isLockedForEdit()) {
+            return redirect()
+                ->route('production-plans.show', $productionPlan)
+                ->with('error', 'Rencana produksi yang sudah selesai, dibatalkan, atau memiliki permintaan bahan/realisasi tidak dapat diubah lagi.');
+        }
+
         $productionPlan->load(['details.product', 'cateringOrder:id,order_number']);
 
         $products = Product::query()
@@ -368,11 +385,17 @@ class ProductionPlanController extends Controller
             ->orderByDesc('id')
             ->get(['id', 'order_number', 'customer_id', 'delivery_date']);
 
+        $hasRealization = $productionPlan->details()->whereHas('production')->exists();
+        $allowedStatuses = collect(ProductionPlanStatus::cases())
+            ->filter(fn (ProductionPlanStatus $s) => $s !== ProductionPlanStatus::Completed || $hasRealization || $productionPlan->status === ProductionPlanStatus::Completed)
+            ->values()
+            ->all();
+
         return view('production-plans.edit', [
             'plan' => $productionPlan,
             'products' => $products,
             'availableOrders' => $availableOrders,
-            'statuses' => ProductionPlanStatus::cases(),
+            'statuses' => $allowedStatuses,
         ]);
     }
 
@@ -381,7 +404,32 @@ class ProductionPlanController extends Controller
      */
     public function update(UpdateProductionPlanRequest $request, ProductionPlan $productionPlan): RedirectResponse
     {
+        if ($productionPlan->isLockedForEdit()) {
+            return redirect()
+                ->route('production-plans.show', $productionPlan)
+                ->with('error', 'Rencana produksi yang sudah selesai, dibatalkan, atau memiliki permintaan bahan/realisasi tidak dapat diubah lagi.');
+        }
+
         $validated = $request->validated();
+
+        if (
+            ($validated['status'] ?? null) === ProductionPlanStatus::Draft->value
+            && $productionPlan->status !== ProductionPlanStatus::Draft
+        ) {
+            return back()
+                ->withErrors(['status' => 'Status rencana produksi tidak dapat dimundurkan kembali ke Draft.'])
+                ->withInput();
+        }
+
+        if (
+            ($validated['status'] ?? null) === ProductionPlanStatus::Completed->value
+            && $productionPlan->status !== ProductionPlanStatus::Completed
+            && ! $productionPlan->details()->whereHas('production')->exists()
+        ) {
+            return back()
+                ->withErrors(['status' => 'Status tidak dapat diubah langsung ke Selesai sebelum realisasi masak dicatat di menu Realisasi Masak.'])
+                ->withInput();
+        }
 
         DB::transaction(function () use ($validated, $productionPlan) {
             $productionPlan->update([
@@ -395,12 +443,20 @@ class ProductionPlanController extends Controller
             // Hapus detail lama dan ganti dengan yang baru
             $productionPlan->details()->delete();
 
+            $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
+            $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+
             foreach ($validated['items'] as $item) {
-                $productionPlan->details()->create([
+                $product = $productsById->get($item['product_id']);
+                $snapshot = $product
+                    ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
+                    : [];
+
+                $productionPlan->details()->create(array_merge([
                     'product_id' => $item['product_id'],
                     'planned_quantity' => $item['planned_quantity'],
                     'notes' => $item['notes'] ?? null,
-                ]);
+                ], $snapshot));
             }
         });
 
@@ -414,26 +470,10 @@ class ProductionPlanController extends Controller
      */
     public function destroy(ProductionPlan $productionPlan): RedirectResponse
     {
-        // Cek jika sudah memiliki relasi ke pelaksanaan produksi fisik atau pengeluaran bahan
-        $hasExecutions = false;
-
-        if (Schema::hasTable('productions')) {
-            $detailIds = $productionPlan->details()->pluck('id');
-            if ($detailIds->isNotEmpty() && DB::table('productions')->whereIn('production_plan_detail_id', $detailIds)->exists()) {
-                $hasExecutions = true;
-            }
-        }
-
-        if (Schema::hasTable('material_requests') && DB::table('material_requests')->where('production_plan_id', $productionPlan->id)->exists()) {
-            $hasExecutions = true;
-        }
-
-        if ($hasExecutions) {
-            $productionPlan->update(['status' => ProductionPlanStatus::Cancelled]);
-
+        if (! $productionPlan->canBeDeleted()) {
             return redirect()
-                ->route('production-plans.index')
-                ->with('warning', "Rencana produksi {$productionPlan->plan_number} sudah memiliki catatan operasional terkait sehingga statusnya dialihkan ke 'Dibatalkan' dan tetap tercatat di laporan.");
+                ->route('production-plans.show', $productionPlan)
+                ->with('error', "Rencana produksi {$productionPlan->plan_number} tidak dapat dihapus. Hanya rencana berstatus Draft tanpa permintaan bahan, realisasi, atau pemakaian yang boleh dihapus.");
         }
 
         $planNumber = $productionPlan->plan_number;

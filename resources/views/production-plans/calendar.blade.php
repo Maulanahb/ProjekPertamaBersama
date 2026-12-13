@@ -88,6 +88,8 @@
 
         {{-- Grid Kalender Bulanan --}}
         <div class="rounded-card border border-line bg-white shadow-card overflow-hidden">
+            <div class="overflow-x-auto">
+                <div class="min-w-[680px]">
             {{-- Header Nama Hari --}}
             <div class="grid grid-cols-7 border-b border-line bg-slate-50/80 text-center text-xs font-bold uppercase tracking-wider text-slate-600">
                 <div class="py-3">Senin</div>
@@ -168,6 +170,8 @@
                         @endif
                     </div>
                 @endforeach
+            </div>
+                </div>
             </div>
         </div>
 

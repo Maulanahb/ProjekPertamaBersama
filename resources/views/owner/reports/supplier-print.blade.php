@@ -114,7 +114,7 @@
             <div>
                 <h1 class="font-display text-2xl font-bold tracking-tight text-ink">FOODFLOW CATERING &amp; MBG</h1>
                 <p class="mt-0.5 text-small text-muted">Sistem Informasi Manajemen Persediaan &amp; Pengadaan Bahan Makanan Sehat</p>
-                <p class="text-small text-muted">Jl. Soekarno Hatta No. 9, Malang, Jawa Timur | Telp: (0341) 555-888</p>
+                <p class="text-small text-muted">{{ config('mitra.address') }} | Telp: {{ config('mitra.phone_display') }}</p>
             </div>
             <div class="text-right">
                 <span class="inline-block rounded-full bg-primary/10 px-3 py-1 text-label uppercase text-primary">DOKUMEN RESMI</span>

@@ -223,13 +223,17 @@
                                     <a href="{{ route('production-plans.show', $plan) }}" class="text-primary transition hover:text-primary-dark">Detail</a>
                                     <a href="{{ route('production-plans.ingredients', $plan) }}" target="_blank" class="text-primary transition hover:text-primary-dark">Lembar Bahan</a>
                                     @if ($canManage)
+                                    @if (! $plan->isLockedForEdit())
                                     <a href="{{ route('production-plans.edit', $plan) }}" class="text-primary transition hover:text-primary-dark">Edit</a>
+                                    @endif
+                                    @if ($plan->canBeDeleted() && ! auth()->user()->isDemo())
                                     <form id="delete-plan-{{ $plan->id }}" method="POST" action="{{ route('production-plans.destroy', $plan) }}" class="inline-block">
                                         @csrf
                                         @method('DELETE')
                                         <button type="button" @click="$dispatch('open-confirm', @js($deleteConfirm))"
                                             class="text-small font-medium text-danger-text transition hover:underline">Hapus</button>
                                     </form>
+                                    @endif
                                     @endif
                                 </div>
                             </td>

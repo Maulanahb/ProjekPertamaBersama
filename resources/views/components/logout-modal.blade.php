@@ -9,28 +9,20 @@
 <div x-data="{
         open: false,
         loading: false,
-        error: false,
-        async logout() {
-            this.loading = true;
-            this.error = false;
-            try {
-                const res = await fetch('{{ route('logout') }}', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content, 'X-Requested-With': 'XMLHttpRequest' },
-                });
-                // 419 = sesi sudah berakhir, artinya memang sudah keluar
-                if (res.ok || res.status === 419) { window.location.href = '{{ url('/') }}'; return; }
-                throw new Error('logout gagal');
-            } catch (e) {
-                this.open = false;
-                this.error = true;
-                this.loading = false;
+        logout() {
+            if (this.loading) {
+                return;
             }
+            this.loading = true;
+            this.$refs.logoutForm.submit();
         }
      }"
-     @open-logout.window="open = true; error = false; $nextTick(() => $refs.cancel.focus())"
+     @open-logout.window="open = true; loading = false; $nextTick(() => $refs.cancel.focus())"
      @keydown.escape.window="open = false">
+
+    <form x-ref="logoutForm" method="POST" action="{{ route('logout') }}" class="hidden">
+        @csrf
+    </form>
 
     {{-- Popup konfirmasi --}}
     <div x-show="open" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -78,20 +70,5 @@
                 </button>
             </div>
         </div>
-    </div>
-
-    {{-- Notifikasi gagal --}}
-    <div x-show="error" x-cloak x-transition
-         class="fixed left-1/2 top-6 z-50 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center gap-3 rounded-full bg-white px-4 py-3 shadow-card ring-1 ring-line"
-         role="alert">
-        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger-bg text-danger-text">
-            <x-icon name="alert" class="h-4 w-4" />
-        </span>
-        <span class="flex-1 text-body font-medium text-danger-text">Gagal mengakhiri sesi. Coba lagi.</span>
-        <button type="button" @click="open = true; error = false; logout()"
-                class="text-body font-medium text-primary underline hover:text-primary-dark">Coba Lagi</button>
-        <button type="button" @click="error = false" aria-label="Tutup" class="text-muted hover:text-ink">
-            <x-icon name="close" class="h-4 w-4" />
-        </button>
     </div>
 </div>

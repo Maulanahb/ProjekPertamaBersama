@@ -130,9 +130,9 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-        // Nama Pelanggan / Institusi & PIC
+        // Nama Pelanggan / Institusi & Telepon
         $response->assertSee('PT Makmur Sentosa Bersama');
-        $response->assertSee('PIC / Kontak');
+        $response->assertSee('Nama Pelanggan / Institusi');
         // Nomor Telepon / WhatsApp
         $response->assertSee('081298765432');
         // Email

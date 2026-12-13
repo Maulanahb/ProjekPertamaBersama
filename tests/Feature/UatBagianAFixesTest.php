@@ -12,6 +12,7 @@ use App\Models\IngredientStockTransaction;
 use App\Models\PasswordResetRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class UatBagianAFixesTest extends TestCase
@@ -162,7 +163,22 @@ class UatBagianAFixesTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Permintaan reset kata sandi tidak dapat diproses:');
-        $response->assertSee('Buat Kata Sandi Acak');
+        $response->assertSee('Kata sandi baru minimal harus terdiri dari 10 karakter.');
+        $response->assertDontSee('The password field must be at least 10 characters.');
+        $response->assertSee('Otomatis Sistem');
+
+        // Mode otomatis di server: Admin tidak perlu mengetik kata sandi manual
+        $autoResponse = $this->actingAs($admin)
+            ->put(route('admin.password-resets.approve', $resetRequest), [
+                'mode' => 'auto',
+            ]);
+
+        $autoResponse->assertRedirect(route('admin.password-resets.index'));
+        $autoResponse->assertSessionHas('generated_password');
+
+        $generatedPassword = (string) session('generated_password');
+        $this->assertSame(12, strlen($generatedPassword));
+        $this->assertTrue(Hash::check($generatedPassword, $staff->fresh()->password));
     }
 
     public function test_a22_admin_does_not_see_owner_only_nutrition_links_and_sitemap_redirects_work(): void
@@ -254,6 +270,55 @@ class UatBagianAFixesTest extends TestCase
         $this->actingAs($admin)->get(route('admin.password-resets.index'))
             ->assertOk()
             ->assertSee('Google Terhubung')
-            ->assertSee('Masuk via Google');
+            ->assertSee('Masuk via Google')
+            ->assertSee('Otomatis Sistem');
+    }
+
+    public function test_a09_export_pdf_downloads_real_pdf_file_via_dompdf(): void
+    {
+        $admin = $this->createAdmin();
+        Ingredient::factory()->create([
+            'name' => 'Beras PDF Uji',
+            'unit' => 'kg',
+            'current_stock' => 15,
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('export.data', ['module' => 'ingredients', 'format' => 'pdf']));
+
+        $response->assertOk();
+        $this->assertStringContainsString('application/pdf', strtolower((string) $response->headers->get('Content-Type')));
+        $this->assertStringContainsString('.pdf', (string) $response->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF-', (string) $response->getContent());
+    }
+
+    public function test_a15_creating_ingredient_with_initial_stock_logs_saldo_awal_mutation_in_stock_card(): void
+    {
+        $admin = $this->createAdmin();
+
+        $this->actingAs($admin)->post(route('ingredients.store'), [
+            'name' => 'Garam Dapur Uji',
+            'category' => 'Bumbu',
+            'unit' => 'kg',
+            'minimum_stock' => 2,
+            'current_stock' => 7,
+            'standard_price' => 5000,
+            'is_active' => '1',
+        ])->assertRedirect(route('ingredients.index'));
+
+        $ingredient = Ingredient::where('name', 'Garam Dapur Uji')->firstOrFail();
+
+        $this->assertDatabaseHas('ingredient_stock_transactions', [
+            'ingredient_id' => $ingredient->id,
+            'transaction_type' => 'in',
+            'quantity' => 7,
+            'reference_type' => 'initial_stock',
+            'reference_id' => $ingredient->id,
+        ]);
+
+        $this->actingAs($admin)->get(route('stock-cards.index', ['ingredient_id' => $ingredient->id]))
+            ->assertOk()
+            ->assertSee('Saldo Awal pendaftaran master bahan baku.')
+            ->assertSee('7,00 kg');
     }
 }

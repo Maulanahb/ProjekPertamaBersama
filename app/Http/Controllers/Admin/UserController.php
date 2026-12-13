@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -27,9 +28,10 @@ class UserController extends Controller
 
         if ($request->filled('search')) {
             $search = $request->string('search')->trim();
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $like) {
+                $q->where('name', $like, "%{$search}%")
+                    ->orWhere('email', $like, "%{$search}%");
             });
         }
 
@@ -192,12 +194,54 @@ class UserController extends Controller
      */
     public function resetPassword(ResetUserPasswordRequest $request, User $user): RedirectResponse
     {
+        $isAuto = $request->input('mode') === 'auto';
+        $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $request->validated('password');
+
         $user->update([
-            'password' => Hash::make($request->validated('password')),
+            'password' => Hash::make($plainPassword),
         ]);
 
-        return redirect()
+        $redirect = redirect()
             ->route('admin.users.index')
             ->with('status', "Kata sandi untuk pengguna {$user->name} berhasil direset.");
+
+        if ($isAuto) {
+            $redirect
+                ->with('generated_password', $plainPassword)
+                ->with('generated_password_user', "{$user->name} ({$user->email})");
+        }
+
+        return $redirect;
+    }
+
+    /**
+     * Hasilkan kata sandi sementara 12 karakter acak yang kuat (huruf besar, kecil, dan angka).
+     */
+    private function generateTemporaryPassword(): string
+    {
+        $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $lower = 'abcdefghijkmnopqrstuvwxyz';
+        $digits = '23456789';
+        $all = $upper.$lower.$digits;
+
+        $chars = [
+            $upper[random_int(0, strlen($upper) - 1)],
+            $upper[random_int(0, strlen($upper) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+        ];
+
+        for ($i = 0; $i < 6; $i++) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+
+        return implode('', $chars);
     }
 }

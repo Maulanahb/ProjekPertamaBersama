@@ -26,7 +26,7 @@ jobs:
             git rev-parse --short HEAD | tee storage/app/release-commit.txt
             ls -lh public/images/menu/nasi-lemak.webp public/images/menu/sate-thumb.webp
             npm run build
-            composer dump-autoload --optimize --no-interaction || true
+            composer install --no-dev --optimize-autoloader --no-interaction
             php artisan migrate --force
             php artisan optimize:clear
             php artisan view:clear

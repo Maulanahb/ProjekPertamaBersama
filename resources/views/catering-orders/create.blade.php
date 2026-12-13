@@ -266,7 +266,7 @@
                 },
 
                 totalPortions() {
-                    return this.items.reduce((total, item) => total + (parseInt(item.quantity, 10) || 0), 0);
+                    return this.items.reduce((total, item) => total + (item.product_id ? (parseInt(item.quantity, 10) || 0) : 0), 0);
                 },
 
                 totalMenuItems() {

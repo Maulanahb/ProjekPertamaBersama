@@ -40,6 +40,22 @@
 
         <x-flash-alert />
 
+        @if (session('generated_password'))
+        <div class="rounded-input border border-emerald-300 bg-emerald-50 p-4 text-body text-emerald-950 space-y-2" role="status" x-data="{ copied: false }">
+            <div class="font-semibold text-emerald-900">Kata Sandi Sementara Otomatis Berhasil Dibuat</div>
+            <p class="text-small text-emerald-900/90">
+                Pengguna: <strong>{{ session('generated_password_user') }}</strong>. Kata sandi ini hanya ditampilkan <strong>satu kali</strong> — salin dan kirimkan melalui kanal internal ke staf terkait.
+            </p>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+                <code class="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-mono text-sm font-bold tracking-wider text-ink select-all">{{ session('generated_password') }}</code>
+                <button type="button"
+                    @click="navigator.clipboard?.writeText(@js(session('generated_password'))); copied = true; setTimeout(() => copied = false, 2000)"
+                    class="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
+                    x-text="copied ? 'Tersalin!' : 'Salin Kata Sandi'"></button>
+            </div>
+        </div>
+        @endif
+
         @if ($errors->any())
         <div class="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body text-danger-text" role="alert">
             <ul class="list-inside list-disc space-y-1">
@@ -224,19 +240,46 @@
                         Masukkan kata sandi baru untuk <span class="font-medium text-ink" x-text="selectedUser"></span>.
                     </p>
 
-                    <form :action="resetAction" method="POST" novalidate class="space-y-4">
+                    <form :action="resetAction" method="POST" novalidate class="space-y-4" x-data="{ mode: 'auto' }">
                         @csrf
                         @method('PUT')
 
-                        <div>
-                            <label for="modal_password" class="mb-1.5 block text-label uppercase text-muted">Kata Sandi Baru</label>
-                            <input type="password" name="password" id="modal_password" required minlength="10" placeholder="Min. 10 karakter (huruf besar, kecil & angka)" class="{{ $inputClass }}">
-                            <p class="mt-1 text-xs text-muted">Minimal 10 karakter, mengandung huruf besar, huruf kecil, dan angka, serta tidak memuat alamat email.</p>
+                        <div class="grid grid-cols-2 gap-2 rounded-input bg-primary/5 p-1">
+                            <button type="button" @click="mode = 'auto'"
+                                :class="mode === 'auto' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'"
+                                class="rounded-lg px-3 py-2 text-xs font-semibold transition">
+                                Otomatis Sistem
+                            </button>
+                            <button type="button" @click="mode = 'manual'"
+                                :class="mode === 'manual' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'"
+                                class="rounded-lg px-3 py-2 text-xs font-semibold transition">
+                                Ketik Manual
+                            </button>
+                        </div>
+                        <input type="hidden" name="mode" :value="mode">
+
+                        <div x-show="mode === 'auto'" class="rounded-input border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900 space-y-1">
+                            <div class="font-semibold">Kata Sandi Sementara Dibuat Otomatis oleh Sistem</div>
+                            <p class="text-blue-800/90">Sistem akan membuat kata sandi kuat 12 karakter dan menampilkannya satu kali setelah disimpan.</p>
                         </div>
 
-                        <div>
-                            <label for="modal_password_confirmation" class="mb-1.5 block text-label uppercase text-muted">Konfirmasi Kata Sandi Baru</label>
-                            <input type="password" name="password_confirmation" id="modal_password_confirmation" required minlength="10" placeholder="Ulangi kata sandi baru" class="{{ $inputClass }}">
+                        <div x-show="mode === 'manual'" x-cloak class="space-y-4">
+                            <div>
+                                <label for="modal_password" class="mb-1.5 block text-label uppercase text-muted">Kata Sandi Baru</label>
+                                <input type="password" name="password" id="modal_password"
+                                    x-bind:required="mode === 'manual'"
+                                    x-bind:disabled="mode === 'auto'"
+                                    minlength="10" placeholder="Min. 10 karakter (huruf besar, kecil & angka)" class="{{ $inputClass }}">
+                                <p class="mt-1 text-xs text-muted">Minimal 10 karakter, mengandung huruf besar, huruf kecil, dan angka, serta tidak memuat alamat email.</p>
+                            </div>
+
+                            <div>
+                                <label for="modal_password_confirmation" class="mb-1.5 block text-label uppercase text-muted">Konfirmasi Kata Sandi Baru</label>
+                                <input type="password" name="password_confirmation" id="modal_password_confirmation"
+                                    x-bind:required="mode === 'manual'"
+                                    x-bind:disabled="mode === 'auto'"
+                                    minlength="10" placeholder="Ulangi kata sandi baru" class="{{ $inputClass }}">
+                            </div>
                         </div>
 
                         <div class="flex items-center justify-end gap-3 border-t border-line pt-4">

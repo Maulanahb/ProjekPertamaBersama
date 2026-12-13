@@ -104,7 +104,9 @@ class TwoFactorChallengeController extends Controller
         $request->session()->regenerate();
         $request->session()->save();
 
-        $targetRoute = $intended !== '' ? $intended : route($user->getDashboardRoute(), absolute: false);
+        $targetRoute = $user->canAccessIntendedPath($intended)
+            ? $intended
+            : route($user->getDashboardRoute(), absolute: false);
 
         $redirect = redirect()->to($targetRoute);
 

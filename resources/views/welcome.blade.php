@@ -202,7 +202,7 @@ $seoSchema = [
                 </div>
 
                 <div class="hidden justify-self-end lg:block">
-                    <a href="{{ $mitra['wa'] }}" class="{{ $btnPrimary }} whitespace-nowrap !px-5 !py-2.5"><x-icon name="arrow" class="h-4 w-4" /> Pesan Katering</a>
+                    <a href="{{ $mitra['wa'] ?: '#kontak' }}" class="{{ $btnPrimary }} !px-5 !py-2.5"><x-icon name="arrow" class="h-4 w-4" /> Pesan Katering</a>
                 </div>
 
                 <button type="button" class="flex h-11 w-11 items-center justify-center justify-self-end rounded-full text-ink transition hover:bg-primary/10 hover:text-blue-700 lg:hidden"
@@ -221,7 +221,7 @@ $seoSchema = [
                     @foreach ($nav as [$href, $label])
                     <a href="{{ $href }}" @click="mobileMenuOpen = false" class="flex min-h-[44px] items-center rounded-full px-4 py-3 text-body font-medium text-slate-700 transition hover:bg-primary/10 hover:text-blue-700">{{ $label }}</a>
                     @endforeach
-                    <a href="{{ $mitra['wa'] }}" class="{{ $btnPrimary }} mt-2">Pesan Katering</a>
+                    <a href="{{ $mitra['wa'] ?: '#kontak' }}" @click="mobileMenuOpen = false" class="{{ $btnPrimary }} mt-2">Pesan Katering</a>
                 </div>
             </div>
         </nav>
@@ -269,8 +269,11 @@ $seoSchema = [
                     <h2 class="reveal mb-4 font-display text-3xl font-bold text-ink sm:text-4xl">Siap Memesan Katering<br class="hidden sm:block"> untuk Acara Anda?</h2>
                     <p class="reveal mx-auto mb-8 max-w-lg text-body text-slate-700 lg:mx-0">Hubungi kami untuk konsultasi menu, jumlah porsi, dan jadwal kirim. Pesanan dicatat langsung di sistem sehingga tidak ada yang terlewat.</p>
                     <div class="reveal mb-8 flex flex-wrap justify-center gap-3 lg:justify-start">
+                        @if ($mitra['wa'])
                         <a href="{{ $mitra['wa'] }}" class="{{ $btnPrimary }}"><x-icon name="arrow" class="h-5 w-5" /> Pesan via WhatsApp</a>
-                        <a href="tel:{{ $mitra['telp_href'] }}" class="inline-flex items-center justify-center gap-2 rounded-full border border-primary/30 bg-white/80 px-6 py-3 text-body font-semibold text-primary transition hover:bg-white">{{ $mitra['telp'] }}</a>
+                        @endif
+                        <a href="tel:{{ $mitra['telp_href'] }}" class="{{ $mitra['wa'] ? 'inline-flex items-center justify-center gap-2 rounded-full border border-primary/30 bg-white/80 px-6 py-3 text-body font-semibold text-primary transition hover:bg-white' : $btnPrimary }}">{{ $mitra['telp'] }}</a>
+                        <a href="mailto:{{ $mitra['email'] }}" class="inline-flex items-center justify-center gap-2 rounded-full border border-primary/30 bg-white/80 px-6 py-3 text-body font-semibold text-primary transition hover:bg-white">{{ $mitra['email'] }}</a>
                     </div>
                     <ul class="reveal space-y-1.5 text-small text-slate-700">
                         <li>{{ $mitra['alamat'] }}</li>
@@ -281,7 +284,7 @@ $seoSchema = [
                 {{-- Kanan: portal petugas --}}
                 <div class="reveal w-full max-w-md justify-self-center rounded-card border border-line bg-white p-6 text-left shadow-popover sm:p-8 lg:justify-self-end">
                     <div class="mb-1 flex items-center gap-2 text-label uppercase text-primary"><x-icon name="lock" class="h-3.5 w-3.5" /> Portal Petugas Dapur</div>
-                    <p class="mb-5 text-small text-muted">Khusus staf yang akunnya sudah didaftarkan Admin: kasir, gudang, chef, dan owner.</p>
+                    <p class="mb-5 text-small text-muted">Khusus staf yang akunnya sudah didaftarkan Admin: Admin, Gudang, Produksi, dan Owner.</p>
                     @auth
                     <a href="{{ route('dashboard') }}" class="{{ $btnPrimary }} w-full"><x-icon name="grid" class="h-5 w-5" /> Buka Dashboard Saya</a>
                     @else

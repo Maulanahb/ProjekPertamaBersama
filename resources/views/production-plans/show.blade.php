@@ -107,7 +107,7 @@
                 Kembali ke Daftar
             </a>
 
-            @if ($canManage)
+            @if ($canManage && ! $plan->isLockedForEdit())
             <a href="{{ route('production-plans.edit', $plan) }}"
                 class="inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark">
                 Edit Rencana
@@ -313,8 +313,11 @@
                             <td class="px-6 py-4 text-center text-small text-muted">{{ $index + 1 }}</td>
                             <td class="px-6 py-4">
                                 @if ($detail->product)
-                                <a href="{{ route('products.show', $detail->product) }}" class="font-medium text-ink transition hover:text-primary">{{ $detail->product->name }}</a>
-                                <div class="text-small text-muted">Rp {{ number_format($detail->product->selling_price, 0, ',', '.') }} / {{ $detail->product->unit }}</div>
+                                <a href="{{ route('products.show', $detail->product) }}" class="font-medium text-ink transition hover:text-primary">{{ $detail->resolvedProductName() }}</a>
+                                <div class="text-small text-muted">Rp {{ number_format($detail->resolvedSellingPrice(), 0, ',', '.') }} / {{ $detail->product->unit }}</div>
+                                @elseif ($detail->product_name_snapshot)
+                                <span class="font-medium text-ink">{{ $detail->product_name_snapshot }}</span>
+                                <div class="text-small text-muted">Rp {{ number_format($detail->resolvedSellingPrice(), 0, ',', '.') }} / porsi</div>
                                 @else
                                 <span class="text-small text-danger-text">Menu tidak ditemukan (ID: {{ $detail->product_id }})</span>
                                 @endif

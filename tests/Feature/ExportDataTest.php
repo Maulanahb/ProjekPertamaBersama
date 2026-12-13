@@ -54,16 +54,21 @@ class ExportDataTest extends TestCase
         $this->assertStringContainsString('data-pelanggan-', $response->headers->get('content-disposition'));
     }
 
-    public function test_authenticated_user_can_view_pdf_printable_view(): void
+    public function test_authenticated_user_can_download_pdf_and_view_printable_mode(): void
     {
         Ingredient::factory()->create(['name' => 'Bawang Merah Brebes']);
 
         $response = $this->actingAs($this->admin)->get(route('export.data', ['module' => 'ingredients', 'format' => 'pdf']));
 
         $response->assertOk();
-        $response->assertViewIs('exports.print');
-        $response->assertSee('Laporan Rekapitulasi Stok Bahan Baku Gudang');
-        $response->assertSee('Bawang Merah Brebes');
+        $this->assertStringContainsString('application/pdf', strtolower((string) $response->headers->get('content-type')));
+        $this->assertStringStartsWith('%PDF-', (string) $response->getContent());
+
+        $printResponse = $this->actingAs($this->admin)->get(route('export.data', ['module' => 'ingredients', 'format' => 'pdf', 'mode' => 'print']));
+        $printResponse->assertOk();
+        $printResponse->assertViewIs('exports.print');
+        $printResponse->assertSee('Laporan Rekapitulasi Stok Bahan Baku Gudang');
+        $printResponse->assertSee('Bawang Merah Brebes');
     }
 
     public function test_user_can_dispatch_export_to_background_queue_worker(): void
@@ -107,20 +112,17 @@ class ExportDataTest extends TestCase
         $this->assertStringContainsString('text/csv', $responseExcel->headers->get('content-type'));
         $this->assertStringContainsString('master-menu-makanan-', $responseExcel->headers->get('content-disposition'));
 
-        // Test format pdf view with digital signature component
+        // Test format pdf direct download
         $responsePdf = $this->actingAs($this->admin)->get(route('export.data', ['module' => 'products', 'format' => 'pdf']));
         $responsePdf->assertOk();
-        $responsePdf->assertViewIs('exports.print');
-        $responsePdf->assertSee('Laporan Rekapitulasi Master Menu Makanan & Nilai Gizi');
-        $responsePdf->assertSee('Paket Ayam Geprek Sehat');
-        $responsePdf->assertSee('directSignatureExportApp');
-        $responsePdf->assertSee('directSignatureCanvas');
-        $responsePdf->assertSee('signerName');
+        $this->assertStringContainsString('application/pdf', strtolower((string) $responsePdf->headers->get('content-type')));
+        $this->assertStringContainsString('master-menu-makanan-', (string) $responsePdf->headers->get('content-disposition'));
+        $this->assertStringStartsWith('%PDF-', (string) $responsePdf->getContent());
     }
 
-    public function test_admin_cannot_access_owner_executive_reports(): void
+    public function test_admin_cannot_access_owner_only_nutrition_evaluation(): void
     {
-        $response = $this->actingAs($this->admin)->get(route('owner.reports.index'));
+        $response = $this->actingAs($this->admin)->get(route('owner.nutrition.index'));
         $response->assertForbidden();
     }
 
@@ -135,12 +137,21 @@ class ExportDataTest extends TestCase
         $modules = ['ingredients', 'products', 'customers', 'suppliers', 'catering-orders'];
 
         foreach ($modules as $module) {
-            $response = $this->actingAs($this->admin)->get(route('export.data', ['module' => $module, 'format' => 'pdf']));
+            $response = $this->actingAs($this->admin)->get(route('export.data', ['module' => $module, 'format' => 'pdf', 'mode' => 'print']));
             $response->assertOk()
                 ->assertSee('Mode Cetak Fleksibel')
                 ->assertSee('directSignatureCanvas')
                 ->assertSee('⚡ Ttd Otomatis')
                 ->assertSee('Cetak Dokumen / Simpan PDF');
         }
+    }
+
+    public function test_export_data_job_timeout_is_strictly_less_than_database_queue_retry_after(): void
+    {
+        $job = new ExportDataJob('ingredients', 'csv');
+        $retryAfter = (int) config('queue.connections.database.retry_after', 90);
+
+        $this->assertLessThan($retryAfter, $job->timeout);
+        $this->assertSame(60, $job->timeout);
     }
 }

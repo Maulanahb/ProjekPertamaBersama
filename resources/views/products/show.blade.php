@@ -91,7 +91,7 @@
                         </dd>
                     </div>
 
-                    <div class="rounded-input border border-line bg-primary/5 p-4">
+                    <div class="rounded-input border {{ $product->recipeItems->isNotEmpty() && $hppBreakdown['has_selling_price'] && $hppBreakdown['margin'] < 0 ? 'border-danger-text/30 bg-danger-bg/60' : 'border-line bg-primary/5' }} p-4">
                         <dt class="text-label uppercase text-muted">Estimasi Margin Kotor Bahan</dt>
                         <dd class="mt-1.5 text-body font-semibold {{ ! $hppBreakdown['has_selling_price'] ? 'text-muted' : ($hppBreakdown['margin'] >= 0 ? 'text-success-text' : 'text-danger-text') }}">
                             @if ($product->recipeItems->isEmpty())
@@ -104,6 +104,14 @@
                             @endif
                         </dd>
                         <p class="mt-1 text-[11px] text-muted">HPP bahan baku saja — belum termasuk tenaga kerja &amp; overhead.</p>
+                        @if ($product->recipeItems->isNotEmpty() && $hppBreakdown['has_selling_price'] && $hppBreakdown['margin'] < 0)
+                            <div class="mt-2.5 flex items-start gap-2 rounded-lg border border-danger-text/20 bg-danger-bg px-3 py-2 text-xs font-medium text-danger-text" role="alert">
+                                <x-icon name="alert" class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                    Peringatan: Estimasi HPP bahan melebihi harga jual (potensi rugi Rp {{ number_format(abs($hppBreakdown['margin']), 0, ',', '.') }} per {{ $unitLabel }}). Evaluasi takaran resep atau harga jual.
+                                </span>
+                            </div>
+                        @endif
                     </div>
 
                     <div class="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">

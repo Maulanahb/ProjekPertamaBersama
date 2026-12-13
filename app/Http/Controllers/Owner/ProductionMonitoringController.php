@@ -8,6 +8,7 @@ use App\Models\ProductionPlan;
 use App\Services\OwnerProductionMetricsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ProductionMonitoringController extends Controller
@@ -63,12 +64,13 @@ class ProductionMonitoringController extends Controller
         }
 
         if ($search !== '') {
-            $plansQuery->where(function ($q) use ($search) {
-                $q->where('plan_number', 'LIKE', "%{$search}%")
-                    ->orWhereHas('cateringOrder', function ($orderQ) use ($search) {
-                        $orderQ->where('order_number', 'LIKE', "%{$search}%")
-                            ->orWhereHas('customer', function ($custQ) use ($search) {
-                                $custQ->where('name', 'LIKE', "%{$search}%");
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $plansQuery->where(function ($q) use ($search, $like) {
+                $q->where('plan_number', $like, "%{$search}%")
+                    ->orWhereHas('cateringOrder', function ($orderQ) use ($search, $like) {
+                        $orderQ->where('order_number', $like, "%{$search}%")
+                            ->orWhereHas('customer', function ($custQ) use ($search, $like) {
+                                $custQ->where('name', $like, "%{$search}%");
                             });
                     });
             });

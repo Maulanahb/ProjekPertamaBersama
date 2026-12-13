@@ -24,8 +24,11 @@ class ResetUserPasswordRequest extends FormRequest
      */
     public function rules(): array
     {
+        $isAuto = $this->input('mode') === 'auto';
+
         return [
-            'password' => [
+            'mode' => ['nullable', 'string', 'in:auto,manual'],
+            'password' => $isAuto ? ['nullable', 'string'] : [
                 'required',
                 'string',
                 'confirmed',
@@ -44,6 +47,20 @@ class ResetUserPasswordRequest extends FormRequest
     {
         return [
             'password' => 'kata sandi baru',
+        ];
+    }
+
+    /**
+     * Pesan kesalahan validasi eksplisit dalam Bahasa Indonesia.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'password.required' => 'Kata sandi baru wajib diisi.',
+            'password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
+            'password.min' => 'Kata sandi baru minimal harus terdiri dari :min karakter.',
         ];
     }
 }

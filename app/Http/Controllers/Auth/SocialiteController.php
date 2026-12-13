@@ -142,10 +142,9 @@ class SocialiteController extends Controller
 
             RateLimiter::clear($throttleKey);
 
-            // 6. Mencegah redirect loop: bersihkan url.intended jika mengarah ke halaman login atau auth Google
-            $intended = session()->get('url.intended');
-            if ($intended && (str_contains($intended, '/login') || str_contains($intended, '/auth/google'))) {
-                session()->forget('url.intended');
+            // 6. Mencegah redirect loop & 403 lintas role: bersihkan url.intended jika tidak cocok dengan role pengguna
+            $intended = session()->pull('url.intended');
+            if (! $user->canAccessIntendedPath(is_string($intended) ? $intended : null)) {
                 $intended = null;
             }
 

@@ -24,7 +24,7 @@ class ExportDataJob implements ShouldQueue
 
     public array $backoff = [10, 60];
 
-    public int $timeout = 120;
+    public int $timeout = 60;
 
     /**
      * Create a new job instance.

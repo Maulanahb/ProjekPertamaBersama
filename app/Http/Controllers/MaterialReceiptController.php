@@ -10,6 +10,7 @@ use App\Models\PurchaseOrder;
 use App\Services\MaterialReceiptService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -29,11 +30,12 @@ class MaterialReceiptController extends Controller
             ->withCount('details');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('receipt_number', 'LIKE', "%{$search}%")
-                    ->orWhereHas('purchaseOrder', function ($poQuery) use ($search) {
-                        $poQuery->where('order_number', 'LIKE', "%{$search}%");
+            $search = trim((string) $request->input('search'));
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $like) {
+                $q->where('receipt_number', $like, "%{$search}%")
+                    ->orWhereHas('purchaseOrder', function ($poQuery) use ($search, $like) {
+                        $poQuery->where('order_number', $like, "%{$search}%");
                     });
             });
         }
@@ -63,7 +65,11 @@ class MaterialReceiptController extends Controller
 
         $purchaseOrders = PurchaseOrder::query()
             ->with(['vendor', 'details.ingredient'])
-            ->whereIn('status', [PurchaseOrderStatus::Ordered, PurchaseOrderStatus::Draft])
+            ->whereIn('status', [
+                PurchaseOrderStatus::Ordered,
+                PurchaseOrderStatus::PartiallyReceived,
+                PurchaseOrderStatus::Draft,
+            ])
             ->orderByDesc('order_date')
             ->get();
 

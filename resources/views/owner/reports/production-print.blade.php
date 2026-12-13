@@ -131,6 +131,10 @@
         <p class="mt-4 text-xs" style="color: #e5eaf2;">
             Sistem Informasi Manajemen Katering
         </p>
+
+        <p class="mt-1 text-xs" style="color: #e5eaf2;">
+            {{ config('mitra.address') }} | Telp: {{ config('mitra.phone_display') }}
+        </p>
     </div>
 
     {{-- Informasi Laporan --}}

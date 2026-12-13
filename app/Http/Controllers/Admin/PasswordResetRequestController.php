@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\ProcessPasswordResetRequest;
 use App\Models\PasswordResetRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 
@@ -27,10 +28,11 @@ class PasswordResetRequestController extends Controller
 
         if ($request->filled('search')) {
             $search = $request->string('search')->trim();
-            $query->where(function ($q) use ($search) {
-                $q->where('email', 'like', "%{$search}%")
-                    ->orWhereHas('user', function ($uq) use ($search) {
-                        $uq->where('name', 'like', "%{$search}%");
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $like) {
+                $q->where('email', $like, "%{$search}%")
+                    ->orWhereHas('user', function ($uq) use ($search, $like) {
+                        $uq->where('name', $like, "%{$search}%");
                     });
             });
         }
@@ -55,23 +57,64 @@ class PasswordResetRequestController extends Controller
     {
         $validated = $request->validated();
         $user = $passwordReset->user;
+        $isAuto = ($validated['mode'] ?? 'manual') === 'auto';
+        $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $validated['password'];
 
         // Perbarui password user
         $user->update([
-            'password' => Hash::make($validated['password']),
+            'password' => Hash::make($plainPassword),
         ]);
 
         // Perbarui status permohonan menjadi Selesai
         $passwordReset->update([
             'status' => PasswordResetStatus::Selesai,
             'processed_by' => $request->user()->id,
-            'admin_notes' => $validated['notes'] ?? 'Kata sandi baru telah dibuatkan oleh Admin.',
+            'admin_notes' => $validated['notes'] ?? ($isAuto ? 'Kata sandi sementara dibuat otomatis oleh sistem.' : 'Kata sandi baru telah dibuatkan oleh Admin.'),
             'processed_at' => now(),
         ]);
 
-        return redirect()
+        $redirect = redirect()
             ->route('admin.password-resets.index')
             ->with('status', "Permintaan pemulihan untuk pengguna {$user->name} berhasil diselesaikan. Kata sandi baru telah aktif.");
+
+        if ($isAuto) {
+            $redirect
+                ->with('generated_password', $plainPassword)
+                ->with('generated_password_user', "{$user->name} ({$user->email})");
+        }
+
+        return $redirect;
+    }
+
+    /**
+     * Hasilkan kata sandi sementara 12 karakter acak yang kuat (huruf besar, kecil, dan angka).
+     */
+    private function generateTemporaryPassword(): string
+    {
+        $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $lower = 'abcdefghijkmnopqrstuvwxyz';
+        $digits = '23456789';
+        $all = $upper.$lower.$digits;
+
+        $chars = [
+            $upper[random_int(0, strlen($upper) - 1)],
+            $upper[random_int(0, strlen($upper) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+        ];
+
+        for ($i = 0; $i < 6; $i++) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+
+        return implode('', $chars);
     }
 
     /**

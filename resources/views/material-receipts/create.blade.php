@@ -95,9 +95,9 @@
 
             addItem() {
                 this.items.push({
-                    ingredient_id: this.ingredients.length > 0 ? this.ingredients[0].id : '',
+                    ingredient_id: '',
                     quantity: 1,
-                    unit: this.ingredients.length > 0 ? this.ingredients[0].unit : 'kg',
+                    unit: '',
                     condition: 'baik',
                     notes: ''
                 });
@@ -188,6 +188,7 @@
                                         <select :id="`receipt_ingredient_${index}`" :name="`items[${index}][ingredient_id]`" aria-label="Pilih bahan baku"
                                             x-model="item.ingredient_id" @change="onIngredientChange(index)" required
                                             class="{{ $inputClass }}">
+                                            <option value="">-- Pilih Bahan Baku --</option>
                                             <template x-for="ing in ingredients" :key="ing.id">
                                                 <option :value="ing.id" x-text="`${ing.name} (Stok: ${Number(ing.current_stock || 0)} ${ing.unit})`"></option>
                                             </template>

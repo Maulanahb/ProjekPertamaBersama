@@ -19,24 +19,61 @@ class CateringOrderController extends Controller
      */
     public function index(Request $request): View
     {
-        $query = CateringOrder::query()
-            ->with(['customer', 'creator', 'details.product'])
-            ->withSum('details as total_portions', 'quantity')
-            ->withCount('details');
+        $baseQuery = CateringOrder::query();
 
         // 1. Pencarian: No order atau nama pelanggan / nomor telepon
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'LIKE', "%{$search}%")
-                    ->orWhereHas('customer', function ($cq) use ($search) {
-                        $cq->where('name', 'LIKE', "%{$search}%")
-                            ->orWhere('phone', 'LIKE', "%{$search}%");
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $baseQuery->where(function ($q) use ($search, $like) {
+                $q->where('order_number', $like, "%{$search}%")
+                    ->orWhereHas('customer', function ($cq) use ($search, $like) {
+                        $cq->where('name', $like, "%{$search}%")
+                            ->orWhere('phone', $like, "%{$search}%");
                     });
             });
         }
 
-        // 2. Filter Status Pesanan (Mendukung kode status sistem maupun istilah bahasa Indonesia)
+        // 2. Filter Rentang Tanggal Kirim
+        $startDate = $request->input('start_date') ?? $request->input('date_from');
+        $endDate = $request->input('end_date') ?? $request->input('date_to');
+
+        if (! empty($startDate)) {
+            $baseQuery->whereDate('delivery_date', '>=', $startDate);
+        }
+
+        if (! empty($endDate)) {
+            $baseQuery->whereDate('delivery_date', '<=', $endDate);
+        }
+
+        // Backward compatibility jika tanggal dikirim dalam parameter delivery_date tunggal
+        if ($request->filled('delivery_date') && empty($startDate) && empty($endDate)) {
+            $baseQuery->whereDate('delivery_date', $request->input('delivery_date'));
+            $startDate = $request->input('delivery_date');
+            $endDate = $request->input('delivery_date');
+        }
+
+        // Ringkasan jumlah pesanan per status mengikuti filter pencarian & tanggal aktif
+        $rawStatusCounts = (clone $baseQuery)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $statusCounts = [
+            'all' => (int) $rawStatusCounts->sum(),
+            'pending' => (int) ($rawStatusCounts['pending'] ?? 0),
+            'confirmed' => (int) ($rawStatusCounts['confirmed'] ?? 0),
+            'processing' => (int) ($rawStatusCounts['processing'] ?? 0),
+            'delivered' => (int) ($rawStatusCounts['delivered'] ?? 0),
+            'cancelled' => (int) ($rawStatusCounts['cancelled'] ?? 0),
+        ];
+
+        $query = (clone $baseQuery)
+            ->with(['customer', 'creator', 'details.product'])
+            ->withSum('details as total_portions', 'quantity')
+            ->withCount('details');
+
+        // 3. Filter Status Pesanan (Mendukung kode status sistem maupun istilah bahasa Indonesia)
         if ($request->filled('status')) {
             $statusInput = strtolower(trim((string) $request->input('status')));
             $statusMap = [
@@ -57,40 +94,6 @@ class CateringOrderController extends Controller
                 $query->where('status', $statusMap[$statusInput]);
             }
         }
-
-        // 3. Filter Rentang Tanggal Kirim
-        $startDate = $request->input('start_date') ?? $request->input('date_from');
-        $endDate = $request->input('end_date') ?? $request->input('date_to');
-
-        if (! empty($startDate)) {
-            $query->whereDate('delivery_date', '>=', $startDate);
-        }
-
-        if (! empty($endDate)) {
-            $query->whereDate('delivery_date', '<=', $endDate);
-        }
-
-        // Backward compatibility jika tanggal dikirim dalam parameter delivery_date tunggal
-        if ($request->filled('delivery_date') && empty($startDate) && empty($endDate)) {
-            $query->whereDate('delivery_date', $request->input('delivery_date'));
-            $startDate = $request->input('delivery_date');
-            $endDate = $request->input('delivery_date');
-        }
-
-        // Ringkasan jumlah pesanan per status (1 query GROUP BY menggantikan 6 query count terpisah)
-        $rawStatusCounts = CateringOrder::query()
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $statusCounts = [
-            'all' => (int) $rawStatusCounts->sum(),
-            'pending' => (int) ($rawStatusCounts['pending'] ?? 0),
-            'confirmed' => (int) ($rawStatusCounts['confirmed'] ?? 0),
-            'processing' => (int) ($rawStatusCounts['processing'] ?? 0),
-            'delivered' => (int) ($rawStatusCounts['delivered'] ?? 0),
-            'cancelled' => (int) ($rawStatusCounts['cancelled'] ?? 0),
-        ];
 
         $orders = $query->orderByDesc('delivery_date')
             ->orderByDesc('id')
@@ -195,7 +198,7 @@ class CateringOrderController extends Controller
     /**
      * Menampilkan detail rincian pesanan katering.
      */
-    public function show(CateringOrder $cateringOrder): View
+    public function show(Request $request, CateringOrder $cateringOrder): View
     {
         $cateringOrder->load([
             'customer',
@@ -203,6 +206,18 @@ class CateringOrderController extends Controller
             'details.product',
             'productionPlans:id,catering_order_id,plan_number,production_date,status',
         ]);
+
+        if ($request->user()?->isDemo() && $cateringOrder->customer) {
+            if (! empty($cateringOrder->customer->phone)) {
+                $cateringOrder->customer->phone = substr((string) $cateringOrder->customer->phone, 0, 3).'•••••••';
+            }
+            if (! empty($cateringOrder->customer->email)) {
+                $cateringOrder->customer->email = '***@disamarkan.demo';
+            }
+            if (! empty($cateringOrder->customer->address)) {
+                $cateringOrder->customer->address = 'Alamat lengkap disamarkan (Mode Demo)';
+            }
+        }
 
         return view('catering-orders.show', [
             'order' => $cateringOrder,

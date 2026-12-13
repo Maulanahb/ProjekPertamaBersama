@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\UserRole;
 use App\Models\Ingredient;
 use App\Models\User;
+use App\Rules\NoTestLabel;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -39,8 +40,9 @@ class UpdateIngredientRequest extends FormRequest
                 'string',
                 'max:255',
                 Rule::unique('ingredients', 'name')->ignore($ingredientId),
+                new NoTestLabel,
             ],
-            'category' => ['nullable', 'string', 'max:100'],
+            'category' => ['nullable', 'string', 'max:100', new NoTestLabel],
             'unit' => ['required', 'string', 'max:50'],
             'minimum_stock' => ['required', 'numeric', 'min:0'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],
