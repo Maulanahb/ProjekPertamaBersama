@@ -25,9 +25,10 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
         ], $overrides));
     }
 
-    public function test_01_material_request_without_production_plan_is_rejected_by_validation_not_500(): void
+    public function test_01_standalone_material_request_without_production_plan_succeeds_and_invalid_plan_rejected(): void
     {
         $produksi = $this->createUser(UserRole::Produksi);
+        $gudang = $this->createUser(UserRole::Gudang);
         $ingredient = Ingredient::create([
             'name' => 'Beras Uji Fiktif',
             'category' => 'Bahan Pokok',
@@ -38,17 +39,18 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
             'is_active' => true,
         ]);
 
-        // Form create must not offer "Tanpa Rencana Produksi"
+        // Form create menawarkan opsi "Tanpa Rencana Produksi (Permintaan Mandiri)"
         $createPage = $this->actingAs($produksi)->get(route('material-requests.create'));
         $createPage->assertOk();
-        $createPage->assertDontSee('Tanpa Rencana Produksi');
+        $createPage->assertSee('Tanpa Rencana Produksi (Permintaan Mandiri)');
 
-        // Submit without production_plan_id -> validation error, not 500, no partial record
+        // Submit tanpa production_plan_id -> berhasil (permintaan mandiri, bukan 500)
         $response = $this->actingAs($produksi)
             ->from(route('material-requests.create'))
             ->post(route('material-requests.store'), [
                 'production_plan_id' => '',
                 'request_date' => now()->toDateString(),
+                'notes' => 'Tambahan beras mendadak',
                 'items' => [
                     [
                         'ingredient_id' => $ingredient->id,
@@ -58,9 +60,37 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
                 ],
             ]);
 
-        $response->assertRedirect(route('material-requests.create'));
-        $response->assertSessionHasErrors('production_plan_id');
-        $this->assertDatabaseCount('material_requests', 0);
+        $mr = MaterialRequest::firstOrFail();
+        $response->assertRedirect(route('material-requests.show', $mr));
+        $this->assertNull($mr->production_plan_id);
+        $this->assertSame('pending', $mr->status);
+
+        // Gudang dapat memverifikasi permintaan mandiri dan stok berkurang 5 kg
+        $detail = $mr->details()->firstOrFail();
+        $this->actingAs($gudang)->post(route('material-requests.verify', $mr), [
+            'items' => [
+                ['detail_id' => $detail->id, 'issued_quantity' => 5],
+            ],
+        ])->assertRedirect(route('material-requests.show', $mr));
+        $this->assertEquals(20.0, (float) $ingredient->fresh()->current_stock);
+
+        // Submit dengan production_plan_id tidak valid -> ditolak validasi, bukan 500
+        $invalidResp = $this->actingAs($produksi)
+            ->from(route('material-requests.create'))
+            ->post(route('material-requests.store'), [
+                'production_plan_id' => 999999,
+                'request_date' => now()->toDateString(),
+                'items' => [
+                    [
+                        'ingredient_id' => $ingredient->id,
+                        'requested_quantity' => 1,
+                        'unit' => 'kg',
+                    ],
+                ],
+            ]);
+        $invalidResp->assertRedirect(route('material-requests.create'));
+        $invalidResp->assertSessionHasErrors('production_plan_id');
+        $this->assertDatabaseCount('material_requests', 1);
     }
 
     public function test_02_material_request_with_production_plan_succeeds_and_gudang_can_verify_without_double_deduction(): void
@@ -164,11 +194,11 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
 
         $this->actingAs($gudang)->get(route('material-requests.index'))
             ->assertOk()
-            ->assertSee('Tanpa Rencana (data lama)');
+            ->assertSee('Permintaan Mandiri (Tanpa Rencana)');
 
         $this->actingAs($gudang)->get(route('material-requests.show', $legacyMr))
             ->assertOk()
-            ->assertSee('Tanpa Rencana (data lama)');
+            ->assertSee('Permintaan Mandiri (Tanpa Rencana)');
 
         $this->actingAs($gudang)->post(route('material-requests.verify', $legacyMr), [
             'items' => [

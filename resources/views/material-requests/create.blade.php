@@ -132,9 +132,9 @@
 
                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     <div>
-                        <x-input-label for="production_plan_id" value="Rencana Produksi Terkait *" />
-                        <x-select name="production_plan_id" id="production_plan_id" required class="mt-1.5 block">
-                            <option value="">-- Pilih Rencana Produksi --</option>
+                        <x-input-label for="production_plan_id" value="Rencana Produksi Terkait (Opsional)" />
+                        <x-select name="production_plan_id" id="production_plan_id" class="mt-1.5 block">
+                            <option value="">-- Tanpa Rencana Produksi (Permintaan Mandiri) --</option>
                             @foreach ($productionPlans as $p)
                                 <option value="{{ $p->id }}" @selected((string) old('production_plan_id') === (string) $p->id)>
                                     {{ $p->plan_number }} ({{ $p->production_date?->format('Y-m-d') ?? $p->production_date }})

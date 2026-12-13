@@ -89,7 +89,7 @@
                             {{ $materialRequest->productionPlan->plan_number }} &rarr;
                         </a>
                     @else
-                        <span class="text-small italic text-muted">Tanpa Rencana (data lama)</span>
+                        <span class="text-small italic text-muted">Permintaan Mandiri (Tanpa Rencana)</span>
                     @endif
                 </div>
 
