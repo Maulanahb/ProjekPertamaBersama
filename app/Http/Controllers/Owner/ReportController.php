@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Owner;
 
+use App\Enums\PurchaseOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
@@ -160,9 +161,12 @@ class ReportController extends Controller
             ->get();
 
         $reportData = $suppliers->map(function ($supplier) {
-            $pos = $supplier->purchaseOrders;
-            $poCount = $pos->count();
-            $poSpend = (float) $pos->sum(function ($po): float {
+            $allPos = $supplier->purchaseOrders;
+            $activePos = $allPos->reject(fn ($po): bool => $po->status === PurchaseOrderStatus::Cancelled);
+            $cancelledPos = $allPos->filter(fn ($po): bool => $po->status === PurchaseOrderStatus::Cancelled);
+
+            $poCount = $activePos->count();
+            $poSpend = (float) $activePos->sum(function ($po): float {
                 $detailTotal = (float) ($po->computed_total ?? 0);
 
                 return $detailTotal > 0 ? $detailTotal : (float) ($po->total_amount ?? 0);
@@ -172,7 +176,8 @@ class ReportController extends Controller
                 'supplier' => $supplier,
                 'po_count' => $poCount,
                 'po_spend' => $poSpend,
-                'latest_po' => $pos->sortByDesc('order_date')->first(),
+                'cancelled_po_count' => $cancelledPos->count(),
+                'latest_po' => $activePos->sortByDesc('order_date')->first(),
             ];
         });
 

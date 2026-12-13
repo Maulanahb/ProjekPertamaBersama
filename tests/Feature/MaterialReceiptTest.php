@@ -142,8 +142,8 @@ class MaterialReceiptTest extends TestCase
             'condition' => 'rusak',
         ]);
 
-        // PO status diperbarui menjadi received
-        $this->assertEquals(PurchaseOrderStatus::Received, $po->fresh()->status);
+        // PO status diperbarui menjadi Diterima Sebagian karena 2 kg rusak belum terpenuhi (P2-3)
+        $this->assertEquals(PurchaseOrderStatus::PartiallyReceived, $po->fresh()->status);
     }
 
     public function test_backfill_command_creates_historical_receipt_without_modifying_current_stock(): void

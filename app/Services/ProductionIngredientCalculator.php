@@ -49,7 +49,9 @@ class ProductionIngredientCalculator
             return [
                 'product' => $detail->product,
                 'product_id' => $detail->product_id,
+                'product_name_snapshot' => $detail->product_name_snapshot,
                 'planned_quantity' => (int) $detail->planned_quantity,
+                'recipe_snapshot' => $detail->recipe_snapshot,
             ];
         })->all();
 
@@ -109,6 +111,61 @@ class ProductionIngredientCalculator
             $product = $entry['product'];
             $portion = $entry['planned_quantity'];
             $totalPortions += $portion;
+            $snapshotItems = $entry['recipe_snapshot'] ?? null;
+            $displayProductName = ! empty($entry['product_name_snapshot'])
+                ? (string) $entry['product_name_snapshot']
+                : ($product?->name ?? 'Menu');
+
+            // P1-3: Gunakan snapshot resep immutable bila tersedia pada detail rencana tersimpan
+            if (is_array($snapshotItems) && count($snapshotItems) > 0) {
+                $snapshotIngIds = collect($snapshotItems)->pluck('ingredient_id')->filter()->unique()->all();
+                $liveIngredients = Ingredient::withTrashed()->whereIn('id', $snapshotIngIds)->get()->keyBy('id');
+
+                foreach ($snapshotItems as $snap) {
+                    $ingId = (int) ($snap['ingredient_id'] ?? 0);
+                    if ($ingId <= 0) {
+                        continue;
+                    }
+                    /** @var Ingredient|null $liveIng */
+                    $liveIng = $liveIngredients->get($ingId);
+                    $effectiveQty = round((float) ($snap['required_quantity'] ?? 0), 4);
+                    $effectiveUnit = (string) ($snap['ingredient_unit'] ?? ($liveIng?->unit ?? ''));
+                    $recipeUnit = (string) ($snap['recipe_unit'] ?? $effectiveUnit);
+                    $recipeQty = round((float) ($snap['quantity_per_unit'] ?? 0), 4);
+
+                    if (! isset($ingredientsMap[$ingId])) {
+                        $ingredientsMap[$ingId] = [
+                            'ingredient' => $liveIng,
+                            'ingredient_id' => $ingId,
+                            'ingredient_name' => (string) ($snap['ingredient_name'] ?? ($liveIng?->name ?? 'Bahan')),
+                            'ingredient_category' => (string) ($snap['ingredient_category'] ?? ($liveIng?->category_label ?? 'Bahan Umum')),
+                            'unit' => $effectiveUnit,
+                            'stock_unit' => $effectiveUnit,
+                            'recipe_unit' => $recipeUnit,
+                            'required_quantity' => 0.0,
+                            'current_stock' => $liveIng?->getCurrentStock(),
+                            'minimum_stock' => $liveIng && $liveIng->minimum_stock !== null ? (float) $liveIng->minimum_stock : 0.0,
+                            'unit_cost_snapshot' => isset($snap['unit_cost']) ? (float) $snap['unit_cost'] : null,
+                            'has_unit_mismatch' => false,
+                            'unit_mismatch_notes' => [],
+                            'menu_breakdown' => [],
+                        ];
+                    }
+
+                    $ingredientsMap[$ingId]['required_quantity'] += $effectiveQty;
+                    $ingredientsMap[$ingId]['menu_breakdown'][] = [
+                        'product_id' => $entry['product_id'],
+                        'product_name' => $displayProductName,
+                        'planned_quantity' => $portion,
+                        'recipe_quantity_per_unit' => $recipeQty,
+                        'recipe_unit' => $recipeUnit,
+                        'subtotal_quantity' => $effectiveQty,
+                        'display_subtotal' => $this->unitConverter->formatQuantity($effectiveQty, $effectiveUnit),
+                    ];
+                }
+
+                continue;
+            }
 
             if (! $product) {
                 continue;

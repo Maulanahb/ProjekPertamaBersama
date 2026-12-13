@@ -2,13 +2,11 @@
 
 namespace App\Jobs;
 
-use App\Models\Ingredient;
+use App\Services\IngredientImportService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Validator;
 use Throwable;
 
 class ProcessIngredientImport implements ShouldQueue
@@ -56,58 +54,11 @@ class ProcessIngredientImport implements ShouldQueue
         // Bersihkan header dari spasi & BOM
         $header = array_map(fn ($h) => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)), $header);
 
-        $created = 0;
-        $updated = 0;
-
-        // Pertemuan 9: Proses import dalam potongan chunk (100 baris per transaksi)
-        // untuk menjaga kestabilan memori dan atomisitas batch
-        $chunks = array_chunk($rows, 100);
-
-        foreach ($chunks as $chunk) {
-            DB::transaction(function () use ($chunk, $header, &$created, &$updated) {
-                foreach ($chunk as $row) {
-                    if (count($row) !== count($header)) {
-                        continue; // Lewati baris cacat / kolom tidak sesuai
-                    }
-
-                    $rowData = array_combine($header, $row);
-
-                    $validator = Validator::make($rowData, [
-                        'name' => ['required', 'string', 'max:255'],
-                        'category' => ['nullable', 'string', 'max:100'],
-                        'unit' => ['required', 'string', 'max:50'],
-                        'minimum_stock' => ['nullable', 'numeric', 'min:0'],
-                        'current_stock' => ['nullable', 'numeric', 'min:0'],
-                        'price_per_unit' => ['nullable', 'numeric', 'min:0'],
-                    ]);
-
-                    if ($validator->fails()) {
-                        continue; // Lewati baris tidak valid tanpa menghentikan batch
-                    }
-
-                    $validated = $validator->validated();
-
-                    // Idempoten via updateOrCreate: aman diulang berkali-kali tanpa duplikasi data
-                    $ingredient = Ingredient::updateOrCreate(
-                        ['name' => trim($validated['name'])],
-                        [
-                            'category' => ! empty($validated['category']) ? trim($validated['category']) : 'Umum',
-                            'unit' => trim($validated['unit']),
-                            'minimum_stock' => isset($validated['minimum_stock']) ? (float) $validated['minimum_stock'] : 0,
-                            'current_stock' => isset($validated['current_stock']) ? (float) $validated['current_stock'] : 0,
-                            'price_per_unit' => isset($validated['price_per_unit']) ? (float) $validated['price_per_unit'] : null,
-                            'is_active' => true,
-                        ]
-                    );
-
-                    $ingredient->wasRecentlyCreated ? $created++ : $updated++;
-                }
-            });
-        }
+        $result = app(IngredientImportService::class)->importRows($rows, $header, $this->userId);
 
         Storage::delete($this->csvPath);
 
-        Log::info("ProcessIngredientImport selesai: {$created} baru, {$updated} diperbarui (User ID: {$this->userId})");
+        Log::info("ProcessIngredientImport selesai: {$result['created']} baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati (User ID: {$this->userId})");
     }
 
     /**

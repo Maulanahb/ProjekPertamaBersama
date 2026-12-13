@@ -8,13 +8,13 @@ use App\Http\Requests\UpdateProductionPlanRequest;
 use App\Models\CateringOrder;
 use App\Models\Product;
 use App\Models\ProductionPlan;
+use App\Models\ProductionPlanDetail;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class ProductionPlanController extends Controller
@@ -273,12 +273,20 @@ class ProductionPlanController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
+            $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
+            $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+
             foreach ($validated['items'] as $item) {
-                $productionPlan->details()->create([
+                $product = $productsById->get($item['product_id']);
+                $snapshot = $product
+                    ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
+                    : [];
+
+                $productionPlan->details()->create(array_merge([
                     'product_id' => $item['product_id'],
                     'planned_quantity' => $item['planned_quantity'],
                     'notes' => $item['notes'] ?? null,
-                ]);
+                ], $snapshot));
             }
 
             return $productionPlan;
@@ -351,10 +359,10 @@ class ProductionPlanController extends Controller
      */
     public function edit(ProductionPlan $productionPlan): View|RedirectResponse
     {
-        if (in_array($productionPlan->status, [ProductionPlanStatus::Completed, ProductionPlanStatus::Cancelled], true)) {
+        if ($productionPlan->isLockedForEdit()) {
             return redirect()
                 ->route('production-plans.show', $productionPlan)
-                ->with('error', 'Rencana produksi yang sudah selesai atau dibatalkan tidak dapat diubah lagi.');
+                ->with('error', 'Rencana produksi yang sudah selesai, dibatalkan, atau memiliki permintaan bahan/realisasi tidak dapat diubah lagi.');
         }
 
         $productionPlan->load(['details.product', 'cateringOrder:id,order_number']);
@@ -396,13 +404,22 @@ class ProductionPlanController extends Controller
      */
     public function update(UpdateProductionPlanRequest $request, ProductionPlan $productionPlan): RedirectResponse
     {
-        if (in_array($productionPlan->status, [ProductionPlanStatus::Completed, ProductionPlanStatus::Cancelled], true)) {
+        if ($productionPlan->isLockedForEdit()) {
             return redirect()
                 ->route('production-plans.show', $productionPlan)
-                ->with('error', 'Rencana produksi yang sudah selesai atau dibatalkan tidak dapat diubah lagi.');
+                ->with('error', 'Rencana produksi yang sudah selesai, dibatalkan, atau memiliki permintaan bahan/realisasi tidak dapat diubah lagi.');
         }
 
         $validated = $request->validated();
+
+        if (
+            ($validated['status'] ?? null) === ProductionPlanStatus::Draft->value
+            && $productionPlan->status !== ProductionPlanStatus::Draft
+        ) {
+            return back()
+                ->withErrors(['status' => 'Status rencana produksi tidak dapat dimundurkan kembali ke Draft.'])
+                ->withInput();
+        }
 
         if (
             ($validated['status'] ?? null) === ProductionPlanStatus::Completed->value
@@ -426,12 +443,20 @@ class ProductionPlanController extends Controller
             // Hapus detail lama dan ganti dengan yang baru
             $productionPlan->details()->delete();
 
+            $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
+            $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+
             foreach ($validated['items'] as $item) {
-                $productionPlan->details()->create([
+                $product = $productsById->get($item['product_id']);
+                $snapshot = $product
+                    ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
+                    : [];
+
+                $productionPlan->details()->create(array_merge([
                     'product_id' => $item['product_id'],
                     'planned_quantity' => $item['planned_quantity'],
                     'notes' => $item['notes'] ?? null,
-                ]);
+                ], $snapshot));
             }
         });
 
@@ -445,26 +470,10 @@ class ProductionPlanController extends Controller
      */
     public function destroy(ProductionPlan $productionPlan): RedirectResponse
     {
-        // Cek jika sudah memiliki relasi ke pelaksanaan produksi fisik atau pengeluaran bahan
-        $hasExecutions = false;
-
-        if (Schema::hasTable('productions')) {
-            $detailIds = $productionPlan->details()->pluck('id');
-            if ($detailIds->isNotEmpty() && DB::table('productions')->whereIn('production_plan_detail_id', $detailIds)->exists()) {
-                $hasExecutions = true;
-            }
-        }
-
-        if (Schema::hasTable('material_requests') && DB::table('material_requests')->where('production_plan_id', $productionPlan->id)->exists()) {
-            $hasExecutions = true;
-        }
-
-        if ($hasExecutions) {
-            $productionPlan->update(['status' => ProductionPlanStatus::Cancelled]);
-
+        if (! $productionPlan->canBeDeleted()) {
             return redirect()
-                ->route('production-plans.index')
-                ->with('warning', "Rencana produksi {$productionPlan->plan_number} sudah memiliki catatan operasional terkait sehingga statusnya dialihkan ke 'Dibatalkan' dan tetap tercatat di laporan.");
+                ->route('production-plans.show', $productionPlan)
+                ->with('error', "Rencana produksi {$productionPlan->plan_number} tidak dapat dihapus. Hanya rencana berstatus Draft tanpa permintaan bahan, realisasi, atau pemakaian yang boleh dihapus.");
         }
 
         $planNumber = $productionPlan->plan_number;

@@ -32,6 +32,7 @@ Route::view('/tentang-foodflow', 'pages.about-foodflow')->name('pages.about-food
 Route::view('/fitur-foodflow', 'pages.features-foodflow')->name('pages.features-foodflow');
 Route::redirect('/tentang', '/tentang-foodflow', 301);
 Route::redirect('/fitur', '/fitur-foodflow', 301);
+Route::redirect('/fitur-erp-katering', '/fitur-foodflow', 301);
 Route::redirect('/pesan', '/#kontak', 302)->name('pesan');
 
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
@@ -45,13 +46,9 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::view('/dashboard', 'dashboard.admin')->name('dashboard');
 
-    // Manajemen Pengguna & Hak Akses (UC-21 & UC-22)
-    Route::get('/users', [UserController::class, 'index'])->name('users.index');
-    Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');
-    Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
-
-    // Aksi sensitif manajemen akun & keamanan diblokir untuk akun mode demo (demo.restrict)
+    // Manajemen Pengguna, Pengajuan Akun & Reset Password diblokir total untuk akun mode demo (P1-1)
     Route::middleware('demo.restrict')->group(function () {
+        Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
         Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
@@ -61,10 +58,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
         Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->name('users.unlink-google');
 
         // Permintaan Pemulihan Kata Sandi (UC-02)
+        Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');
         Route::put('/password-resets/{passwordReset}/approve', [PasswordResetRequestController::class, 'approve'])->name('password-resets.approve');
         Route::patch('/password-resets/{passwordReset}/reject', [PasswordResetRequestController::class, 'reject'])->name('password-resets.reject');
 
         // Permintaan Pembuatan Akun Staf Operasional
+        Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
         Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
         Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
     });
@@ -166,14 +165,12 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang,owner')
         ->name('suppliers.show');
 
-    // 4. Edit, update, toggle-status, destroy (khusus Admin)
-    Route::middleware('role:admin')->group(function () {
+    // 4. Edit, update, toggle-status, destroy (khusus Admin, diblokir untuk akun demo agar data asli terlindungi)
+    Route::middleware(['role:admin', 'demo.restrict'])->group(function () {
         Route::get('/suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->name('suppliers.edit');
         Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->name('suppliers.update');
         Route::patch('/suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])->name('suppliers.toggle-status');
-        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])
-            ->middleware('demo.restrict')
-            ->name('suppliers.destroy');
+        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->name('suppliers.destroy');
     });
 });
 
@@ -197,14 +194,12 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,owner')
         ->name('customers.show');
 
-    // 4. Edit, update, toggle-status, destroy (khusus Admin)
-    Route::middleware('role:admin')->group(function () {
+    // 4. Edit, update, toggle-status, destroy (khusus Admin, diblokir untuk akun demo agar data asli terlindungi)
+    Route::middleware(['role:admin', 'demo.restrict'])->group(function () {
         Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
         Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
         Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
-        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])
-            ->middleware('demo.restrict')
-            ->name('customers.destroy');
+        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
     });
 });
 

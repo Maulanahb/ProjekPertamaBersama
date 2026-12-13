@@ -1,15 +1,17 @@
 <?php
 
-$phoneHref = (string) env('MITRA_PHONE', '+62341491234');
-$whatsappNumber = preg_replace('/\D+/', '', (string) env('MITRA_WHATSAPP', $phoneHref)) ?: '62341491234';
+$phoneHref = (string) env('MITRA_PHONE', '+62354491234');
+$rawWhatsapp = preg_replace('/\D+/', '', (string) env('MITRA_WHATSAPP', '')) ?: '';
+// Hanya aktifkan tautan WhatsApp bila nomor seluler resmi Indonesia (628...) dikonfigurasi eksplisit
+$hasValidWhatsapp = (bool) preg_match('/^628\d{8,12}$/', $rawWhatsapp);
 
 return [
     'name' => env('MITRA_NAME', 'Dapur Tiara'),
     'city' => env('MITRA_CITY', 'Kota Kediri'),
     'logo' => env('MITRA_LOGO', 'images/Mitra.png'),
-    'whatsapp_number' => $whatsappNumber,
-    'whatsapp_url' => 'https://wa.me/'.$whatsappNumber,
-    'phone_display' => env('MITRA_PHONE_DISPLAY', '(0341) 491-234'),
+    'whatsapp_number' => $hasValidWhatsapp ? $rawWhatsapp : null,
+    'whatsapp_url' => $hasValidWhatsapp ? 'https://wa.me/'.$rawWhatsapp : null,
+    'phone_display' => env('MITRA_PHONE_DISPLAY', '(0354) 491-234'),
     'phone_href' => '+'.ltrim($phoneHref, '+'),
     'email' => env('MITRA_EMAIL', 'kontak@foodflow-catering.id'),
     'address' => env('MITRA_ADDRESS', 'Jl. Perintis Kemerdekaan No. 85, Kota Kediri 64127'),
