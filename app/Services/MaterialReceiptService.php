@@ -12,6 +12,7 @@ use App\Models\PurchaseOrder;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class MaterialReceiptService
 {
@@ -36,9 +37,36 @@ class MaterialReceiptService
         return DB::transaction(function () use ($data, $receiver) {
             $receiptDate = Carbon::parse($data['receipt_date']);
             $receiptNumber = MaterialReceipt::generateReceiptNumber($receiptDate);
+            $poId = ! empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
+
+            // Validasi sisa penerimaan bila merujuk ke PO yang sudah punya detail (P2-3)
+            if ($poId !== null) {
+                $linkedPo = PurchaseOrder::with(['details', 'materialReceipts.details'])->find($poId);
+                if ($linkedPo && $linkedPo->details->isNotEmpty() && empty(trim((string) ($data['notes'] ?? '')))) {
+                    $progressBefore = $linkedPo->receiptProgress();
+                    $incomingGood = [];
+                    foreach ($data['items'] as $item) {
+                        $cond = MaterialCondition::tryFrom($item['condition']) ?? MaterialCondition::Baik;
+                        if ($cond->isAccepted()) {
+                            $ingId = (int) $item['ingredient_id'];
+                            $incomingGood[$ingId] = ($incomingGood[$ingId] ?? 0.0) + (float) $item['quantity'];
+                        }
+                    }
+                    foreach ($incomingGood as $ingId => $qtyGood) {
+                        if (isset($progressBefore['items'][$ingId])) {
+                            $remaining = $progressBefore['items'][$ingId]['remaining'];
+                            if ($qtyGood > $remaining + 0.0001) {
+                                throw ValidationException::withMessages([
+                                    'items' => "Jumlah diterima baik ({$qtyGood}) melebihi sisa PO ({$remaining}). Tambahkan catatan alasan bila kelebihan penerimaan disetujui.",
+                                ]);
+                            }
+                        }
+                    }
+                }
+            }
 
             $receipt = MaterialReceipt::create([
-                'purchase_order_id' => ! empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null,
+                'purchase_order_id' => $poId,
                 'received_by' => $receiver->id,
                 'receipt_number' => $receiptNumber,
                 'receipt_date' => $receiptDate->format('Y-m-d'),
@@ -80,11 +108,19 @@ class MaterialReceiptService
                 }
             }
 
-            // Jika penerimaan ini merujuk ke Purchase Order, periksa apakah status PO dapat diubah menjadi received
+            // Jika penerimaan ini merujuk ke Purchase Order, evaluasi status Diterima Penuh vs Diterima Sebagian (P2-3)
             if ($receipt->purchase_order_id) {
-                $po = PurchaseOrder::with('details')->find($receipt->purchase_order_id);
+                $po = PurchaseOrder::with(['details', 'materialReceipts.details'])->find($receipt->purchase_order_id);
                 if ($po && $po->status !== PurchaseOrderStatus::Cancelled) {
-                    $po->update(['status' => PurchaseOrderStatus::Received]);
+                    if ($po->details->isEmpty()) {
+                        $po->update(['status' => PurchaseOrderStatus::Received]);
+                    } else {
+                        $progress = $po->receiptProgress();
+                        $newStatus = $progress['is_fully_received']
+                            ? PurchaseOrderStatus::Received
+                            : PurchaseOrderStatus::PartiallyReceived;
+                        $po->update(['status' => $newStatus]);
+                    }
                 }
             }
 

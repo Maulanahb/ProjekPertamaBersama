@@ -120,7 +120,7 @@
                                         Detail
                                     </a>
 
-                                    @if (auth()->user()->isAdmin())
+                                    @if (auth()->user()->isAdmin() && ! auth()->user()->isDemo())
                                     <!-- Edit -->
                                     <a href="{{ route('suppliers.edit', $item) }}"
                                        class="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary shadow-sm transition hover:bg-primary/20">

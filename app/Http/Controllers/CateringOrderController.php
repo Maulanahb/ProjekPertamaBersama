@@ -198,7 +198,7 @@ class CateringOrderController extends Controller
     /**
      * Menampilkan detail rincian pesanan katering.
      */
-    public function show(CateringOrder $cateringOrder): View
+    public function show(Request $request, CateringOrder $cateringOrder): View
     {
         $cateringOrder->load([
             'customer',
@@ -206,6 +206,18 @@ class CateringOrderController extends Controller
             'details.product',
             'productionPlans:id,catering_order_id,plan_number,production_date,status',
         ]);
+
+        if ($request->user()?->isDemo() && $cateringOrder->customer) {
+            if (! empty($cateringOrder->customer->phone)) {
+                $cateringOrder->customer->phone = substr((string) $cateringOrder->customer->phone, 0, 3).'•••••••';
+            }
+            if (! empty($cateringOrder->customer->email)) {
+                $cateringOrder->customer->email = '***@disamarkan.demo';
+            }
+            if (! empty($cateringOrder->customer->address)) {
+                $cateringOrder->customer->address = 'Alamat lengkap disamarkan (Mode Demo)';
+            }
+        }
 
         return view('catering-orders.show', [
             'order' => $cateringOrder,

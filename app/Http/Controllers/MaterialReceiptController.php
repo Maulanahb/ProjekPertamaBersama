@@ -65,7 +65,11 @@ class MaterialReceiptController extends Controller
 
         $purchaseOrders = PurchaseOrder::query()
             ->with(['vendor', 'details.ingredient'])
-            ->whereIn('status', [PurchaseOrderStatus::Ordered, PurchaseOrderStatus::Draft])
+            ->whereIn('status', [
+                PurchaseOrderStatus::Ordered,
+                PurchaseOrderStatus::PartiallyReceived,
+                PurchaseOrderStatus::Draft,
+            ])
             ->orderByDesc('order_date')
             ->get();
 
