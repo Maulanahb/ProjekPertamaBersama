@@ -3,7 +3,7 @@
     "eyebrow": "FOODFLOW · SQA & VERIFIKASI SISTEM · RANCANGAN PENGUJIAN TERPADU",
     "title": "Peta Langkah Scenario FoodFlow",
     "subtitle": "Peta rancangan skenario pengujian untuk seluruh 14 modul FoodFlow: Autentikasi & Akses Akun, Manajemen Pengguna, Bahan Baku, Supplier, Pelanggan, Menu & Gizi, Pesanan Catering, Perencanaan Produksi, Kebutuhan & Permintaan Bahan, Pengadaan & Penerimaan, Kartu Stok, Realisasi Produksi, Monitoring & Dashboard, serta Cetak Laporan, API & Error Handling. Buka panah pada setiap scenario untuk melihat Peta Langkah: nomor langkah, aksi user, endpoint, wujud UI, dan Expected.",
-    "builtAt": "2026-12-04",
+    "builtAt": "2026-12-12",
     "generator": "scripts/generate-peta-langkah-html.mjs",
     "baseline": "PRD v1.0 · UseCaseSPEC UC-01..UC-28 · Notion Scope Statement · Excel PMPL · 149 Route",
     "parserInfo": "docs/testing/peta-langkah-data.json · 45 Feature Tests + 41 Unit Tests + Playwright LAB 1-7 + Manual UAT"
@@ -18,67 +18,74 @@
   },
   "docsChecklist": [
     {
-      "code": "D1",
-      "title": "Project Charter & Scope Statement (Notion)",
-      "file": "Notion: Pertemuan 5 - Project Charter & Scope Statement",
+      "code": "N1",
+      "title": "Governance: Business Case, Value, Risiko & Stakeholder Register (Notion)",
+      "file": "Notion MPSI: Minggu 2 — Governance & Stakeholder Register",
       "status": "sudah ada",
-      "note": "14 fitur inti, 10+ exclusions, anggaran tunai Rp2.973.300, timeline 16 minggu"
+      "note": "Justifikasi bisnis FoodFlow, identifikasi risiko awal, dan pemetaan pemangku kepentingan proyek"
+    },
+    {
+      "code": "N2",
+      "title": "Project Charter & Scope Statement (Notion)",
+      "file": "Notion MPSI: Pertemuan 5 - Project Charter & Scope Statement",
+      "status": "sudah ada",
+      "note": "Deliverables, Acceptance Criteria, 14 fitur inti, 10 exclusions, anggaran tunai Rp2.973.300 (total Rp29.584.500), timeline 16 minggu"
+    },
+    {
+      "code": "N3",
+      "title": "Work Breakdown Structure / WBS (Notion)",
+      "file": "Notion MPSI: Work Breakdown Structure (Metode Prototype)",
+      "status": "sudah ada",
+      "note": "9 Fase WBS: Perencanaan & Perancangan, Prototipe, Auth & RBAC, Data Master, Pesanan & Perencanaan, Pengadaan & Stok, Produksi, Monitoring/Laporan/Dashboard, serta Pengujian & Expo Milestone 3"
+    },
+    {
+      "code": "N4",
+      "title": "Model Kebutuhan (Use Case), Proposal & Mockup UI/UX (Notion)",
+      "file": "Notion MPSI: Model Kebutuhan (Use Case), Membuat Proposal & MOCKUP",
+      "status": "sudah ada",
+      "note": "Pemetaan 4 Aktor (Owner/Manager, Admin/Staff Operasional, Staff Produksi, Staff Gudang), proposal produk, dan rancangan mockup antarmuka"
+    },
+    {
+      "code": "N5",
+      "title": "Jadwal Proyek (Gantt), Resource Plan (RACI/Procurement) & Budget Plan (Notion)",
+      "file": "Notion MPSI: Jadwal Proyek, Resource Plan, Procurement Plan & Budget Plan FoodFlow",
+      "status": "sudah ada",
+      "note": "Timeline dependensi task, matriks RACI 5 anggota tim, rencana pengadaan, dan rincian RAB/arus kas 4 bulan"
+    },
+    {
+      "code": "D1",
+      "title": "PRD v1.0 & Use Case Specification (UC-01..UC-28)",
+      "file": "docs/system/PRD.md & docs/system/UseCaseSPEC.md",
+      "status": "sudah ada",
+      "note": "Spesifikasi teknis 4 role, FR-01..FR-40, KNF-01..KNF-10, BR-01..BR-11, serta Normal Flow & Alternative Flow tiap use case"
     },
     {
       "code": "D2",
-      "title": "Product Requirements Document (PRD v1.0)",
-      "file": "docs/system/PRD.md",
+      "title": "Excel Pengujian PMPL: Test Scenario, Test Case & Bug Report",
+      "file": "docs/testing/Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx",
       "status": "sudah ada",
-      "note": "4 role (Admin, Gudang, Produksi, Owner), FR-01..FR-40, KNF-01..KNF-10, BR-01..BR-11"
+      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-042)"
     },
     {
       "code": "D3",
-      "title": "Use Case Specification (UC-01..UC-28)",
-      "file": "docs/system/UseCaseSPEC.md",
+      "title": "Governance Log, Change Request Log & Execution Board",
+      "file": "docs/system/GOVERNANCE_LOG.md, docs/laporan/Change_Request_Log.csv & Execution_Board.csv",
       "status": "sudah ada",
-      "note": "Normal flow, trigger, dan alternative flow tiap modul operasional"
+      "note": "GOV-2026-001 (transisi tim), CR-01..CR-07 (SSO, Kalender, Varians, TTD, API, SoftDeletes), dan pelacakan 38 item WBS Fase 1-9"
     },
     {
       "code": "D4",
-      "title": "Governance Log & Change Request Log",
-      "file": "docs/system/GOVERNANCE_LOG.md & docs/laporan/Change_Request_Log.csv",
+      "title": "Rekap Laporan Bug, Audit Teknis & Automated Test Suite",
+      "file": "Bagian #bug-report (BUG-FF-001..042), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
       "status": "sudah ada",
-      "note": "GOV-2026-001 (transisi tim) & CR-01..CR-07 (SSO, Kalender, Varians, TTD, API, SoftDelete)"
+      "note": "42 temuan defect & security audit (seluruhnya teratasi), 48 berkas Feature Test PHPUnit (455 test lulus), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
     },
     {
       "code": "D5",
-      "title": "Roadmap Branch & Arsitektur Teknis",
-      "file": "docs/system/Branch.md & docs/system/PANDUAN_TEKNOLOGI_DAN_ARSITEKTUR.md",
+      "title": "OpenAPI 3.0 & Laporan Kemajuan / Milestone",
+      "file": "docs/openapi.yaml, docs/laporan/LAPORAN_MILESTONE_2_FOODFLOW_LENGKAP.md & BAB_III_IMPLEMENTASI_FOODFLOW_REVISI.md",
       "status": "sudah ada",
-      "note": "Fase 1..7, rantai ketergantungan data kronologis, Laravel + Blade + Alpine.js"
-    },
-    {
-      "code": "D6",
-      "title": "OpenAPI 3.0 Specification",
-      "file": "docs/openapi.yaml",
-      "status": "sudah ada",
-      "note": "Kontrak API v1 (/api/v1/login, /ingredients, /products, /catering-orders, Idempotency-Key)"
-    },
-    {
-      "code": "D7",
-      "title": "Dokumen Pengujian PMPL (Test Plan, Scenario, Case, Bug)",
-      "file": "docs/testing/Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx",
-      "status": "sudah ada",
-      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, 8 Bug Report (BUG-FF-001..008)"
-    },
-    {
-      "code": "D8",
-      "title": "Automated Test Suite (PHPUnit & Playwright E2E)",
-      "file": "tests/Feature/ & tests/Unit/ & FoodFlow_E2E_Testing_Package",
-      "status": "sudah ada",
-      "note": "45 Feature Test PHPUnit + Unit Test ProductionIngredientCalculator + LAB 1-7 Playwright"
-    },
-    {
-      "code": "D9",
-      "title": "Laporan Kemajuan & Execution Board",
-      "file": "docs/laporan/Execution_Board.csv & LAPORAN_MILESTONE_2_FOODFLOW_LENGKAP.md",
-      "status": "sudah ada",
-      "note": "Pelacakan 38 item WBS Fase 1-9 hingga Milestone 3"
+      "note": "Kontrak REST API v1 (/api/v1/* + Sanctum + Idempotency-Key), dokumentasi implementasi Bab III, dan laporan Milestone 2"
     }
   ],
   "tahapanPengujian": [
@@ -265,12 +272,253 @@
       "status": "Merged to main (PR #54 & #55)",
       "pic": "Tim / Audit",
       "solution": "Tambahkan resources/views/errors/404.blade.php dan alur /account-request -> /admin/account-requests."
+    },
+    {
+      "id": "BUG-FF-013",
+      "title": "Gudang tidak bisa membuat Purchase Order — 403 Forbidden (GET /purchase-orders/create)",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Testing 10 Des 2026",
+      "solution": "Buka akses purchase-orders.create, purchase-orders.store, dan purchase-orders.update-status untuk role admin dan gudang di routes/web.php, StorePurchaseOrderRequest, dan PurchaseOrderController; tambahkan tombol Buat PO + prefill ?ingredient_id= serta perbaiki atribut kartu PO di dashboard/gudang.blade.php (merged ke main 802ccf0)."
+    },
+    {
+      "id": "BUG-FF-014",
+      "title": "Tombol 'Ajukan ke Gudang' di detail Rencana Produksi (/production-plans/28) tidak berfungsi",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Testing 10 Des 2026",
+      "solution": "Ganti <x-button> yang gagal mengompilasi @js($mrConfirm) di atribut komponen dengan native <button type=\"button\" @click=\"$dispatch('open-confirm', @js(...))\"> pada resources/views/production-plans/show.blade.php (merged ke main 802ccf0)."
+    },
+    {
+      "id": "BUG-FF-015",
+      "title": "Rencana Produksi (/production-plans/create) tidak terhubung ke Pesanan Catering",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Testing 10 Des 2026",
+      "solution": "Tambahkan dropdown pemilih Pesanan Catering (confirmed/processing) yang mengisi tanggal produksi dan daftar menu/porsi otomatis di create/edit Rencana Produksi, plus tautan ketertelusuran dua arah di production-plans/show dan catering-orders/show (merged ke main 802ccf0)."
+    },
+    {
+      "id": "BUG-FF-016",
+      "title": "Logo Dapur Tiara (header/footer) dan logo FoodFlow ('Didukung oleh') rusak di homepage publik",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Testing 10 Des 2026",
+      "solution": "Perbaiki path case-sensitive images/mitra.png menjadi images/Mitra.png dan ganti images/logo.png dengan komponen <x-brand-logo> di resources/views/welcome.blade.php (merged ke main 802ccf0)."
+    },
+    {
+      "id": "BUG-FF-017",
+      "title": "Penerimaan Bahan selalu error 500 Server Error (POST /material-receipts) baik dari PO maupun mandiri tanpa PO",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest 10 Des 2026",
+      "solution": "Skema tabel material_receipts di PostgreSQL belum memiliki kolom received_by serta masih membatasi purchase_order_id dan created_by NOT NULL. Diselaraskan lewat migrasi 2026_12_10_000003_align_material_receipts_schema_and_backfill.php dan hook MaterialReceipt::booted() + withTrashed() pada generateReceiptNumber() (merged ke main 2537b4e)."
+    },
+    {
+      "id": "BUG-FF-018",
+      "title": "Laporan Supplier Owner (/owner/reports/suppliers) error 500 Server Error saat memuat daftar supplier & PO",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest Owner 10 Des 2026",
+      "solution": "Tambahkan relasi purchaseOrders(): HasMany (vendor_id) pada app/Models/Supplier.php serta agregasi withSum('details as computed_total', 'subtotal') pada Owner\\ReportController::suppliers() agar nominal belanja PO terhitung akurat (merged ke main 86b1f55)."
+    },
+    {
+      "id": "BUG-FF-019",
+      "title": "Efisiensi bahan selalu 0,00 kg ('Belum Dicatat') karena form Realisasi Masak tidak memiliki input pemakaian bahan aktual",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Retest Owner 10 Des 2026",
+      "solution": "Tambahkan tabel input Pemakaian Bahan Baku Aktual langsung di productions/create.blade.php + ProductionRealizationController::store() (otomatis mengisi production_material_usages) serta tautan langsung Catat Pemakaian Bahan / Varians Bahan di daftar Realisasi Masak untuk batch berjalan maupun selesai (merged ke main 86b1f55)."
+    },
+    {
+      "id": "BUG-FF-020",
+      "title": "Buat Rencana Produksi error 500 Server Error (POST /production-plans) setelah rencana sebelumnya dihapus (soft-delete)",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest 10 Des 2026",
+      "solution": "Generator nomor ProductionPlan::generatePlanNumber() (beserta PurchaseOrder, Production, dan CateringOrder) tidak menyertakan withTrashed() sehingga menghasilkan ulang nomor yang sudah soft-deleted dan menabrak UNIQUE constraint. Diperbaiki memakai withTrashed() + loop pengecekan keunikan (merged ke main 4fd2812)."
+    },
+    {
+      "id": "BUG-FF-021",
+      "title": "Bypass rate limit / throttle login via variasi huruf besar-kecil email (POST /login)",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Security Audit 11 Des 2026",
+      "solution": "Key throttle login sebelumnya memakai string email mentah sehingga variasi kapitalisasi (mis. CASE.T1@EXAMPLE.COM vs case.t1@example.com) membuka bucket rate limit baru dan memungkinkan brute-force tanpa batas ke akun yang sama. Diperbaiki dengan normalisasi lowercase + trim pada email key throttle sebelum pemeriksaan rate limiter."
+    },
+    {
+      "id": "BUG-FF-022",
+      "title": "User enumeration & absennya rate limit pada endpoint lupa kata sandi (POST /forgot-password)",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Security Audit 11 Des 2026",
+      "solution": "Endpoint POST /forgot-password sebelumnya mengembalikan pesan eksplisit 'Email Tidak Ditemukan' tanpa rate limiting sehingga dapat dipakai memanen email staf aktif. Diperbaiki dengan menyeragamkan respons pesan (anti-enumeration) dan menambahkan rate limit pada endpoint /forgot-password."
+    },
+    {
+      "id": "BUG-FF-023",
+      "title": "Halaman Edit Bahan Baku (/ingredients/{id}/edit) error 500 Server Error akibat typo nama route",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest 12 Des 2026",
+      "solution": "Perbaiki typo route('stock-cards.adjustment.create') menjadi route('stock-adjustments.create') pada resources/views/ingredients/edit.blade.php dan tambah regression test akses halaman edit bahan baku di IngredientCrudTest (merged ke main e5c07f3)."
+    },
+    {
+      "id": "BUG-FF-024",
+      "title": "Export Excel Menu dengan filter search (/export/products/excel?search=... & URL lama /products/export) error 500 Server Error",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest 12 Des 2026",
+      "solution": "Normalkan parameter search/status di ExportController, ganti pencarian menjadi case-insensitive (ilike PostgreSQL), hapus orderBy('id') ganda sebelum lazyById, tambah escape: '' pada fputcsv (PHP 8.4), serta tambah redirect route /products/export dan whereNumber('product') pada routes/web.php (0e9423a & fix/retest-followup-fixes 55fe930)."
+    },
+    {
+      "id": "BUG-FF-025",
+      "title": "Rencana Produksi tanpa resep dinyatakan 'Siap Produksi' dan tombol 'Ajukan ke Gudang' tetap aktif",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest 12 Des 2026",
+      "solution": "Tambahkan status missing_recipe ('Belum Siap — Resep Belum Lengkap') pada ProductionIngredientCalculator sebelum fallback ready, nonaktifkan tombol Ajukan ke Gudang pada production-plans/show.blade.php, serta tambah guard server-side di MaterialRequestController::storeFromPlan() (merged ke main 0e9423a)."
+    },
+    {
+      "id": "BUG-FF-026",
+      "title": "Definisi periode & headline capaian Owner tidak konsisten antara Dashboard, Monitoring Produksi, dan Laporan Produksi",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest 12 Des 2026",
+      "solution": "Satukan definisi periode Asia/Jakarta (startOfMonth..endOfMonth) dan perhitungan target/realisasi melalui satu service terpusat OwnerProductionMetricsService yang dipakai bersama oleh Dashboard Owner, Monitoring Produksi, dan Laporan Produksi, serta tampilkan production_date pada kolom Tgl Masak laporan (merged ke main 0e9423a)."
+    },
+    {
+      "id": "BUG-FF-027",
+      "title": "Pencarian Permintaan Bahan (/material-requests?search=MR-0014) error 500 Server Error di PostgreSQL",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest Lanjutan 12 Des 2026",
+      "solution": "Query where('id', 'MR-0014') memicu SQLSTATE[22P02] pada kolom bigint PostgreSQL. Diperbaiki di MaterialRequestController::index() dengan parser angka/kode #?MR-0*(\\d+), pencarian ilike case-insensitive, dan pencarian lintas seluruh status ketika filter status tidak dipilih eksplisit (branch fix/retest-followup-fixes 55fe930)."
+    },
+    {
+      "id": "BUG-FF-028",
+      "title": "Sesi Owner tetap hidup setelah klik Keluar Sistem (harus logout berulang) dan proses logout lambat",
+      "severity": "Critical",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Komponen logout-modal.blade.php sebelumnya memakai fetch('/logout') dan menganggap HTTP 419 (CSRF mismatch) sebagai logout sukses tanpa menghancurkan sesi server. Diperbaiki menjadi submit <form method='POST' action='/logout'>@csrf standar serta menghapus session url.intended saat logout di AuthenticatedSessionController::destroy() (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-029",
+      "title": "Setelah login, Staf Gudang mendarat dulu di /admin/dashboard (403 Forbidden) sebelum bisa masuk dashboard Gudang",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Tambahkan User::canAccessIntendedPath() untuk memvalidasi prefix rute url.intended terhadap role user yang login di AuthenticatedSessionController, SocialiteController, dan TwoFactorChallengeController agar tidak pernah redirect lintas dashboard role (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-030",
+      "title": "Edit Rencana Produksi (/production-plans/{id}/edit) dapat melompat langsung ke status Selesai tanpa pencatatan realisasi",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Sembunyikan opsi status completed pada halaman edit jika rencana belum memiliki realisasi produksi, serta tambahkan validasi server-side di ProductionPlanController::update() yang menolak status completed tanpa realisasi (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-031",
+      "title": "Baris baru pada form Penerimaan Bahan Baku otomatis memilih bahan baku pertama",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Ubah inisialisasi addItem() pada resources/views/material-receipts/create.blade.php menjadi ingredient_id: '' dan unit: '' serta tambahkan opsi placeholder '-- Pilih Bahan Baku --' agar staf wajib memilih bahan secara eksplisit (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-032",
+      "title": "Tidak ada peringatan ketika estimasi HPP bahan baku melebihi harga jual menu",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Tambahkan banner peringatan risiko rugi pada detail menu (products/show.blade.php) dan peringatan live Alpine.js pada peracik resep (products/recipe.blade.php) saat selling_price > 0 dan estimasi HPP melebihi harga jual (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-033",
+      "title": "Alamat pada cetak Laporan Supplier masih tertulis kota Malang, tidak selaras dengan alamat mitra Kediri di homepage",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Ganti teks alamat dan telepon hardcoded Malang pada resources/views/owner/reports/supplier-print.blade.php menjadi config('mitra.address') dan config('mitra.phone_display') agar seragam dengan homepage (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-034",
+      "title": "Baris kosong tanpa menu pada form Tambah Pesanan Catering ikut terhitung ke Total Porsi",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Uji Role 12 Des 2026",
+      "solution": "Perbaiki fungsi totalPortions() pada resources/views/catering-orders/create.blade.php agar hanya menjumlahkan kuantitas baris yang sudah memilih product_id (merged ke main 3dba06a)."
+    },
+    {
+      "id": "BUG-FF-035",
+      "title": "Rencana Produksi berstatus Selesai (completed) masih bisa dimundurkan kembali ke Draft lewat halaman edit",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Retest Role 12 Des 2026",
+      "solution": "Kunci ProductionPlan berstatus Completed dan Cancelled pada ProductionPlanController::edit() dan update() (redirect ke detail dengan flash error) serta sembunyikan tombol Edit di production-plans/show.blade.php dan index.blade.php (merged ke main 548a8ad)."
+    },
+    {
+      "id": "BUG-FF-036",
+      "title": "Pencarian LIKE bersifat case-sensitive di 8 controller pada PostgreSQL produksi (pencarian huruf kecil mengembalikan 0 hasil)",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Audit Kode 12 Des 2026",
+      "solution": "Standarkan operator pencarian ke $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like' pada CateringOrderController, ProductionPlanController, PurchaseOrderController, MaterialReceiptController, UserController, AccountRequestController, PasswordResetRequestController, dan ProductionMonitoringController (merged ke main 40c56dd)."
+    },
+    {
+      "id": "BUG-FF-037",
+      "title": "Status Purchase Order yang sudah Diterima (received) atau Dibatalkan (cancelled) masih bisa diubah/dimundurkan",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Audit Kode 12 Des 2026",
+      "solution": "Tolak perubahan status di PurchaseOrderController::updateStatus() apabila status PO sudah Received atau Cancelled, serta sembunyikan form Ubah Status dan tampilkan label status terkunci di resources/views/purchase-orders/show.blade.php (merged ke main 40c56dd)."
+    },
+    {
+      "id": "BUG-FF-038",
+      "title": "Hitungan tab 'Semua' dan status di Pesanan Catering serta Rencana Produksi belum mengikuti filter pencarian/tanggal aktif",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Retest & Audit 12 Des 2026",
+      "solution": "Bangun $baseQuery berisi filter search dan tanggal lebih dulu di CateringOrderController::index() dan ProductionPlanController::index(), lalu hitung $rawStatusCounts dari (clone $baseQuery) agar angka ringkasan selalu konsisten dengan filter aktif (merged ke main 548a8ad & 40c56dd)."
+    },
+    {
+      "id": "BUG-FF-039",
+      "title": "Peringatan HPP > harga jual belum ada di form Edit Menu, tabel 1024px terdesak, dan Kalender Masak terjepit di layar HP",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Retest & Audit 12 Des 2026",
+      "solution": "Kirim hppBreakdown ke products/edit.blade.php dengan peringatan live Alpine.js saat harga jual < HPP; tambahkan rule CSS kompak @media (1024px–1279px) di resources/css/app.css agar kolom Status & Aksi tidak terpotong; serta bungkus grid 7-kolom production-plans/calendar.blade.php dengan overflow-x-auto min-w-[680px] (merged ke main 548a8ad & 40c56dd)."
+    },
+    {
+      "id": "BUG-FF-040",
+      "title": "Konfigurasi ExportDataJob::$timeout (120 detik) melebihi retry_after queue database (90 detik), berisiko job diproses ganda",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Audit Materi P9 12 Des 2026",
+      "solution": "Turunkan ExportDataJob::$timeout menjadi 60 detik (< retry_after 90 detik pada config/queue.php sesuai Jobsheet P9 hal. 20) dan tambahkan regression test di ExportDataTest.php (merged ke main 4f2c80d)."
+    },
+    {
+      "id": "BUG-FF-041",
+      "title": "Kop cetak Laporan Produksi & Inventaris belum mencantumkan alamat mitra Kediri dan default keyword SEO masih menyebut 'katering Malang'",
+      "severity": "Low",
+      "status": "Done",
+      "pic": "Retest & Audit 12 Des 2026",
+      "solution": "Tambahkan config('mitra.address') dan config('mitra.phone_display') pada header production-print.blade.php & inventory-print.blade.php, serta ubah default keyword SEO di components/seo-meta.blade.php menjadi 'katering Kediri' (merged ke main 548a8ad & 40c56dd)."
+    },
+    {
+      "id": "BUG-FF-042",
+      "title": "Scroll mouse wheel pada input angka mengubah nominal harga tanpa sengaja (mis. 13000 menjadi 12998) & pesan validasi reset password masih berbahasa Inggris",
+      "severity": "Low",
+      "status": "Done",
+      "pic": "UAT Lanjutan 12 Des 2026",
+      "solution": "Tambahkan listener global blur pada event wheel untuk input[type='number'] di resources/js/app.js agar nominal tidak berubah saat scroll halaman, serta set default APP_LOCALE='id' dan pesan validasi eksplisit berbahasa Indonesia di ResetUserPasswordRequest & ProcessPasswordResetRequest (merged ke main c4b776d)."
     }
   ],
   "catatanPenting": [
-    "1. Setiap skenario pada dokumen ini memetakan aksi pengguna nyata, rute HTTP/API aktual di FoodFlow, elemen UI Blade/Alpine, serta hasil yang diharapkan (status HTTP, validasi, mutasi DB).",
+    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 42 laporan bug (BUG-FF-001..BUG-FF-042).",
     "2. Aturan Bisnis inti yang wajib dijaga di semua modul: BR-01 (1 user 1 role), BR-02 (SoftDeletes), BR-03 (Stok = IN - OUT +/- ADJUSTMENT, tidak diedit langsung), BR-04 (Hanya bahan kondisi Baik menambah stok), BR-05 (Stok berkurang saat verifikasi Gudang, bukan saat realisasi masak), BR-11 (RBAC ditegakkan di server).",
-    "3. Pada Mode Edit HTML ini, Anda dapat mengubah langsung teks Expected/kode error, menambah Test Step baru, atau mengubah status keputusan (selected/deferred/needs-clarification), lalu mengunduh file HTML hasil editan tanpa memerlukan server atau alat build eksternal."
+    "3. Catatan kesesuaian WBS Notion vs implementasi aktual: fitur Stok Produk Jadi (tabel product_stock_transactions di Supabase) tidak dipakai di aplikasi saat ini; sebaliknya, sistem menambahkan Google SSO, Pengajuan Akun Staf (/account-request), Kalender Masak FullCalendar, Analisis Varians Biaya, TTD Digital Canvas, dan akses Buat PO untuk Gudang (pasca BUG-FF-013).",
+    "4. Pada Mode Edit HTML ini, Anda dapat mengubah langsung teks Expected/kode error, menambah Test Step baru, atau mengubah status keputusan (selected/deferred/needs-clarification), lalu mengunduh file HTML hasil editan tanpa memerlukan server atau alat build eksternal."
   ],
   "intermoduleLinks": [
     {
