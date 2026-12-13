@@ -5,7 +5,7 @@ $items = [
     ['big' => 'Stok<br>Realtime',          'desc' => 'Stok terpotong otomatis setiap bahan keluar, dan peringatan muncul sebelum bahan habis.'],
     ['big' => 'Laporan<br>PDF A4',         'desc' => 'Rekap produksi dan mutasi persediaan siap cetak kapan saja.'],
 ];
-$roles = [['Kasir', 'kasir', 'cart'], ['Gudang', 'gudang', 'package'], ['Chef', 'chef', 'book'], ['Owner', 'owner', 'activity']];
+$roles = [['Gudang', 'gudang', 'package'], ['Produksi', 'produksi', 'book'], ['Admin', 'admin', 'user'], ['Owner', 'owner', 'activity']];
 $foto = function ($base) {
     foreach (['webp', 'avif', 'jpg', 'jpeg', 'png'] as $ext) {
         if (file_exists(public_path("$base.$ext"))) return asset("$base.$ext");
@@ -32,7 +32,7 @@ $tim = $foto('images/tim/tim');
 
                 <div class="kl-card absolute left-1/2 top-1/2 h-[16rem] w-full overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-primary to-sidebar-end shadow-popover" :style="card()">
                     @if ($tim)
-                    <img src="{{ $tim }}" alt="Tim kasir, gudang, chef, dan owner" class="absolute inset-0 h-full w-full object-cover">
+                    <img src="{{ $tim }}" alt="Gudang, Produksi, Admin  dan owner" class="absolute inset-0 h-full w-full object-cover">
                     @endif
                     <div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/50 to-primary/30"></div>
 
