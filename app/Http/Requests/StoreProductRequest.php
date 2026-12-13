@@ -92,6 +92,7 @@ class StoreProductRequest extends FormRequest
             'selling_price.required' => 'Harga jual menu wajib diisi.',
             'selling_price.numeric' => 'Harga jual harus berupa angka.',
             'selling_price.min' => 'Harga jual tidak boleh bernilai negatif.',
+            'is_active.boolean' => 'Status aktif menu harus bernilai aktif atau nonaktif.',
             'calories.required' => 'Kandungan kalori wajib diisi oleh staf produksi.',
             'protein.required' => 'Kandungan protein wajib diisi oleh staf produksi.',
             'fat.required' => 'Kandungan lemak wajib diisi oleh staf produksi.',
