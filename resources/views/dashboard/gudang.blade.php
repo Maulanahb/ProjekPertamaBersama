@@ -4,21 +4,26 @@
     $today = $today ?? now();
     $r = fn (string $name, $params = []) => \Illuminate\Support\Facades\Route::has($name) ? route($name, $params) : '#';
 
-    // Bahan baku (1 query agregat menggantikan 4 query count terpisah)
-    $ingredientStats = \App\Models\Ingredient::query()
-        ->where('is_active', true)
-        ->selectRaw('COUNT(*) as total_count')
-        ->selectRaw('SUM(CASE WHEN current_stock > minimum_stock THEN 1 ELSE 0 END) as safe_count')
-        ->selectRaw('SUM(CASE WHEN current_stock > 0 AND current_stock <= minimum_stock THEN 1 ELSE 0 END) as low_count')
-        ->selectRaw('SUM(CASE WHEN current_stock <= 0 THEN 1 ELSE 0 END) as out_count')
-        ->first();
-    $totalIngredients = (int) ($ingredientStats->total_count ?? 0);
+    // Metrik gudang dalam 1 round-trip SQL (menggantikan 3 query terpisah)
+    $gudangKpis = \Illuminate\Support\Facades\DB::selectOne(
+        "SELECT
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ?) AS total_count,
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > minimum_stock) AS safe_count,
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > 0 AND current_stock <= minimum_stock) AS low_count,
+            (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= 0) AS out_count,
+            (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count,
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND DATE(receipt_date) = ?) AS today_receipt_count",
+        [true, true, true, true, $today->toDateString()]
+    );
+    $totalIngredients = (int) ($gudangKpis->total_count ?? 0);
     $stockSummary = [
-        'safe' => (int) ($ingredientStats->safe_count ?? 0),
-        'low'  => (int) ($ingredientStats->low_count ?? 0),
-        'out'  => (int) ($ingredientStats->out_count ?? 0),
+        'safe' => (int) ($gudangKpis->safe_count ?? 0),
+        'low'  => (int) ($gudangKpis->low_count ?? 0),
+        'out'  => (int) ($gudangKpis->out_count ?? 0),
     ];
     $attentionCount = $stockSummary['low'] + $stockSummary['out'];
+    $pendingRequestCount = (int) ($gudangKpis->pending_request_count ?? 0);
+    $todayReceiptCount = (int) ($gudangKpis->today_receipt_count ?? 0);
     $lowStockItems = isset($criticalIngredients)
         ? $criticalIngredients->take(8)
         : \App\Models\Ingredient::query()->where('is_active', true)->whereColumn('current_stock', '<=', 'minimum_stock')->orderBy('current_stock')->limit(8)->get();
@@ -38,7 +43,8 @@
     };
     $qtyOf = fn ($tx) => abs((float) ($tx->{$qtyCol} ?? 0));
 
-    $weekTx = $txModel::where('created_at', '>=', $today->copy()->subDays(6)->startOfDay())->get();
+    $weekTx = $txModel::where('created_at', '>=', $today->copy()->subDays(6)->startOfDay())
+        ->get(['id', 'transaction_type', 'quantity', 'created_at']);
     $flowChart = collect(range(6, 0))->map(function ($ago) use ($today, $weekTx, $classify, $qtyOf) {
         $d = $today->copy()->subDays($ago)->locale('id');
         $dayTx = $weekTx->filter(fn ($t) => $t->created_at?->isSameDay($d));
@@ -53,9 +59,11 @@
     $recentTransactions = $txModel::query()->with('ingredient')->latest()->limit(8)->get();
 
     // Permintaan bahan dari dapur
-    $reqBase = fn () => \App\Models\MaterialRequest::query()->whereIn('status', ['pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting']);
-    $pendingRequestCount = $reqBase()->count();
-    $pendingRequests = $reqBase()->latest()->limit(5)->get();
+    $pendingRequests = \App\Models\MaterialRequest::query()
+        ->whereIn('status', ['pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting'])
+        ->latest()
+        ->limit(5)
+        ->get();
 
     // Purchase order yang belum selesai
     $poDone = collect(\App\Enums\PurchaseOrderStatus::cases())
@@ -63,9 +71,6 @@
         ->map(fn ($c) => $c instanceof \BackedEnum ? $c->value : $c->name)
         ->values()->all();
     $incomingOrders = \App\Models\PurchaseOrder::query()->whereNotIn('status', $poDone)->latest()->limit(5)->get();
-
-    // Penerimaan hari ini
-    $todayReceiptCount = \App\Models\MaterialReceipt::whereDate('receipt_date', $today->toDateString())->count();
     // ---------- Akhir data ----------
 
     $fmt = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, ',', '.'), '0'), ',');
@@ -375,7 +380,7 @@
 
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             // Warna chart mengikuti token di tailwind.config.js (Chart.js tidak bisa membaca class Tailwind)

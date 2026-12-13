@@ -106,39 +106,47 @@
             $menuSum = (int) $menuRows->sum('qty');
             $menuSwatch = ['bg-primary', 'bg-secondary', 'bg-accent', 'bg-tertiary', 'bg-muted'];
 
-            // ---------- Pesanan & pembelian ----------
-            $ordersInPeriod = \App\Models\CateringOrder::whereDate('delivery_date', '>=', $fromStr)->whereDate('delivery_date', '<=', $toStr)->count();
-            $customerCount = \App\Models\Customer::count();
-
+            // ---------- Pesanan, pengadaan & gudang (1 round-trip SQL menggantikan 8 query terpisah) ----------
             $poCancelled = $enumMatch(\App\Enums\PurchaseOrderStatus::class, '/cancel|batal/i');
             $poDone = $enumMatch(\App\Enums\PurchaseOrderStatus::class, '/draft|cancel|complete|received|selesai|batal/i');
             $poValue = null;
-            $poInPeriod = \App\Models\PurchaseOrder::query()
-                ->whereDate('order_date', '>=', $fromStr)
-                ->whereDate('order_date', '<=', $toStr)
-                ->when($poCancelled, fn ($q) => $q->whereNotIn('status', $poCancelled))
-                ->count();
-            $poActive = \App\Models\PurchaseOrder::query()->whereNotIn('status', $poDone)->count();
 
-            // ---------- Gudang (1 query agregat) ----------
-            $ingredientStats = \App\Models\Ingredient::query()
-                ->where('is_active', true)
-                ->selectRaw('COUNT(*) as total_count')
-                ->selectRaw('SUM(CASE WHEN current_stock > minimum_stock THEN 1 ELSE 0 END) as safe_count')
-                ->selectRaw('SUM(CASE WHEN current_stock <= 0 THEN 1 ELSE 0 END) as out_count')
-                ->selectRaw('SUM(CASE WHEN current_stock <= minimum_stock THEN 1 ELSE 0 END) as attention_count')
-                ->first();
-            $ingredientTotal = (int) ($ingredientStats->total_count ?? 0);
-            $ingredientSafe = (int) ($ingredientStats->safe_count ?? 0);
-            $ingredientOut = (int) ($ingredientStats->out_count ?? 0);
-            $attentionCount = (int) ($ingredientStats->attention_count ?? 0);
+            $poCancelledIn = $poCancelled ? implode(',', array_fill(0, count($poCancelled), '?')) : "'__none__'";
+            $poDoneIn = $poDone ? implode(',', array_fill(0, count($poDone), '?')) : "'__none__'";
+
+            $ownerKpis = \Illuminate\Support\Facades\DB::selectOne(
+                "SELECT
+                    (SELECT COUNT(*) FROM catering_orders WHERE deleted_at IS NULL AND DATE(delivery_date) >= ? AND DATE(delivery_date) <= ?) AS orders_in_period,
+                    (SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL) AS customer_count,
+                    (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND DATE(order_date) >= ? AND DATE(order_date) <= ? AND status NOT IN ({$poCancelledIn})) AS po_in_period,
+                    (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND status NOT IN ({$poDoneIn})) AS po_active,
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ?) AS ingredient_total,
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > minimum_stock) AS ingredient_safe,
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= 0) AS ingredient_out,
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS attention_count,
+                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND DATE(receipt_date) >= ? AND DATE(receipt_date) <= ?) AS receipts_in_period,
+                    (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count",
+                array_merge(
+                    [$fromStr, $toStr, $fromStr, $toStr],
+                    $poCancelled,
+                    $poDone,
+                    [true, true, true, true, $fromStr, $toStr]
+                )
+            );
+
+            $ordersInPeriod = (int) ($ownerKpis->orders_in_period ?? 0);
+            $customerCount = (int) ($ownerKpis->customer_count ?? 0);
+            $poInPeriod = (int) ($ownerKpis->po_in_period ?? 0);
+            $poActive = (int) ($ownerKpis->po_active ?? 0);
+            $ingredientTotal = (int) ($ownerKpis->ingredient_total ?? 0);
+            $ingredientSafe = (int) ($ownerKpis->ingredient_safe ?? 0);
+            $ingredientOut = (int) ($ownerKpis->ingredient_out ?? 0);
+            $attentionCount = (int) ($ownerKpis->attention_count ?? 0);
+            $receiptsInPeriod = (int) ($ownerKpis->receipts_in_period ?? 0);
+            $pendingRequestCount = (int) ($ownerKpis->pending_request_count ?? 0);
+
             $lowStockItems = \App\Models\Ingredient::query()->where('is_active', true)->whereColumn('current_stock', '<=', 'minimum_stock')->orderBy('current_stock')->limit(5)->get();
             $stockHealth = $pct($ingredientSafe, $ingredientTotal);
-
-            $receiptsInPeriod = \App\Models\MaterialReceipt::whereDate('receipt_date', '>=', $fromStr)->whereDate('receipt_date', '<=', $toStr)->count();
-            $pendingRequestCount = \App\Models\MaterialRequest::query()
-                ->whereIn('status', ['pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting'])
-                ->count();
 
                                     // ---------- Tampilan ----------
                                     $displayActual = $target > 0 ? $scheduledActual : $actual;
@@ -401,7 +409,7 @@
 
                                     </div>
 
-                                    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+                                    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
                                     <script>
                                         document.addEventListener('DOMContentLoaded', function() {
                                             // Warna chart mengikuti token di tailwind.config.js (Chart.js tidak bisa membaca class Tailwind)

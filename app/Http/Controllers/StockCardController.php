@@ -47,9 +47,19 @@ class StockCardController extends Controller
         $pageIngredientIds = $transactions->getCollection()->pluck('ingredient_id')->unique()->filter()->values();
 
         if ($pageIngredientIds->isNotEmpty()) {
-            $currentStocks = Ingredient::whereIn('id', $pageIngredientIds)
+            $currentStocks = $ingredients
+                ->whereIn('id', $pageIngredientIds->all())
                 ->pluck('current_stock', 'id')
                 ->map(fn ($v) => (float) $v);
+
+            $missingIds = $pageIngredientIds->diff($currentStocks->keys());
+            if ($missingIds->isNotEmpty()) {
+                $missingStocks = Ingredient::withTrashed()
+                    ->whereIn('id', $missingIds->all())
+                    ->pluck('current_stock', 'id')
+                    ->map(fn ($v) => (float) $v);
+                $currentStocks = $currentStocks->union($missingStocks);
+            }
 
             $allTxForIngredients = IngredientStockTransaction::query()
                 ->whereIn('ingredient_id', $pageIngredientIds)
