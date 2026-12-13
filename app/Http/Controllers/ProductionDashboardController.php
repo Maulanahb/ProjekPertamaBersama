@@ -3,9 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Enums\ProductionPlanStatus;
-use App\Models\MaterialRequest;
 use App\Models\ProductionPlan;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ProductionDashboardController extends Controller
@@ -13,6 +13,7 @@ class ProductionDashboardController extends Controller
     public function __invoke(): View
     {
         $today = Carbon::today();
+        $todayStr = $today->toDateString();
         $startDate = $today->copy()->subDays(6);
 
         $excludedStatuses = [
@@ -20,25 +21,43 @@ class ProductionDashboardController extends Controller
             ProductionPlanStatus::Cancelled->value,
         ];
 
+        // 1 round-trip SQL untuk metrik skalar dashboard produksi
+        $counts = DB::selectOne(
+            "SELECT
+                (SELECT COUNT(*) FROM production_plans WHERE deleted_at IS NULL AND status IN (?, ?)) AS active_plan_count,
+                (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status = 'pending') AS pending_materials",
+            [
+                ProductionPlanStatus::Scheduled->value,
+                ProductionPlanStatus::InProgress->value,
+            ]
+        );
+
+        $activePlanCount = (int) ($counts->active_plan_count ?? 0);
+        $pendingMaterials = (int) ($counts->pending_materials ?? 0);
+
         // Rencana yang masih berjalan (diurutkan rencana terbaru sama seperti di daftar rencana produksi dapur).
-        $activePlansQuery = ProductionPlan::query()
+        $activePlans = ProductionPlan::query()
             ->whereIn('status', [
                 ProductionPlanStatus::Scheduled->value,
                 ProductionPlanStatus::InProgress->value,
             ])
             ->with(['details.product', 'details.production'])
             ->orderByDesc('production_date')
-            ->orderByDesc('id');
-
-        $activePlanCount = $activePlansQuery->count();
-        $activePlans = $activePlansQuery->take(5)->get();
-
-        // Rencana yang dijadwalkan untuk hari ini.
-        $todayPlans = ProductionPlan::query()
-            ->whereDate('production_date', $today->toDateString())
-            ->whereNotIn('status', $excludedStatuses)
-            ->with(['details.product', 'details.production'])
+            ->orderByDesc('id')
+            ->take(5)
             ->get();
+
+        // Data target dan realisasi 7 hari terakhir (sekaligus dipakai untuk metrik hari ini tanpa query ganda).
+        $weeklyPlans = ProductionPlan::query()
+            ->whereDate('production_date', '>=', $startDate->toDateString())
+            ->whereDate('production_date', '<=', $todayStr)
+            ->whereNotIn('status', $excludedStatuses)
+            ->with(['details.production'])
+            ->get();
+
+        $todayPlans = $weeklyPlans->filter(
+            fn ($plan) => $plan->production_date?->toDateString() === $todayStr
+        );
 
         $todayTarget = (int) $todayPlans->sum(
             fn ($plan) => $plan->totalPlannedQuantity()
@@ -51,19 +70,6 @@ class ProductionDashboardController extends Controller
         $completionRate = $todayTarget > 0
             ? round(($todayActual / $todayTarget) * 100, 1)
             : 0;
-
-        // Permintaan bahan yang belum diverifikasi.
-        $pendingMaterials = MaterialRequest::pending()->count();
-
-        // Data target dan realisasi untuk grafik tujuh hari.
-        $weeklyPlans = ProductionPlan::query()
-            ->whereBetween('production_date', [
-                $startDate->toDateString(),
-                $today->toDateString(),
-            ])
-            ->whereNotIn('status', $excludedStatuses)
-            ->with(['details.production'])
-            ->get();
 
         $weeklyChart = collect(range(0, 6))->map(
             function ($offset) use ($startDate, $weeklyPlans) {
