@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreCustomerRequest;
 use App\Http\Requests\UpdateCustomerRequest;
 use App\Models\Customer;
-use App\Support\DemoPrivacyMask;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,19 +18,16 @@ class CustomerController extends Controller
      */
     public function index(Request $request): View
     {
-        $isDemo = (bool) $request->user()?->isDemo();
         $query = Customer::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search, $isDemo) {
-                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
-                if (! $isDemo) {
-                    $q->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
-                        ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
-                        ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
-                        ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
-                }
+            $query->where(function ($q) use ($search) {
+                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
             });
         }
 
@@ -45,10 +41,6 @@ class CustomerController extends Controller
         }
 
         $customers = $query->orderBy('name')->paginate(10)->withQueryString();
-
-        if ($isDemo) {
-            $customers->getCollection()->each(fn (Customer $customer) => DemoPrivacyMask::maskCustomer($customer));
-        }
 
         return view('customers.index', [
             'customers' => $customers,
@@ -85,12 +77,8 @@ class CustomerController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Request $request, Customer $customer): View
+    public function show(Customer $customer): View
     {
-        if ($request->user()?->isDemo()) {
-            DemoPrivacyMask::maskCustomer($customer);
-        }
-
         return view('customers.show', [
             'customer' => $customer,
         ]);

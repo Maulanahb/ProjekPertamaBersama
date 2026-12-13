@@ -161,12 +161,7 @@ class ReportController extends Controller
             ->orderBy('name')
             ->get();
 
-        $isDemo = (bool) $request->user()?->isDemo();
-
-        $reportData = $suppliers->map(function ($supplier) use ($isDemo) {
-            if ($isDemo) {
-                DemoPrivacyMask::maskSupplier($supplier);
-            }
+        $reportData = $suppliers->map(function ($supplier) {
             $allPos = $supplier->purchaseOrders;
             $activePos = $allPos->reject(fn ($po): bool => $po->status === PurchaseOrderStatus::Cancelled);
             $cancelledPos = $allPos->filter(fn ($po): bool => $po->status === PurchaseOrderStatus::Cancelled);

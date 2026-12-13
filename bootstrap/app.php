@@ -2,7 +2,6 @@
 
 use App\Http\Middleware\EnsureIdempotency;
 use App\Http\Middleware\EnsureUserHasRole;
-use App\Http\Middleware\RestrictDemoAccount;
 use App\Http\Middleware\SecurityHeadersMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -33,7 +32,6 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
-            'demo.restrict' => RestrictDemoAccount::class,
             'idempotent' => EnsureIdempotency::class,
             'abilities' => CheckAbilities::class,
             'ability' => CheckForAnyAbility::class,

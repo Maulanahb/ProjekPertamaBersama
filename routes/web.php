@@ -45,27 +45,25 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::view('/dashboard', 'dashboard.admin')->name('dashboard');
 
-    // Manajemen Pengguna, Pengajuan Akun & Reset Password diblokir total untuk akun mode demo (P1-1)
-    Route::middleware('demo.restrict')->group(function () {
-        Route::get('/users', [UserController::class, 'index'])->name('users.index');
-        Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
-        Route::post('/users', [UserController::class, 'store'])->name('users.store');
-        Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
-        Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
-        Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
-        Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
-        Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->name('users.unlink-google');
+    // Manajemen Pengguna (UC-03)
+    Route::get('/users', [UserController::class, 'index'])->name('users.index');
+    Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
+    Route::post('/users', [UserController::class, 'store'])->name('users.store');
+    Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
+    Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+    Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
+    Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
+    Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->name('users.unlink-google');
 
-        // Permintaan Pemulihan Kata Sandi (UC-02)
-        Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');
-        Route::put('/password-resets/{passwordReset}/approve', [PasswordResetRequestController::class, 'approve'])->name('password-resets.approve');
-        Route::patch('/password-resets/{passwordReset}/reject', [PasswordResetRequestController::class, 'reject'])->name('password-resets.reject');
+    // Permintaan Pemulihan Kata Sandi (UC-02)
+    Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');
+    Route::put('/password-resets/{passwordReset}/approve', [PasswordResetRequestController::class, 'approve'])->name('password-resets.approve');
+    Route::patch('/password-resets/{passwordReset}/reject', [PasswordResetRequestController::class, 'reject'])->name('password-resets.reject');
 
-        // Permintaan Pembuatan Akun Staf Operasional
-        Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
-        Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
-        Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
-    });
+    // Permintaan Pembuatan Akun Staf Operasional
+    Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
+    Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
+    Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
 });
 
 // 2. Staff Gudang / Inventory
@@ -139,7 +137,6 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/ingredients/{ingredient}', [IngredientController::class, 'update'])->name('ingredients.update');
         Route::patch('/ingredients/{ingredient}/toggle-status', [IngredientController::class, 'toggleStatus'])->name('ingredients.toggle-status');
         Route::delete('/ingredients/{ingredient}', [IngredientController::class, 'destroy'])
-            ->middleware('demo.restrict')
             ->name('ingredients.destroy');
     });
 });
@@ -151,12 +148,12 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang,owner')
         ->name('suppliers.index');
 
-    // 2. Form create & store (khusus Admin, diblokir untuk akun demo) - harus sebelum wildcard {supplier}
+    // 2. Form create & store (khusus Admin) - harus sebelum wildcard {supplier}
     Route::get('/suppliers/create', [SupplierController::class, 'create'])
-        ->middleware(['role:admin', 'demo.restrict'])
+        ->middleware('role:admin')
         ->name('suppliers.create');
     Route::post('/suppliers', [SupplierController::class, 'store'])
-        ->middleware(['role:admin', 'demo.restrict'])
+        ->middleware('role:admin')
         ->name('suppliers.store');
 
     // 3. Rute detail view (Admin, Gudang, Owner)
@@ -164,8 +161,8 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang,owner')
         ->name('suppliers.show');
 
-    // 4. Edit, update, toggle-status, destroy (khusus Admin, diblokir untuk akun demo agar data asli terlindungi)
-    Route::middleware(['role:admin', 'demo.restrict'])->group(function () {
+    // 4. Edit, update, toggle-status, destroy (khusus Admin)
+    Route::middleware('role:admin')->group(function () {
         Route::get('/suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->name('suppliers.edit');
         Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->name('suppliers.update');
         Route::patch('/suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])->name('suppliers.toggle-status');
@@ -180,12 +177,12 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,owner')
         ->name('customers.index');
 
-    // 2. Form create & store (khusus Admin, diblokir untuk akun demo) - harus sebelum wildcard {customer}
+    // 2. Form create & store (khusus Admin) - harus sebelum wildcard {customer}
     Route::get('/customers/create', [CustomerController::class, 'create'])
-        ->middleware(['role:admin', 'demo.restrict'])
+        ->middleware('role:admin')
         ->name('customers.create');
     Route::post('/customers', [CustomerController::class, 'store'])
-        ->middleware(['role:admin', 'demo.restrict'])
+        ->middleware('role:admin')
         ->name('customers.store');
 
     // 3. Rute detail view (Admin & Owner)
@@ -193,8 +190,8 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,owner')
         ->name('customers.show');
 
-    // 4. Edit, update, toggle-status, destroy (khusus Admin, diblokir untuk akun demo agar data asli terlindungi)
-    Route::middleware(['role:admin', 'demo.restrict'])->group(function () {
+    // 4. Edit, update, toggle-status, destroy (khusus Admin)
+    Route::middleware('role:admin')->group(function () {
         Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
         Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
         Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
@@ -241,7 +238,6 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/products/{product}', [ProductController::class, 'update'])->whereNumber('product')->name('products.update');
         Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])->whereNumber('product')->name('products.toggle-status');
         Route::delete('/products/{product}', [ProductController::class, 'destroy'])
-            ->middleware('demo.restrict')
             ->whereNumber('product')
             ->name('products.destroy');
 
@@ -291,7 +287,6 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/production-plans/{productionPlan}/edit', [ProductionPlanController::class, 'edit'])->name('production-plans.edit');
         Route::put('/production-plans/{productionPlan}', [ProductionPlanController::class, 'update'])->name('production-plans.update');
         Route::delete('/production-plans/{productionPlan}', [ProductionPlanController::class, 'destroy'])
-            ->middleware('demo.restrict')
             ->name('production-plans.destroy');
     });
 });
@@ -440,7 +435,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])
-        ->middleware('demo.restrict')
         ->name('profile.destroy');
 });
 
