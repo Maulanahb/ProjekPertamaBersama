@@ -3,7 +3,7 @@
     "eyebrow": "FOODFLOW · SQA & VERIFIKASI SISTEM · RANCANGAN PENGUJIAN TERPADU",
     "title": "Peta Langkah Scenario FoodFlow",
     "subtitle": "Peta rancangan skenario pengujian untuk seluruh 14 modul FoodFlow: Autentikasi & Akses Akun, Manajemen Pengguna, Bahan Baku, Supplier, Pelanggan, Menu & Gizi, Pesanan Catering, Perencanaan Produksi, Kebutuhan & Permintaan Bahan, Pengadaan & Penerimaan, Kartu Stok, Realisasi Produksi, Monitoring & Dashboard, serta Cetak Laporan, API & Error Handling. Buka panah pada setiap scenario untuk melihat Peta Langkah: nomor langkah, aksi user, endpoint, wujud UI, dan Expected.",
-    "builtAt": "2026-12-12",
+    "builtAt": "2026-12-13",
     "generator": "scripts/generate-peta-langkah-html.mjs",
     "baseline": "PRD v1.0 · UseCaseSPEC UC-01..UC-28 · Notion Scope Statement · Excel PMPL · 149 Route",
     "parserInfo": "docs/testing/peta-langkah-data.json · 45 Feature Tests + 41 Unit Tests + Playwright LAB 1-7 + Manual UAT"
@@ -64,7 +64,7 @@
       "title": "Excel Pengujian PMPL: Test Scenario, Test Case & Bug Report",
       "file": "docs/testing/Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx",
       "status": "sudah ada",
-      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-043)"
+      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-052)"
     },
     {
       "code": "D3",
@@ -76,9 +76,9 @@
     {
       "code": "D4",
       "title": "Rekap Laporan Bug, Audit Teknis & Automated Test Suite",
-      "file": "Bagian #bug-report (BUG-FF-001..043), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
+      "file": "Bagian #bug-report (BUG-FF-001..052), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
       "status": "sudah ada",
-      "note": "43 temuan defect & security audit (seluruhnya teratasi), 50 berkas Feature Test PHPUnit (481 test lulus), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
+      "note": "52 temuan defect & security audit (51 Done, 1 Open P3), 51 berkas Feature Test PHPUnit (termasuk PriorityBugsFixTest.php), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
     },
     {
       "code": "D5",
@@ -520,10 +520,82 @@
       "status": "Done",
       "pic": "Retest Live 13 Des 2026",
       "solution": "ProductController::store() dan update() sebelumnya memakai $request->boolean('is_active', true) tanpa hidden input 0 di form, sehingga checkbox yang tidak dicentang selalu jatuh ke default true dan mereset pilihan saat error validasi. Diperbaiki menjadi $request->boolean('is_active') + hidden input value='0' sebelum checkbox pada products/create.blade.php & products/edit.blade.php + 10 Feature Test di ProductActiveCheckboxTest.php (merged ke main 0e4b775)."
+    },
+    {
+      "id": "BUG-FF-044",
+      "title": "Teks dropdown Demo Role Switcher terpotong secara vertikal pada komponen select",
+      "severity": "Low",
+      "status": "Done",
+      "pic": "Audit UI 13 Des 2026",
+      "solution": "Sesuaikan padding dan line-height elemen select pada resources/views/components/demo-role-switcher.blade.php agar teks peran tidak terpotong vertikal (commit cc81cd8, merged ke main d706153)."
+    },
+    {
+      "id": "BUG-FF-045",
+      "title": "[P1] Akun Demo Admin masih dapat melihat data asli (pengguna, pelanggan PII, pengajuan akun, antrean reset) dan tombol aksi administratif",
+      "severity": "Critical",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Blokir akses akun demo ke /admin/users, /admin/account-requests, /admin/password-resets, dan aksi sensitif profil di routes/web.php & ProfileController; sembunyikan menu serta tombol aksi administratif di sidebar.blade.php, dashboard/admin.blade.php, dan profile/edit.blade.php; terapkan masking PII pelanggan di CustomerController & customers/index.blade.php; serta tutup eskalasi role pada direct login demo non-admin (PriorityBugsFixTest test_01..04, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-046",
+      "title": "[P1] Sanitasi data uji belum bersih: kategori/filter bahan masih memuat BUGTEST, TEST, TEST AUDIT, TEST Muse serta label TEST di supplier & laporan",
+      "severity": "Critical",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Tambahkan validasi App\\Rules\\NoTestLabel pada StoreIngredientRequest, UpdateIngredientRequest, dan IngredientImportService untuk menolak label uji; buat command sanitasi idempoten app/Console/Commands/SanitizeTestLabelsCommand.php (--dry-run/execute); serta bersihkan kemunculan label TEST pada daftar supplier & laporan (PriorityBugsFixTest test_05..06, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-047",
+      "title": "[P1] Rencana produksi tidak terkunci: ubah resep mengubah kebutuhan 10 -> 12,5 kg & harga menu ikut live padahal stok sudah keluar; rencana terjadwal bisa mundur ke Draft & dihapus",
+      "severity": "Critical",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Tambahkan migrasi snapshot columns pada production_plan_details dan simpan snapshot resep serta harga menu di ProductionPlan, ProductionPlanDetail, dan ProductionIngredientCalculator agar perubahan master tidak memengaruhi rencana lama; kunci rencana terjadwal/aktif di ProductionPlanController agar tidak bisa diedit, dimundurkan ke Draft, atau dihapus serta sembunyikan tombol Edit/Hapus di production-plans/index.blade.php & show.blade.php (PriorityBugsFixTest test_07..08, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-048",
+      "title": "[P2] Import CSV bahan baku idempoten pada import kedua, tetapi harga hasil import kosong dan Kartu Stok menampilkan 'Belum ada mutasi' padahal stok awal ada",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Perbaiki IngredientImportService & ProcessIngredientImport agar menyimpan standard_price dari CSV, otomatis mencatat transaksi mutasi stok awal (IN) ke ingredient_stock_transactions saat stok awal > 0, serta tetap idempoten pada import ulang (PriorityBugsFixTest test_09, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-049",
+      "title": "[P2] Laporan Supplier (/owner/reports/suppliers) memasukkan PO berstatus Dibatalkan (Rp28.000) ke total belanja sehingga nominal membengkak",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Perbaiki Owner\\ReportController::suppliers() dengan mengecualikan PurchaseOrderStatus::Cancelled dari hitungan po_count, po_spend, dan latest_po serta memisahkan metrik cancelled_po_count (PriorityBugsFixTest test_10, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-050",
+      "title": "[P2] Penerimaan PO dengan barang rusak (12 kg Baik + 3 kg Rusak) menambah stok +12 kg dengan benar, tetapi status PO langsung menjadi 'Diterima' penuh bukan parsial",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Tambahkan status PurchaseOrderStatus::PartiallyReceived ('Diterima Sebagian') di app/Enums/PurchaseOrderStatus.php, logika evaluasi kuantitas diterima pada PurchaseOrder.php & MaterialReceiptService.php, serta badge/ringkasan sisa di purchase-orders/show.blade.php sehingga PO baru ditutup 'Diterima' setelah sisa 3 kg diterima dalam kondisi Baik (PriorityBugsFixTest test_11, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-051",
+      "title": "[P2] Halaman publik: link Fitur atas 404, tautan WhatsApp memakai nomor telepon rumah (0341), dan istilah role tidak konsisten ('kasir, chef')",
+      "severity": "High",
+      "status": "Done",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Perbaiki tautan publik /fitur-foodflow & sitemap agar 200 OK; validasi config/mitra.php agar tautan wa.me hanya aktif untuk nomor seluler Indonesia (628...) dan ubah telepon lokal ke (0354) 491-234; serta seragamkan istilah role di welcome.blade.php menjadi Admin, Gudang, Produksi, dan Owner (PriorityBugsFixTest test_12_and_13, commit e539c19, merged ke main fd244e9)."
+    },
+    {
+      "id": "BUG-FF-052",
+      "title": "[P3] Presisi float resep tampil 0.20000000298, hitungan badge tab Rencana Produksi belum selaras, dan placeholder email terpotong",
+      "severity": "Low",
+      "status": "Open",
+      "pic": "Audit Prioritas 13 Des 2026",
+      "solution": "Belum termasuk dalam commit e539c19 (fd244e9); dijadwalkan perbaikan minor UI/formatting pada iterasi berikutnya (pembulatan tampilan float resep, sinkronisasi hitungan tab rencana, dan penyesuaian lebar placeholder email)."
     }
   ],
   "catatanPenting": [
-    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 43 laporan bug (BUG-FF-001..BUG-FF-043).",
+    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 52 laporan bug (BUG-FF-001..BUG-FF-052).",
     "2. Aturan Bisnis inti yang wajib dijaga di semua modul: BR-01 (1 user 1 role), BR-02 (SoftDeletes), BR-03 (Stok = IN - OUT +/- ADJUSTMENT, tidak diedit langsung), BR-04 (Hanya bahan kondisi Baik menambah stok), BR-05 (Stok berkurang saat verifikasi Gudang, bukan saat realisasi masak), BR-11 (RBAC ditegakkan di server).",
     "3. Catatan kesesuaian WBS Notion vs implementasi aktual: fitur Stok Produk Jadi (tabel product_stock_transactions di Supabase) tidak dipakai di aplikasi saat ini; sebaliknya, sistem menambahkan Google SSO, Pengajuan Akun Staf (/account-request), Kalender Masak FullCalendar, Analisis Varians Biaya, TTD Digital Canvas, dan akses Buat PO untuk Gudang (pasca BUG-FF-013).",
     "4. Pada Mode Edit HTML ini, Anda dapat mengubah langsung teks Expected/kode error, menambah Test Step baru, atau mengubah status keputusan (selected/deferred/needs-clarification), lalu mengunduh file HTML hasil editan tanpa memerlukan server atau alat build eksternal."
