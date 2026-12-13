@@ -263,12 +263,16 @@ class ProductionPlanController extends Controller
                 Carbon::parse($validated['plan_date'])
             );
 
+            $initialStatus = isset($validated['status'])
+                ? (ProductionPlanStatus::tryFrom((string) $validated['status']) ?? ProductionPlanStatus::Draft)
+                : ProductionPlanStatus::Draft;
+
             $productionPlan = ProductionPlan::create([
                 'plan_number' => $planNumber,
                 'catering_order_id' => $validated['catering_order_id'] ?? null,
                 'plan_date' => $validated['plan_date'],
                 'production_date' => $validated['production_date'],
-                'status' => ProductionPlanStatus::Scheduled,
+                'status' => $initialStatus,
                 'notes' => $validated['notes'] ?? null,
                 'created_by' => $request->user()->id,
             ]);

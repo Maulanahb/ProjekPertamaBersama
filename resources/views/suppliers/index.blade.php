@@ -2,6 +2,7 @@
     <x-page-header eyebrow="Master Data" :title="__('Master Data Supplier')">
         <x-slot name="actions">
             <div class="flex flex-wrap items-center gap-2">
+                @if (! auth()->user()->isDemo())
                 <a href="{{ route('export.data', ['module' => 'suppliers', 'format' => 'excel', 'search' => request('search')]) }}"
                     target="_blank"
                     class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
@@ -16,7 +17,8 @@
                     <x-icon name="printer" class="h-4 w-4 text-primary" />
                     <span>PDF</span>
                 </a>
-                @if (auth()->user()->isAdmin())
+                @endif
+                @if (auth()->user()->isAdmin() && ! auth()->user()->isDemo())
                 <x-button :href="route('suppliers.create')">
                     <x-icon name="plus" class="h-4 w-4" />
                     Tambah Supplier Baru

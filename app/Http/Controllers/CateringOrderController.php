@@ -6,6 +6,7 @@ use App\Http\Requests\StoreCateringOrderRequest;
 use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Support\DemoPrivacyMask;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -21,15 +22,19 @@ class CateringOrderController extends Controller
     {
         $baseQuery = CateringOrder::query();
 
-        // 1. Pencarian: No order atau nama pelanggan / nomor telepon
+        $isDemo = (bool) $request->user()?->isDemo();
+
+        // 1. Pencarian: No order atau nama pelanggan (nomor telepon tidak dicari di mode demo agar PII tidak bisa di-probe)
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
             $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $baseQuery->where(function ($q) use ($search, $like) {
+            $baseQuery->where(function ($q) use ($search, $like, $isDemo) {
                 $q->where('order_number', $like, "%{$search}%")
-                    ->orWhereHas('customer', function ($cq) use ($search, $like) {
-                        $cq->where('name', $like, "%{$search}%")
-                            ->orWhere('phone', $like, "%{$search}%");
+                    ->orWhereHas('customer', function ($cq) use ($search, $like, $isDemo) {
+                        $cq->where('name', $like, "%{$search}%");
+                        if (! $isDemo) {
+                            $cq->orWhere('phone', $like, "%{$search}%");
+                        }
                     });
             });
         }
@@ -99,6 +104,12 @@ class CateringOrderController extends Controller
             ->orderByDesc('id')
             ->paginate(10)
             ->withQueryString();
+
+        if ($isDemo) {
+            $orders->getCollection()->each(function (CateringOrder $order): void {
+                DemoPrivacyMask::maskCustomer($order->customer);
+            });
+        }
 
         return view('catering-orders.index', [
             'orders' => $orders,
@@ -208,15 +219,7 @@ class CateringOrderController extends Controller
         ]);
 
         if ($request->user()?->isDemo() && $cateringOrder->customer) {
-            if (! empty($cateringOrder->customer->phone)) {
-                $cateringOrder->customer->phone = substr((string) $cateringOrder->customer->phone, 0, 3).'•••••••';
-            }
-            if (! empty($cateringOrder->customer->email)) {
-                $cateringOrder->customer->email = '***@disamarkan.demo';
-            }
-            if (! empty($cateringOrder->customer->address)) {
-                $cateringOrder->customer->address = 'Alamat lengkap disamarkan (Mode Demo)';
-            }
+            DemoPrivacyMask::maskCustomer($cateringOrder->customer);
         }
 
         return view('catering-orders.show', [

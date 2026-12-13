@@ -161,9 +161,9 @@
                 {{ $slot }}
             </main>
 
-            @if (config('app.release_commit') && auth()->user()?->isAdmin())
+            @if (config('app.release_commit') && auth()->user()?->isAdmin() && ! auth()->user()?->isDemo())
             <footer class="border-t border-line/60 px-6 py-2.5 text-right text-[11px] text-muted">
-                FoodFlow ERP &middot; build&nbsp;<span class="font-mono">{{ config('app.release_commit') }}</span>
+                FoodFlow ERP &middot; build <span class="font-mono">{{ config('app.release_commit') }}</span>
             </footer>
             @endif
         </div>

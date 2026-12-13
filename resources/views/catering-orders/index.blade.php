@@ -41,6 +41,7 @@
                    subtitle="Kelola pesanan pelanggan, pantau jadwal kirim, total porsi, nominal transaksi, dan status pesanan.">
         <x-slot name="actions">
             <div class="flex flex-wrap items-center gap-2">
+                @if (! Auth::user()?->isDemo())
                 <a href="{{ route('export.data', ['module' => 'catering-orders', 'format' => 'excel', 'search' => request('search')]) }}"
                     target="_blank"
                     class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
@@ -55,6 +56,7 @@
                     <x-icon name="printer" class="h-4 w-4 text-primary" />
                     <span>PDF</span>
                 </a>
+                @endif
                 @if ($isAdmin)
                 <x-button :href="route('catering-orders.create')" id="btn-create-catering-order">
                     <x-icon name="plus" class="h-4 w-4" />

@@ -10,5 +10,5 @@ return [
     | dengan menyetel DEMO_ROLE_SWITCHER=true pada berkas .env.
     |
     */
-    'role_switcher' => (bool) env('DEMO_ROLE_SWITCHER', false),
+    'role_switcher' => filter_var(env('DEMO_ROLE_SWITCHER', false), FILTER_VALIDATE_BOOLEAN),
 ];
