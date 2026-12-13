@@ -96,7 +96,7 @@ class ProductController extends Controller
             $data['dietary_fiber'] = $request->filled('dietary_fiber') ? $request->input('dietary_fiber') : 0;
         }
 
-        $data['is_active'] = $request->boolean('is_active', true);
+        $data['is_active'] = $request->boolean('is_active');
 
         $product = Product::create($data);
 
@@ -153,7 +153,7 @@ class ProductController extends Controller
             }
         }
 
-        $data['is_active'] = $request->boolean('is_active', true);
+        $data['is_active'] = $request->boolean('is_active');
 
         $product->update($data);
 

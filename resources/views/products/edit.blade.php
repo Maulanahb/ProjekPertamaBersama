@@ -125,11 +125,13 @@
 
                     <!-- Status Aktif -->
                     <div class="md:col-span-2">
+                        <input type="hidden" name="is_active" value="0">
                         <label class="inline-flex cursor-pointer items-center">
                             <input type="checkbox" name="is_active" value="1" class="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20" {{ old('is_active', $product->is_active) ? 'checked' : '' }}>
                             <span class="ms-2 text-body font-medium text-ink">Menu Aktif Ditawarkan</span>
                         </label>
                         <p class="mt-1 text-small text-muted">Menu yang aktif dapat dipilih saat pembuatan pesanan katering dan jadwal masak.</p>
+                        <x-input-error :messages="$errors->get('is_active')" class="mt-1" />
                     </div>
                 </div>
             </x-card>
