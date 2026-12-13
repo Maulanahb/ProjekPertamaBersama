@@ -64,7 +64,7 @@
       "title": "Excel Pengujian PMPL: Test Scenario, Test Case & Bug Report",
       "file": "docs/testing/Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx",
       "status": "sudah ada",
-      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-042)"
+      "note": "16 Test Scenario (E2E/Unit/IT/MT), 61 Test Case, dan pencatatan awal BUG-FF-001..008 (dilanjutkan rekap audit hingga BUG-FF-043)"
     },
     {
       "code": "D3",
@@ -76,9 +76,9 @@
     {
       "code": "D4",
       "title": "Rekap Laporan Bug, Audit Teknis & Automated Test Suite",
-      "file": "Bagian #bug-report (BUG-FF-001..042), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
+      "file": "Bagian #bug-report (BUG-FF-001..043), tests/Feature/, tests/Unit/ & Playwright LAB 1-7",
       "status": "sudah ada",
-      "note": "42 temuan defect & security audit (seluruhnya teratasi), 48 berkas Feature Test PHPUnit (455 test lulus), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
+      "note": "43 temuan defect & security audit (seluruhnya teratasi), 50 berkas Feature Test PHPUnit (481 test lulus), Unit Test MRP/UnitConverter, dan 30 TC Playwright"
     },
     {
       "code": "D5",
@@ -512,10 +512,18 @@
       "status": "Done",
       "pic": "UAT Lanjutan 12 Des 2026",
       "solution": "Tambahkan listener global blur pada event wheel untuk input[type='number'] di resources/js/app.js agar nominal tidak berubah saat scroll halaman, serta set default APP_LOCALE='id' dan pesan validasi eksplisit berbahasa Indonesia di ResetUserPasswordRequest & ProcessPasswordResetRequest (merged ke main c4b776d)."
+    },
+    {
+      "id": "BUG-FF-043",
+      "title": "Checkbox 'Menu Aktif' pada form Tambah & Edit Menu yang tidak dicentang tetap tersimpan sebagai Aktif",
+      "severity": "Medium",
+      "status": "Done",
+      "pic": "Retest Live 13 Des 2026",
+      "solution": "ProductController::store() dan update() sebelumnya memakai $request->boolean('is_active', true) tanpa hidden input 0 di form, sehingga checkbox yang tidak dicentang selalu jatuh ke default true dan mereset pilihan saat error validasi. Diperbaiki menjadi $request->boolean('is_active') + hidden input value='0' sebelum checkbox pada products/create.blade.php & products/edit.blade.php + 10 Feature Test di ProductActiveCheckboxTest.php (merged ke main 0e4b775)."
     }
   ],
   "catatanPenting": [
-    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 42 laporan bug (BUG-FF-001..BUG-FF-042).",
+    "1. Seluruh referensi acuan pada tabel di atas telah diselaraskan dengan dokumen manajemen proyek resmi di Notion MPSI (N1..N5), dokumen pengujian Excel PMPL (Test_Scenario_Test_Case_Bug_Report_FoodFlow_Revisi_Final.xlsx & Dokumen_Pengujian_FoodFlow.xlsx), serta rekap 43 laporan bug (BUG-FF-001..BUG-FF-043).",
     "2. Aturan Bisnis inti yang wajib dijaga di semua modul: BR-01 (1 user 1 role), BR-02 (SoftDeletes), BR-03 (Stok = IN - OUT +/- ADJUSTMENT, tidak diedit langsung), BR-04 (Hanya bahan kondisi Baik menambah stok), BR-05 (Stok berkurang saat verifikasi Gudang, bukan saat realisasi masak), BR-11 (RBAC ditegakkan di server).",
     "3. Catatan kesesuaian WBS Notion vs implementasi aktual: fitur Stok Produk Jadi (tabel product_stock_transactions di Supabase) tidak dipakai di aplikasi saat ini; sebaliknya, sistem menambahkan Google SSO, Pengajuan Akun Staf (/account-request), Kalender Masak FullCalendar, Analisis Varians Biaya, TTD Digital Canvas, dan akses Buat PO untuk Gudang (pasca BUG-FF-013).",
     "4. Pada Mode Edit HTML ini, Anda dapat mengubah langsung teks Expected/kode error, menambah Test Step baru, atau mengubah status keputusan (selected/deferred/needs-clarification), lalu mengunduh file HTML hasil editan tanpa memerlukan server atau alat build eksternal."
