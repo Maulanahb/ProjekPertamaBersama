@@ -90,6 +90,13 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Rate Limiter untuk Demo Role Switcher (30 request per menit per user + IP)
+        RateLimiter::for('demo-switch', function (Request $request) {
+            $key = ($request->user()?->id ?: 'guest').'|'.$request->ip();
+
+            return Limit::perMinute(30)->by($key);
+        });
+
         // Paksa skema HTTPS pada deployment cloud / reverse proxy Nginx agar Google OAuth callback selalu HTTPS
         if ($this->app->environment('production') || str_starts_with((string) config('app.url'), 'https://')) {
             URL::forceScheme('https');
