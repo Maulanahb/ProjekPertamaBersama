@@ -132,24 +132,28 @@
 
                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     <div>
-                        <x-input-label for="production_plan_id" value="Rencana Produksi Terkait (Opsional)" />
-                        <x-select name="production_plan_id" id="production_plan_id" class="mt-1.5 block">
-                            <option value="">-- Tanpa Rencana Produksi --</option>
+                        <x-input-label for="production_plan_id" value="Rencana Produksi Terkait *" />
+                        <x-select name="production_plan_id" id="production_plan_id" required class="mt-1.5 block">
+                            <option value="">-- Pilih Rencana Produksi --</option>
                             @foreach ($productionPlans as $p)
-                                <option value="{{ $p->id }}">{{ $p->plan_number }} ({{ $p->production_date }})</option>
+                                <option value="{{ $p->id }}" @selected((string) old('production_plan_id') === (string) $p->id)>
+                                    {{ $p->plan_number }} ({{ $p->production_date?->format('Y-m-d') ?? $p->production_date }})
+                                </option>
                             @endforeach
                         </x-select>
+                        <x-input-error :messages="$errors->get('production_plan_id')" class="mt-1.5" />
                     </div>
 
                     <div>
-                        <x-input-label for="request_date" value="Tanggal Permintaan" />
-                        <x-text-input type="date" name="request_date" id="request_date" :value="date('Y-m-d')" required class="mt-1.5 block w-full" />
+                        <x-input-label for="request_date" value="Tanggal Permintaan *" />
+                        <x-text-input type="date" name="request_date" id="request_date" :value="old('request_date', date('Y-m-d'))" required class="mt-1.5 block w-full" />
+                        <x-input-error :messages="$errors->get('request_date')" class="mt-1.5" />
                     </div>
                 </div>
 
                 <div>
                     <x-input-label for="notes" value="Catatan Tambahan untuk Petugas Gudang" />
-                    <x-textarea name="notes" id="notes" rows="2" placeholder="Tuliskan catatan khusus atau alasan permintaan..." class="mt-1.5 block"></x-textarea>
+                    <x-textarea name="notes" id="notes" rows="2" placeholder="Tuliskan catatan khusus atau alasan permintaan..." class="mt-1.5 block">{{ old('notes') }}</x-textarea>
                 </div>
 
                 <div class="border-t border-line pt-5">

@@ -185,22 +185,37 @@ class MaterialRequestController extends Controller
         }
 
         $validated = $request->validate([
-            'production_plan_id' => ['nullable', 'exists:production_plans,id'],
+            'production_plan_id' => ['required', 'integer', 'exists:production_plans,id'],
             'request_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['nullable', 'array'],
             'items.*.ingredient_id' => ['required_with:items', 'exists:ingredients,id'],
             'items.*.requested_quantity' => ['required_with:items', 'numeric', 'min:0.001'],
             'items.*.unit' => ['required_with:items', 'string', 'max:50'],
+        ], [
+            'production_plan_id.required' => 'Rencana produksi wajib dipilih agar pengeluaran bahan tertelusur ke jadwal masak.',
+            'production_plan_id.integer' => 'Pilihan rencana produksi tidak valid.',
+            'production_plan_id.exists' => 'Rencana produksi yang dipilih tidak ditemukan atau sudah dihapus.',
+            'request_date.required' => 'Tanggal permintaan wajib diisi.',
+            'request_date.date' => 'Format tanggal permintaan tidak valid.',
+            'items.*.ingredient_id.exists' => 'Bahan baku yang dipilih tidak ditemukan.',
+            'items.*.requested_quantity.min' => 'Jumlah bahan yang diminta minimal 0,001.',
         ]);
 
-        $plan = ! empty($validated['production_plan_id'])
-            ? ProductionPlan::find($validated['production_plan_id'])
-            : null;
+        /** @var ProductionPlan $plan */
+        $plan = ProductionPlan::findOrFail($validated['production_plan_id']);
 
-        // Jika items tidak disertakan secara manual tetapi ada production_plan_id, kalkulasi otomatis dari resep
+        if (in_array($plan->status, [ProductionPlanStatus::Completed, ProductionPlanStatus::Cancelled], true)) {
+            return redirect()->back()
+                ->withInput()
+                ->withErrors([
+                    'production_plan_id' => "Rencana produksi {$plan->plan_number} berstatus {$plan->status->label()} tidak dapat diajukan permintaan bahan.",
+                ]);
+        }
+
+        // Jika items tidak disertakan secara manual, kalkulasi otomatis dari resep rencana
         $items = $validated['items'] ?? [];
-        if (empty($items) && $plan) {
+        if (empty($items)) {
             $calculation = $calculator->calculateForPlan($plan);
             foreach ($calculation['items'] ?? [] as $calcItem) {
                 $items[] = [
@@ -218,12 +233,10 @@ class MaterialRequestController extends Controller
         }
 
         $materialRequest = DB::transaction(function () use ($validated, $items, $user, $plan) {
-            $defaultNotes = $plan
-                ? "Permintaan bahan baku dapur untuk rencana produksi {$plan->plan_number}"
-                : 'Permintaan bahan baku tambahan dapur';
+            $defaultNotes = "Permintaan bahan baku dapur untuk rencana produksi {$plan->plan_number}";
 
             $req = MaterialRequest::create([
-                'production_plan_id' => $plan?->id,
+                'production_plan_id' => $plan->id,
                 'requested_by' => $user->id,
                 'request_date' => $validated['request_date'],
                 'status' => 'pending',

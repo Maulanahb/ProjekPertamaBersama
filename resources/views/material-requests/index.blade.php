@@ -96,7 +96,7 @@
                                         @if ($req->productionPlan)
                                             <a href="{{ route('production-plans.show', $req->productionPlan) }}" class="text-small font-medium text-primary transition hover:text-primary-dark">{{ $req->productionPlan->plan_number }}</a>
                                         @else
-                                            <span class="text-small italic text-muted">Tanpa Rencana</span>
+                                            <span class="text-small italic text-muted">Tanpa Rencana (data lama)</span>
                                         @endif
                                     </td>
                                     <td class="px-4 py-4 xl:px-6">
