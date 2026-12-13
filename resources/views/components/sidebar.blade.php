@@ -1,6 +1,12 @@
 @php
 $user = auth()->user();
 $role = $user->role instanceof \BackedEnum ? $user->role->value : (string) $user->role;
+$roleLabel = [
+    'admin' => 'Admin',
+    'gudang' => 'Staf Gudang',
+    'produksi' => 'Staf Produksi',
+    'owner' => 'Owner',
+][$role] ?? ucfirst($role);
 $isDemoUser = method_exists($user, 'isDemo') && $user->isDemo();
 $demoBlockedRoutes = ['admin.users.index', 'admin.account-requests.index', 'admin.password-resets.index'];
 $groups = collect(config('menu.' . $role, []))
