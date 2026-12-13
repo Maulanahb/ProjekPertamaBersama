@@ -15,7 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'google_id', 'avatar', 'password', 'role', 'status'])]
+#[Fillable(['name', 'email', 'google_id', 'avatar', 'password', 'role', 'status', 'is_demo'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable
 {
@@ -36,6 +36,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'role' => UserRole::class,
             'status' => UserStatus::class,
+            'is_demo' => 'boolean',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
             'two_factor_confirmed_at' => 'datetime',
@@ -65,6 +66,19 @@ class User extends Authenticatable
     public function isActive(): bool
     {
         return $this->status === UserStatus::Aktif;
+    }
+
+    public function isDemo(): bool
+    {
+        return (bool) $this->is_demo;
+    }
+
+    /**
+     * Hanya akun demo Admin yang aktif yang berhak memulai sesi Demo Role Switcher.
+     */
+    public function canInitiateDemoRoleSwitcher(): bool
+    {
+        return $this->isDemo() && $this->isActive() && $this->isAdmin();
     }
 
     /**
@@ -105,6 +119,7 @@ class User extends Authenticatable
      */
     protected $attributes = [
         'status' => UserStatus::Aktif,
+        'is_demo' => false,
     ];
 
     /**

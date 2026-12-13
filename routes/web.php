@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\CateringOrderController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DemoRoleSwitcherController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\IngredientController;
 use App\Http\Controllers\MaterialReceiptController;
@@ -46,23 +47,27 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 
     // Manajemen Pengguna & Hak Akses (UC-21 & UC-22)
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
-    Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
-    Route::post('/users', [UserController::class, 'store'])->name('users.store');
-    Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
-    Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
-    Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
-    Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
-    Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->name('users.unlink-google');
-
-    // Permintaan Pemulihan Kata Sandi (UC-02)
     Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');
-    Route::put('/password-resets/{passwordReset}/approve', [PasswordResetRequestController::class, 'approve'])->name('password-resets.approve');
-    Route::patch('/password-resets/{passwordReset}/reject', [PasswordResetRequestController::class, 'reject'])->name('password-resets.reject');
-
-    // Permintaan Pembuatan Akun Staf Operasional
     Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
-    Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
-    Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
+
+    // Aksi sensitif manajemen akun & keamanan diblokir untuk akun mode demo (demo.restrict)
+    Route::middleware('demo.restrict')->group(function () {
+        Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
+        Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
+        Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
+        Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
+        Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->name('users.unlink-google');
+
+        // Permintaan Pemulihan Kata Sandi (UC-02)
+        Route::put('/password-resets/{passwordReset}/approve', [PasswordResetRequestController::class, 'approve'])->name('password-resets.approve');
+        Route::patch('/password-resets/{passwordReset}/reject', [PasswordResetRequestController::class, 'reject'])->name('password-resets.reject');
+
+        // Permintaan Pembuatan Akun Staf Operasional
+        Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
+        Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
+    });
 });
 
 // 2. Staff Gudang / Inventory
@@ -135,7 +140,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/ingredients/{ingredient}/edit', [IngredientController::class, 'edit'])->name('ingredients.edit');
         Route::put('/ingredients/{ingredient}', [IngredientController::class, 'update'])->name('ingredients.update');
         Route::patch('/ingredients/{ingredient}/toggle-status', [IngredientController::class, 'toggleStatus'])->name('ingredients.toggle-status');
-        Route::delete('/ingredients/{ingredient}', [IngredientController::class, 'destroy'])->name('ingredients.destroy');
+        Route::delete('/ingredients/{ingredient}', [IngredientController::class, 'destroy'])
+            ->middleware('demo.restrict')
+            ->name('ingredients.destroy');
     });
 });
 
@@ -164,7 +171,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->name('suppliers.edit');
         Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->name('suppliers.update');
         Route::patch('/suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])->name('suppliers.toggle-status');
-        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->name('suppliers.destroy');
+        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])
+            ->middleware('demo.restrict')
+            ->name('suppliers.destroy');
     });
 });
 
@@ -193,7 +202,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
         Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
         Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
-        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
+        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])
+            ->middleware('demo.restrict')
+            ->name('customers.destroy');
     });
 });
 
@@ -235,7 +246,10 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/products/{product}/edit', [ProductController::class, 'edit'])->whereNumber('product')->name('products.edit');
         Route::put('/products/{product}', [ProductController::class, 'update'])->whereNumber('product')->name('products.update');
         Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])->whereNumber('product')->name('products.toggle-status');
-        Route::delete('/products/{product}', [ProductController::class, 'destroy'])->whereNumber('product')->name('products.destroy');
+        Route::delete('/products/{product}', [ProductController::class, 'destroy'])
+            ->middleware('demo.restrict')
+            ->whereNumber('product')
+            ->name('products.destroy');
 
         // Komposisi Resep Bahan Baku (Recipe Builder - FR-08)
         Route::get('/products/{product}/recipe', [ProductRecipeController::class, 'edit'])->whereNumber('product')->name('products.recipe.edit');
@@ -282,7 +296,9 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('role:admin,produksi')->group(function () {
         Route::get('/production-plans/{productionPlan}/edit', [ProductionPlanController::class, 'edit'])->name('production-plans.edit');
         Route::put('/production-plans/{productionPlan}', [ProductionPlanController::class, 'update'])->name('production-plans.update');
-        Route::delete('/production-plans/{productionPlan}', [ProductionPlanController::class, 'destroy'])->name('production-plans.destroy');
+        Route::delete('/production-plans/{productionPlan}', [ProductionPlanController::class, 'destroy'])
+            ->middleware('demo.restrict')
+            ->name('production-plans.destroy');
     });
 });
 
@@ -429,7 +445,17 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])
+        ->middleware('demo.restrict')
+        ->name('profile.destroy');
+
+    // Demo Role Switcher (POST-only, dilindungi CSRF, rate limiter, dan feature flag DEMO_ROLE_SWITCHER)
+    Route::post('/demo/switch-role', [DemoRoleSwitcherController::class, 'switch'])
+        ->middleware('throttle:demo-switch')
+        ->name('demo.switch-role');
+    Route::post('/demo/switch-role/return', [DemoRoleSwitcherController::class, 'returnToOriginal'])
+        ->middleware('throttle:demo-switch')
+        ->name('demo.switch-role.return');
 });
 
 // Fasilitas Ekspor Data Excel, Cetak PDF, & Background Queue Worker Job
