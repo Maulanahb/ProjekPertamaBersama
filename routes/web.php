@@ -6,7 +6,6 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\CateringOrderController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DemoRoleSwitcherController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\IngredientController;
 use App\Http\Controllers\MaterialReceiptController;
@@ -443,14 +442,6 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])
         ->middleware('demo.restrict')
         ->name('profile.destroy');
-
-    // Demo Role Switcher (POST-only, dilindungi CSRF, rate limiter, dan feature flag DEMO_ROLE_SWITCHER)
-    Route::post('/demo/switch-role', [DemoRoleSwitcherController::class, 'switch'])
-        ->middleware('throttle:demo-switch')
-        ->name('demo.switch-role');
-    Route::post('/demo/switch-role/return', [DemoRoleSwitcherController::class, 'returnToOriginal'])
-        ->middleware('throttle:demo-switch')
-        ->name('demo.switch-role.return');
 });
 
 // Fasilitas Ekspor Data Excel, Cetak PDF, & Background Queue Worker Job

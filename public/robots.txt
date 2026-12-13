@@ -7,7 +7,6 @@ Disallow: /owner/
 Disallow: /dashboard
 Disallow: /profile
 Disallow: /export/
-Disallow: /demo/
 Disallow: /api/
 Disallow: /login
 Disallow: /register
