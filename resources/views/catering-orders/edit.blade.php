@@ -44,7 +44,15 @@
         </div>
         @endif
 
-        <form method="POST" action="{{ route('catering-orders.update', $order) }}" class="space-y-6">
+        <form method="POST" action="{{ route('catering-orders.update', $order) }}" novalidate
+              x-data="{
+                  today: @js(now()->toDateString()),
+                  deliveryDate: @js(old('delivery_date', $order->delivery_date?->format('Y-m-d') ?? '')),
+                  backdateReason: @js(old('backdate_reason', $order->backdate_reason ?? '')),
+                  hasBackdateError: @js($errors->has('backdate_reason')),
+                  isBackdate() { return Boolean(this.deliveryDate && this.deliveryDate < this.today); }
+              }"
+              class="space-y-6">
             @csrf
             @method('PUT')
 
@@ -69,7 +77,7 @@
 
                     <div>
                         <x-input-label for="delivery_date">Tanggal Pengiriman / Acara <span class="text-danger-text">*</span></x-input-label>
-                        <input type="date" id="delivery_date" name="delivery_date" required
+                        <input type="date" id="delivery_date" name="delivery_date" x-model="deliveryDate" required
                             value="{{ old('delivery_date', $order->delivery_date?->format('Y-m-d')) }}"
                             class="{{ $inputClass }} mt-1.5">
                         <x-input-error :messages="$errors->get('delivery_date')" class="mt-1" />
@@ -85,6 +93,20 @@
                             <option value="cancelled" {{ $currentStatus === 'cancelled' ? 'selected' : '' }}>Dibatalkan</option>
                         </select>
                         <x-input-error :messages="$errors->get('status')" class="mt-1" />
+                    </div>
+
+                    <div x-show="isBackdate() || hasBackdateError || backdateReason.trim().length > 0" x-cloak
+                         class="rounded-input border border-amber-200 bg-amber-50/70 p-4 md:col-span-2">
+                        <label for="backdate_reason" class="mb-1.5 block text-label uppercase text-amber-900">
+                            Alasan Pencatatan Mundur <span x-show="isBackdate()" class="text-danger-text">*</span>
+                        </label>
+                        <textarea name="backdate_reason" id="backdate_reason" rows="2" minlength="5"
+                                  x-model="backdateReason"
+                                  :required="isBackdate()"
+                                  placeholder="Jelaskan alasan pencatatan tanggal lampau minimal 5 karakter..."
+                                  class="{{ $inputClass }}">{{ old('backdate_reason', $order->backdate_reason) }}</textarea>
+                        <p class="mt-1 text-small text-amber-800">Wajib diisi minimal 5 karakter bila tanggal sudah lewat. Catatan pesanan tidak menggantikan alasan ini.</p>
+                        <x-input-error :messages="$errors->get('backdate_reason')" class="mt-1" />
                     </div>
 
                     <div class="md:col-span-2">

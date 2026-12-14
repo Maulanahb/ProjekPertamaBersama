@@ -230,6 +230,13 @@
                     <dd class="mt-1.5 text-body font-medium text-ink">{{ $order->updated_at?->locale('id')->translatedFormat('d F Y, H:i') ?? '-' }}</dd>
                 </div>
 
+                @if ($order->backdate_reason)
+                <div class="rounded-input border border-amber-200 bg-amber-50/70 p-4 md:col-span-2">
+                    <dt class="text-label uppercase text-amber-900">Alasan Pencatatan Mundur (Audit Backdate)</dt>
+                    <dd class="mt-1.5 whitespace-pre-line text-body font-medium text-amber-950" id="order-backdate-reason">{{ $order->backdate_reason }}</dd>
+                </div>
+                @endif
+
                 <div class="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">
                     <dt class="text-label uppercase text-muted">Catatan Khusus Pesanan</dt>
                     <dd class="mt-1.5 whitespace-pre-line text-body font-medium text-ink" id="order-special-notes">{{ $order->notes ?: 'Tidak ada catatan khusus untuk pesanan katering ini.' }}</dd>

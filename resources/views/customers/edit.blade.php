@@ -42,7 +42,7 @@
         @endif
 
         <x-card class="w-full">
-            <form method="POST" action="{{ route('customers.update', $customer) }}" class="space-y-6">
+            <form method="POST" action="{{ route('customers.update', $customer) }}" novalidate class="space-y-6">
                 @csrf
                 @method('PUT')
 
