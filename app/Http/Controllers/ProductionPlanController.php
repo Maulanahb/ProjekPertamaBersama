@@ -6,6 +6,7 @@ use App\Enums\ProductionPlanStatus;
 use App\Http\Requests\StoreProductionPlanRequest;
 use App\Http\Requests\UpdateProductionPlanRequest;
 use App\Models\CateringOrder;
+use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\ProductionPlanDetail;
@@ -144,10 +145,28 @@ class ProductionPlanController extends Controller
             ->orderBy('production_date')
             ->get();
 
-        // Hitung status kekurangan stok dan status MR terbaru pada setiap rencana
+        // Batch-load seluruh ingredient snapshot sekali saja untuk mencegah N+1 query per rencana di kalender
+        $allSnapshotIngredientIds = [];
+        foreach ($plans as $plan) {
+            foreach ($plan->details as $detail) {
+                if (is_array($detail->recipe_snapshot)) {
+                    foreach ($detail->recipe_snapshot as $snap) {
+                        $ingId = (int) ($snap['ingredient_id'] ?? 0);
+                        if ($ingId > 0) {
+                            $allSnapshotIngredientIds[$ingId] = $ingId;
+                        }
+                    }
+                }
+            }
+        }
+        $preloadedIngredients = $allSnapshotIngredientIds !== []
+            ? Ingredient::withTrashed()->whereIn('id', array_values($allSnapshotIngredientIds))->get()->keyBy('id')
+            : collect();
+
+        // Hitung status kekurangan stok dan status MR terbaru pada setiap rencana tanpa N+1 query
         $planMeta = [];
         foreach ($plans as $plan) {
-            $calc = $calculator->calculateForPlan($plan);
+            $calc = $calculator->calculateForPlan($plan, $preloadedIngredients);
             $latestMr = $plan->materialRequests->sortByDesc('id')->first();
             $planMeta[$plan->id] = [
                 'has_shortage' => (bool) ($calc['summary']['has_shortage'] ?? false),
@@ -173,6 +192,12 @@ class ProductionPlanController extends Controller
             ->orderBy('id')
             ->get();
 
+        // Gunakan ulang produk + resep yang sudah ter-eager-load agar kalkulasi pesanan tidak memicu N+1
+        $preloadedOrderProducts = $confirmedOrders
+            ->flatMap(fn (CateringOrder $order) => $order->details->pluck('product'))
+            ->filter()
+            ->keyBy('id');
+
         $orderMeta = [];
         foreach ($confirmedOrders as $order) {
             $activePlan = $order->productionPlans->sortByDesc('id')->first();
@@ -186,7 +211,7 @@ class ProductionPlanController extends Controller
                 $shortageCount = $planMeta[$activePlan->id]['shortage_count'];
                 $mrLabel = $planMeta[$activePlan->id]['mr_status_label'];
             } else {
-                $orderCalc = ! empty($orderItems) ? $calculator->calculateForItems($orderItems) : ['summary' => []];
+                $orderCalc = ! empty($orderItems) ? $calculator->calculateForItems($orderItems, $preloadedOrderProducts) : ['summary' => []];
                 $hasShortage = (bool) ($orderCalc['summary']['has_shortage'] ?? false);
                 $shortageCount = (int) ($orderCalc['summary']['shortage_count'] ?? 0);
                 $latestMr = $activePlan?->materialRequests->sortByDesc('id')->first();

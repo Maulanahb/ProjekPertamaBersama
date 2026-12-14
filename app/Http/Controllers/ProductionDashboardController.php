@@ -35,24 +35,35 @@ class ProductionDashboardController extends Controller
         $activePlanCount = (int) ($counts->active_plan_count ?? 0);
         $pendingMaterials = (int) ($counts->pending_materials ?? 0);
 
-        // Rencana yang masih berjalan (diurutkan rencana terbaru sama seperti di daftar rencana produksi dapur).
+        // Rencana yang masih berjalan (lean select + eager load)
         $activePlans = ProductionPlan::query()
+            ->select(['id', 'plan_number', 'catering_order_id', 'production_date', 'status'])
             ->whereIn('status', [
                 ProductionPlanStatus::Scheduled->value,
                 ProductionPlanStatus::InProgress->value,
             ])
-            ->with(['details.product', 'details.production'])
+            ->with([
+                'details:id,production_plan_id,product_id,product_name_snapshot,planned_quantity',
+                'details.product:id,name',
+                'details.production:id,production_plan_detail_id,actual_quantity',
+            ])
             ->orderByDesc('production_date')
             ->orderByDesc('id')
             ->take(5)
             ->get();
 
-        // Data target dan realisasi 7 hari terakhir (sekaligus dipakai untuk metrik hari ini tanpa query ganda).
+        // Data target dan realisasi 7 hari terakhir (sargable range agar index production_date terpakai)
         $weeklyPlans = ProductionPlan::query()
-            ->whereDate('production_date', '>=', $startDate->toDateString())
-            ->whereDate('production_date', '<=', $todayStr)
+            ->select(['id', 'production_date', 'status'])
+            ->whereBetween('production_date', [
+                $startDate->toDateString(),
+                $today->copy()->endOfDay()->toDateTimeString(),
+            ])
             ->whereNotIn('status', $excludedStatuses)
-            ->with(['details.production'])
+            ->with([
+                'details:id,production_plan_id,planned_quantity',
+                'details.production:id,production_plan_detail_id,actual_quantity',
+            ])
             ->get();
 
         $todayPlans = $weeklyPlans->filter(
