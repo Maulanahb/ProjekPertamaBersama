@@ -91,9 +91,16 @@
 
         <x-flash-alert />
 
-        @if ($errors->has('status'))
+        @if ($errors->has('status') || $errors->has('capacity'))
             <div class="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body font-medium text-danger-text" role="alert">
-                {{ $errors->first('status') }}
+                {{ $errors->first('capacity') ?: $errors->first('status') }}
+            </div>
+        @endif
+
+        @if ($st === 'pending' && ! empty($dailyCapacity['exceeds']) && $isAdmin)
+            <div class="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-900" role="status">
+                <p class="font-semibold">Peringatan Kapasitas Produksi Harian Penuh</p>
+                <p class="mt-0.5 text-small text-amber-800">{{ $dailyCapacity['message'] }}</p>
             </div>
         @endif
 

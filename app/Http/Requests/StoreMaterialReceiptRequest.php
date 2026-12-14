@@ -101,6 +101,14 @@ class StoreMaterialReceiptRequest extends FormRequest
                 $hasLegacyQty = isset($item['quantity']) && $item['quantity'] !== '' && (float) $item['quantity'] > 0;
                 $goodQty = isset($item['good_quantity']) && $item['good_quantity'] !== '' ? (float) $item['good_quantity'] : 0.0;
                 $damagedQty = isset($item['damaged_quantity']) && $item['damaged_quantity'] !== '' ? (float) $item['damaged_quantity'] : 0.0;
+                $totalReceived = isset($item['total_received']) && $item['total_received'] !== '' ? (float) $item['total_received'] : null;
+
+                if ($totalReceived !== null && $damagedQty > ($totalReceived + 0.0001)) {
+                    $validator->errors()->add(
+                        "items.{$idx}.damaged_quantity",
+                        'Pada baris #'.($idx + 1).', jumlah rusak tidak boleh melebihi total jumlah diterima.'
+                    );
+                }
 
                 if (! $hasLegacyQty && ($goodQty + $damagedQty) <= 0) {
                     $validator->errors()->add(

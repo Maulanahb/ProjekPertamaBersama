@@ -6,6 +6,8 @@ use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\Validator;
 
 class StoreCateringOrderRequest extends FormRequest
 {
@@ -33,6 +35,7 @@ class StoreCateringOrderRequest extends FormRequest
             'order_date' => ['required', 'date'],
             'delivery_date' => ['required', 'date', 'after_or_equal:order_date'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'backdate_reason' => ['nullable', 'string', 'max:500'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
@@ -90,6 +93,36 @@ class StoreCateringOrderRequest extends FormRequest
             'items.*.quantity' => 'jumlah porsi',
             'items.*.unit_price' => 'harga satuan',
             'items.*.notes' => 'catatan menu',
+            'backdate_reason' => 'alasan tanggal lampau',
         ];
+    }
+
+    /**
+     * Validasi tambahan: tanggal pengiriman lampau (backdate) wajib disertai alasan eksplisit.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $deliveryDate = $this->input('delivery_date');
+            if (! is_string($deliveryDate) || trim($deliveryDate) === '') {
+                return;
+            }
+
+            try {
+                $parsedDelivery = Carbon::parse($deliveryDate)->startOfDay();
+            } catch (\Throwable) {
+                return;
+            }
+
+            if ($parsedDelivery->lt(Carbon::today())) {
+                $reason = trim((string) $this->input('backdate_reason', ''));
+                if (mb_strlen($reason) < 5) {
+                    $validator->errors()->add(
+                        'backdate_reason',
+                        'Tanggal pengiriman sudah lewat (backdate). Wajib mengisi alasan pencatatan mundur minimal 5 karakter.'
+                    );
+                }
+            }
+        });
     }
 }

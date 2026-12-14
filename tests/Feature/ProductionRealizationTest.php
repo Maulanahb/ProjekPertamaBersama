@@ -259,6 +259,8 @@ class ProductionRealizationTest extends TestCase
                     [
                         'detail_id' => $this->detail1->id,
                         'actual_quantity' => 55, // Target 50, ada kelebihan porsi (55)
+                        'confirm_over_target' => true,
+                        'notes' => 'Tambahan 5 porsi cadangan dapur.',
                     ],
                     [
                         'detail_id' => $this->detail2->id,

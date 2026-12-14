@@ -181,8 +181,14 @@
                                     <input type="text" name="items[{{ $index }}][notes]"
                                            aria-label="Catatan produksi {{ $detail->product->name }}"
                                            value="{{ old("items.{$index}.notes", $detail->production?->notes) }}"
-                                           placeholder="Contoh: rasa dan kematangan sesuai SOP"
+                                           placeholder="Contoh: rasa dan kematangan sesuai SOP (wajib jika melebihi target)"
                                            class="{{ $inputClass }}">
+                                    <label class="mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted">
+                                        <input type="checkbox" name="items[{{ $index }}][confirm_over_target]" value="1"
+                                               {{ old("items.{$index}.confirm_over_target") ? 'checked' : '' }}
+                                               class="rounded border-line text-primary focus:ring-primary">
+                                        <span>Konfirmasi jika porsi melebihi target</span>
+                                    </label>
                                 </td>
                             </tr>
                             @endforeach

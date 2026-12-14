@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\ProductionPlanStatus;
 use App\Http\Requests\StoreProductionRealizationRequest;
 use App\Models\Ingredient;
+use App\Models\MaterialRequestDetail;
 use App\Models\Production;
 use App\Models\ProductionMaterialUsage;
 use App\Models\ProductionPlan;
@@ -14,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ProductionRealizationController extends Controller
@@ -245,8 +247,15 @@ class ProductionRealizationController extends Controller
                     ->whereIn('ingredient_id', $usageIngredientIds)
                     ->get()
                     ->keyBy('ingredient_id');
+                $issuedByIngredient = MaterialRequestDetail::query()
+                    ->whereHas('materialRequest', fn ($q) => $q->where('production_plan_id', $productionPlan->id))
+                    ->whereIn('ingredient_id', $usageIngredientIds)
+                    ->selectRaw('ingredient_id, SUM(issued_quantity) as total_issued')
+                    ->groupBy('ingredient_id')
+                    ->pluck('total_issued', 'ingredient_id')
+                    ->map(fn ($v): float => (float) $v);
 
-                foreach ($validated['material_usages'] as $usageItem) {
+                foreach ($validated['material_usages'] as $usageIndex => $usageItem) {
                     if (! isset($usageItem['actual_quantity']) || $usageItem['actual_quantity'] === '' || $usageItem['actual_quantity'] === null) {
                         continue;
                     }
@@ -259,6 +268,20 @@ class ProductionRealizationController extends Controller
                     $diffQty = round($actualQty - $plannedQty, 3);
                     $existingUsage = $existingUsages->get($ingredientId);
                     $ingredient = $usageIngredients->get($ingredientId);
+                    $issuedQty = (float) ($issuedByIngredient->get($ingredientId) ?? 0.0);
+                    $noteText = trim((string) ($usageItem['notes'] ?? ''));
+                    $needsReview = false;
+
+                    if ($issuedQty > 0 && $actualQty > ($issuedQty + 0.0001)) {
+                        if ($noteText === '') {
+                            $ingName = $ingredient?->name ?? 'Bahan #'.$ingredientId;
+                            $unitLabel = (string) ($usageItem['unit'] ?? $ingredient?->unit ?? 'unit');
+                            throw ValidationException::withMessages([
+                                "material_usages.{$usageIndex}.notes" => "Pemakaian aktual {$ingName} ({$actualQty} {$unitLabel}) melebihi jumlah yang dikeluarkan Gudang ({$issuedQty} {$unitLabel}). Wajib mengisi catatan penjelasan.",
+                            ]);
+                        }
+                        $needsReview = true;
+                    }
 
                     if ($existingUsage && $existingUsage->unit_cost !== null && (float) $existingUsage->unit_cost > 0) {
                         $snapshotCost = (float) $existingUsage->unit_cost;
@@ -283,9 +306,10 @@ class ProductionRealizationController extends Controller
                             'remaining_quantity' => $remainingQty,
                             'waste_quantity' => $wasteQty,
                             'return_status' => $returnStatus,
+                            'needs_review' => $needsReview,
                             'unit' => $usageItem['unit'] ?? 'kg',
                             'unit_cost' => $snapshotCost,
-                            'notes' => $usageItem['notes'] ?? null,
+                            'notes' => $noteText !== '' ? $noteText : null,
                             'recorded_by' => $userId,
                         ]
                     );

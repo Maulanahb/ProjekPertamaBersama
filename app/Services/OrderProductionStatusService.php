@@ -11,6 +11,10 @@ use Illuminate\Validation\ValidationException;
 
 class OrderProductionStatusService
 {
+    public function __construct(
+        protected DailyCapacityService $capacityService
+    ) {}
+
     /**
      * Evaluasi kesiapan bahan dan rencana produksi sebelum Pesanan Catering dapat diubah menjadi Diproses (processing).
      *
@@ -176,6 +180,15 @@ class OrderProductionStatusService
             }
 
             $syncedPlan = null;
+
+            if ($targetStatus === 'confirmed' && $lockedOrder->delivery_date !== null) {
+                $requestedPortions = (int) $lockedOrder->details()->sum('quantity');
+                $this->capacityService->assertCapacityAvailable(
+                    $lockedOrder->delivery_date,
+                    $requestedPortions,
+                    $lockedOrder->id
+                );
+            }
 
             if ($targetStatus === 'processing') {
                 $readiness = $this->evaluateMaterialReadiness($lockedOrder);

@@ -6,6 +6,7 @@ use App\Http\Requests\StoreCateringOrderRequest;
 use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Services\DailyCapacityService;
 use App\Services\OrderProductionStatusService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -142,7 +143,7 @@ class CateringOrderController extends Controller
     /**
      * Menyimpan data pesanan katering baru beserta rincian item menunya.
      */
-    public function store(StoreCateringOrderRequest $request): RedirectResponse
+    public function store(StoreCateringOrderRequest $request, DailyCapacityService $capacityService): RedirectResponse
     {
         $validated = $request->validated();
 
@@ -182,6 +183,9 @@ class CateringOrderController extends Controller
                 'status' => 'pending',
                 'total_amount' => $totalAmount,
                 'notes' => $validated['notes'] ?? null,
+                'backdate_reason' => isset($validated['backdate_reason']) && trim((string) $validated['backdate_reason']) !== ''
+                    ? trim((string) $validated['backdate_reason'])
+                    : null,
             ]);
 
             foreach ($itemsData as $itemData) {
@@ -191,16 +195,28 @@ class CateringOrderController extends Controller
             return $cateringOrder;
         });
 
-        return redirect()
+        $totalPortions = (int) collect($validated['items'])->sum('quantity');
+        $capacity = $capacityService->checkCapacity($validated['delivery_date'], $totalPortions, $order->id);
+
+        $redirect = redirect()
             ->route('catering-orders.show', $order)
             ->with('success', "Pesanan katering {$order->order_number} berhasil dibuat.");
+
+        if ($capacity['exceeds']) {
+            $redirect->with('warning', "{$capacity['message']} Pesanan disimpan sebagai Draft dan tidak dapat dikonfirmasi selama kapasitas tanggal tersebut masih penuh.");
+        }
+
+        return $redirect;
     }
 
     /**
      * Menampilkan detail rincian pesanan katering.
      */
-    public function show(CateringOrder $cateringOrder, OrderProductionStatusService $statusService): View
-    {
+    public function show(
+        CateringOrder $cateringOrder,
+        OrderProductionStatusService $statusService,
+        DailyCapacityService $capacityService
+    ): View {
         $cateringOrder->load([
             'customer',
             'creator',
@@ -209,10 +225,18 @@ class CateringOrderController extends Controller
         ]);
 
         $materialReadiness = $statusService->evaluateMaterialReadiness($cateringOrder);
+        $dailyCapacity = $cateringOrder->delivery_date
+            ? $capacityService->checkCapacity(
+                $cateringOrder->delivery_date,
+                $cateringOrder->total_portions,
+                $cateringOrder->id
+            )
+            : null;
 
         return view('catering-orders.show', [
             'order' => $cateringOrder,
             'materialReadiness' => $materialReadiness,
+            'dailyCapacity' => $dailyCapacity,
         ]);
     }
 
@@ -294,7 +318,8 @@ class CateringOrderController extends Controller
     public function update(
         Request $request,
         CateringOrder $cateringOrder,
-        OrderProductionStatusService $statusService
+        OrderProductionStatusService $statusService,
+        DailyCapacityService $capacityService
     ): RedirectResponse {
         $currentStatus = $cateringOrder->status instanceof \BackedEnum
             ? (string) $cateringOrder->status->value
@@ -317,13 +342,35 @@ class CateringOrderController extends Controller
             $targetStatus = $validated['status'] ?? null;
             unset($validated['status']);
 
-            if ($targetStatus !== null && $targetStatus !== $currentStatus) {
-                $statusService->transitionOrderStatus($cateringOrder, (string) $targetStatus);
-            }
+            $effectiveStatus = $targetStatus ?? $currentStatus;
+            $effectiveDate = $validated['delivery_date'] ?? $cateringOrder->delivery_date?->toDateString();
 
-            if ($validated !== []) {
-                $cateringOrder->update($validated);
-            }
+            DB::transaction(function () use (
+                $cateringOrder,
+                $validated,
+                $targetStatus,
+                $currentStatus,
+                $effectiveStatus,
+                $effectiveDate,
+                $statusService,
+                $capacityService
+            ): void {
+                if (
+                    $effectiveDate
+                    && in_array($effectiveStatus, DailyCapacityService::ACTIVE_CAPACITY_STATUSES, true)
+                ) {
+                    $requestedPortions = (int) $cateringOrder->details()->sum('quantity');
+                    $capacityService->assertCapacityAvailable($effectiveDate, $requestedPortions, $cateringOrder->id);
+                }
+
+                if ($validated !== []) {
+                    $cateringOrder->update($validated);
+                }
+
+                if ($targetStatus !== null && $targetStatus !== $currentStatus) {
+                    $statusService->transitionOrderStatus($cateringOrder->fresh(), (string) $targetStatus);
+                }
+            });
 
             return redirect()
                 ->route('catering-orders.show', $cateringOrder)
