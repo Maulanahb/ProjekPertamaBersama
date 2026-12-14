@@ -64,7 +64,7 @@ class SecurityHardeningPhase3Test extends TestCase
         $this->assertSame('no-cache', strtolower((string) $authResponse->headers->get('Pragma')));
     }
 
-    public function test_footer_build_hash_is_visible_only_to_admin(): void
+    public function test_footer_build_hash_is_hidden_for_all_roles(): void
     {
         config(['app.release_commit' => 'abc1234']);
 
@@ -74,7 +74,7 @@ class SecurityHardeningPhase3Test extends TestCase
 
         $this->actingAs($admin)->get(route('admin.dashboard'))
             ->assertOk()
-            ->assertSee('abc1234');
+            ->assertDontSee('abc1234');
 
         $this->actingAs($gudang)->get(route('gudang.dashboard'))
             ->assertOk()

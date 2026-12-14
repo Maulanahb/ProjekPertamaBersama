@@ -135,12 +135,6 @@
             <main class="min-w-0 flex-1 p-4 sm:p-6">
                 {{ $slot }}
             </main>
-
-            @if (config('app.release_commit') && auth()->user()?->isAdmin())
-            <footer class="border-t border-line/60 px-4 py-2.5 text-right text-[11px] text-muted sm:px-6">
-                FoodFlow ERP &middot; build <span class="font-mono">{{ config('app.release_commit') }}</span>
-            </footer>
-            @endif
         </div>
     </div>
 

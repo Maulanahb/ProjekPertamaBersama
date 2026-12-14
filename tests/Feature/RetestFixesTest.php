@@ -239,7 +239,7 @@ class RetestFixesTest extends TestCase
         }
     }
 
-    public function test_10_footer_build_has_space_for_real_admin(): void
+    public function test_10_footer_build_is_hidden_for_admin(): void
     {
         Config::set('app.release_commit', 'fd244e9');
 
@@ -247,6 +247,6 @@ class RetestFixesTest extends TestCase
 
         $realResp = $this->actingAs($realAdmin)->get(route('admin.dashboard'));
         $realResp->assertOk();
-        $realResp->assertSee('build <span class="font-mono">fd244e9</span>', false);
+        $realResp->assertDontSee('fd244e9');
     }
 }

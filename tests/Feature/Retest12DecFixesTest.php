@@ -396,6 +396,6 @@ class Retest12DecFixesTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.dashboard'))
             ->assertOk()
-            ->assertSee('build <span class="font-mono">0e9423a</span>', false);
+            ->assertDontSee('0e9423a');
     }
 }
