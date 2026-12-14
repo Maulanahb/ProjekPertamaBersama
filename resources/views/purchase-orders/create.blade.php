@@ -4,8 +4,10 @@
     $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
     $labelClass = 'mb-1.5 block text-label uppercase text-muted';
 
-    $defaultRow = [['ingredient_id' => '', 'quantity' => '', 'unit' => '', 'price' => '']];
-    if (! empty($selectedIngredientId)) {
+    $defaultRow = ! empty($prefilledItems)
+        ? $prefilledItems
+        : [['ingredient_id' => '', 'quantity' => '', 'unit' => '', 'price' => '']];
+    if (empty($prefilledItems) && ! empty($selectedIngredientId)) {
         $preselected = $ingredients->firstWhere('id', (int) $selectedIngredientId);
         if ($preselected) {
             $deficit = $preselected->getStockDeficit();
@@ -65,6 +67,18 @@
               })"
             class="space-y-6">
             @csrf
+            @if (! empty($sourceMaterialRequest))
+                <input type="hidden" name="material_request_id" value="{{ $sourceMaterialRequest->id }}">
+                <div class="rounded-input border border-blue-200 bg-blue-50 p-4 text-small text-blue-900">
+                    <p class="font-semibold">
+                        Pengadaan dari Sisa Kekurangan Permintaan Bahan #MR-{{ str_pad((string) $sourceMaterialRequest->id, 4, '0', STR_PAD_LEFT) }}
+                        @if ($sourceMaterialRequest->productionPlan)
+                            ({{ $sourceMaterialRequest->productionPlan->plan_number }})
+                        @endif
+                    </p>
+                    <p class="mt-0.5 text-blue-800">Daftar bahan di bawah otomatis terisi dari sisa kekurangan MR. Setelah PO diterima dan dikonfirmasi, kembali ke MR tersebut untuk mengirim sisa bahan.</p>
+                </div>
+            @endif
 
             <!-- Bagian 1: Informasi PO -->
             <x-card class="w-full sm:p-8">

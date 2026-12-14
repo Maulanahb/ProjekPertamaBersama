@@ -7,6 +7,7 @@ use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\ProductionPlanDetail;
+use Illuminate\Support\Collection;
 
 class ProductionIngredientCalculator
 {
@@ -17,13 +18,14 @@ class ProductionIngredientCalculator
     /**
      * Menghitung kebutuhan bahan baku untuk rencana produksi yang sudah tersimpan.
      *
+     * @param  Collection<int, Ingredient>|null  $preloadedIngredients
      * @return array{
      *     items: list<array<string, mixed>>,
      *     summary: array<string, mixed>,
      *     missing_recipes: list<Product>
      * }
      */
-    public function calculateForPlan(ProductionPlan $plan): array
+    public function calculateForPlan(ProductionPlan $plan, ?Collection $preloadedIngredients = null): array
     {
         if (! $plan->relationLoaded('details')) {
             $plan->load('details.product.recipeItems.ingredient');
@@ -38,9 +40,13 @@ class ProductionIngredientCalculator
             : (string) $plan->status;
 
         $hasApprovedRequest = $plan->materialRequests->contains(function ($mr): bool {
+            if (method_exists($mr, 'isFulfilled')) {
+                return $mr->isFulfilled();
+            }
+
             $mrStatus = $mr->status instanceof \BackedEnum ? $mr->status->value : (string) $mr->status;
 
-            return strtolower($mrStatus) === 'approved';
+            return in_array(strtolower($mrStatus), ['approved', 'fulfilled'], true);
         });
 
         $materialsAlreadyIssued = $hasApprovedRequest || $planStatus === ProductionPlanStatus::Completed->value;
@@ -55,23 +61,29 @@ class ProductionIngredientCalculator
             ];
         })->all();
 
-        return $this->computeCalculations($items, $materialsAlreadyIssued);
+        return $this->computeCalculations($items, $materialsAlreadyIssued, $preloadedIngredients);
     }
 
     /**
      * Menghitung kebutuhan bahan baku berdasarkan daftar menu dan target porsi (untuk simulasi/preview).
      *
      * @param  list<array{product_id: int, planned_quantity: int}>  $items
+     * @param  Collection<int, Product>|null  $preloadedProducts
      * @return array{
      *     items: list<array<string, mixed>>,
      *     summary: array<string, mixed>,
      *     missing_recipes: list<Product>
      * }
      */
-    public function calculateForItems(array $items): array
+    public function calculateForItems(array $items, ?Collection $preloadedProducts = null): array
     {
         $productIds = collect($items)->pluck('product_id')->filter()->unique()->all();
-        $products = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+
+        if ($preloadedProducts !== null) {
+            $products = $preloadedProducts;
+        } else {
+            $products = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+        }
 
         $preparedItems = [];
         foreach ($items as $item) {
@@ -94,17 +106,39 @@ class ProductionIngredientCalculator
      * Inti algoritma perhitungan agregasi bahan baku, perbandingan stok gudang, dan status logistik.
      *
      * @param  list<array{product: ?Product, product_id: int, planned_quantity: int}>  $entries
+     * @param  Collection<int, Ingredient>|null  $preloadedIngredients
      * @return array{
      *     items: list<array<string, mixed>>,
      *     summary: array<string, mixed>,
      *     missing_recipes: list<Product>
      * }
      */
-    protected function computeCalculations(array $entries, bool $materialsAlreadyIssued = false): array
+    protected function computeCalculations(array $entries, bool $materialsAlreadyIssued = false, ?Collection $preloadedIngredients = null): array
     {
         $ingredientsMap = [];
         $missingRecipes = [];
         $totalPortions = 0;
+
+        // Kumpulkan semua ingredient_id dari seluruh snapshot sekali saja untuk mencegah N+1 query antar detail
+        $allSnapshotIngredientIds = [];
+        if ($preloadedIngredients === null) {
+            foreach ($entries as $entry) {
+                $snapItems = $entry['recipe_snapshot'] ?? null;
+                if (is_array($snapItems)) {
+                    foreach ($snapItems as $snap) {
+                        $ingId = (int) ($snap['ingredient_id'] ?? 0);
+                        if ($ingId > 0) {
+                            $allSnapshotIngredientIds[$ingId] = $ingId;
+                        }
+                    }
+                }
+            }
+        }
+
+        $liveIngredientsPool = $preloadedIngredients
+            ?? ($allSnapshotIngredientIds !== []
+                ? Ingredient::withTrashed()->whereIn('id', array_values($allSnapshotIngredientIds))->get()->keyBy('id')
+                : collect());
 
         foreach ($entries as $entry) {
             /** @var Product|null $product */
@@ -118,16 +152,13 @@ class ProductionIngredientCalculator
 
             // P1-3: Gunakan snapshot resep immutable bila tersedia pada detail rencana tersimpan
             if (is_array($snapshotItems) && count($snapshotItems) > 0) {
-                $snapshotIngIds = collect($snapshotItems)->pluck('ingredient_id')->filter()->unique()->all();
-                $liveIngredients = Ingredient::withTrashed()->whereIn('id', $snapshotIngIds)->get()->keyBy('id');
-
                 foreach ($snapshotItems as $snap) {
                     $ingId = (int) ($snap['ingredient_id'] ?? 0);
                     if ($ingId <= 0) {
                         continue;
                     }
                     /** @var Ingredient|null $liveIng */
-                    $liveIng = $liveIngredients->get($ingId);
+                    $liveIng = $liveIngredientsPool->get($ingId);
                     $effectiveQty = round((float) ($snap['required_quantity'] ?? 0), 4);
                     $effectiveUnit = (string) ($snap['ingredient_unit'] ?? ($liveIng?->unit ?? ''));
                     $recipeUnit = (string) ($snap['recipe_unit'] ?? $effectiveUnit);
@@ -379,11 +410,28 @@ class ProductionIngredientCalculator
                 $formattedDifference = '-';
             }
 
+            $suggestedRequestQuantity = 0.0;
+            if ($isStockAvailable) {
+                if ($materialsAlreadyIssued) {
+                    $suggestedRequestQuantity = 0.0;
+                } else {
+                    // Rumus saran jumlah permintaan: max(0, kebutuhan produksi + stok minimum - stok tersedia)
+                    $suggestedRequestQuantity = round(max(0.0, $required + $minStock - $currentStock), 3);
+                }
+            } else {
+                $suggestedRequestQuantity = $required;
+            }
+
+            $formattedSuggestedRequest = $suggestedRequestQuantity > 0
+                ? $this->unitConverter->formatQuantity($suggestedRequestQuantity, $unit)
+                : '0 '.$unit;
+
             $ingredientsMap[$id]['required_quantity'] = $required;
             $ingredientsMap[$id]['current_stock'] = $currentStock;
             $ingredientsMap[$id]['projected_ending_stock'] = $projectedEndingStock;
             $ingredientsMap[$id]['production_shortage'] = $productionShortage;
             $ingredientsMap[$id]['ending_stock_vs_minimum'] = $endingStockVsMinimum;
+            $ingredientsMap[$id]['suggested_request_quantity'] = $suggestedRequestQuantity;
 
             // Backward compatibility aliases
             $ingredientsMap[$id]['difference'] = $projectedEndingStock;
@@ -418,6 +466,7 @@ class ProductionIngredientCalculator
             $ingredientsMap[$id]['formatted_difference'] = $formattedDifference;
             $ingredientsMap[$id]['formatted_shortage'] = $formattedShortage;
             $ingredientsMap[$id]['formatted_surplus'] = $formattedSurplus;
+            $ingredientsMap[$id]['formatted_suggested_request'] = $formattedSuggestedRequest;
         }
 
         // Urutkan: Prioritas 1 Bahan kurang (Perlu Pengadaan), 2 Restock (<= min), 3 Data tidak tersedia, 4 Aman

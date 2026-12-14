@@ -70,4 +70,20 @@ class MaterialRequestDetail extends Model
     {
         return $this->belongsTo(Ingredient::class, 'ingredient_id');
     }
+
+    /**
+     * Menghitung sisa bahan yang belum dikirim oleh gudang.
+     */
+    public function remainingQuantity(): float
+    {
+        return max(0.0, round((float) $this->requested_quantity - (float) $this->issued_quantity, 3));
+    }
+
+    /**
+     * Apakah seluruh jumlah yang diminta pada baris ini sudah terkirim penuh.
+     */
+    public function isFullyIssued(): bool
+    {
+        return $this->remainingQuantity() <= 0.0001;
+    }
 }

@@ -76,8 +76,8 @@
                     <div class="mt-0.5 text-lg font-bold font-display text-primary">{{ number_format($totalPortions, 0, ',', '.') }} <span class="text-xs font-normal text-muted">Porsi</span></div>
                 </div>
                 <div class="rounded-lg border border-line bg-white px-3.5 py-2.5 shadow-xs">
-                    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Batch Aktif</div>
-                    <div class="mt-0.5 text-lg font-bold font-display text-amber-600">{{ $activeBatches }} <span class="text-xs font-normal text-muted">Batch</span></div>
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Pesanan Belum Direncanakan</div>
+                    <div class="mt-0.5 text-lg font-bold font-display {{ ($unplannedOrdersCount ?? 0) > 0 ? 'text-rose-600' : 'text-amber-600' }}">{{ $unplannedOrdersCount ?? 0 }} <span class="text-xs font-normal text-muted">Pesanan</span></div>
                 </div>
                 <div class="rounded-lg border border-line bg-white px-3.5 py-2.5 shadow-xs">
                     <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Selesai</div>
@@ -85,6 +85,80 @@
                 </div>
             </div>
         </div>
+
+        {{-- Daftar Pesanan Terkonfirmasi Bulan Ini --}}
+        @if (isset($monthOrders) && $monthOrders->isNotEmpty())
+        <div class="rounded-card border border-line bg-white p-4 shadow-card">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-ink">Pesanan Katering Terkonfirmasi ({{ $monthName }})</h2>
+                    <p class="text-xs text-muted">Klik buat rencana untuk menyusun jadwal masak dengan ID pesanan dan tanggal kirim terisi otomatis.</p>
+                </div>
+                <span class="text-xs font-medium text-muted">{{ $monthOrders->count() }} pesanan</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-xs">
+                    <thead class="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr>
+                            <th class="px-3 py-2">Tgl Kirim</th>
+                            <th class="px-3 py-2">Pesanan &amp; Pelanggan</th>
+                            <th class="px-3 py-2">Menu &amp; Porsi</th>
+                            <th class="px-3 py-2">Status Rencana</th>
+                            <th class="px-3 py-2">Status Bahan (MR)</th>
+                            <th class="px-3 py-2">Kesiapan Stok</th>
+                            <th class="px-3 py-2 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-line">
+                        @foreach ($monthOrders as $ord)
+                            @php $meta = $orderMeta[$ord->id] ?? []; @endphp
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="whitespace-nowrap px-3 py-2.5 font-medium text-ink">
+                                    {{ $ord->delivery_date?->locale('id')->translatedFormat('d M Y') ?? '-' }}
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <div class="font-semibold text-ink">{{ $ord->order_number }}</div>
+                                    <div class="text-muted">{{ $ord->customer?->name ?? 'Pelanggan' }}</div>
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <div class="font-medium text-ink">{{ number_format($meta['total_portions'] ?? 0, 0, ',', '.') }} porsi</div>
+                                    <div class="truncate max-w-[220px] text-muted">{{ $meta['menu_summary'] ?: '-' }}</div>
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-2.5">
+                                    <span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium {{ ($meta['has_plan'] ?? false) ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-800' }}">
+                                        {{ $meta['plan_status_label'] ?? 'Belum Ada Rencana' }}
+                                    </span>
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-slate-700">
+                                    {{ $meta['mr_status_label'] ?? 'Belum Diajukan' }}
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-2.5">
+                                    @if ($meta['has_shortage'] ?? false)
+                                        <span class="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                                            Stok Kurang ({{ $meta['shortage_count'] }} bahan)
+                                        </span>
+                                    @else
+                                        <span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                            Stok Cukup
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right">
+                                    @if (! empty($meta['active_plan']))
+                                        <a href="{{ route('production-plans.show', $meta['active_plan']) }}" class="font-semibold text-primary hover:underline">Lihat Rencana</a>
+                                    @elseif ($canManage)
+                                        <a href="{{ route('production-plans.create', ['catering_order_id' => $ord->id]) }}" class="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-dark">
+                                            Buat Rencana
+                                        </a>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
 
         {{-- Grid Kalender Bulanan --}}
         <div class="rounded-card border border-line bg-white shadow-card overflow-hidden">
@@ -129,11 +203,40 @@
                             @endif
                         </div>
 
-                        {{-- Kartu Batch Rencana Masak --}}
-                        <div class="flex-1 space-y-1.5 overflow-y-auto max-h-[140px] pr-0.5">
+                        {{-- Kartu Batch Rencana Masak & Pesanan Belum Direncanakan --}}
+                        <div class="flex-1 space-y-1.5 overflow-y-auto max-h-[150px] pr-0.5">
+                            @foreach ($day['unplanned_orders'] ?? [] as $uOrder)
+                                @php
+                                    $uMeta = $orderMeta[$uOrder->id] ?? [];
+                                    $uHref = $canManage
+                                        ? route('production-plans.create', ['catering_order_id' => $uOrder->id])
+                                        : route('catering-orders.show', $uOrder);
+                                @endphp
+                                <a href="{{ $uHref }}"
+                                   class="group block rounded-md border border-dashed border-amber-300 bg-amber-50/70 p-1.5 text-[11px] text-amber-900 transition hover:border-primary hover:bg-primary/5"
+                                   title="Pesanan terkonfirmasi belum ada rencana: {{ $uOrder->order_number }} ({{ $uOrder->customer?->name ?? 'Pelanggan' }}) — {{ $uMeta['total_portions'] ?? 0 }} porsi">
+                                    <div class="flex items-center justify-between gap-1 leading-tight">
+                                        <span class="font-bold truncate">{{ $uOrder->order_number }}</span>
+                                        <span class="rounded bg-amber-200/80 px-1 text-[9px] font-bold">Baru</span>
+                                    </div>
+                                    <div class="mt-0.5 truncate text-[10px] font-medium">
+                                        {{ $uOrder->customer?->name ?? 'Pelanggan' }}
+                                    </div>
+                                    <div class="mt-0.5 flex items-center justify-between text-[10px]">
+                                        <span>{{ number_format($uMeta['total_portions'] ?? 0, 0, ',', '.') }} porsi</span>
+                                        @if ($uMeta['has_shortage'] ?? false)
+                                            <span class="font-semibold text-rose-700">Stok Kurang</span>
+                                        @else
+                                            <span class="font-semibold text-primary">+ Rencana</span>
+                                        @endif
+                                    </div>
+                                </a>
+                            @endforeach
+
                             @foreach ($plans as $plan)
                                 @php
                                     $st = $statusTone[$plan->status->value] ?? ['bg-slate-50 border-slate-200 text-slate-700', 'bg-slate-400', $plan->status->value];
+                                    $pMeta = $planMeta[$plan->id] ?? [];
                                     $custName = $plan->cateringOrder?->customer?->name ?? 'Dapur Umum';
                                     $orderCode = $plan->cateringOrder?->order_number ?? '';
                                     $totalPorsi = $plan->totalPlannedQuantity();
@@ -141,17 +244,23 @@
                                 @endphp
                                 <a href="{{ route('production-plans.show', $plan) }}"
                                    class="group block rounded-md border p-1.5 text-[11px] transition shadow-2xs hover:shadow-xs {{ $st[0] }}"
-                                   title="Rencana #{{ $plan->plan_number }}&#10;Pesanan: {{ $orderCode }} ({{ $custName }})&#10;Target: {{ $totalPorsi }} Porsi&#10;Menu: {{ $menuList }}">
+                                   title="Rencana #{{ $plan->plan_number }}&#10;Pesanan: {{ $orderCode }} ({{ $custName }})&#10;Target: {{ $totalPorsi }} Porsi&#10;MR: {{ $pMeta['mr_status_label'] ?? '-' }}&#10;Menu: {{ $menuList }}">
                                     <div class="flex items-center justify-between gap-1 leading-tight">
                                         <span class="font-bold truncate">{{ $plan->plan_number }}</span>
                                         <span class="inline-flex h-1.5 w-1.5 rounded-full {{ $st[1] }}"></span>
                                     </div>
                                     <div class="mt-0.5 truncate text-[10px] font-medium opacity-90">
-                                        🍱 {{ $custName }}
+                                        {{ $custName }}
                                     </div>
-                                    <div class="mt-0.5 flex items-center justify-between text-[10px] opacity-75">
+                                    <div class="mt-0.5 flex items-center justify-between text-[10px] opacity-80">
                                         <span>{{ number_format($totalPorsi, 0, ',', '.') }} porsi</span>
                                         <span class="font-semibold">{{ $st[2] }}</span>
+                                    </div>
+                                    <div class="mt-0.5 flex items-center justify-between gap-1 text-[9px] opacity-80">
+                                        <span class="truncate">MR: {{ $pMeta['mr_status_label'] ?? 'Belum' }}</span>
+                                        @if ($pMeta['has_shortage'] ?? false)
+                                            <span class="shrink-0 font-bold text-rose-700">Kurang</span>
+                                        @endif
                                     </div>
                                 </a>
                             @endforeach

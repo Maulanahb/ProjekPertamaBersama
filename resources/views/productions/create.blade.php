@@ -181,8 +181,14 @@
                                     <input type="text" name="items[{{ $index }}][notes]"
                                            aria-label="Catatan produksi {{ $detail->product->name }}"
                                            value="{{ old("items.{$index}.notes", $detail->production?->notes) }}"
-                                           placeholder="Contoh: rasa dan kematangan sesuai SOP"
+                                           placeholder="Contoh: rasa dan kematangan sesuai SOP (wajib jika melebihi target)"
                                            class="{{ $inputClass }}">
+                                    <label class="mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted">
+                                        <input type="checkbox" name="items[{{ $index }}][confirm_over_target]" value="1"
+                                               {{ old("items.{$index}.confirm_over_target") ? 'checked' : '' }}
+                                               class="rounded border-line text-primary focus:ring-primary">
+                                        <span>Konfirmasi jika porsi melebihi target</span>
+                                    </label>
                                 </td>
                             </tr>
                             @endforeach
@@ -195,9 +201,9 @@
             <!-- Pemakaian Bahan Aktual (Efisiensi & Varians Biaya Masak) -->
             <x-card :padding="false" class="overflow-hidden">
                 <div class="border-b border-line px-6 py-5">
-                    <h2 class="text-lg font-semibold text-ink">Pemakaian Bahan Baku Aktual (Efisiensi &amp; Varians)</h2>
+                    <h2 class="text-lg font-semibold text-ink">Pemakaian Bahan Baku Aktual, Sisa &amp; Waste</h2>
                     <p class="mt-0.5 text-small text-muted">
-                        Isi jumlah bahan aktual yang terpakai selama memasak agar metrik Efisiensi Bahan dan Varians Biaya Masak otomatis terekam di Monitoring Owner.
+                        Isi pemakaian riil, sisa bahan layak pakai, dan waste selama memasak. Realisasi tidak mengurangi stok gudang lagi (stok sudah dikeluarkan saat Material Request); sisa layak pakai akan menunggu konfirmasi pengembalian oleh Gudang.
                     </p>
                 </div>
 
@@ -206,9 +212,11 @@
                         <thead class="bg-primary/5">
                             <tr>
                                 <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Bahan Baku</th>
-                                <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Target Resep</th>
-                                <th scope="col" class="w-48 px-6 py-3.5 text-left text-label uppercase text-muted">Pemakaian Aktual</th>
-                                <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Catatan Pemakaian</th>
+                                <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Target Resep</th>
+                                <th scope="col" class="w-36 px-4 py-3.5 text-left text-label uppercase text-muted">Terpakai</th>
+                                <th scope="col" class="w-36 px-4 py-3.5 text-left text-label uppercase text-muted">Sisa Layak</th>
+                                <th scope="col" class="w-36 px-4 py-3.5 text-left text-label uppercase text-muted">Waste / Susut</th>
+                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Catatan Pemakaian</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-line bg-white">
@@ -221,22 +229,36 @@
                                     <input type="hidden" name="material_usages[{{ $mIdx }}][planned_quantity]" value="{{ $mItem['planned_quantity'] }}">
                                     <input type="hidden" name="material_usages[{{ $mIdx }}][unit]" value="{{ $mItem['unit'] }}">
                                 </td>
-                                <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-ink">
+                                <td class="whitespace-nowrap px-4 py-4 text-right font-medium text-ink">
                                     {{ rtrim(rtrim(number_format($mItem['planned_quantity'], 3, ',', '.'), '0'), ',') }} {{ $mItem['unit'] }}
                                 </td>
-                                <td class="px-6 py-4">
+                                <td class="px-4 py-4">
                                     <input type="number" step="0.001" min="0"
                                            name="material_usages[{{ $mIdx }}][actual_quantity]"
                                            aria-label="Pemakaian aktual {{ $mItem['ingredient_name'] }}"
                                            value="{{ old("material_usages.{$mIdx}.actual_quantity", rtrim(rtrim(number_format($mItem['actual_quantity'], 3, '.', ''), '0'), '.')) }}"
                                            class="{{ $inputClass }} text-right">
                                 </td>
-                                <td class="px-6 py-4">
+                                <td class="px-4 py-4">
+                                    <input type="number" step="0.001" min="0"
+                                           name="material_usages[{{ $mIdx }}][remaining_quantity]"
+                                           aria-label="Sisa layak pakai {{ $mItem['ingredient_name'] }}"
+                                           value="{{ old("material_usages.{$mIdx}.remaining_quantity", rtrim(rtrim(number_format((float) ($mItem['remaining_quantity'] ?? 0), 3, '.', ''), '0'), '.')) }}"
+                                           class="{{ $inputClass }} text-right">
+                                </td>
+                                <td class="px-4 py-4">
+                                    <input type="number" step="0.001" min="0"
+                                           name="material_usages[{{ $mIdx }}][waste_quantity]"
+                                           aria-label="Waste {{ $mItem['ingredient_name'] }}"
+                                           value="{{ old("material_usages.{$mIdx}.waste_quantity", rtrim(rtrim(number_format((float) ($mItem['waste_quantity'] ?? 0), 3, '.', ''), '0'), '.')) }}"
+                                           class="{{ $inputClass }} text-right">
+                                </td>
+                                <td class="px-4 py-4">
                                     <input type="text"
                                            name="material_usages[{{ $mIdx }}][notes]"
                                            aria-label="Catatan pemakaian {{ $mItem['ingredient_name'] }}"
                                            value="{{ old("material_usages.{$mIdx}.notes", $mItem['notes']) }}"
-                                           placeholder="Contoh: sesuai takaran resep / tambah bumbu"
+                                           placeholder="Contoh: sesuai takaran resep / sisa layak simpan"
                                            class="{{ $inputClass }}">
                                 </td>
                             </tr>

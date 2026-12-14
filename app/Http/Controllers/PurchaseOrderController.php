@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\PurchaseOrderStatus;
 use App\Http\Requests\StorePurchaseOrderRequest;
 use App\Models\Ingredient;
+use App\Models\MaterialRequest;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use Illuminate\Database\QueryException;
@@ -78,6 +79,41 @@ class PurchaseOrderController extends Controller
             ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock', 'standard_price']);
 
         $selectedIngredientId = $request->integer('ingredient_id') ?: null;
+        $sourceMaterialRequest = null;
+        $prefilledItems = [];
+
+        if ($request->filled('material_request_id')) {
+            $sourceMaterialRequest = MaterialRequest::query()
+                ->with(['details.ingredient', 'productionPlan'])
+                ->find($request->integer('material_request_id'));
+
+            if ($sourceMaterialRequest) {
+                foreach ($sourceMaterialRequest->details as $detail) {
+                    $remaining = $detail->remainingQuantity();
+                    $ingredient = $detail->ingredient;
+                    if (! $ingredient || ! $ingredient->is_active || $remaining <= 0.0001) {
+                        continue;
+                    }
+
+                    $shortageToOrder = round(max($remaining - (float) ($ingredient->current_stock ?? 0), 0.0), 3);
+                    $qty = $shortageToOrder > 0 ? $shortageToOrder : $remaining;
+
+                    if (! $ingredient->allowsDecimalQuantity()) {
+                        $qty = (int) max(1, ceil($qty));
+                    } else {
+                        $qty = max(0.1, round($qty, 3));
+                    }
+
+                    $prefilledItems[] = [
+                        'ingredient_id' => $ingredient->id,
+                        'quantity' => $qty,
+                        'unit' => $ingredient->unit,
+                        'price' => (float) ($ingredient->standard_price ?? 0) > 0 ? (float) $ingredient->standard_price : '',
+                    ];
+                }
+            }
+        }
+
         $suggestedOrderNumber = PurchaseOrder::generateOrderNumber();
         $today = Carbon::today()->format('Y-m-d');
 
@@ -85,6 +121,8 @@ class PurchaseOrderController extends Controller
             'vendors' => $vendors,
             'ingredients' => $ingredients,
             'selectedIngredientId' => $selectedIngredientId,
+            'sourceMaterialRequest' => $sourceMaterialRequest,
+            'prefilledItems' => $prefilledItems,
             'suggestedOrderNumber' => $suggestedOrderNumber,
             'today' => $today,
         ]);
@@ -125,6 +163,7 @@ class PurchaseOrderController extends Controller
                 ) {
                     $purchaseOrder = PurchaseOrder::create([
                         'vendor_id' => $validated['vendor_id'],
+                        'material_request_id' => $validated['material_request_id'] ?? null,
                         'created_by' => $request->user()->id,
                         'order_number' => $orderNumber,
                         'order_date' => $validated['order_date'],
@@ -186,6 +225,7 @@ class PurchaseOrderController extends Controller
         $purchaseOrder->load([
             'vendor',
             'creator',
+            'materialRequest.productionPlan',
             'details.ingredient',
             'materialReceipts.receiver',
         ]);
@@ -211,10 +251,10 @@ class PurchaseOrderController extends Controller
         ]);
 
         if ($validated['status'] === PurchaseOrderStatus::Received->value
-            && ! $purchaseOrder->materialReceipts()->exists()) {
+            && ! $purchaseOrder->materialReceipts()->confirmed()->exists()) {
             return redirect()
                 ->back()
-                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima/Selesai secara manual sebelum ada catatan Penerimaan Bahan. Silakan gunakan tombol "Catat Penerimaan Bahan" agar stok gudang ikut bertambah secara konsisten.');
+                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima/Selesai secara manual sebelum ada Penerimaan Bahan yang sudah dikonfirmasi Gudang.');
         }
 
         $purchaseOrder->update([

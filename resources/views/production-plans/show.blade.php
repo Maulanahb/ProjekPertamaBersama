@@ -46,12 +46,14 @@
 
         $missingRecipes = $plan->details->filter(fn ($d) => $d->product && $d->product->recipeItems->isEmpty());
 
-        $planPendingMR = $plan->materialRequests->where('status', 'pending')->first()
-            ?? $plan->materialRequests->where('status', 'Pending')->first();
-        $planApprovedMR = $plan->materialRequests->where('status', 'approved')->first()
-            ?? $plan->materialRequests->where('status', 'Approved')->first();
+        $planActiveMR = $plan->materialRequests
+            ->filter(fn ($mr) => ! $mr->isRejected())
+            ->sortByDesc('id')
+            ->first();
+        $planPendingMR = $planActiveMR && ! $planActiveMR->isFulfilled() ? $planActiveMR : null;
+        $planApprovedMR = $planActiveMR && $planActiveMR->isFulfilled() ? $planActiveMR : null;
         $planRejectedMR = $plan->materialRequests
-            ->filter(fn ($mr) => strcasecmp((string) $mr->status, 'rejected') === 0)
+            ->filter(fn ($mr) => $mr->isRejected())
             ->sortByDesc('id')
             ->first();
 
@@ -134,7 +136,11 @@
             <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-small font-medium">
                 @foreach ($missingRecipes as $missing)
                 @if ($missing->product)
-                <a href="{{ route('products.recipe.edit', $missing->product) }}" class="text-amber-900 underline">Racik resep: {{ $missing->product->name }}</a>
+                    @if (Auth::user()->isProduksi())
+                        <a href="{{ route('products.recipe.edit', $missing->product) }}" class="text-amber-900 underline">Racik resep: {{ $missing->product->name }}</a>
+                    @else
+                        <span class="text-amber-900">Resep belum diracik Produksi: {{ $missing->product->name }}</span>
+                    @endif
                 @endif
                 @endforeach
             </div>
@@ -148,9 +154,9 @@
                     <div class="flex flex-wrap items-center gap-2">
                         <h2 class="text-lg font-semibold text-ink">Alur Permintaan Bahan Baku Gudang</h2>
                         @if ($planPendingMR)
-                        {!! $badge('warn', 'Menunggu verifikasi gudang (#MR-' . str_pad($planPendingMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
+                        {!! $badge($planPendingMR->resolvedStatus()->tone() === 'info' ? 'primary' : 'warn', $planPendingMR->statusLabel() . ' (#MR-' . str_pad($planPendingMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
                         @elseif ($planApprovedMR)
-                        {!! $badge('primary', 'Sudah diserahkan (#MR-' . str_pad($planApprovedMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
+                        {!! $badge('primary', 'Terpenuhi (#MR-' . str_pad($planApprovedMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
                         @elseif ($planRejectedMR)
                         {!! $badge('danger', 'Permintaan terakhir ditolak (#MR-' . str_pad($planRejectedMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
                         @else
@@ -223,7 +229,7 @@
                     </p>
                 </div>
 
-                @if ($isPlanCooking && $canManage)
+                @if ($isPlanCooking && Auth::user()->isProduksi())
                 <a href="{{ route('production-plans.realization.create', $plan) }}"
                    class="shrink-0 text-small font-medium text-primary transition hover:text-primary-dark">
                     {{ $totActual > 0 ? 'Perbarui realisasi dapur' : 'Input realisasi masak' }}
@@ -341,7 +347,7 @@
                             <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-ink">{{ number_format($detail->planned_quantity, 0, ',', '.') }} porsi</td>
                             <td class="max-w-xs truncate px-6 py-4 text-small text-muted">{{ $detail->notes ?: '-' }}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
-                                @if ($detail->product && $canManage)
+                                @if ($detail->product && Auth::user()->isProduksi())
                                 <a href="{{ route('products.recipe.edit', $detail->product) }}" class="text-primary transition hover:text-primary-dark">Kelola Resep</a>
                                 @endif
                             </td>
@@ -452,6 +458,7 @@
                             <th scope="col" class="px-3 py-3.5 text-right text-label uppercase text-muted">Proyeksi Akhir</th>
                             <th scope="col" class="px-3 py-3.5 text-right text-label uppercase text-muted">Kekurangan</th>
                             <th scope="col" class="px-3 py-3.5 text-right text-label uppercase text-muted">Min Stok</th>
+                            <th scope="col" class="px-3 py-3.5 text-right text-label uppercase text-muted">Saran Permintaan</th>
                             <th scope="col" class="px-3 py-3.5 text-left text-label uppercase text-muted">Kebutuhan</th>
                             <th scope="col" class="px-3 py-3.5 text-left text-label uppercase text-muted">Stok Akhir</th>
                             <th scope="col" class="w-20 px-3 py-3.5 text-center text-label uppercase text-muted">Cek Fisik</th>
@@ -502,6 +509,7 @@
                                 @endif
                             </td>
                             <td class="whitespace-nowrap px-3 py-4 text-right text-muted">{{ $item['formatted_minimum_stock'] }}</td>
+                            <td class="whitespace-nowrap px-3 py-4 text-right font-medium {{ ($item['suggested_request_quantity'] ?? 0) > 0 ? 'text-primary' : 'text-muted' }}">{{ $item['formatted_suggested_request'] ?? ('0 ' . $item['unit']) }}</td>
                             <td class="whitespace-nowrap px-3 py-4">{!! $badge($av[0], $av[1]) !!}</td>
                             <td class="whitespace-nowrap px-3 py-4">{!! $badge($en[0], $en[1]) !!}</td>
                             <td class="px-3 py-4 text-center">
@@ -511,7 +519,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="10" class="px-6 py-10 text-center text-muted">
+                            <td colspan="11" class="px-6 py-10 text-center text-muted">
                                 Belum ada kebutuhan bahan baku yang dapat dihitung. Pastikan setiap menu sudah memiliki komposisi resep bahan baku.
                             </td>
                         </tr>

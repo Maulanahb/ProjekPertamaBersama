@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\UserRole;
 use App\Models\Ingredient;
+use App\Models\MaterialReceipt;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
@@ -56,16 +57,16 @@ class MaterialReceiptTest extends TestCase
         $this->get(route('material-receipts.create'))->assertRedirect(route('login'));
     }
 
-    public function test_gudang_and_admin_can_access_create_receipt_page(): void
+    public function test_only_admin_can_access_create_receipt_page_and_gudang_is_forbidden(): void
     {
         $this->actingAs($this->gudang)
             ->get(route('material-receipts.create'))
-            ->assertOk()
-            ->assertSee('Pemeriksaan Fisik');
+            ->assertForbidden();
 
         $this->actingAs($this->admin)
             ->get(route('material-receipts.create'))
-            ->assertOk();
+            ->assertOk()
+            ->assertSee('Catat Penerimaan Bahan Baku');
     }
 
     public function test_produksi_and_owner_cannot_access_create_receipt_page(): void
@@ -121,14 +122,25 @@ class MaterialReceiptTest extends TestCase
             ],
         ];
 
-        $response = $this->actingAs($this->gudang)
+        $response = $this->actingAs($this->admin)
             ->post(route('material-receipts.store'), $payload);
 
         $response->assertRedirect();
         $this->assertDatabaseHas('material_receipts', [
             'purchase_order_id' => $po->id,
-            'received_by' => $this->gudang->id,
+            'created_by' => $this->admin->id,
+            'status' => 'pending_confirmation',
         ]);
+
+        $receipt = MaterialReceipt::where('purchase_order_id', $po->id)->firstOrFail();
+
+        // Stok dan PO belum berubah sebelum konfirmasi Gudang
+        $this->assertEquals(PurchaseOrderStatus::Ordered, $po->fresh()->status);
+
+        // Gudang mengonfirmasi penerimaan
+        $this->actingAs($this->gudang)
+            ->post(route('material-receipts.confirm', $receipt))
+            ->assertRedirect();
 
         $this->assertDatabaseHas('material_receipt_details', [
             'ingredient_id' => $this->ingredient->id,
@@ -191,11 +203,11 @@ class MaterialReceiptTest extends TestCase
         $this->assertDatabaseCount('material_receipts', 1);
     }
 
-    public function test_gudang_can_record_standalone_receipt_without_purchase_order(): void
+    public function test_admin_can_record_standalone_receipt_and_gudang_confirms_to_add_stock(): void
     {
         $this->ingredient->update(['current_stock' => 0]);
 
-        $response = $this->actingAs($this->gudang)->post(route('material-receipts.store'), [
+        $response = $this->actingAs($this->admin)->post(route('material-receipts.store'), [
             'purchase_order_id' => null,
             'receipt_date' => now()->format('Y-m-d'),
             'notes' => 'Pembelian langsung pasar tanpa PO',
@@ -211,16 +223,28 @@ class MaterialReceiptTest extends TestCase
         ]);
 
         $response->assertRedirect();
+        $receipt = MaterialReceipt::whereNull('purchase_order_id')->latest('id')->firstOrFail();
+
         $this->assertDatabaseHas('material_receipts', [
+            'id' => $receipt->id,
             'purchase_order_id' => null,
-            'received_by' => $this->gudang->id,
+            'created_by' => $this->admin->id,
+            'status' => 'pending_confirmation',
         ]);
+        $this->assertEquals(0.0, (float) $this->ingredient->fresh()->current_stock);
+
+        // Gudang mengonfirmasi penerimaan langsung -> stok baru bertambah
+        $this->actingAs($this->gudang)
+            ->post(route('material-receipts.confirm', $receipt))
+            ->assertRedirect();
+
         $this->assertEquals(5.0, (float) $this->ingredient->fresh()->current_stock);
         $this->assertDatabaseHas('ingredient_stock_transactions', [
             'ingredient_id' => $this->ingredient->id,
             'transaction_type' => 'in',
             'quantity' => 5,
             'reference_type' => 'material_receipt',
+            'reference_id' => $receipt->id,
         ]);
     }
 }

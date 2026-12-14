@@ -6,6 +6,7 @@ use App\Enums\ProductionPlanStatus;
 use App\Http\Requests\StoreProductionPlanRequest;
 use App\Http\Requests\UpdateProductionPlanRequest;
 use App\Models\CateringOrder;
+use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\ProductionPlanDetail;
@@ -110,7 +111,7 @@ class ProductionPlanController extends Controller
     /**
      * Menampilkan kalender visual jadwal masak dapur katering terpadu.
      */
-    public function calendar(Request $request): View
+    public function calendar(Request $request, ProductionIngredientCalculator $calculator): View
     {
         $month = (int) $request->input('month', now()->month);
         $year = (int) $request->input('year', now()->year);
@@ -133,7 +134,8 @@ class ProductionPlanController extends Controller
         $plans = ProductionPlan::query()
             ->with([
                 'cateringOrder.customer',
-                'details.product',
+                'details.product.recipeItems.ingredient',
+                'materialRequests',
                 'creator',
             ])
             ->whereBetween('production_date', [
@@ -143,15 +145,112 @@ class ProductionPlanController extends Controller
             ->orderBy('production_date')
             ->get();
 
+        // Batch-load seluruh ingredient snapshot sekali saja untuk mencegah N+1 query per rencana di kalender
+        $allSnapshotIngredientIds = [];
+        foreach ($plans as $plan) {
+            foreach ($plan->details as $detail) {
+                if (is_array($detail->recipe_snapshot)) {
+                    foreach ($detail->recipe_snapshot as $snap) {
+                        $ingId = (int) ($snap['ingredient_id'] ?? 0);
+                        if ($ingId > 0) {
+                            $allSnapshotIngredientIds[$ingId] = $ingId;
+                        }
+                    }
+                }
+            }
+        }
+        $preloadedIngredients = $allSnapshotIngredientIds !== []
+            ? Ingredient::withTrashed()->whereIn('id', array_values($allSnapshotIngredientIds))->get()->keyBy('id')
+            : collect();
+
+        // Hitung status kekurangan stok dan status MR terbaru pada setiap rencana tanpa N+1 query
+        $planMeta = [];
+        foreach ($plans as $plan) {
+            $calc = $calculator->calculateForPlan($plan, $preloadedIngredients);
+            $latestMr = $plan->materialRequests->sortByDesc('id')->first();
+            $planMeta[$plan->id] = [
+                'has_shortage' => (bool) ($calc['summary']['has_shortage'] ?? false),
+                'shortage_count' => (int) ($calc['summary']['shortage_count'] ?? 0),
+                'mr_status_label' => $latestMr?->statusLabel() ?? 'Belum Diajukan',
+                'mr_status_tone' => $latestMr?->resolvedStatus()->tone() ?? 'gray',
+            ];
+        }
+
+        // Muat pesanan katering terkonfirmasi / diproses pada rentang kalender (baik yang belum maupun sudah punya rencana)
+        $confirmedOrders = CateringOrder::query()
+            ->with([
+                'customer:id,name',
+                'details.product.recipeItems.ingredient',
+                'productionPlans' => fn ($q) => $q->where('status', '!=', ProductionPlanStatus::Cancelled->value)->with('materialRequests'),
+            ])
+            ->whereIn('status', ['confirmed', 'processing'])
+            ->whereBetween('delivery_date', [
+                $gridStart->toDateString(),
+                $gridEnd->toDateString(),
+            ])
+            ->orderBy('delivery_date')
+            ->orderBy('id')
+            ->get();
+
+        // Gunakan ulang produk + resep yang sudah ter-eager-load agar kalkulasi pesanan tidak memicu N+1
+        $preloadedOrderProducts = $confirmedOrders
+            ->flatMap(fn (CateringOrder $order) => $order->details->pluck('product'))
+            ->filter()
+            ->keyBy('id');
+
+        $orderMeta = [];
+        foreach ($confirmedOrders as $order) {
+            $activePlan = $order->productionPlans->sortByDesc('id')->first();
+            $orderItems = $order->details->map(fn ($d) => [
+                'product_id' => $d->product_id,
+                'planned_quantity' => (int) $d->quantity,
+            ])->all();
+
+            if ($activePlan && isset($planMeta[$activePlan->id])) {
+                $hasShortage = $planMeta[$activePlan->id]['has_shortage'];
+                $shortageCount = $planMeta[$activePlan->id]['shortage_count'];
+                $mrLabel = $planMeta[$activePlan->id]['mr_status_label'];
+            } else {
+                $orderCalc = ! empty($orderItems) ? $calculator->calculateForItems($orderItems, $preloadedOrderProducts) : ['summary' => []];
+                $hasShortage = (bool) ($orderCalc['summary']['has_shortage'] ?? false);
+                $shortageCount = (int) ($orderCalc['summary']['shortage_count'] ?? 0);
+                $latestMr = $activePlan?->materialRequests->sortByDesc('id')->first();
+                $mrLabel = $latestMr?->statusLabel() ?? 'Belum Diajukan';
+            }
+
+            $orderMeta[$order->id] = [
+                'active_plan' => $activePlan,
+                'has_plan' => $activePlan !== null,
+                'plan_status_label' => $activePlan?->status->label() ?? 'Belum Ada Rencana',
+                'mr_status_label' => $mrLabel,
+                'has_shortage' => $hasShortage,
+                'shortage_count' => $shortageCount,
+                'total_portions' => (int) $order->details->sum('quantity'),
+                'menu_summary' => $order->details->map(fn ($d) => ($d->product?->name ?? 'Menu').' ('.(int) $d->quantity.')')->take(2)->implode(', '),
+            ];
+        }
+
         $plansByDate = $plans->groupBy(function ($plan) {
             return $plan->production_date ? $plan->production_date->format('Y-m-d') : '';
         });
+
+        $unplannedOrdersByDate = $confirmedOrders
+            ->filter(fn (CateringOrder $order): bool => ! ($orderMeta[$order->id]['has_plan'] ?? false))
+            ->groupBy(function (CateringOrder $order): string {
+                return $order->delivery_date ? $order->delivery_date->format('Y-m-d') : '';
+            });
 
         // Metrik ringkasan bulan terpilih
         $monthPlans = $plans->filter(function ($plan) use ($month, $year) {
             return $plan->production_date &&
                 $plan->production_date->month === $month &&
                 $plan->production_date->year === $year;
+        });
+
+        $monthOrders = $confirmedOrders->filter(function (CateringOrder $order) use ($month, $year): bool {
+            return $order->delivery_date &&
+                $order->delivery_date->month === $month &&
+                $order->delivery_date->year === $year;
         });
 
         $totalPlans = $monthPlans->count();
@@ -161,6 +260,7 @@ class ProductionPlanController extends Controller
             ProductionPlanStatus::InProgress,
         ])->count();
         $completedBatches = $monthPlans->where('status', ProductionPlanStatus::Completed)->count();
+        $unplannedOrdersCount = $monthOrders->filter(fn (CateringOrder $o): bool => ! ($orderMeta[$o->id]['has_plan'] ?? false))->count();
 
         // Susun slot hari kalender
         $calendarDays = [];
@@ -174,6 +274,7 @@ class ProductionPlanController extends Controller
                 'is_today' => $cursor->isToday(),
                 'day_number' => $cursor->day,
                 'plans' => $plansByDate->get($dateString, collect()),
+                'unplanned_orders' => $unplannedOrdersByDate->get($dateString, collect()),
             ];
             $cursor->addDay();
         }
@@ -184,6 +285,10 @@ class ProductionPlanController extends Controller
         return view('production-plans.calendar', [
             'currentDate' => $currentDate,
             'calendarDays' => $calendarDays,
+            'planMeta' => $planMeta,
+            'orderMeta' => $orderMeta,
+            'monthOrders' => $monthOrders,
+            'unplannedOrdersCount' => $unplannedOrdersCount,
             'selectedMonth' => $month,
             'selectedYear' => $year,
             'prevMonth' => $prevDate->month,
@@ -241,6 +346,9 @@ class ProductionPlanController extends Controller
 
         $suggestedPlanNumber = ProductionPlan::generatePlanNumber();
         $today = Carbon::today()->format('Y-m-d');
+        $selectedOrder = $selectedOrderId ? $availableOrders->firstWhere('id', $selectedOrderId) : null;
+        $defaultProductionDate = $selectedOrder['delivery_date'] ?? ($request->input('production_date') ?: $today);
+        $defaultPlanDate = ($defaultProductionDate < $today) ? $defaultProductionDate : $today;
 
         return view('production-plans.create', [
             'products' => $products,
@@ -248,6 +356,8 @@ class ProductionPlanController extends Controller
             'selectedOrderId' => $selectedOrderId,
             'suggestedPlanNumber' => $suggestedPlanNumber,
             'today' => $today,
+            'defaultPlanDate' => $defaultPlanDate,
+            'defaultProductionDate' => $defaultProductionDate,
         ]);
     }
 

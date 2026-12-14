@@ -37,20 +37,18 @@ class CustomerCrudTest extends TestCase
         $response->assertRedirect(route('login'));
     }
 
-    public function test_admin_and_owner_can_view_customers_list(): void
+    public function test_only_admin_can_view_customers_list(): void
     {
         Customer::factory()->count(2)->create();
 
-        foreach ([$this->admin, $this->owner] as $user) {
-            $response = $this->actingAs($user)->get(route('customers.index'));
-            $response->assertOk();
-            $response->assertViewIs('customers.index');
-        }
+        $response = $this->actingAs($this->admin)->get(route('customers.index'));
+        $response->assertOk();
+        $response->assertViewIs('customers.index');
     }
 
-    public function test_gudang_and_produksi_cannot_access_customers(): void
+    public function test_non_admin_roles_cannot_access_customers(): void
     {
-        foreach ([$this->gudang, $this->produksi] as $user) {
+        foreach ([$this->gudang, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('customers.index'));
             $response->assertForbidden();
         }
@@ -78,7 +76,7 @@ class CustomerCrudTest extends TestCase
 
         $response = $this->actingAs($this->admin)->post(route('customers.store'), $payload);
 
-        $response->assertRedirect(route('customers.index'));
+        $response->assertRedirect(route('customers.index', ['search' => 'SDIT Insan Teladan']));
         $response->assertSessionHas('success');
 
         $this->assertDatabaseHas('customers', [
@@ -116,7 +114,7 @@ class CustomerCrudTest extends TestCase
 
         $response = $this->actingAs($this->admin)->put(route('customers.update', $customer), $updatePayload);
 
-        $response->assertRedirect(route('customers.index'));
+        $response->assertRedirect(route('customers.index', ['search' => 'Klinik Pratama Rawat Inap Sehat']));
         $response->assertSessionHas('success');
 
         $this->assertDatabaseHas('customers', [

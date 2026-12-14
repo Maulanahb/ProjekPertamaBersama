@@ -163,17 +163,29 @@
                             <!-- Aksi (teks, bukan tombol) -->
                             <td class="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
                                 <div class="inline-flex flex-wrap items-center justify-end gap-3">
-                                    @if ($st === 'in_progress')
+                                    @if ($st === 'in_progress' && Auth::user()->isProduksi())
                                     <a href="{{ route('production-plans.realization.create', $plan) }}" class="text-primary transition hover:text-primary-dark">
                                         {{ $totalActual > 0 ? 'Perbarui Realisasi' : 'Catat Realisasi' }}
                                     </a>
                                     @endif
 
                                     @if (in_array($st, ['in_progress', 'completed'], true))
-                                    <a href="{{ ($plan->material_usages_count ?? 0) > 0 ? route('production-plans.material-usages.show', $plan) : route('production-plans.material-usages.create', $plan) }}"
-                                       class="text-muted transition hover:text-primary">
-                                        {{ ($plan->material_usages_count ?? 0) > 0 ? 'Varians Bahan' : 'Catat Pemakaian Bahan' }}
-                                    </a>
+                                        @if (($plan->material_usages_count ?? 0) > 0)
+                                        <a href="{{ route('production-plans.material-usages.show', $plan) }}"
+                                           class="text-muted transition hover:text-primary">
+                                            Varians Bahan
+                                        </a>
+                                        @elseif (Auth::user()->isProduksi())
+                                        <a href="{{ route('production-plans.material-usages.create', $plan) }}"
+                                           class="text-muted transition hover:text-primary">
+                                            Catat Pemakaian Bahan
+                                        </a>
+                                        @else
+                                        <a href="{{ route('production-plans.show', $plan) }}"
+                                           class="text-primary transition hover:text-primary-dark">
+                                            Pantau Detail
+                                        </a>
+                                        @endif
                                     @else
                                     <span class="text-muted">Tidak aktif</span>
                                     @endif

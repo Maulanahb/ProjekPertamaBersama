@@ -30,6 +30,7 @@ class StorePurchaseOrderRequest extends FormRequest
             'vendor_id' => ['required', 'integer', Rule::exists('vendors', 'id')->where(function ($query) {
                 $query->where('is_active', true);
             })],
+            'material_request_id' => ['nullable', 'integer', 'exists:material_requests,id'],
             'order_date' => ['required', 'date'],
             'expected_date' => ['required', 'date', 'after_or_equal:order_date'],
             'notes' => ['nullable', 'string', 'max:1000'],

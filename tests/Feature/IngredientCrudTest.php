@@ -257,12 +257,16 @@ class IngredientCrudTest extends TestCase
             'standard_price' => 10000,
         ]);
 
-        foreach ([$this->admin, $this->gudang] as $user) {
-            $this->actingAs($user)
-                ->get(route('ingredients.edit', $ingredient))
-                ->assertOk()
-                ->assertSee('Edit Bahan Baku: Beras Uji Edit')
-                ->assertSee(route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]), false);
-        }
+        $this->actingAs($this->admin)
+            ->get(route('ingredients.edit', $ingredient))
+            ->assertOk()
+            ->assertSee('Edit Bahan Baku: Beras Uji Edit')
+            ->assertDontSee(route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]), false);
+
+        $this->actingAs($this->gudang)
+            ->get(route('ingredients.edit', $ingredient))
+            ->assertOk()
+            ->assertSee('Edit Bahan Baku: Beras Uji Edit')
+            ->assertSee(route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]), false);
     }
 }

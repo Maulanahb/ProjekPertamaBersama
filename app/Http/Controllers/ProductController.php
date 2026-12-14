@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\UserRole;
 use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Models\Product;
@@ -14,6 +13,17 @@ use Illuminate\View\View;
 
 class ProductController extends Controller
 {
+    /**
+     * Tolak akses tulis Menu & Nilai Gizi dari selain Staf Produksi.
+     */
+    private function authorizeProduksi(?Request $request = null): void
+    {
+        $user = ($request ?? request())->user();
+        if (! $user || ! $user->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya Staf Produksi yang dapat mengelola Menu & Nilai Gizi.');
+        }
+    }
+
     /**
      * Satuan takaran menu standar.
      *
@@ -69,8 +79,10 @@ class ProductController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create(): View
+    public function create(Request $request): View
     {
+        $this->authorizeProduksi($request);
+
         return view('products.create', [
             'commonUnits' => self::COMMON_UNITS,
         ]);
@@ -81,21 +93,9 @@ class ProductController extends Controller
      */
     public function store(StoreProductRequest $request): RedirectResponse
     {
-        $user = $request->user();
-        $isProduksi = $user !== null && $user->role === UserRole::Produksi;
+        $this->authorizeProduksi($request);
 
-        if ($isProduksi) {
-            $data = $request->validated();
-        } else {
-            // Jika dibuat oleh Admin, nilai gizi diset ke 0 (menunggu diisi bagian produksi)
-            $data = $request->safe()->only(['name', 'description', 'unit', 'selling_price']);
-            $data['calories'] = $request->filled('calories') ? $request->input('calories') : 0;
-            $data['protein'] = $request->filled('protein') ? $request->input('protein') : 0;
-            $data['fat'] = $request->filled('fat') ? $request->input('fat') : 0;
-            $data['carbohydrates'] = $request->filled('carbohydrates') ? $request->input('carbohydrates') : 0;
-            $data['dietary_fiber'] = $request->filled('dietary_fiber') ? $request->input('dietary_fiber') : 0;
-        }
-
+        $data = $request->validated();
         $data['is_active'] = $request->boolean('is_active');
 
         $product = Product::create($data);
@@ -121,8 +121,9 @@ class ProductController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Product $product): View
+    public function edit(Request $request, Product $product): View
     {
+        $this->authorizeProduksi($request);
         $product->load('recipeItems.ingredient');
 
         return view('products.edit', [
@@ -137,22 +138,9 @@ class ProductController extends Controller
      */
     public function update(UpdateProductRequest $request, Product $product): RedirectResponse
     {
-        $user = $request->user();
-        $isProduksi = $user !== null && $user->role === UserRole::Produksi;
+        $this->authorizeProduksi($request);
 
-        if ($isProduksi) {
-            // Staff Produksi / Ahli Gizi dapat memperbarui data menu dan data gizi
-            $data = $request->validated();
-        } else {
-            // Admin dapat memperbarui info menu sekaligus melengkapi/mengedit nilai gizi bila diisi
-            $data = $request->safe()->only(['name', 'description', 'unit', 'selling_price']);
-            foreach (['calories', 'protein', 'fat', 'carbohydrates', 'dietary_fiber'] as $nutrient) {
-                if ($request->filled($nutrient)) {
-                    $data[$nutrient] = $request->input($nutrient);
-                }
-            }
-        }
-
+        $data = $request->validated();
         $data['is_active'] = $request->boolean('is_active');
 
         $product->update($data);
@@ -165,8 +153,9 @@ class ProductController extends Controller
     /**
      * Toggle active/inactive status.
      */
-    public function toggleStatus(Product $product): RedirectResponse
+    public function toggleStatus(Request $request, Product $product): RedirectResponse
     {
+        $this->authorizeProduksi($request);
         $product->update(['is_active' => ! $product->is_active]);
 
         $statusText = $product->is_active ? 'diaktifkan kembali' : 'dinonaktifkan';
@@ -179,8 +168,9 @@ class ProductController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(Product $product): RedirectResponse
+    public function destroy(Request $request, Product $product): RedirectResponse
     {
+        $this->authorizeProduksi($request);
         $hasRelations = false;
 
         if (Schema::hasTable('catering_order_details') && DB::table('catering_order_details')->where('product_id', $product->id)->exists()) {

@@ -24,6 +24,7 @@ class CateringOrder extends Model
         'status',
         'total_amount',
         'notes',
+        'backdate_reason',
     ];
 
     protected function casts(): array

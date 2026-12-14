@@ -6,6 +6,8 @@ use App\Http\Requests\StoreCateringOrderRequest;
 use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Services\DailyCapacityService;
+use App\Services\OrderProductionStatusService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -141,7 +143,7 @@ class CateringOrderController extends Controller
     /**
      * Menyimpan data pesanan katering baru beserta rincian item menunya.
      */
-    public function store(StoreCateringOrderRequest $request): RedirectResponse
+    public function store(StoreCateringOrderRequest $request, DailyCapacityService $capacityService): RedirectResponse
     {
         $validated = $request->validated();
 
@@ -181,6 +183,9 @@ class CateringOrderController extends Controller
                 'status' => 'pending',
                 'total_amount' => $totalAmount,
                 'notes' => $validated['notes'] ?? null,
+                'backdate_reason' => isset($validated['backdate_reason']) && trim((string) $validated['backdate_reason']) !== ''
+                    ? trim((string) $validated['backdate_reason'])
+                    : null,
             ]);
 
             foreach ($itemsData as $itemData) {
@@ -190,44 +195,60 @@ class CateringOrderController extends Controller
             return $cateringOrder;
         });
 
-        return redirect()
+        $totalPortions = (int) collect($validated['items'])->sum('quantity');
+        $capacity = $capacityService->checkCapacity($validated['delivery_date'], $totalPortions, $order->id);
+
+        $redirect = redirect()
             ->route('catering-orders.show', $order)
             ->with('success', "Pesanan katering {$order->order_number} berhasil dibuat.");
+
+        if ($capacity['exceeds']) {
+            $redirect->with('warning', "{$capacity['message']} Pesanan disimpan sebagai Draft dan tidak dapat dikonfirmasi selama kapasitas tanggal tersebut masih penuh.");
+        }
+
+        return $redirect;
     }
 
     /**
      * Menampilkan detail rincian pesanan katering.
      */
-    public function show(CateringOrder $cateringOrder): View
-    {
+    public function show(
+        CateringOrder $cateringOrder,
+        OrderProductionStatusService $statusService,
+        DailyCapacityService $capacityService
+    ): View {
         $cateringOrder->load([
             'customer',
             'creator',
             'details.product',
-            'productionPlans:id,catering_order_id,plan_number,production_date,status',
+            'productionPlans.materialRequests.details.ingredient',
         ]);
+
+        $materialReadiness = $statusService->evaluateMaterialReadiness($cateringOrder);
+        $dailyCapacity = $cateringOrder->delivery_date
+            ? $capacityService->checkCapacity(
+                $cateringOrder->delivery_date,
+                $cateringOrder->total_portions,
+                $cateringOrder->id
+            )
+            : null;
 
         return view('catering-orders.show', [
             'order' => $cateringOrder,
+            'materialReadiness' => $materialReadiness,
+            'dailyCapacity' => $dailyCapacity,
         ]);
     }
 
     /**
-     * Memperbarui status pesanan katering secara cepat.
+     * Memperbarui status pesanan katering secara cepat (dengan validasi kesiapan bahan & sinkronisasi rencana produksi).
      * Hanya role Admin yang berwenang (kelola penuh).
      */
-    public function updateStatus(Request $request, CateringOrder $cateringOrder): RedirectResponse
-    {
-        $currentStatus = $cateringOrder->status instanceof \BackedEnum
-            ? (string) $cateringOrder->status->value
-            : (string) $cateringOrder->status;
-
-        if (in_array($currentStatus, ['delivered', 'cancelled'], true)) {
-            return back()->withErrors([
-                'status' => "Pesanan {$cateringOrder->order_number} berstatus \"{$cateringOrder->status_label}\" sudah terkunci dan tidak dapat diubah lagi.",
-            ]);
-        }
-
+    public function updateStatus(
+        Request $request,
+        CateringOrder $cateringOrder,
+        OrderProductionStatusService $statusService
+    ): RedirectResponse {
         // Normalisasi input status jika dikirim dalam bahasa Indonesia atau lowercase
         $statusInput = strtolower(trim((string) $request->input('status')));
         $statusMap = [
@@ -252,26 +273,18 @@ class CateringOrderController extends Controller
             'status' => ['required', 'string', 'in:pending,confirmed,processing,delivered,cancelled'],
         ]);
 
-        $orderRank = ['pending' => 1, 'confirmed' => 2, 'processing' => 3, 'delivered' => 4];
-        $nextStatus = $validated['status'];
-        if (
-            $nextStatus !== 'cancelled' &&
-            isset($orderRank[$currentStatus], $orderRank[$nextStatus]) &&
-            $orderRank[$nextStatus] < $orderRank[$currentStatus]
-        ) {
-            return back()->withErrors([
-                'status' => "Status pesanan {$cateringOrder->order_number} tidak dapat dimundurkan dari \"{$cateringOrder->status_label}\".",
-            ]);
+        $result = $statusService->transitionOrderStatus($cateringOrder, (string) $validated['status']);
+
+        if (! $result['changed']) {
+            return back()->with('info', "Pesanan {$cateringOrder->order_number} sudah berstatus \"{$result['new_label']}\".");
         }
 
-        $oldStatusLabel = $cateringOrder->status_label;
-        $cateringOrder->update([
-            'status' => $nextStatus,
-        ]);
+        $message = "Status pesanan {$cateringOrder->order_number} berhasil diperbarui dari \"{$result['old_label']}\" menjadi \"{$result['new_label']}\".";
+        if ($result['synced_plan'] !== null) {
+            $message .= " Rencana produksi {$result['synced_plan']->plan_number} otomatis berubah menjadi Sedang Dimasak.";
+        }
 
-        $newStatusLabel = $cateringOrder->fresh()->status_label;
-
-        return back()->with('success', "Status pesanan {$cateringOrder->order_number} berhasil diperbarui dari \"{$oldStatusLabel}\" menjadi \"{$newStatusLabel}\".");
+        return back()->with('success', $message);
     }
 
     /**
@@ -302,8 +315,12 @@ class CateringOrderController extends Controller
     /**
      * Memperbarui informasi pesanan katering atau status pesanan.
      */
-    public function update(Request $request, CateringOrder $cateringOrder): RedirectResponse
-    {
+    public function update(
+        Request $request,
+        CateringOrder $cateringOrder,
+        OrderProductionStatusService $statusService,
+        DailyCapacityService $capacityService
+    ): RedirectResponse {
         $currentStatus = $cateringOrder->status instanceof \BackedEnum
             ? (string) $cateringOrder->status->value
             : (string) $cateringOrder->status;
@@ -322,25 +339,44 @@ class CateringOrderController extends Controller
                 'notes' => ['nullable', 'string', 'max:1000'],
             ]);
 
-            $orderRank = ['pending' => 1, 'confirmed' => 2, 'processing' => 3, 'delivered' => 4];
-            if (
-                isset($validated['status']) &&
-                $validated['status'] !== 'cancelled' &&
-                isset($orderRank[$currentStatus], $orderRank[$validated['status']]) &&
-                $orderRank[$validated['status']] < $orderRank[$currentStatus]
-            ) {
-                return back()->withErrors([
-                    'status' => "Status pesanan {$cateringOrder->order_number} tidak dapat dimundurkan dari \"{$cateringOrder->status_label}\".",
-                ])->withInput();
-            }
+            $targetStatus = $validated['status'] ?? null;
+            unset($validated['status']);
 
-            $cateringOrder->update($validated);
+            $effectiveStatus = $targetStatus ?? $currentStatus;
+            $effectiveDate = $validated['delivery_date'] ?? $cateringOrder->delivery_date?->toDateString();
+
+            DB::transaction(function () use (
+                $cateringOrder,
+                $validated,
+                $targetStatus,
+                $currentStatus,
+                $effectiveStatus,
+                $effectiveDate,
+                $statusService,
+                $capacityService
+            ): void {
+                if (
+                    $effectiveDate
+                    && in_array($effectiveStatus, DailyCapacityService::ACTIVE_CAPACITY_STATUSES, true)
+                ) {
+                    $requestedPortions = (int) $cateringOrder->details()->sum('quantity');
+                    $capacityService->assertCapacityAvailable($effectiveDate, $requestedPortions, $cateringOrder->id);
+                }
+
+                if ($validated !== []) {
+                    $cateringOrder->update($validated);
+                }
+
+                if ($targetStatus !== null && $targetStatus !== $currentStatus) {
+                    $statusService->transitionOrderStatus($cateringOrder->fresh(), (string) $targetStatus);
+                }
+            });
 
             return redirect()
                 ->route('catering-orders.show', $cateringOrder)
                 ->with('success', "Pesanan katering {$cateringOrder->order_number} berhasil diperbarui.");
         }
 
-        return $this->updateStatus($request, $cateringOrder);
+        return $this->updateStatus($request, $cateringOrder, $statusService);
     }
 }

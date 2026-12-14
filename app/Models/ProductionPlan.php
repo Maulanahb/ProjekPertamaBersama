@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MaterialRequestStatus;
 use App\Enums\ProductionPlanStatus;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Database\Eloquent\Builder;
@@ -233,7 +234,23 @@ class ProductionPlan extends Model
             return false;
         }
 
-        return ! $this->hasOperationalActivity();
+        $hasActiveOrFulfilledMr = $this->relationLoaded('materialRequests')
+            ? $this->materialRequests->contains(fn (MaterialRequest $mr): bool => ! $mr->isRejected())
+            : $this->materialRequests()->whereNotIn('status', MaterialRequestStatus::rejectedValues())->exists();
+
+        if ($hasActiveOrFulfilledMr) {
+            return false;
+        }
+
+        if ($this->relationLoaded('materialUsages')) {
+            if ($this->materialUsages->isNotEmpty()) {
+                return false;
+            }
+        } elseif ($this->materialUsages()->exists()) {
+            return false;
+        }
+
+        return ! $this->details()->whereHas('production')->exists();
     }
 
     /**

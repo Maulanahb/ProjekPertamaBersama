@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -17,7 +16,7 @@ class UpdateProductRecipeRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && in_array($user->role, [UserRole::Admin, UserRole::Produksi], true);
+        return $user !== null && $user->isProduksi();
     }
 
     /**

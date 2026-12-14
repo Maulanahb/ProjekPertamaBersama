@@ -75,7 +75,7 @@ class StockCardAdjustmentTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_gudang_and_admin_can_access_adjustment_form(): void
+    public function test_only_gudang_can_access_adjustment_form_and_admin_is_forbidden(): void
     {
         $this->actingAs($this->gudang)
             ->get(route('stock-adjustments.create'))
@@ -84,7 +84,7 @@ class StockCardAdjustmentTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('stock-adjustments.create'))
-            ->assertOk();
+            ->assertForbidden();
     }
 
     public function test_owner_and_produksi_cannot_access_adjustment_form(): void

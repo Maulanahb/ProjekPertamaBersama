@@ -3,104 +3,229 @@
 namespace App\Services;
 
 use App\Enums\MaterialCondition;
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\PurchaseOrder;
+use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MaterialReceiptService
 {
     /**
-     * Menyimpan penerimaan bahan baku supplier dan mencatatkan mutasi stok masuk secara atomic.
+     * Membuat draft penerimaan bahan oleh Admin (berstatus Menunggu Konfirmasi Gudang).
+     * Belum menambah stok bahan dan belum mencatat mutasi Kartu Stok sebelum dikonfirmasi Gudang.
      *
-     * @param array{
-     *     purchase_order_id?: int|null,
-     *     receipt_date: string,
-     *     notes?: string|null,
-     *     items: list<array{
-     *         ingredient_id: int,
-     *         quantity: float|int|numeric-string,
-     *         unit: string,
-     *         condition: string,
-     *         notes?: string|null
-     *     }>
-     * } $data
+     * @param  array<string, mixed>  $data
      */
-    public function recordReceipt(array $data, User $receiver): MaterialReceipt
+    public function createDraft(array $data, User $creator): MaterialReceipt
     {
-        return DB::transaction(function () use ($data, $receiver) {
-            $receiptDate = Carbon::parse($data['receipt_date']);
+        return DB::transaction(function () use ($data, $creator): MaterialReceipt {
+            $receiptDate = Carbon::parse((string) $data['receipt_date']);
             $receiptNumber = MaterialReceipt::generateReceiptNumber($receiptDate);
-            $poId = ! empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
-
-            // Validasi sisa penerimaan bila merujuk ke PO yang sudah punya detail (P2-3)
-            if ($poId !== null) {
-                $linkedPo = PurchaseOrder::with(['details', 'materialReceipts.details'])->find($poId);
-                if ($linkedPo && $linkedPo->details->isNotEmpty() && empty(trim((string) ($data['notes'] ?? '')))) {
-                    $progressBefore = $linkedPo->receiptProgress();
-                    $incomingGood = [];
-                    foreach ($data['items'] as $item) {
-                        $cond = MaterialCondition::tryFrom($item['condition']) ?? MaterialCondition::Baik;
-                        if ($cond->isAccepted()) {
-                            $ingId = (int) $item['ingredient_id'];
-                            $incomingGood[$ingId] = ($incomingGood[$ingId] ?? 0.0) + (float) $item['quantity'];
-                        }
-                    }
-                    foreach ($incomingGood as $ingId => $qtyGood) {
-                        if (isset($progressBefore['items'][$ingId])) {
-                            $remaining = $progressBefore['items'][$ingId]['remaining'];
-                            if ($qtyGood > $remaining + 0.0001) {
-                                throw ValidationException::withMessages([
-                                    'items' => "Jumlah diterima baik ({$qtyGood}) melebihi sisa PO ({$remaining}). Tambahkan catatan alasan bila kelebihan penerimaan disetujui.",
-                                ]);
-                            }
-                        }
-                    }
-                }
-            }
+            $meta = $this->resolveHeaderMetadata($data);
+            $normalizedRows = $this->normalizeDetailRows(
+                $data['items'] ?? [],
+                $meta['po'],
+                $data['notes'] ?? null
+            );
 
             $receipt = MaterialReceipt::create([
-                'purchase_order_id' => $poId,
-                'received_by' => $receiver->id,
+                'purchase_order_id' => $meta['po_id'],
+                'supplier_id' => $meta['supplier_id'],
+                'supplier_name_snapshot' => $meta['supplier_name_snapshot'],
+                'po_number_snapshot' => $meta['po_number_snapshot'],
+                'created_by' => $creator->id,
+                'received_by' => null,
+                'status' => MaterialReceiptStatus::PendingConfirmation->value,
                 'receipt_number' => $receiptNumber,
                 'receipt_date' => $receiptDate->format('Y-m-d'),
                 'notes' => $data['notes'] ?? null,
             ]);
 
-            foreach ($data['items'] as $item) {
-                $condition = MaterialCondition::tryFrom($item['condition']) ?? MaterialCondition::Baik;
-                $quantity = (float) $item['quantity'];
+            $this->persistDetailRows($receipt, $normalizedRows);
 
-                $detail = MaterialReceiptDetail::create([
-                    'material_receipt_id' => $receipt->id,
-                    'ingredient_id' => (int) $item['ingredient_id'],
-                    'quantity' => $quantity,
-                    'unit' => $item['unit'],
-                    'condition' => $condition,
-                    'notes' => $item['notes'] ?? null,
+            Log::info('material_receipt.created_draft', [
+                'actor_id' => $creator->id,
+                'material_receipt_id' => $receipt->id,
+                'receipt_number' => $receipt->receipt_number,
+                'purchase_order_id' => $receipt->purchase_order_id,
+                'supplier_id' => $receipt->supplier_id,
+            ]);
+
+            return $receipt->fresh(['purchaseOrder.vendor', 'supplier', 'creator', 'details.ingredient']);
+        });
+    }
+
+    /**
+     * Memperbarui draft penerimaan bahan yang masih Menunggu Konfirmasi Gudang (khusus Admin).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateDraft(MaterialReceipt $receipt, array $data, User $actor): MaterialReceipt
+    {
+        return DB::transaction(function () use ($receipt, $data, $actor): MaterialReceipt {
+            /** @var MaterialReceipt $locked */
+            $locked = MaterialReceipt::query()
+                ->where('id', $receipt->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $locked->isPendingConfirmation()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Penerimaan bahan yang sudah dikonfirmasi, ditolak, atau dibatalkan sudah terkunci dan tidak dapat diedit.',
                 ]);
+            }
 
-                // BR-04: Hanya bahan berstatus Baik yang menambah saldo stok tersedia
-                if ($condition->isAccepted() && $quantity > 0) {
+            $receiptDate = Carbon::parse((string) $data['receipt_date']);
+            $meta = $this->resolveHeaderMetadata($data);
+            $normalizedRows = $this->normalizeDetailRows(
+                $data['items'] ?? [],
+                $meta['po'],
+                $data['notes'] ?? null
+            );
+
+            $locked->update([
+                'purchase_order_id' => $meta['po_id'],
+                'supplier_id' => $meta['supplier_id'],
+                'supplier_name_snapshot' => $meta['supplier_name_snapshot'],
+                'po_number_snapshot' => $meta['po_number_snapshot'],
+                'receipt_date' => $receiptDate->format('Y-m-d'),
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $locked->details()->forceDelete();
+            $this->persistDetailRows($locked, $normalizedRows);
+
+            Log::info('material_receipt.updated_draft', [
+                'actor_id' => $actor->id,
+                'material_receipt_id' => $locked->id,
+                'receipt_number' => $locked->receipt_number,
+            ]);
+
+            return $locked->fresh(['purchaseOrder.vendor', 'supplier', 'creator', 'details.ingredient']);
+        });
+    }
+
+    /**
+     * Membatalkan draft penerimaan bahan yang masih Menunggu Konfirmasi Gudang (khusus Admin).
+     */
+    public function cancelDraft(MaterialReceipt $receipt, User $actor, ?string $reason = null): MaterialReceipt
+    {
+        return DB::transaction(function () use ($receipt, $actor, $reason): MaterialReceipt {
+            /** @var MaterialReceipt $locked */
+            $locked = MaterialReceipt::query()
+                ->where('id', $receipt->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $locked->isPendingConfirmation()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya draft penerimaan yang masih Menunggu Konfirmasi Gudang yang dapat dibatalkan.',
+                ]);
+            }
+
+            $cleanReason = trim((string) ($reason ?? ''));
+
+            $locked->update([
+                'status' => MaterialReceiptStatus::Cancelled->value,
+                'cancelled_by' => $actor->id,
+                'cancelled_at' => now(),
+                'cancellation_reason' => $cleanReason !== '' ? $cleanReason : null,
+            ]);
+
+            Log::info('material_receipt.cancelled', [
+                'actor_id' => $actor->id,
+                'material_receipt_id' => $locked->id,
+                'receipt_number' => $locked->receipt_number,
+                'reason' => $cleanReason !== '' ? $cleanReason : null,
+            ]);
+
+            return $locked->fresh();
+        });
+    }
+
+    /**
+     * Mengonfirmasi penerimaan bahan oleh Gudang: menambah stok kondisi Baik,
+     * mencatat Kartu Stok, memperbarui status PO, dan mengunci penerimaan secara atomik.
+     */
+    public function confirmReceipt(MaterialReceipt $receipt, User $confirmer, ?string $confirmationNotes = null): MaterialReceipt
+    {
+        return DB::transaction(function () use ($receipt, $confirmer, $confirmationNotes): MaterialReceipt {
+            /** @var MaterialReceipt $locked */
+            $locked = MaterialReceipt::query()
+                ->where('id', $receipt->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->isConfirmed()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Penerimaan bahan ini sudah dikonfirmasi sebelumnya (konfirmasi ganda ditolak).',
+                ]);
+            }
+
+            if ($locked->isRejected()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Penerimaan bahan yang sudah ditolak tidak dapat dikonfirmasi ulang.',
+                ]);
+            }
+
+            if (! $locked->isPendingConfirmation()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya penerimaan berstatus Menunggu Konfirmasi Gudang yang dapat dikonfirmasi.',
+                ]);
+            }
+
+            $locked->load([
+                'purchaseOrder.vendor',
+                'purchaseOrder.details',
+                'purchaseOrder.materialReceipts.details',
+                'supplier',
+                'details.ingredient',
+            ]);
+
+            $cleanConfirmNotes = trim((string) ($confirmationNotes ?? ''));
+            $effectiveNotes = $cleanConfirmNotes !== '' ? $cleanConfirmNotes : trim((string) ($locked->notes ?? ''));
+
+            if ($locked->purchaseOrder && $locked->purchaseOrder->details->isNotEmpty() && $effectiveNotes === '') {
+                $this->validateRemainingPoQuantities($locked->purchaseOrder, $locked->details);
+            }
+
+            $supplierName = $locked->resolvedSupplierName();
+            $poNumber = $locked->resolvedPoNumber();
+
+            foreach ($locked->details as $detail) {
+                /** @var Ingredient|null $ingredient */
+                $ingredient = Ingredient::withTrashed()->lockForUpdate()->find($detail->ingredient_id);
+                $snapshotName = $detail->ingredient_name_snapshot ?: ($ingredient?->name ?? 'Bahan #'.$detail->ingredient_id);
+                if ($detail->ingredient_name_snapshot !== $snapshotName) {
+                    $detail->update(['ingredient_name_snapshot' => $snapshotName]);
+                }
+
+                $quantity = (float) $detail->quantity;
+                if ($detail->condition->isAccepted() && $quantity > 0) {
+                    $sourceSuffix = $poNumber ? " · PO {$poNumber}" : ' · Penerimaan Langsung';
+                    $supplierSuffix = $supplierName ? " · Supplier: {$supplierName}" : '';
+                    $txNote = "Penerimaan bahan masuk ({$locked->receipt_number}){$sourceSuffix}{$supplierSuffix}";
+
                     IngredientStockTransaction::create([
                         'ingredient_id' => $detail->ingredient_id,
                         'transaction_type' => 'in',
                         'quantity' => $quantity,
-                        'transaction_date' => $receipt->receipt_date->format('Y-m-d'),
+                        'transaction_date' => $locked->receipt_date->toDateString(),
                         'reference_type' => 'material_receipt',
-                        'reference_id' => $receipt->id,
-                        'notes' => 'Penerimaan bahan masuk dari supplier ('.$receipt->receipt_number.')',
-                        'created_by' => $receiver->id,
+                        'reference_id' => $locked->id,
+                        'notes' => $txNote,
+                        'created_by' => $confirmer->id,
                     ]);
 
-                    // Update current_stock pada tabel ingredients
-                    $ingredient = Ingredient::lockForUpdate()->find($detail->ingredient_id);
                     if ($ingredient) {
                         $newStock = ((float) ($ingredient->current_stock ?? 0)) + $quantity;
                         $ingredient->update(['current_stock' => $newStock]);
@@ -108,9 +233,18 @@ class MaterialReceiptService
                 }
             }
 
-            // Jika penerimaan ini merujuk ke Purchase Order, evaluasi status Diterima Penuh vs Diterima Sebagian (P2-3)
-            if ($receipt->purchase_order_id) {
-                $po = PurchaseOrder::with(['details', 'materialReceipts.details'])->find($receipt->purchase_order_id);
+            $locked->update([
+                'status' => MaterialReceiptStatus::Confirmed->value,
+                'confirmed_by' => $confirmer->id,
+                'confirmed_at' => now(),
+                'confirmation_notes' => $cleanConfirmNotes !== '' ? $cleanConfirmNotes : null,
+                'received_by' => $confirmer->id,
+                'supplier_name_snapshot' => $supplierName,
+                'po_number_snapshot' => $poNumber,
+            ]);
+
+            if ($locked->purchase_order_id) {
+                $po = PurchaseOrder::with(['details', 'materialReceipts.details'])->find($locked->purchase_order_id);
                 if ($po && $po->status !== PurchaseOrderStatus::Cancelled) {
                     if ($po->details->isEmpty()) {
                         $po->update(['status' => PurchaseOrderStatus::Received]);
@@ -124,7 +258,266 @@ class MaterialReceiptService
                 }
             }
 
-            return $receipt;
+            Log::info('material_receipt.confirmed', [
+                'actor_id' => $confirmer->id,
+                'material_receipt_id' => $locked->id,
+                'receipt_number' => $locked->receipt_number,
+                'purchase_order_id' => $locked->purchase_order_id,
+            ]);
+
+            return $locked->fresh(['purchaseOrder.vendor', 'supplier', 'creator', 'confirmer', 'details.ingredient']);
         });
+    }
+
+    /**
+     * Menolak penerimaan bahan oleh Gudang dengan alasan wajib tanpa mengubah stok maupun PO.
+     */
+    public function rejectReceipt(MaterialReceipt $receipt, User $rejecter, string $reason): MaterialReceipt
+    {
+        return DB::transaction(function () use ($receipt, $rejecter, $reason): MaterialReceipt {
+            /** @var MaterialReceipt $locked */
+            $locked = MaterialReceipt::query()
+                ->where('id', $receipt->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->isConfirmed()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Penerimaan bahan yang sudah dikonfirmasi tidak dapat ditolak.',
+                ]);
+            }
+
+            if ($locked->isRejected()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Penerimaan bahan ini sudah ditolak sebelumnya.',
+                ]);
+            }
+
+            if (! $locked->isPendingConfirmation()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya penerimaan berstatus Menunggu Konfirmasi Gudang yang dapat ditolak.',
+                ]);
+            }
+
+            $cleanReason = trim($reason);
+
+            $locked->update([
+                'status' => MaterialReceiptStatus::Rejected->value,
+                'rejected_by' => $rejecter->id,
+                'rejected_at' => now(),
+                'rejection_reason' => $cleanReason,
+            ]);
+
+            Log::info('material_receipt.rejected', [
+                'actor_id' => $rejecter->id,
+                'material_receipt_id' => $locked->id,
+                'receipt_number' => $locked->receipt_number,
+                'purchase_order_id' => $locked->purchase_order_id,
+                'rejection_reason' => $cleanReason,
+            ]);
+
+            return $locked->fresh(['purchaseOrder.vendor', 'supplier', 'creator', 'rejecter', 'details.ingredient']);
+        });
+    }
+
+    /**
+     * Resolusi header PO, supplier, dan snapshot awal untuk draft/edit penerimaan.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{
+     *     po_id: int|null,
+     *     po: PurchaseOrder|null,
+     *     po_number_snapshot: string|null,
+     *     supplier_id: int|null,
+     *     supplier_name_snapshot: string|null
+     * }
+     */
+    private function resolveHeaderMetadata(array $data): array
+    {
+        $poId = ! empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
+        $po = $poId !== null
+            ? PurchaseOrder::with(['vendor', 'details', 'materialReceipts.details'])->findOrFail($poId)
+            : null;
+
+        $supplierId = $po?->vendor_id
+            ?? (! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null);
+
+        $supplierName = null;
+        if ($po && $po->vendor) {
+            $supplierName = $po->vendor->name;
+        } elseif ($supplierId !== null) {
+            $supplierName = Supplier::find($supplierId)?->name;
+        }
+
+        return [
+            'po_id' => $po?->id,
+            'po' => $po,
+            'po_number_snapshot' => $po?->order_number,
+            'supplier_id' => $supplierId,
+            'supplier_name_snapshot' => $supplierName,
+        ];
+    }
+
+    /**
+     * Normalisasi baris input items menjadi daftar rincian per kondisi fisik beserta snapshot nama & harga.
+     * Mendukung format split (good_quantity + damaged_quantity) maupun format legacy (quantity + condition).
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return list<array{
+     *     ingredient_id: int,
+     *     ingredient_name_snapshot: string,
+     *     quantity: float,
+     *     unit: string,
+     *     unit_price: float|null,
+     *     condition: MaterialCondition,
+     *     notes: string|null
+     * }>
+     */
+    private function normalizeDetailRows(array $items, ?PurchaseOrder $po, ?string $notes): array
+    {
+        $ingredientIds = collect($items)->pluck('ingredient_id')->filter()->map(fn ($id) => (int) $id)->unique()->all();
+        $ingredientsMap = Ingredient::withTrashed()
+            ->whereIn('id', $ingredientIds)
+            ->get()
+            ->keyBy('id');
+
+        $poPrices = $po
+            ? $po->details->pluck('price', 'ingredient_id')->map(fn ($p) => (float) $p)->all()
+            : [];
+
+        $rows = [];
+        foreach ($items as $item) {
+            $ingredientId = (int) ($item['ingredient_id'] ?? 0);
+            /** @var Ingredient|null $ingredient */
+            $ingredient = $ingredientsMap->get($ingredientId);
+            if (! $ingredient) {
+                continue;
+            }
+
+            $unit = trim((string) ($item['unit'] ?? '')) ?: (string) $ingredient->unit;
+            $rawPrice = $item['unit_price'] ?? ($poPrices[$ingredientId] ?? null);
+            $unitPrice = $rawPrice !== null && $rawPrice !== '' ? round((float) $rawPrice, 2) : null;
+            $itemNotes = isset($item['notes']) && trim((string) $item['notes']) !== '' ? trim((string) $item['notes']) : null;
+
+            $hasExplicitLegacy = isset($item['quantity']) && $item['quantity'] !== '' && (float) $item['quantity'] > 0;
+            if ($hasExplicitLegacy && ! isset($item['good_quantity']) && ! isset($item['damaged_quantity'])) {
+                $cond = MaterialCondition::tryFrom((string) ($item['condition'] ?? '')) ?? MaterialCondition::Baik;
+                $rows[] = [
+                    'ingredient_id' => $ingredientId,
+                    'ingredient_name_snapshot' => $ingredient->name,
+                    'quantity' => round((float) $item['quantity'], 3),
+                    'unit' => $unit,
+                    'unit_price' => $unitPrice,
+                    'condition' => $cond,
+                    'notes' => $itemNotes,
+                ];
+
+                continue;
+            }
+
+            $goodQty = isset($item['good_quantity']) && $item['good_quantity'] !== '' ? round((float) $item['good_quantity'], 3) : 0.0;
+            $damagedQty = isset($item['damaged_quantity']) && $item['damaged_quantity'] !== '' ? round((float) $item['damaged_quantity'], 3) : 0.0;
+            $damagedCond = MaterialCondition::tryFrom((string) ($item['damaged_condition'] ?? '')) ?? MaterialCondition::Rusak;
+            if ($damagedCond === MaterialCondition::Baik) {
+                $damagedCond = MaterialCondition::Rusak;
+            }
+
+            if ($goodQty > 0) {
+                $rows[] = [
+                    'ingredient_id' => $ingredientId,
+                    'ingredient_name_snapshot' => $ingredient->name,
+                    'quantity' => $goodQty,
+                    'unit' => $unit,
+                    'unit_price' => $unitPrice,
+                    'condition' => MaterialCondition::Baik,
+                    'notes' => $itemNotes,
+                ];
+            }
+
+            if ($damagedQty > 0) {
+                $rows[] = [
+                    'ingredient_id' => $ingredientId,
+                    'ingredient_name_snapshot' => $ingredient->name,
+                    'quantity' => $damagedQty,
+                    'unit' => $unit,
+                    'unit_price' => $unitPrice,
+                    'condition' => $damagedCond,
+                    'notes' => $itemNotes,
+                ];
+            }
+        }
+
+        if ($rows === []) {
+            throw ValidationException::withMessages([
+                'items' => 'Minimal satu baris bahan dengan jumlah diterima baik atau rusak lebih dari 0 wajib diisi.',
+            ]);
+        }
+
+        if ($po && $po->details->isNotEmpty() && trim((string) ($notes ?? '')) === '') {
+            $detailModels = collect($rows)->map(fn (array $row) => new MaterialReceiptDetail([
+                'ingredient_id' => $row['ingredient_id'],
+                'quantity' => $row['quantity'],
+                'condition' => $row['condition'],
+            ]));
+            $this->validateRemainingPoQuantities($po, $detailModels);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  list<array{
+     *     ingredient_id: int,
+     *     ingredient_name_snapshot: string,
+     *     quantity: float,
+     *     unit: string,
+     *     unit_price: float|null,
+     *     condition: MaterialCondition,
+     *     notes: string|null
+     * }>  $rows
+     */
+    private function persistDetailRows(MaterialReceipt $receipt, array $rows): void
+    {
+        foreach ($rows as $row) {
+            MaterialReceiptDetail::create([
+                'material_receipt_id' => $receipt->id,
+                'ingredient_id' => $row['ingredient_id'],
+                'ingredient_name_snapshot' => $row['ingredient_name_snapshot'],
+                'quantity' => $row['quantity'],
+                'unit' => $row['unit'],
+                'unit_price' => $row['unit_price'],
+                'condition' => $row['condition'],
+                'notes' => $row['notes'],
+            ]);
+        }
+    }
+
+    /**
+     * Validasi bahwa jumlah kondisi Baik tidak melebihi sisa PO terkonfirmasi kecuali disertai catatan alasan.
+     *
+     * @param  iterable<int, MaterialReceiptDetail>  $details
+     */
+    private function validateRemainingPoQuantities(PurchaseOrder $po, iterable $details): void
+    {
+        $progressBefore = $po->receiptProgress();
+        $incomingGood = [];
+
+        foreach ($details as $detail) {
+            if ($detail->condition->isAccepted()) {
+                $ingId = (int) $detail->ingredient_id;
+                $incomingGood[$ingId] = ($incomingGood[$ingId] ?? 0.0) + (float) $detail->quantity;
+            }
+        }
+
+        foreach ($incomingGood as $ingId => $qtyGood) {
+            if (isset($progressBefore['items'][$ingId])) {
+                $remaining = $progressBefore['items'][$ingId]['remaining'];
+                if ($qtyGood > $remaining + 0.0001) {
+                    throw ValidationException::withMessages([
+                        'items' => "Jumlah diterima baik ({$qtyGood}) melebihi sisa PO ({$remaining}). Tambahkan catatan alasan bila kelebihan penerimaan disetujui.",
+                    ]);
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 <x-app-layout>
     @php
-    $canManage = in_array(Auth::user()->role?->value, ['admin', 'produksi'], true);
+    $canManage = Auth::user()->isProduksi();
     $planCode = $plan->plan_number ?? $plan->plan_code;
     view()->share('resolvedPageTitle', 'Pemakaian Bahan ' . $planCode);
     @endphp
@@ -115,12 +115,13 @@
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Bahan Baku</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Takaran Resep</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Pemakaian Riil</th>
+                            <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Sisa / Waste</th>
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Selisih Fisik</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Harga Satuan</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Est. Biaya</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Real. Biaya</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Varians (Rp)</th>
-                            <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Dicatat Oleh</th>
+                            <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Pengembalian Gudang</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
@@ -128,6 +129,8 @@
                         @php 
                             $diff = (float) $usage->difference_quantity;
                             $costDiff = (float) ($usage->cost_difference ?? 0);
+                            $remQty = (float) ($usage->remaining_quantity ?? 0);
+                            $wasteQty = (float) ($usage->waste_quantity ?? 0);
                         @endphp
                         <tr class="transition hover:bg-primary/5">
                             <td class="px-4 py-3.5 text-center text-small text-muted">{{ $index + 1 }}</td>
@@ -139,6 +142,10 @@
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5 text-right text-ink font-mono text-small">{{ number_format((float) $usage->planned_quantity, 2, ',', '.') }} {{ $usage->unit }}</td>
                             <td class="whitespace-nowrap px-4 py-3.5 text-right font-semibold text-ink font-mono text-small">{{ number_format((float) $usage->actual_quantity, 2, ',', '.') }} {{ $usage->unit }}</td>
+                            <td class="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs">
+                                <div class="text-primary">Sisa: {{ number_format($remQty, 2, ',', '.') }} {{ $usage->unit }}</div>
+                                <div class="text-rose-600">Waste: {{ number_format($wasteQty, 2, ',', '.') }} {{ $usage->unit }}</div>
+                            </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
                                 @if ($diff > 0)
                                 <span class="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-tiny font-medium text-danger-text">
@@ -170,11 +177,26 @@
                             <td class="whitespace-nowrap px-4 py-3.5 text-right font-mono text-small font-semibold {{ $costDiff > 0 ? 'text-rose-600' : ($costDiff < 0 ? 'text-emerald-600' : 'text-muted') }}">
                                 {{ $costDiff > 0 ? '+' : '' }}Rp {{ number_format($costDiff, 0, ',', '.') }}
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5 text-small text-muted">{{ $usage->recorder?->name ?? '-' }}</td>
+                            <td class="px-4 py-3.5 text-xs">
+                                <div class="font-medium text-ink">{{ $usage->returnStatusLabel() }}</div>
+                                <div class="text-muted">Oleh: {{ $usage->recorder?->name ?? '-' }}</div>
+                                @if ($usage->isPendingReturn() && Auth::user()->isGudang())
+                                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                                        <form method="POST" action="{{ route('material-usages.confirm-return', $usage) }}">
+                                            @csrf
+                                            <button type="submit" class="rounded bg-primary px-2 py-1 text-[11px] font-semibold text-white hover:bg-primary-dark">
+                                                Konfirmasi Masuk Stok
+                                            </button>
+                                        </form>
+                                    </div>
+                                @elseif ($usage->isReturned())
+                                    <div class="text-[11px] text-emerald-700">Dikonfirmasi {{ $usage->returnConfirmer?->name ?? 'Gudang' }}</div>
+                                @endif
+                            </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="10" class="px-6 py-12 text-center text-muted">
+                            <td colspan="11" class="px-6 py-12 text-center text-muted">
                                 <p class="font-medium text-ink">Belum ada pencatatan pemakaian bahan riil untuk jadwal masak ini.</p>
                                 @if ($canManage)
                                 <a href="{{ route('production-plans.material-usages.create', $plan) }}" class="mt-1 inline-block text-small font-medium text-primary hover:text-primary-dark">Input pemakaian bahan riil sekarang</a>
@@ -186,7 +208,7 @@
                     @if(count($usages) > 0)
                     <tfoot class="bg-slate-50 border-t-2 border-line font-semibold text-ink">
                         <tr>
-                            <td colspan="6" class="px-4 py-3 text-right uppercase text-xs tracking-wider text-muted">Total Biaya Bahan:</td>
+                            <td colspan="7" class="px-4 py-3 text-right uppercase text-xs tracking-wider text-muted">Total Biaya Bahan:</td>
                             <td class="px-4 py-3 text-right font-mono text-small text-ink">Rp {{ number_format($totalPlannedCost ?? 0, 0, ',', '.') }}</td>
                             <td class="px-4 py-3 text-right font-mono text-small text-ink">Rp {{ number_format($totalActualCost ?? 0, 0, ',', '.') }}</td>
                             <td class="px-4 py-3 text-right font-mono text-small {{ ($costVariance ?? 0) > 0 ? 'text-rose-600' : 'text-emerald-600' }}">

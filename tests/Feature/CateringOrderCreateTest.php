@@ -105,6 +105,7 @@ class CateringOrderCreateTest extends TestCase
             'customer_id' => $this->customer->id,
             'order_date' => '2026-10-17',
             'delivery_date' => '2026-10-20',
+            'backdate_reason' => 'Pencatatan ulang arsip pesanan seminar Oktober.',
             'notes' => 'Acara seminar kantor, minta pisahkan box packaging bento.',
             'items' => [
                 [
@@ -172,6 +173,7 @@ class CateringOrderCreateTest extends TestCase
             'customer_id' => $this->customer->id,
             'order_date' => '2026-10-17',
             'delivery_date' => '2026-10-18',
+            'backdate_reason' => 'Input data uji harga standar produk Oktober.',
             'items' => [
                 ['product_id' => $this->productA->id, 'quantity' => 10],
             ],
@@ -246,6 +248,7 @@ class CateringOrderCreateTest extends TestCase
             'customer_id' => $this->customer->id,
             'order_date' => '2026-10-17',
             'delivery_date' => '2026-10-18',
+            'backdate_reason' => 'Input data uji harga standar produk Oktober.',
             'items' => [
                 [
                     'product_id' => $this->productA->id,

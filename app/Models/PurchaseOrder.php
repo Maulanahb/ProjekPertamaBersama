@@ -35,6 +35,7 @@ class PurchaseOrder extends Model
      */
     protected $fillable = [
         'vendor_id',
+        'material_request_id',
         'created_by',
         'order_number',
         'order_date',
@@ -107,6 +108,10 @@ class PurchaseOrder extends Model
         }
 
         foreach ($this->materialReceipts as $receipt) {
+            if (! $receipt->isConfirmed()) {
+                continue;
+            }
+
             foreach ($receipt->details as $rDetail) {
                 $ingId = (int) $rDetail->ingredient_id;
                 if (! isset($items[$ingId])) {
@@ -158,6 +163,16 @@ class PurchaseOrder extends Model
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(Supplier::class, 'vendor_id');
+    }
+
+    /**
+     * Permintaan bahan asal jika PO dibuat dari sisa kekurangan Material Request.
+     *
+     * @return BelongsTo<MaterialRequest, $this>
+     */
+    public function materialRequest(): BelongsTo
+    {
+        return $this->belongsTo(MaterialRequest::class, 'material_request_id');
     }
 
     /**

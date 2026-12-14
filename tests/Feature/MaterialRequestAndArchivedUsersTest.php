@@ -149,7 +149,7 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
 
         $mr = MaterialRequest::firstOrFail();
         $resp->assertRedirect(route('material-requests.show', $mr));
-        $this->assertSame(ProductionPlanStatus::Scheduled, $plan->fresh()->status);
+        $this->assertSame(ProductionPlanStatus::Draft, $plan->fresh()->status);
         $this->assertEquals(20.0, (float) $ingredient->fresh()->current_stock);
 
         // Gudang verifies -> stock deducted exactly once (-4 kg -> 16 kg)

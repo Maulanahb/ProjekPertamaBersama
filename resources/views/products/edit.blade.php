@@ -141,7 +141,7 @@
                 <div class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h2 class="text-lg font-semibold text-ink">Kandungan Gizi per Porsi</h2>
-                        <p class="mt-0.5 text-small text-muted">Informasi takaran gizi untuk 1 satuan porsi hidangan (dapat dikelola oleh Admin maupun Staff Produksi / Ahli Gizi).</p>
+                        <p class="mt-0.5 text-small text-muted">Informasi takaran gizi untuk 1 satuan porsi hidangan (dikelola oleh Staff Produksi / Ahli Gizi).</p>
                     </div>
                     <div class="self-start rounded-full bg-primary/10 px-3 py-1 text-small font-medium text-primary sm:self-center">
                         Total Makronutrisi: <span x-text="totalMacros()">0</span> g

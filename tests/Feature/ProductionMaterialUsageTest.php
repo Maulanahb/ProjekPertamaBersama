@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\UserRole;
 use App\Models\CateringOrder;
@@ -86,7 +87,7 @@ class ProductionMaterialUsageTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_produksi_and_admin_can_access_create_form(): void
+    public function test_only_produksi_can_access_create_form_and_admin_is_forbidden(): void
     {
         $this->actingAs($this->produksi)
             ->get(route('production-plans.material-usages.create', $this->plan))
@@ -96,7 +97,7 @@ class ProductionMaterialUsageTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('production-plans.material-usages.create', $this->plan))
-            ->assertOk();
+            ->assertForbidden();
     }
 
     public function test_gudang_and_owner_cannot_access_create_form(): void
@@ -259,6 +260,7 @@ class ProductionMaterialUsageTest extends TestCase
         MaterialReceipt::create([
             'purchase_order_id' => $po->id,
             'received_by' => $this->admin->id,
+            'status' => MaterialReceiptStatus::Confirmed->value,
             'receipt_number' => 'RC-BF-0001',
             'receipt_date' => now()->toDateString(),
         ]);

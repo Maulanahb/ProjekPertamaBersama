@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
+use App\Models\MaterialRequestDetail;
 use App\Models\ProductionMaterialUsage;
 use App\Models\ProductionPlan;
+use App\Services\MaterialRequestFulfillmentService;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ProductionMaterialUsageController extends Controller
@@ -26,6 +29,7 @@ class ProductionMaterialUsageController extends Controller
             'details.product',
             'materialUsages.ingredient',
             'materialUsages.recorder',
+            'materialUsages.returnConfirmer',
         ]);
 
         $calculation = $this->calculator->calculateForPlan($productionPlan);
@@ -84,8 +88,12 @@ class ProductionMaterialUsageController extends Controller
     /**
      * Menampilkan formulir input pencatatan pemakaian bahan riil saat proses memasak.
      */
-    public function create(ProductionPlan $productionPlan): View
+    public function create(Request $request, ProductionPlan $productionPlan): View
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat pemakaian bahan riil.');
+        }
+
         $productionPlan->load(['details.product.recipeItems.ingredient', 'materialUsages']);
 
         $calculation = $this->calculator->calculateForPlan($productionPlan);
@@ -101,6 +109,9 @@ class ProductionMaterialUsageController extends Controller
                 'unit' => $item['unit'] ?? $item['ingredient']->unit,
                 'planned_quantity' => (float) ($item['required_quantity'] ?? 0),
                 'actual_quantity' => $existing ? (float) $existing->actual_quantity : (float) ($item['required_quantity'] ?? 0),
+                'remaining_quantity' => $existing ? (float) $existing->remaining_quantity : 0.0,
+                'waste_quantity' => $existing ? (float) $existing->waste_quantity : 0.0,
+                'return_status' => $existing?->return_status ?? 'none',
                 'notes' => $existing ? $existing->notes : '',
             ];
         })->values()->all();
@@ -120,11 +131,17 @@ class ProductionMaterialUsageController extends Controller
      */
     public function store(Request $request, ProductionPlan $productionPlan): RedirectResponse
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat pemakaian bahan riil.');
+        }
+
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.ingredient_id' => ['required', 'exists:ingredients,id'],
             'items.*.planned_quantity' => ['required', 'numeric', 'min:0'],
             'items.*.actual_quantity' => ['required', 'numeric', 'min:0'],
+            'items.*.remaining_quantity' => ['nullable', 'numeric', 'min:0'],
+            'items.*.waste_quantity' => ['nullable', 'numeric', 'min:0'],
             'items.*.unit' => ['required', 'string', 'max:50'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -139,13 +156,36 @@ class ProductionMaterialUsageController extends Controller
                 ->get()
                 ->keyBy('ingredient_id');
 
-            foreach ($validated['items'] as $item) {
+            $issuedByIngredient = MaterialRequestDetail::query()
+                ->whereHas('materialRequest', fn ($q) => $q->where('production_plan_id', $productionPlan->id))
+                ->whereIn('ingredient_id', $ingredientIds)
+                ->selectRaw('ingredient_id, SUM(issued_quantity) as total_issued')
+                ->groupBy('ingredient_id')
+                ->pluck('total_issued', 'ingredient_id')
+                ->map(fn ($v): float => (float) $v);
+
+            foreach ($validated['items'] as $index => $item) {
                 $ingredientId = (int) $item['ingredient_id'];
                 $planned = (float) $item['planned_quantity'];
                 $actual = (float) $item['actual_quantity'];
+                $remaining = round((float) ($item['remaining_quantity'] ?? 0), 3);
+                $waste = round((float) ($item['waste_quantity'] ?? 0), 3);
                 $difference = round($actual - $planned, 3);
                 $existing = $existingUsages->get($ingredientId);
                 $ingredient = $ingredients->get($ingredientId);
+                $issuedQty = (float) ($issuedByIngredient->get($ingredientId) ?? 0.0);
+                $noteText = trim((string) ($item['notes'] ?? ''));
+                $needsReview = false;
+
+                if ($issuedQty > 0 && $actual > ($issuedQty + 0.0001)) {
+                    if ($noteText === '') {
+                        $ingName = $ingredient?->name ?? 'Bahan #'.$ingredientId;
+                        throw ValidationException::withMessages([
+                            "items.{$index}.notes" => "Pemakaian aktual {$ingName} ({$actual} {$item['unit']}) melebihi jumlah yang dikeluarkan Gudang ({$issuedQty} {$item['unit']}). Wajib mengisi catatan penjelasan.",
+                        ]);
+                    }
+                    $needsReview = true;
+                }
 
                 if ($existing && $existing->unit_cost !== null && (float) $existing->unit_cost > 0) {
                     $snapshotCost = (float) $existing->unit_cost;
@@ -153,6 +193,10 @@ class ProductionMaterialUsageController extends Controller
                     $resolved = $ingredient?->resolveEffectiveUnitCost($receivedCosts);
                     $snapshotCost = ($resolved !== null && $resolved > 0) ? round($resolved, 2) : null;
                 }
+
+                $returnStatus = $existing?->return_status === 'returned'
+                    ? 'returned'
+                    : ($remaining > 0 ? 'pending_return' : 'none');
 
                 ProductionMaterialUsage::updateOrCreate(
                     [
@@ -163,9 +207,13 @@ class ProductionMaterialUsageController extends Controller
                         'planned_quantity' => $planned,
                         'actual_quantity' => $actual,
                         'difference_quantity' => $difference,
+                        'remaining_quantity' => $remaining,
+                        'waste_quantity' => $waste,
+                        'return_status' => $returnStatus,
+                        'needs_review' => $needsReview,
                         'unit' => $item['unit'],
                         'unit_cost' => $snapshotCost,
-                        'notes' => $item['notes'] ?? null,
+                        'notes' => $noteText !== '' ? $noteText : null,
                         'recorded_by' => $request->user()->id,
                     ]
                 );
@@ -175,5 +223,56 @@ class ProductionMaterialUsageController extends Controller
         return redirect()
             ->route('production-plans.material-usages.show', $productionPlan)
             ->with('success', "Catatan pemakaian bahan riil untuk jadwal masak {$productionPlan->plan_code} berhasil disimpan.");
+    }
+
+    /**
+     * Mengonfirmasi pengembalian sisa bahan layak pakai dari dapur ke stok gudang (khusus Gudang).
+     */
+    public function confirmReturn(
+        Request $request,
+        ProductionMaterialUsage $materialUsage,
+        MaterialRequestFulfillmentService $fulfillmentService
+    ): RedirectResponse {
+        $user = $request->user();
+        if (! $user || ! $user->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat mengonfirmasi pengembalian sisa bahan.');
+        }
+
+        $validated = $request->validate([
+            'return_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $fulfillmentService->confirmMaterialReturn($materialUsage, $user, $validated['return_notes'] ?? null);
+
+        return redirect()
+            ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
+            ->with('success', 'Pengembalian sisa bahan berhasil dikonfirmasi dan ditambahkan kembali ke stok gudang.');
+    }
+
+    /**
+     * Menolak pengembalian sisa bahan dari dapur (khusus Gudang; stok gudang tidak bertambah).
+     */
+    public function rejectReturn(
+        Request $request,
+        ProductionMaterialUsage $materialUsage,
+        MaterialRequestFulfillmentService $fulfillmentService
+    ): RedirectResponse {
+        $user = $request->user();
+        if (! $user || ! $user->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat menolak pengembalian sisa bahan.');
+        }
+
+        $validated = $request->validate([
+            'return_notes' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'return_notes.required' => 'Alasan penolakan pengembalian sisa bahan wajib diisi.',
+            'return_notes.min' => 'Alasan penolakan minimal 5 karakter.',
+        ]);
+
+        $fulfillmentService->rejectMaterialReturn($materialUsage, $user, (string) $validated['return_notes']);
+
+        return redirect()
+            ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
+            ->with('status', 'Pengembalian sisa bahan ditolak. Stok gudang tidak berubah.');
     }
 }

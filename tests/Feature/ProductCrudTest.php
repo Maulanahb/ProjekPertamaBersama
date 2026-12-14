@@ -48,18 +48,16 @@ class ProductCrudTest extends TestCase
         }
     }
 
-    public function test_admin_and_produksi_can_access_create_page(): void
+    public function test_only_produksi_can_access_create_page(): void
     {
-        foreach ([$this->admin, $this->produksi] as $user) {
-            $response = $this->actingAs($user)->get(route('products.create'));
-            $response->assertOk();
-            $response->assertViewIs('products.create');
-        }
+        $response = $this->actingAs($this->produksi)->get(route('products.create'));
+        $response->assertOk();
+        $response->assertViewIs('products.create');
     }
 
-    public function test_gudang_and_owner_cannot_access_create_page(): void
+    public function test_admin_gudang_and_owner_cannot_access_create_page(): void
     {
-        foreach ([$this->gudang, $this->owner] as $user) {
+        foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('products.create'));
             $response->assertForbidden();
         }
@@ -100,24 +98,25 @@ class ProductCrudTest extends TestCase
         $this->assertEquals(5.40, (float) $product->dietary_fiber);
     }
 
-    public function test_admin_can_store_product_without_inputting_nutrition(): void
+    public function test_admin_cannot_store_product(): void
     {
-        // Admin membuat menu dasar tanpa wajib menginput nilai gizi
         $payload = [
             'name' => 'Sup Ayam Bening Sehat',
             'description' => 'Sup ayam kaldu murni tanpa msg.',
             'unit' => 'porsi',
             'selling_price' => 25000,
             'is_active' => '1',
+            'calories' => 300,
+            'protein' => 20,
+            'fat' => 8,
+            'carbohydrates' => 35,
         ];
 
         $response = $this->actingAs($this->admin)->post(route('products.store'), $payload);
 
-        $response->assertRedirect(route('products.index'));
-        $this->assertDatabaseHas('products', [
+        $response->assertForbidden();
+        $this->assertDatabaseMissing('products', [
             'name' => 'Sup Ayam Bening Sehat',
-            'selling_price' => 25000,
-            'calories' => 0,
         ]);
     }
 
@@ -191,7 +190,7 @@ class ProductCrudTest extends TestCase
         $this->assertEquals(34.00, (float) $product->protein);
     }
 
-    public function test_admin_can_update_product_and_nutrition_facts(): void
+    public function test_produksi_can_update_product_and_nutrition_facts(): void
     {
         $product = Product::factory()->create([
             'name' => 'Menu Asli Dapur',
@@ -205,15 +204,17 @@ class ProductCrudTest extends TestCase
 
         $payload = [
             'name' => 'Menu Asli Dapur Harga Naik',
-            'description' => 'Deskripsi diedit admin.',
+            'description' => 'Deskripsi diedit produksi.',
             'unit' => 'porsi',
             'selling_price' => 25000,
             'is_active' => '1',
             'calories' => 620,
             'protein' => 42,
+            'fat' => 12,
+            'carbohydrates' => 60,
         ];
 
-        $response = $this->actingAs($this->admin)->put(route('products.update', $product), $payload);
+        $response = $this->actingAs($this->produksi)->put(route('products.update', $product), $payload);
 
         $response->assertRedirect(route('products.index'));
         $product->refresh();
@@ -222,13 +223,12 @@ class ProductCrudTest extends TestCase
         $this->assertEquals(25000.00, (float) $product->selling_price);
         $this->assertEquals(620.00, (float) $product->calories);
         $this->assertEquals(42.00, (float) $product->protein);
-        // Field gizi yang tidak dikirim tetap terjaga
         $this->assertEquals(12.00, (float) $product->fat);
         $this->assertEquals(60.00, (float) $product->carbohydrates);
         $this->assertEquals(7.00, (float) $product->dietary_fiber);
     }
 
-    public function test_admin_update_preserves_existing_nutrition_when_omitted(): void
+    public function test_produksi_update_preserves_optional_dietary_fiber_when_omitted(): void
     {
         $product = Product::factory()->create([
             'name' => 'Menu Gizi Terisi',
@@ -245,9 +245,13 @@ class ProductCrudTest extends TestCase
             'unit' => 'porsi',
             'selling_price' => 24000,
             'is_active' => '1',
+            'calories' => 480,
+            'protein' => 30,
+            'fat' => 10,
+            'carbohydrates' => 55,
         ];
 
-        $response = $this->actingAs($this->admin)->put(route('products.update', $product), $payload);
+        $response = $this->actingAs($this->produksi)->put(route('products.update', $product), $payload);
 
         $response->assertRedirect(route('products.index'));
         $product->refresh();
@@ -260,11 +264,11 @@ class ProductCrudTest extends TestCase
         $this->assertEquals(6.00, (float) $product->dietary_fiber);
     }
 
-    public function test_gudang_and_owner_cannot_update_product(): void
+    public function test_admin_gudang_and_owner_cannot_update_product(): void
     {
         $product = Product::factory()->create();
 
-        foreach ([$this->gudang, $this->owner] as $user) {
+        foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
             $response = $this->actingAs($user)->put(route('products.update', $product), [
                 'name' => 'Menu Ilegal',
                 'unit' => 'porsi',
@@ -275,12 +279,15 @@ class ProductCrudTest extends TestCase
         }
     }
 
-    public function test_admin_and_produksi_can_toggle_product_status(): void
+    public function test_produksi_can_toggle_product_status_and_admin_is_forbidden(): void
     {
         $product = Product::factory()->create(['is_active' => true]);
 
-        $response = $this->actingAs($this->admin)->patch(route('products.toggle-status', $product));
+        $this->actingAs($this->admin)
+            ->patch(route('products.toggle-status', $product))
+            ->assertForbidden();
 
+        $response = $this->actingAs($this->produksi)->patch(route('products.toggle-status', $product));
         $response->assertRedirect(route('products.index'));
         $this->assertFalse($product->fresh()->isActive());
 
@@ -288,11 +295,15 @@ class ProductCrudTest extends TestCase
         $this->assertTrue($product->fresh()->isActive());
     }
 
-    public function test_admin_and_produksi_can_delete_unused_product(): void
+    public function test_produksi_can_delete_unused_product_and_admin_is_forbidden(): void
     {
         $product = Product::factory()->create();
 
-        $response = $this->actingAs($this->admin)->delete(route('products.destroy', $product));
+        $this->actingAs($this->admin)
+            ->delete(route('products.destroy', $product))
+            ->assertForbidden();
+
+        $response = $this->actingAs($this->produksi)->delete(route('products.destroy', $product));
 
         $response->assertRedirect(route('products.index'));
         $response->assertSessionHas('success');
@@ -308,7 +319,7 @@ class ProductCrudTest extends TestCase
             'product_id' => $product->id,
         ]);
 
-        $response = $this->actingAs($this->admin)->delete(route('products.destroy', $product));
+        $response = $this->actingAs($this->produksi)->delete(route('products.destroy', $product));
 
         $response->assertRedirect(route('products.index'));
         $response->assertSessionHas('warning');

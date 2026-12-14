@@ -9,7 +9,7 @@
     <div x-show="open" @click.away="open = false" class="absolute right-0 mt-2 w-48 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
         <div class="py-1" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
             <a href="{{ route('products.show', $product) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" role="menuitem">Detail</a>
-            @if (in_array(auth()->user()->role?->value, ['admin', 'produksi'], true))
+            @if (auth()->user()->role?->value === 'produksi')
                 <a href="{{ route('products.recipe.edit', $product) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" role="menuitem">Resep</a>
                 <a href="{{ route('products.edit', $product) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" role="menuitem">Edit</a>
                 <form action="{{ route('products.toggle-status', $product) }}" method="POST" class="block px-4 py-2">

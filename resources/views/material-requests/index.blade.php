@@ -4,16 +4,24 @@
 
         $tabLink = fn ($s) => route('material-requests.index', ['status' => $s, 'search' => $currentSearch]);
         $tabs = [
-            ['label' => 'Menunggu Verifikasi', 'href' => $tabLink('pending'),  'active' => $currentStatus === 'pending'],
-            ['label' => 'Sudah Diverifikasi',  'href' => $tabLink('approved'), 'active' => $currentStatus === 'approved'],
-            ['label' => 'Ditolak',             'href' => $tabLink('rejected'), 'active' => $currentStatus === 'rejected'],
-            ['label' => 'Semua Status',        'href' => $tabLink('all'),      'active' => $currentStatus === 'all'],
+            ['label' => 'Menunggu Verifikasi', 'href' => $tabLink('pending'), 'active' => $currentStatus === 'pending'],
+            ['label' => 'Menunggu Pengiriman', 'href' => $tabLink('approved_waiting_delivery'), 'active' => $currentStatus === 'approved_waiting_delivery'],
+            ['label' => 'Terpenuhi Sebagian', 'href' => $tabLink('partially_fulfilled'), 'active' => $currentStatus === 'partially_fulfilled'],
+            ['label' => 'Terpenuhi', 'href' => $tabLink('fulfilled'), 'active' => in_array($currentStatus, ['fulfilled', 'approved'], true)],
+            ['label' => 'Ditolak', 'href' => $tabLink('rejected'), 'active' => $currentStatus === 'rejected'],
+            ['label' => 'Semua Status', 'href' => $tabLink('all'), 'active' => $currentStatus === 'all'],
         ];
         if ($pendingCount > 0) {
             $tabs[0]['count'] = $pendingCount;
         }
+        if (($approvedWaitingCount ?? 0) > 0) {
+            $tabs[1]['count'] = $approvedWaitingCount;
+        }
+        if (($partiallyFulfilledCount ?? 0) > 0) {
+            $tabs[2]['count'] = $partiallyFulfilledCount;
+        }
         if (($rejectedCount ?? 0) > 0) {
-            $tabs[2]['count'] = $rejectedCount;
+            $tabs[4]['count'] = $rejectedCount;
         }
     @endphp
 
@@ -111,24 +119,27 @@
                                         {{ $req->details_count ?? $req->details->count() }} Bahan
                                     </td>
                                     <td class="px-4 py-4 xl:px-6">
-                                        @if ($req->isPending())
-                                            <x-badge variant="warning">Menunggu Verifikasi Gudang</x-badge>
-                                        @elseif ($req->isApproved())
-                                            <x-badge variant="success">Selesai Diverifikasi</x-badge>
-                                        @elseif ($req->isRejected())
-                                            <x-badge variant="danger">Ditolak</x-badge>
-                                            @if ($req->rejection_reason)
-                                                <div class="mt-1 max-w-[220px] truncate text-xs text-danger-text" title="{{ $req->rejection_reason }}">
-                                                    {{ $req->rejection_reason }}
-                                                </div>
-                                            @endif
-                                        @else
-                                            <x-badge variant="neutral">{{ ucfirst($req->status) }}</x-badge>
+                                        @php
+                                            $reqStatus = $req->resolvedStatus();
+                                            $reqVariant = match ($reqStatus) {
+                                                \App\Enums\MaterialRequestStatus::Fulfilled => 'success',
+                                                \App\Enums\MaterialRequestStatus::Rejected => 'danger',
+                                                \App\Enums\MaterialRequestStatus::ApprovedWaitingDelivery => 'info',
+                                                default => 'warning',
+                                            };
+                                        @endphp
+                                        <x-badge :variant="$reqVariant">{{ $reqStatus->label() }}</x-badge>
+                                        @if ($req->isRejected() && $req->rejection_reason)
+                                            <div class="mt-1 max-w-[220px] truncate text-xs text-danger-text" title="{{ $req->rejection_reason }}">
+                                                {{ $req->rejection_reason }}
+                                            </div>
                                         @endif
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-4 text-right text-small font-medium xl:px-6">
-                                        @if ($req->isPending())
-                                            <a href="{{ route('material-requests.show', $req) }}" class="text-primary transition hover:text-primary-dark">Verifikasi &rarr;</a>
+                                        @if ($req->isPartiallyFulfilled())
+                                            <a href="{{ route('material-requests.show', $req) }}" class="text-primary transition hover:text-primary-dark">Kirim Sisa &rarr;</a>
+                                        @elseif ($req->isPending() || $req->isApprovedWaitingDelivery())
+                                            <a href="{{ route('material-requests.show', $req) }}" class="text-primary transition hover:text-primary-dark">Proses &rarr;</a>
                                         @else
                                             <a href="{{ route('material-requests.show', $req) }}" class="text-primary transition hover:text-primary-dark">Detail</a>
                                         @endif

@@ -19,4 +19,5 @@ return [
     'hours_opens' => env('MITRA_HOURS_OPENS', '04:00'),
     'hours_closes' => env('MITRA_HOURS_CLOSES', '16:00'),
     'hours_days' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+    'daily_production_capacity' => max(1, (int) env('DAILY_PRODUCTION_CAPACITY', 500)),
 ];

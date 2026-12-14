@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Services\UnitConverter;
 use Carbon\CarbonInterface;
@@ -292,6 +293,7 @@ class Ingredient extends Model
             ->whereNull('pod.deleted_at')
             ->whereNull('po.deleted_at')
             ->whereNull('mr.deleted_at')
+            ->whereIn('mr.status', MaterialReceiptStatus::confirmedValues())
             ->where('po.status', PurchaseOrderStatus::Received->value)
             ->where('pod.price', '>', 0)
             ->when($upToDate !== null, fn ($query) => $query->whereDate('mr.receipt_date', '<=', $upToDate->toDateString()))

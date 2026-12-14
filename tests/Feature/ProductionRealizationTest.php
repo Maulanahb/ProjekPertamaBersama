@@ -117,9 +117,9 @@ class ProductionRealizationTest extends TestCase
     }
 
     /**
-     * 3. Role admin dapat mengakses fitur.
+     * 3. Role admin & owner hanya dapat memantau index (monitoring), dilarang membuka form tulis (403).
      */
-    public function test_admin_can_access_index_and_form(): void
+    public function test_admin_can_monitor_index_but_is_forbidden_from_writing_realization(): void
     {
         $this->actingAs($this->admin)
             ->get(route('productions.index'))
@@ -128,12 +128,11 @@ class ProductionRealizationTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('production-plans.realization.create', $this->inProgressPlan))
-            ->assertOk()
-            ->assertSee($this->inProgressPlan->plan_number);
+            ->assertForbidden();
     }
 
     /**
-     * 4. Role lain (gudang, owner) ditolak mengakses fitur (403 Forbidden).
+     * 4. Role lain (gudang, owner) ditolak mengakses aksi tulis fitur (403 Forbidden).
      */
     public function test_unauthorized_roles_are_forbidden(): void
     {
@@ -150,10 +149,10 @@ class ProductionRealizationTest extends TestCase
             ->post(route('production-plans.realization.store', $this->inProgressPlan), [])
             ->assertForbidden();
 
-        // Role Owner
+        // Role Owner dapat memantau index (monitoring), tetapi ditolak pada form & submit tulis
         $this->actingAs($this->owner)
             ->get(route('productions.index'))
-            ->assertForbidden();
+            ->assertOk();
 
         $this->actingAs($this->owner)
             ->get(route('production-plans.realization.create', $this->inProgressPlan))
@@ -260,6 +259,8 @@ class ProductionRealizationTest extends TestCase
                     [
                         'detail_id' => $this->detail1->id,
                         'actual_quantity' => 55, // Target 50, ada kelebihan porsi (55)
+                        'confirm_over_target' => true,
+                        'notes' => 'Tambahan 5 porsi cadangan dapur.',
                     ],
                     [
                         'detail_id' => $this->detail2->id,
@@ -438,7 +439,7 @@ class ProductionRealizationTest extends TestCase
     public function test_database_transaction_consistency(): void
     {
         // Pastikan model Production berjalan di dalam transaksi
-        $this->actingAs($this->admin)
+        $this->actingAs($this->produksi)
             ->post(route('production-plans.realization.store', $this->inProgressPlan), [
                 'production_date' => '2026-10-19',
                 'items' => [

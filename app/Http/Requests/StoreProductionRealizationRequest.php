@@ -21,8 +21,8 @@ class StoreProductionRealizationRequest extends FormRequest
             return false;
         }
 
-        // Hanya role produksi dan admin yang berwenang
-        return in_array($user->role?->value, ['admin', 'produksi'], true);
+        // Hanya role produksi yang berwenang mencatat realisasi masak
+        return $user->isProduksi();
     }
 
     /**
@@ -38,11 +38,14 @@ class StoreProductionRealizationRequest extends FormRequest
             'items' => ['required', 'array', 'min:1'],
             'items.*.detail_id' => ['required', 'integer', 'exists:production_plan_details,id'],
             'items.*.actual_quantity' => ['required', 'integer', 'min:0'],
+            'items.*.confirm_over_target' => ['nullable', 'boolean'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
             'material_usages' => ['nullable', 'array'],
             'material_usages.*.ingredient_id' => ['required_with:material_usages', 'integer', 'exists:ingredients,id'],
             'material_usages.*.planned_quantity' => ['nullable', 'numeric', 'min:0'],
             'material_usages.*.actual_quantity' => ['nullable', 'numeric', 'min:0'],
+            'material_usages.*.remaining_quantity' => ['nullable', 'numeric', 'min:0'],
+            'material_usages.*.waste_quantity' => ['nullable', 'numeric', 'min:0'],
             'material_usages.*.unit' => ['nullable', 'string', 'max:50'],
             'material_usages.*.notes' => ['nullable', 'string', 'max:500'],
         ];
@@ -107,17 +110,43 @@ class StoreProductionRealizationRequest extends FormRequest
                 return;
             }
 
-            // Validasi bahwa seluruh detail_id adalah bagian sah dari rencana produksi ini
-            $validDetailIds = $plan->details()->pluck('id')->all();
+            // Validasi bahwa seluruh detail_id adalah bagian sah dari rencana produksi ini + guard over-target
+            $validDetails = $plan->details()->get(['id', 'planned_quantity'])->keyBy('id');
             $inputItems = $this->input('items', []);
 
             foreach ($inputItems as $index => $item) {
-                $detailId = $item['detail_id'] ?? null;
-                if ($detailId && ! in_array((int) $detailId, $validDetailIds, true)) {
+                $detailId = isset($item['detail_id']) ? (int) $item['detail_id'] : null;
+                if ($detailId && ! $validDetails->has($detailId)) {
                     $validator->errors()->add(
                         "items.{$index}.detail_id",
                         'Detail menu yang dipilih bukan bagian dari rencana produksi ini.'
                     );
+
+                    continue;
+                }
+
+                if ($detailId && isset($item['actual_quantity']) && is_numeric($item['actual_quantity'])) {
+                    $plannedQty = (int) $validDetails->get($detailId)->planned_quantity;
+                    $actualQty = (int) $item['actual_quantity'];
+
+                    if ($actualQty > $plannedQty) {
+                        $confirmed = filter_var($item['confirm_over_target'] ?? $this->input('confirm_over_target', false), FILTER_VALIDATE_BOOLEAN);
+                        $noteText = trim((string) ($item['notes'] ?? $this->input('notes', '')));
+
+                        if (! $confirmed) {
+                            $validator->errors()->add(
+                                "items.{$index}.confirm_over_target",
+                                "Jumlah porsi aktual ({$actualQty}) melebihi target rencana ({$plannedQty}). Centang konfirmasi kelebihan porsi dan isi catatan."
+                            );
+                        }
+
+                        if ($noteText === '') {
+                            $validator->errors()->add(
+                                "items.{$index}.notes",
+                                "Catatan wajib diisi bila jumlah porsi aktual ({$actualQty}) melebihi target rencana ({$plannedQty})."
+                            );
+                        }
+                    }
                 }
             }
         });

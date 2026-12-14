@@ -219,9 +219,9 @@ class MaterialRequestVerifyTest extends TestCase
         $response->assertRedirect(route('material-requests.show', $materialRequest));
         $response->assertSessionHas('success');
 
-        // 1. Verifikasi status permintaan berubah menjadi 'approved' dan verified_by tercatat
+        // 1. Verifikasi status permintaan berubah menjadi 'partially_fulfilled' (karena detail2 diserahkan sebagian) dan verified_by tercatat
         $materialRequest->refresh();
-        $this->assertEquals('approved', $materialRequest->status);
+        $this->assertEquals('partially_fulfilled', $materialRequest->status);
         $this->assertEquals($this->gudang->id, $materialRequest->verified_by);
 
         // 2. Verifikasi issued_quantity tersimpan pada detail
@@ -289,7 +289,7 @@ class MaterialRequestVerifyTest extends TestCase
         $response->assertRedirect(route('material-requests.show', $materialRequest));
 
         $materialRequest->refresh();
-        $this->assertEquals('approved', $materialRequest->status);
+        $this->assertEquals('fulfilled', $materialRequest->status);
         $this->assertEquals($this->admin->id, $materialRequest->verified_by);
 
         $this->ingredient1->refresh();

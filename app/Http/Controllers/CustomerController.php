@@ -70,7 +70,7 @@ class CustomerController extends Controller
         $customer = Customer::create($data);
 
         return redirect()
-            ->route('customers.index')
+            ->route('customers.index', ['search' => $customer->name])
             ->with('success', "Data pelanggan \"{$customer->name}\" berhasil ditambahkan.");
     }
 
@@ -99,13 +99,18 @@ class CustomerController extends Controller
      */
     public function update(UpdateCustomerRequest $request, Customer $customer): RedirectResponse
     {
+        $originalName = $customer->name;
         $data = $request->validated();
         $data['is_active'] = $request->boolean('is_active');
 
         $customer->update($data);
 
+        $redirectParams = $customer->name !== $originalName
+            ? ['search' => $customer->name]
+            : [];
+
         return redirect()
-            ->route('customers.index')
+            ->route('customers.index', $redirectParams)
             ->with('success', "Data pelanggan \"{$customer->name}\" berhasil diperbarui.");
     }
 
