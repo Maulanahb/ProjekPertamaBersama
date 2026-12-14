@@ -168,64 +168,16 @@ $seoSchema = [
     </style>
 </head>
 
-<body class="overflow-x-clip bg-white font-sans text-ink antialiased" x-data="{ mobileMenuOpen: false, scrolled: false }" @scroll.window="scrolled = window.scrollY > 20" @keydown.escape.window="mobileMenuOpen = false">
+<body class="overflow-x-clip bg-white font-sans text-ink antialiased">
 
     {{-- ===== STRIP FOODFLOW (ikut tergulung) ===== --}}
     <div class="bg-ink px-4 py-1 text-center text-small text-white/90 print:hidden">
         Sistem dapur ini dibuat oleh tim <strong class="font-semibold text-white">FoodFlow</strong>, ERP untuk katering dan dapur sentral.
-        <a href="#alur" class="ml-1 inline-flex min-h-[44px] items-center font-semibold text-sky-200 underline underline-offset-4 hover:text-white">Lihat cara kerjanya</a>
+        <a href="{{ route('pages.features-foodflow') }}" class="ml-1 inline-flex min-h-[44px] items-center font-semibold text-sky-200 underline underline-offset-4 hover:text-white">Lihat fitur lengkapnya</a>
     </div>
 
-    {{-- ===== NAVBAR ===== --}}
-    <header>
-        <a href="#konten-utama" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">Loncat ke konten utama</a>
-        <nav aria-label="Navigasi Utama"
-            class="fixed left-1/2 top-11 z-50 w-[calc(100%-1.5rem)] max-w-6xl -translate-x-1/2 rounded-full border border-line transition-[top,background-color,box-shadow] duration-300 print:hidden sm:top-12 sm:w-[calc(100%-3rem)]"
-            :class="scrolled ? '!top-3 sm:!top-4 bg-white/95 shadow-[0_10px_30px_-10px_rgba(29,78,216,0.25)] backdrop-blur-md' : 'bg-white/85 shadow-sm backdrop-blur-md'">
-            <div class="grid h-14 grid-cols-[auto_1fr] items-center gap-3 pl-3 pr-2 sm:h-16 sm:pl-4 sm:pr-3 lg:grid-cols-[1fr_auto_1fr] lg:pl-5">
-
-                {{-- Brand: FoodFlow (nama mitra jadi teks kecil) --}}
-                <a href="#beranda" class="flex min-h-[44px] min-w-0 items-center gap-2.5 justify-self-start" @click="mobileMenuOpen = false" aria-label="FoodFlow, ke beranda">
-                    <span class="flex h-10 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-white p-1 sm:h-11 sm:w-14">
-                        <x-brand-logo class="h-full w-full object-contain" />
-                    </span>
-                    <span class="min-w-0 leading-tight">
-                        <span class="block truncate font-display text-body font-bold text-ink sm:text-h3">FoodFlow</span>
-                        <span class="hidden truncate text-small text-muted sm:block">{{ $mitra['nama'] }} · {{ $mitra['kota'] }}</span>
-                    </span>
-                </a>
-
-                <div class="hidden items-center gap-1 lg:flex">
-                    @foreach ($nav as [$href, $label])
-                    <a href="{{ $href }}" class="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full px-3 py-2 text-body font-medium text-slate-700 transition hover:bg-primary/10 hover:text-primary xl:px-4">{{ $label }}</a>
-                    @endforeach
-                </div>
-
-                <div class="hidden justify-self-end lg:block">
-                    <a href="{{ $mitra['wa'] ?: '#kontak' }}" class="{{ $btnPrimary }} !px-5 !py-2.5"><x-icon name="arrow" class="h-4 w-4" /> Pesan Katering</a>
-                </div>
-
-                <button type="button" class="flex h-11 w-11 items-center justify-center justify-self-end rounded-full text-ink transition hover:bg-primary/10 hover:text-blue-700 lg:hidden"
-                    @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu" :aria-expanded="mobileMenuOpen">
-                    <x-icon name="menu" class="h-6 w-6" x-show="!mobileMenuOpen" />
-                    <x-icon name="close" class="h-6 w-6" x-show="mobileMenuOpen" x-cloak />
-                </button>
-            </div>
-
-            <div x-show="mobileMenuOpen" x-cloak
-                x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
-                x-transition:leave="transition ease-in duration-100" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
-                @click.outside="mobileMenuOpen = false"
-                class="absolute inset-x-0 top-full mt-2 rounded-3xl border border-line bg-white p-3 shadow-popover lg:hidden">
-                <div class="flex flex-col gap-1">
-                    @foreach ($nav as [$href, $label])
-                    <a href="{{ $href }}" @click="mobileMenuOpen = false" class="flex min-h-[44px] items-center rounded-full px-4 py-3 text-body font-medium text-slate-700 transition hover:bg-primary/10 hover:text-blue-700">{{ $label }}</a>
-                    @endforeach
-                    <a href="{{ $mitra['wa'] ?: '#kontak' }}" @click="mobileMenuOpen = false" class="{{ $btnPrimary }} mt-2">Pesan Katering</a>
-                </div>
-            </div>
-        </nav>
-    </header>
+    {{-- ===== NAVBAR PUBLIK BERSAMA ===== --}}
+    <x-public-header active="home" />
 
     <main id="konten-utama">
 
@@ -270,7 +222,7 @@ $seoSchema = [
                     <p class="reveal mx-auto mb-8 max-w-lg text-body text-slate-700 lg:mx-0">Hubungi kami untuk konsultasi menu, jumlah porsi, dan jadwal kirim. Pesanan dicatat langsung di sistem sehingga tidak ada yang terlewat.</p>
                     <div class="reveal mb-8 flex flex-wrap justify-center gap-3 lg:justify-start">
                         @if ($mitra['wa'])
-                        <a href="{{ $mitra['wa'] }}" class="{{ $btnPrimary }}"><x-icon name="arrow" class="h-5 w-5" /> Pesan via WhatsApp</a>
+                        <a href="{{ $mitra['wa'] }}" target="_blank" rel="noopener noreferrer" class="{{ $btnPrimary }}"><x-icon name="arrow" class="h-5 w-5" /> Pesan via WhatsApp</a>
                         @endif
                         <a href="tel:{{ $mitra['telp_href'] }}" class="{{ $mitra['wa'] ? 'inline-flex items-center justify-center gap-2 rounded-full border border-primary/30 bg-white/80 px-6 py-3 text-body font-semibold text-primary transition hover:bg-white' : $btnPrimary }}">{{ $mitra['telp'] }}</a>
                         <a href="mailto:{{ $mitra['email'] }}" class="inline-flex items-center justify-center gap-2 rounded-full border border-primary/30 bg-white/80 px-6 py-3 text-body font-semibold text-primary transition hover:bg-white">{{ $mitra['email'] }}</a>
@@ -300,69 +252,8 @@ $seoSchema = [
         </section>
     </main>
 
-    {{-- ===== FOOTER ===== --}}
-    <footer class="overflow-hidden bg-ink text-white/80">
-        <div class="mx-auto w-full max-w-[120rem] px-6 pb-8 pt-14 sm:px-10 lg:px-16">
-            <div class="flex flex-col gap-10 lg:flex-row lg:justify-between lg:gap-12">
-                <div class="max-w-sm">
-                    <div class="mb-4 flex items-center gap-3">
-                        @if ($mitra['logo'])
-                        <span class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-2">
-                            <img src="{{ asset($mitra['logo']) }}" alt="" class="h-full w-full object-contain" loading="lazy">
-                        </span>
-                        @endif
-                        <div class="font-display text-h3 text-white">{{ $mitra['nama'] }}</div>
-                    </div>
-                    <p class="text-small leading-relaxed">{{ $mitra['tagline'] }}</p>
-                </div>
-
-                <div>
-                    <h3 class="mb-4 text-body font-semibold text-white">Navigasi Halaman</h3>
-                    <ul class="space-y-1">
-                        @foreach ($nav as [$href, $label])
-                        <li><a href="{{ $href }}" class="inline-flex min-h-[44px] items-center text-body transition hover:text-white">{{ $label }}</a></li>
-                        @endforeach
-                        @if (Route::has('pages.about-foodflow'))
-                        <li><a href="{{ route('pages.about-foodflow') }}" class="inline-flex min-h-[44px] items-center text-body transition hover:text-white">Tentang FoodFlow</a></li>
-                        @endif
-                        @if (Route::has('pages.features-foodflow'))
-                        <li><a href="{{ route('pages.features-foodflow') }}" class="inline-flex min-h-[44px] items-center text-body transition hover:text-white">Fitur FoodFlow ERP</a></li>
-                        @endif
-                    </ul>
-                </div>
-
-                <div>
-                    <h3 class="mb-4 text-body font-semibold text-white">Kontak Dapur Sentral</h3>
-                    <ul class="space-y-1 text-small leading-relaxed">
-                        <li class="max-w-[16rem] py-1.5">{{ $mitra['alamat'] }}</li>
-                        <li class="py-1 text-white/75">{{ $mitra['jam'] }}</li>
-                        <li><a href="tel:{{ $mitra['telp_href'] }}" class="inline-flex min-h-[44px] items-center transition hover:text-white">{{ $mitra['telp'] }}</a></li>
-                        <li><a href="mailto:{{ $mitra['email'] }}" class="inline-flex min-h-[44px] items-center transition hover:text-white">{{ $mitra['email'] }}</a></li>
-                    </ul>
-                </div>
-
-                <div class="max-w-xs">
-                    <h3 class="mb-4 text-body font-semibold text-white">Standar &amp; Mutu Usaha</h3>
-                    <ul class="space-y-2.5">
-                        @foreach ($standar as $std)
-                        <li class="flex items-start gap-2 text-small"><x-icon name="check" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" /><span>{{ $std }}</span></li>
-                        @endforeach
-                    </ul>
-                </div>
-            </div>
-
-            <div class="mt-8 flex flex-col items-center gap-3">
-                <span class="text-label uppercase text-slate-300">Didukung oleh</span>
-
-                <a href="{{ Route::has('pages.about-foodflow') ? route('pages.about-foodflow') : '#beranda' }}" class="inline-flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-white shadow-sm transition hover:bg-white/15">
-                    <span class="flex h-8 w-10 items-center justify-center rounded-lg bg-white p-1 shadow-sm">
-                        <x-brand-logo loading="lazy" class="h-full w-full" />
-                    </span>
-                    <span class="font-display text-h3 font-semibold text-white">FoodFlow</span>
-                </a>
-            </div>
-        </div>
-    </footer>
+    {{-- ===== FOOTER PUBLIK BERSAMA ===== --}}
+    <x-public-footer />
 
     <script>
         // Munculkan elemen saat mendekati viewport; fallback agar tidak pernah blank

@@ -62,7 +62,7 @@ class SeoOptimizationTest extends TestCase
         $html = (string) $response->getContent();
 
         $response->assertOk();
-        $response->assertSee('<header>', false);
+        $response->assertSee('<header', false);
         $response->assertSee('<main id="konten-utama">', false);
         $response->assertSee('<h1', false);
         $response->assertSee('<footer', false);
