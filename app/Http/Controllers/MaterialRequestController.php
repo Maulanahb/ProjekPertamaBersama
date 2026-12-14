@@ -124,12 +124,12 @@ class MaterialRequestController extends Controller
             abort(403, 'Akses Ditolak: Hanya staf produksi dan admin yang dapat mengajukan permintaan bahan.');
         }
 
-        // Cek jika sudah ada permintaan pending untuk rencana ini
-        $existingPending = $productionPlan->materialRequests()->pending()->first();
-        if ($existingPending) {
+        // Cek jika sudah ada permintaan aktif (belum terpenuhi / belum ditolak) untuk rencana ini
+        $existingOpen = $productionPlan->materialRequests()->open()->first();
+        if ($existingOpen) {
             return redirect()
-                ->route('material-requests.show', $existingPending)
-                ->with('info', "Rencana produksi {$productionPlan->plan_number} sudah memiliki pengajuan permintaan bahan yang sedang menunggu verifikasi gudang (#MR-".str_pad($existingPending->id, 4, '0', STR_PAD_LEFT).').');
+                ->route('material-requests.show', $existingOpen)
+                ->with('info', "Rencana produksi {$productionPlan->plan_number} sudah memiliki pengajuan permintaan bahan aktif (#MR-".str_pad($existingOpen->id, 4, '0', STR_PAD_LEFT).' — '.$existingOpen->statusLabel().').');
         }
 
         if (! $productionPlan->canSubmitMaterialRequest()) {
@@ -167,16 +167,12 @@ class MaterialRequestController extends Controller
                 ]);
             }
 
-            if ($productionPlan->status === ProductionPlanStatus::Draft) {
-                $productionPlan->update(['status' => ProductionPlanStatus::Scheduled]);
-            }
-
             return $req;
         });
 
         return redirect()
             ->route('material-requests.show', $materialRequest)
-            ->with('success', 'Permintaan bahan baku #MR-'.str_pad($materialRequest->id, 4, '0', STR_PAD_LEFT)." untuk rencana produksi {$productionPlan->plan_number} berhasil diajukan ke bagian gudang! Petugas gudang dapat langsung memeriksa ketersediaan stok fisik dan melakukan verifikasi penyerahan.");
+            ->with('success', 'Permintaan bahan baku #MR-'.str_pad($materialRequest->id, 4, '0', STR_PAD_LEFT)." untuk rencana produksi {$productionPlan->plan_number} berhasil diajukan ke bagian gudang! Rencana akan otomatis berstatus Dijadwalkan setelah seluruh bahan dipenuhi oleh Gudang.");
     }
 
     /**
@@ -260,10 +256,6 @@ class MaterialRequestController extends Controller
                     'unit' => $item['unit'],
                     'notes' => null,
                 ]);
-            }
-
-            if ($plan && $plan->status === ProductionPlanStatus::Draft) {
-                $plan->update(['status' => ProductionPlanStatus::Scheduled]);
             }
 
             return $req;

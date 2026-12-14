@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MaterialRequestStatus;
 use Database\Factories\MaterialRequestFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -116,19 +117,61 @@ class MaterialRequest extends Model
     }
 
     /**
-     * Cek apakah status permintaan masih pending.
+     * Kembalikan enum status kanonis (memetakan nilai legacy 'approved' ke Fulfilled).
      */
-    public function isPending(): bool
+    public function resolvedStatus(): MaterialRequestStatus
     {
-        return strcasecmp((string) $this->status, 'pending') === 0;
+        $raw = $this->status instanceof \BackedEnum ? (string) $this->status->value : (string) $this->status;
+
+        return MaterialRequestStatus::fromRaw($raw);
     }
 
     /**
-     * Cek apakah permintaan sudah disetujui / diverifikasi.
+     * Label Bahasa Indonesia status permintaan bahan.
+     */
+    public function statusLabel(): string
+    {
+        return $this->resolvedStatus()->label();
+    }
+
+    /**
+     * Cek apakah status permintaan masih menunggu verifikasi.
+     */
+    public function isPending(): bool
+    {
+        return $this->resolvedStatus() === MaterialRequestStatus::Pending;
+    }
+
+    /**
+     * Cek apakah permintaan disetujui tetapi belum dikirim.
+     */
+    public function isApprovedWaitingDelivery(): bool
+    {
+        return $this->resolvedStatus() === MaterialRequestStatus::ApprovedWaitingDelivery;
+    }
+
+    /**
+     * Cek apakah permintaan baru terpenuhi sebagian.
+     */
+    public function isPartiallyFulfilled(): bool
+    {
+        return $this->resolvedStatus() === MaterialRequestStatus::PartiallyFulfilled;
+    }
+
+    /**
+     * Cek apakah seluruh bahan permintaan sudah terpenuhi (termasuk data lama 'approved').
+     */
+    public function isFulfilled(): bool
+    {
+        return $this->resolvedStatus() === MaterialRequestStatus::Fulfilled;
+    }
+
+    /**
+     * Alias kompatibilitas untuk cek status sudah terpenuhi/diserahkan penuh.
      */
     public function isApproved(): bool
     {
-        return strcasecmp((string) $this->status, 'approved') === 0;
+        return $this->isFulfilled();
     }
 
     /**
@@ -136,7 +179,38 @@ class MaterialRequest extends Model
      */
     public function isRejected(): bool
     {
-        return strcasecmp((string) $this->status, 'rejected') === 0;
+        return $this->resolvedStatus() === MaterialRequestStatus::Rejected;
+    }
+
+    /**
+     * Apakah gudang masih dapat melakukan pengeluaran (awal atau susulan) untuk permintaan ini.
+     */
+    public function canBeIssued(): bool
+    {
+        return in_array($this->resolvedStatus(), [
+            MaterialRequestStatus::Pending,
+            MaterialRequestStatus::ApprovedWaitingDelivery,
+            MaterialRequestStatus::PartiallyFulfilled,
+        ], true);
+    }
+
+    /**
+     * Apakah permintaan boleh disetujui tanpa langsung mengirim (status Menunggu Pengiriman).
+     */
+    public function canBeApprovedWithoutDelivery(): bool
+    {
+        return $this->isPending();
+    }
+
+    /**
+     * Apakah permintaan boleh ditolak oleh gudang.
+     */
+    public function canBeRejected(): bool
+    {
+        return in_array($this->resolvedStatus(), [
+            MaterialRequestStatus::Pending,
+            MaterialRequestStatus::ApprovedWaitingDelivery,
+        ], true);
     }
 
     /**
@@ -147,24 +221,51 @@ class MaterialRequest extends Model
      */
     public function scopePending(Builder $query): Builder
     {
-        return $query->where(function ($q) {
-            $q->where('status', 'pending')
-                ->orWhere('status', 'Pending');
-        });
+        return $query->whereIn('status', MaterialRequestStatus::pendingValues());
     }
 
     /**
-     * Scope filter untuk permintaan berstatus approved.
+     * Scope filter untuk permintaan berstatus disetujui menunggu pengiriman.
+     *
+     * @param  Builder<MaterialRequest>  $query
+     * @return Builder<MaterialRequest>
+     */
+    public function scopeApprovedWaitingDelivery(Builder $query): Builder
+    {
+        return $query->whereIn('status', MaterialRequestStatus::approvedWaitingDeliveryValues());
+    }
+
+    /**
+     * Scope filter untuk permintaan berstatus terpenuhi sebagian.
+     *
+     * @param  Builder<MaterialRequest>  $query
+     * @return Builder<MaterialRequest>
+     */
+    public function scopePartiallyFulfilled(Builder $query): Builder
+    {
+        return $query->whereIn('status', MaterialRequestStatus::partiallyFulfilledValues());
+    }
+
+    /**
+     * Scope filter untuk permintaan berstatus terpenuhi penuh (termasuk legacy 'approved').
+     *
+     * @param  Builder<MaterialRequest>  $query
+     * @return Builder<MaterialRequest>
+     */
+    public function scopeFulfilled(Builder $query): Builder
+    {
+        return $query->whereIn('status', MaterialRequestStatus::fulfilledValues());
+    }
+
+    /**
+     * Alias kompatibilitas untuk scopeFulfilled.
      *
      * @param  Builder<MaterialRequest>  $query
      * @return Builder<MaterialRequest>
      */
     public function scopeApproved(Builder $query): Builder
     {
-        return $query->where(function ($q) {
-            $q->where('status', 'approved')
-                ->orWhere('status', 'Approved');
-        });
+        return $this->scopeFulfilled($query);
     }
 
     /**
@@ -175,9 +276,17 @@ class MaterialRequest extends Model
      */
     public function scopeRejected(Builder $query): Builder
     {
-        return $query->where(function ($q) {
-            $q->where('status', 'rejected')
-                ->orWhere('status', 'Rejected');
-        });
+        return $query->whereIn('status', MaterialRequestStatus::rejectedValues());
+    }
+
+    /**
+     * Scope filter untuk permintaan yang masih terbuka (belum terpenuhi penuh & belum ditolak).
+     *
+     * @param  Builder<MaterialRequest>  $query
+     * @return Builder<MaterialRequest>
+     */
+    public function scopeOpen(Builder $query): Builder
+    {
+        return $query->whereIn('status', MaterialRequestStatus::openValues());
     }
 }

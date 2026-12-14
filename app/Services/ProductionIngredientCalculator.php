@@ -38,9 +38,13 @@ class ProductionIngredientCalculator
             : (string) $plan->status;
 
         $hasApprovedRequest = $plan->materialRequests->contains(function ($mr): bool {
+            if (method_exists($mr, 'isFulfilled')) {
+                return $mr->isFulfilled();
+            }
+
             $mrStatus = $mr->status instanceof \BackedEnum ? $mr->status->value : (string) $mr->status;
 
-            return strtolower($mrStatus) === 'approved';
+            return in_array(strtolower($mrStatus), ['approved', 'fulfilled'], true);
         });
 
         $materialsAlreadyIssued = $hasApprovedRequest || $planStatus === ProductionPlanStatus::Completed->value;
@@ -379,11 +383,28 @@ class ProductionIngredientCalculator
                 $formattedDifference = '-';
             }
 
+            $suggestedRequestQuantity = 0.0;
+            if ($isStockAvailable) {
+                if ($materialsAlreadyIssued) {
+                    $suggestedRequestQuantity = 0.0;
+                } else {
+                    // Rumus saran jumlah permintaan: max(0, kebutuhan produksi + stok minimum - stok tersedia)
+                    $suggestedRequestQuantity = round(max(0.0, $required + $minStock - $currentStock), 3);
+                }
+            } else {
+                $suggestedRequestQuantity = $required;
+            }
+
+            $formattedSuggestedRequest = $suggestedRequestQuantity > 0
+                ? $this->unitConverter->formatQuantity($suggestedRequestQuantity, $unit)
+                : '0 '.$unit;
+
             $ingredientsMap[$id]['required_quantity'] = $required;
             $ingredientsMap[$id]['current_stock'] = $currentStock;
             $ingredientsMap[$id]['projected_ending_stock'] = $projectedEndingStock;
             $ingredientsMap[$id]['production_shortage'] = $productionShortage;
             $ingredientsMap[$id]['ending_stock_vs_minimum'] = $endingStockVsMinimum;
+            $ingredientsMap[$id]['suggested_request_quantity'] = $suggestedRequestQuantity;
 
             // Backward compatibility aliases
             $ingredientsMap[$id]['difference'] = $projectedEndingStock;
@@ -418,6 +439,7 @@ class ProductionIngredientCalculator
             $ingredientsMap[$id]['formatted_difference'] = $formattedDifference;
             $ingredientsMap[$id]['formatted_shortage'] = $formattedShortage;
             $ingredientsMap[$id]['formatted_surplus'] = $formattedSurplus;
+            $ingredientsMap[$id]['formatted_suggested_request'] = $formattedSuggestedRequest;
         }
 
         // Urutkan: Prioritas 1 Bahan kurang (Perlu Pengadaan), 2 Restock (<= min), 3 Data tidak tersedia, 4 Aman

@@ -23,6 +23,13 @@ class ProductionMaterialUsage extends Model
         'planned_quantity',
         'actual_quantity',
         'difference_quantity',
+        'remaining_quantity',
+        'waste_quantity',
+        'return_status',
+        'return_confirmed_by',
+        'return_confirmed_at',
+        'return_notes',
+        'needs_review',
         'unit',
         'unit_cost',
         'notes',
@@ -35,7 +42,11 @@ class ProductionMaterialUsage extends Model
             'planned_quantity' => 'decimal:3',
             'actual_quantity' => 'decimal:3',
             'difference_quantity' => 'decimal:3',
+            'remaining_quantity' => 'decimal:3',
+            'waste_quantity' => 'decimal:3',
             'unit_cost' => 'decimal:2',
+            'return_confirmed_at' => 'datetime',
+            'needs_review' => 'boolean',
         ];
     }
 
@@ -52,5 +63,30 @@ class ProductionMaterialUsage extends Model
     public function recorder(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    public function returnConfirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'return_confirmed_by');
+    }
+
+    public function isPendingReturn(): bool
+    {
+        return $this->return_status === 'pending_return' && (float) $this->remaining_quantity > 0;
+    }
+
+    public function isReturned(): bool
+    {
+        return $this->return_status === 'returned';
+    }
+
+    public function returnStatusLabel(): string
+    {
+        return match ((string) $this->return_status) {
+            'pending_return' => 'Menunggu Konfirmasi Gudang',
+            'returned' => 'Dikembalikan ke Gudang',
+            'rejected_return' => 'Pengembalian Ditolak',
+            default => 'Tidak Ada Sisa',
+        };
     }
 }

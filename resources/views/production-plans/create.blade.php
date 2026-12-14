@@ -50,7 +50,7 @@
                   availableOrders: @js($availableOrders ?? []),
                   selectedOrderId: @js(old('catering_order_id', $selectedOrderId ?? '')),
                   hasOldItems: @js($errors->any()),
-                  defaultDate: @js(old('production_date', $today)),
+                  defaultDate: @js(old('production_date', $defaultProductionDate ?? $today)),
                   oldItems: @js(old('items', [['product_id' => '', 'planned_quantity' => 50, 'notes' => '']]))
               })"
               class="space-y-6">
@@ -78,14 +78,14 @@
 
                     <div>
                         <label for="plan_date" class="{{ $labelClass }}">Tanggal Perencanaan <span class="text-danger-text">*</span></label>
-                        <input type="date" name="plan_date" id="plan_date" value="{{ old('plan_date', $today) }}" required class="{{ $inputClass }}">
+                        <input type="date" name="plan_date" id="plan_date" value="{{ old('plan_date', $defaultPlanDate ?? $today) }}" required class="{{ $inputClass }}">
                         <p class="mt-1 text-small text-muted">Tanggal saat dokumen rencana ini dibuat.</p>
                     </div>
 
                     <div>
                         <label for="production_date" class="{{ $labelClass }}">Tanggal Jadwal Masak / Produksi <span class="text-danger-text">*</span></label>
-                        <input type="date" name="production_date" id="production_date" x-model="productionDate" value="{{ old('production_date', $today) }}" required class="{{ $inputClass }}">
-                        <p class="mt-1 text-small text-muted">Tanggal pelaksanaan masak di dapur katering.</p>
+                        <input type="date" name="production_date" id="production_date" x-model="productionDate" value="{{ old('production_date', $defaultProductionDate ?? $today) }}" required class="{{ $inputClass }}">
+                        <p class="mt-1 text-small text-muted">Tanggal pelaksanaan masak di dapur katering (otomatis mengikuti tanggal kirim pesanan bila terhubung).</p>
                     </div>
 
                     <div class="md:col-span-2">
@@ -206,10 +206,10 @@
                         return;
                     }
                     if (ord.delivery_date) {
+                        this.productionDate = ord.delivery_date;
                         const planDateInput = document.getElementById('plan_date');
-                        const minDate = planDateInput ? planDateInput.value : '';
-                        if (!minDate || ord.delivery_date >= minDate) {
-                            this.productionDate = ord.delivery_date;
+                        if (planDateInput && planDateInput.value && planDateInput.value > ord.delivery_date) {
+                            planDateInput.value = ord.delivery_date;
                         }
                     }
                     if (Array.isArray(ord.items) && ord.items.length > 0) {

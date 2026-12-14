@@ -105,6 +105,9 @@ class ProductionMaterialUsageController extends Controller
                 'unit' => $item['unit'] ?? $item['ingredient']->unit,
                 'planned_quantity' => (float) ($item['required_quantity'] ?? 0),
                 'actual_quantity' => $existing ? (float) $existing->actual_quantity : (float) ($item['required_quantity'] ?? 0),
+                'remaining_quantity' => $existing ? (float) $existing->remaining_quantity : 0.0,
+                'waste_quantity' => $existing ? (float) $existing->waste_quantity : 0.0,
+                'return_status' => $existing?->return_status ?? 'none',
                 'notes' => $existing ? $existing->notes : '',
             ];
         })->values()->all();
@@ -133,6 +136,8 @@ class ProductionMaterialUsageController extends Controller
             'items.*.ingredient_id' => ['required', 'exists:ingredients,id'],
             'items.*.planned_quantity' => ['required', 'numeric', 'min:0'],
             'items.*.actual_quantity' => ['required', 'numeric', 'min:0'],
+            'items.*.remaining_quantity' => ['nullable', 'numeric', 'min:0'],
+            'items.*.waste_quantity' => ['nullable', 'numeric', 'min:0'],
             'items.*.unit' => ['required', 'string', 'max:50'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -151,6 +156,8 @@ class ProductionMaterialUsageController extends Controller
                 $ingredientId = (int) $item['ingredient_id'];
                 $planned = (float) $item['planned_quantity'];
                 $actual = (float) $item['actual_quantity'];
+                $remaining = round((float) ($item['remaining_quantity'] ?? 0), 3);
+                $waste = round((float) ($item['waste_quantity'] ?? 0), 3);
                 $difference = round($actual - $planned, 3);
                 $existing = $existingUsages->get($ingredientId);
                 $ingredient = $ingredients->get($ingredientId);
@@ -162,6 +169,10 @@ class ProductionMaterialUsageController extends Controller
                     $snapshotCost = ($resolved !== null && $resolved > 0) ? round($resolved, 2) : null;
                 }
 
+                $returnStatus = $existing?->return_status === 'returned'
+                    ? 'returned'
+                    : ($remaining > 0 ? 'pending_return' : 'none');
+
                 ProductionMaterialUsage::updateOrCreate(
                     [
                         'production_plan_id' => $productionPlan->id,
@@ -171,6 +182,9 @@ class ProductionMaterialUsageController extends Controller
                         'planned_quantity' => $planned,
                         'actual_quantity' => $actual,
                         'difference_quantity' => $difference,
+                        'remaining_quantity' => $remaining,
+                        'waste_quantity' => $waste,
+                        'return_status' => $returnStatus,
                         'unit' => $item['unit'],
                         'unit_cost' => $snapshotCost,
                         'notes' => $item['notes'] ?? null,

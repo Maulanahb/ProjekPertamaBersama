@@ -62,10 +62,12 @@
                         <thead class="bg-primary/5">
                             <tr>
                                 <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Bahan Baku</th>
-                                <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Kebutuhan Rencana</th>
-                                <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Pemakaian Riil <span class="text-danger-text">*</span></th>
-                                <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Satuan</th>
-                                <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Catatan Dapur</th>
+                                <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Kebutuhan Rencana</th>
+                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Pemakaian Riil <span class="text-danger-text">*</span></th>
+                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Sisa Layak</th>
+                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Waste / Susut</th>
+                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Satuan</th>
+                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Catatan Dapur</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-line bg-white">
@@ -75,30 +77,42 @@
                                     {{ $item['ingredient_name'] }}
                                     <input type="hidden" name="items[{{ $index }}][ingredient_id]" value="{{ $item['ingredient_id'] }}">
                                 </td>
-                                <td class="whitespace-nowrap px-6 py-4 text-right text-ink">
+                                <td class="whitespace-nowrap px-4 py-4 text-right text-ink">
                                     {{ number_format((float) $item['planned_quantity'], 3, ',', '.') }}
                                     <input type="hidden" name="items[{{ $index }}][planned_quantity]" value="{{ $item['planned_quantity'] }}">
                                 </td>
-                                <td class="px-6 py-4">
+                                <td class="px-4 py-4">
                                     <input type="number" step="0.001" min="0" required
                                         name="items[{{ $index }}][actual_quantity]"
                                         value="{{ old("items.{$index}.actual_quantity", $item['actual_quantity']) }}"
-                                        class="{{ $inputClass }} w-36 text-right">
+                                        class="{{ $inputClass }} w-32 text-right">
                                 </td>
-                                <td class="whitespace-nowrap px-6 py-4 text-muted">
+                                <td class="px-4 py-4">
+                                    <input type="number" step="0.001" min="0"
+                                        name="items[{{ $index }}][remaining_quantity]"
+                                        value="{{ old("items.{$index}.remaining_quantity", $item['remaining_quantity'] ?? 0) }}"
+                                        class="{{ $inputClass }} w-28 text-right">
+                                </td>
+                                <td class="px-4 py-4">
+                                    <input type="number" step="0.001" min="0"
+                                        name="items[{{ $index }}][waste_quantity]"
+                                        value="{{ old("items.{$index}.waste_quantity", $item['waste_quantity'] ?? 0) }}"
+                                        class="{{ $inputClass }} w-28 text-right">
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-4 text-muted">
                                     {{ $item['unit'] }}
                                     <input type="hidden" name="items[{{ $index }}][unit]" value="{{ $item['unit'] }}">
                                 </td>
-                                <td class="px-6 py-4">
+                                <td class="px-4 py-4">
                                     <input type="text" name="items[{{ $index }}][notes]"
                                         value="{{ old("items.{$index}.notes", $item['notes']) }}"
-                                        placeholder="Misal: tumpah 100 gr saat menimbang..."
+                                        placeholder="Misal: tumpah 100 gr atau sisa layak simpan..."
                                         class="{{ $inputClass }}">
                                 </td>
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="5" class="px-6 py-10 text-center text-muted">
+                                <td colspan="7" class="px-6 py-10 text-center text-muted">
                                     Tidak ada komposisi resep bahan baku yang terdaftar pada menu rencana produksi ini.
                                 </td>
                             </tr>

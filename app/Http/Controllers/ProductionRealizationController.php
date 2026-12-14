@@ -146,6 +146,9 @@ class ProductionRealizationController extends Controller
                 'unit' => $item['unit'] ?? $ingredient->unit,
                 'planned_quantity' => $planned,
                 'actual_quantity' => $actual,
+                'remaining_quantity' => $existing ? round((float) $existing->remaining_quantity, 3) : 0.0,
+                'waste_quantity' => $existing ? round((float) $existing->waste_quantity, 3) : 0.0,
+                'return_status' => $existing?->return_status ?? 'none',
                 'notes' => $existing?->notes ?? '',
             ];
         })->values()->all();
@@ -251,6 +254,8 @@ class ProductionRealizationController extends Controller
                     $ingredientId = (int) $usageItem['ingredient_id'];
                     $plannedQty = round((float) ($usageItem['planned_quantity'] ?? 0), 3);
                     $actualQty = round((float) $usageItem['actual_quantity'], 3);
+                    $remainingQty = round((float) ($usageItem['remaining_quantity'] ?? 0), 3);
+                    $wasteQty = round((float) ($usageItem['waste_quantity'] ?? 0), 3);
                     $diffQty = round($actualQty - $plannedQty, 3);
                     $existingUsage = $existingUsages->get($ingredientId);
                     $ingredient = $usageIngredients->get($ingredientId);
@@ -262,6 +267,10 @@ class ProductionRealizationController extends Controller
                         $snapshotCost = ($resolved !== null && $resolved > 0) ? round($resolved, 2) : null;
                     }
 
+                    $returnStatus = $existingUsage?->return_status === 'returned'
+                        ? 'returned'
+                        : ($remainingQty > 0 ? 'pending_return' : 'none');
+
                     ProductionMaterialUsage::updateOrCreate(
                         [
                             'production_plan_id' => $productionPlan->id,
@@ -271,6 +280,9 @@ class ProductionRealizationController extends Controller
                             'planned_quantity' => $plannedQty,
                             'actual_quantity' => $actualQty,
                             'difference_quantity' => $diffQty,
+                            'remaining_quantity' => $remainingQty,
+                            'waste_quantity' => $wasteQty,
+                            'return_status' => $returnStatus,
                             'unit' => $usageItem['unit'] ?? 'kg',
                             'unit_cost' => $snapshotCost,
                             'notes' => $usageItem['notes'] ?? null,
@@ -281,7 +293,7 @@ class ProductionRealizationController extends Controller
             }
 
             // Muat ulang data terbaru untuk mengevaluasi apakah seluruh menu telah selesai
-            $productionPlan->load('details.production');
+            $productionPlan->load(['details.production', 'cateringOrder']);
 
             $allCompleted = $productionPlan->details->every(function ($d) {
                 $prod = $d->production;
@@ -292,12 +304,16 @@ class ProductionRealizationController extends Controller
             if ($allCompleted) {
                 $productionPlan->update(['status' => ProductionPlanStatus::Completed]);
 
+                if ($productionPlan->cateringOrder && $productionPlan->cateringOrder->status !== 'cancelled') {
+                    $productionPlan->cateringOrder->update(['status' => 'delivered']);
+                }
+
                 $message = "Realisasi berhasil disimpan! Seluruh target menu telah terpenuhi, sehingga rencana produksi {$productionPlan->plan_number} otomatis ditandai 'Selesai'.";
             } else {
                 // Tetap in_progress jika masih ada menu yang belum selesai
                 $productionPlan->update(['status' => ProductionPlanStatus::InProgress]);
 
-                $message = "Realisasi porsi masakan untuk rencana produksi {$productionPlan->plan_number} berhasil diperbarui (Status: Sedang Berjalan / Parsial).";
+                $message = "Realisasi porsi masakan untuk rencana produksi {$productionPlan->plan_number} berhasil diperbarui (Status: Sedang Dimasak / Parsial).";
             }
 
             return $message;

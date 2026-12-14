@@ -43,6 +43,8 @@ class StoreProductionRealizationRequest extends FormRequest
             'material_usages.*.ingredient_id' => ['required_with:material_usages', 'integer', 'exists:ingredients,id'],
             'material_usages.*.planned_quantity' => ['nullable', 'numeric', 'min:0'],
             'material_usages.*.actual_quantity' => ['nullable', 'numeric', 'min:0'],
+            'material_usages.*.remaining_quantity' => ['nullable', 'numeric', 'min:0'],
+            'material_usages.*.waste_quantity' => ['nullable', 'numeric', 'min:0'],
             'material_usages.*.unit' => ['nullable', 'string', 'max:50'],
             'material_usages.*.notes' => ['nullable', 'string', 'max:500'],
         ];
