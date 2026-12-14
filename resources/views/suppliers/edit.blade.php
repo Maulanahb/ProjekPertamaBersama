@@ -41,7 +41,7 @@
         </div>
         @endif
 
-        <form method="POST" action="{{ route('suppliers.update', $supplier) }}" class="space-y-6">
+        <form method="POST" action="{{ route('suppliers.update', $supplier) }}" novalidate class="space-y-6">
             @csrf
             @method('PUT')
 

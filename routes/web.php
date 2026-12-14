@@ -8,6 +8,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\IngredientController;
+use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MaterialReceiptController;
 use App\Http\Controllers\MaterialRequestController;
 use App\Http\Controllers\Owner\ProductionMonitoringController;
@@ -99,6 +100,35 @@ Route::middleware(['auth', 'role:admin,owner'])->group(function () {
         ->name('owner.reports.inventory');
     Route::get('/owner/reports/suppliers', [OwnerReportController::class, 'suppliers'])
         ->name('owner.reports.suppliers');
+});
+
+// Pusat Cetak Laporan Seragam untuk Seluruh Role (Admin, Owner, Gudang, Produksi)
+Route::middleware(['auth', 'role:admin,owner,gudang,produksi'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/', [OwnerReportController::class, 'index'])->name('index');
+    Route::get('/material-requests', [OwnerReportController::class, 'materialRequests'])->name('material-requests');
+});
+
+// Pencarian server-side ringan untuk dropdown menu & bahan baku
+Route::middleware(['auth', 'throttle:60,1'])->prefix('lookup')->name('lookup.')->group(function () {
+    Route::get('/products', [LookupController::class, 'products'])->name('products');
+    Route::get('/ingredients', [LookupController::class, 'ingredients'])->name('ingredients');
+});
+
+Route::middleware(['auth', 'role:admin,owner'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/orders', [OwnerReportController::class, 'orders'])->name('orders');
+});
+
+Route::middleware(['auth', 'role:admin,owner,gudang'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/inventory', [OwnerReportController::class, 'inventory'])->name('inventory');
+    Route::get('/stock-cards', [OwnerReportController::class, 'stockCards'])->name('stock-cards');
+    Route::get('/material-receipts', [OwnerReportController::class, 'materialReceipts'])->name('material-receipts');
+    Route::get('/purchase-orders', [OwnerReportController::class, 'purchaseOrders'])->name('purchase-orders');
+});
+
+Route::middleware(['auth', 'role:admin,owner,produksi'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/production', [OwnerReportController::class, 'production'])->name('production');
+    Route::get('/production-plans', [OwnerReportController::class, 'productionPlans'])->name('production-plans');
+    Route::get('/material-usages', [OwnerReportController::class, 'materialUsages'])->name('material-usages');
 });
 
 // Monitoring Evaluasi Gizi Menu (URUTAN 18, FR-39, UC-11: Khusus Owner)
@@ -429,6 +459,11 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'store'])
         ->middleware('role:produksi')
         ->name('production-plans.material-usages.store');
+    // Daftar pengembalian sisa bahan layak pakai dari Produksi ke Gudang (Gudang: konfirmasi/tolak; Produksi/Admin/Owner: pantau)
+    Route::get('/material-returns', [ProductionMaterialUsageController::class, 'returnsIndex'])
+        ->middleware('role:gudang,produksi,admin,owner')
+        ->name('material-returns.index');
+
     Route::post('/material-usages/{materialUsage}/confirm-return', [ProductionMaterialUsageController::class, 'confirmReturn'])
         ->middleware('role:gudang')
         ->name('material-usages.confirm-return');

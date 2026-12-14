@@ -155,8 +155,26 @@ class Commit2ProduksiFlowTest extends TestCase
         ]);
 
         $today = now()->format('Y-m-d');
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $order = CateringOrder::create([
+            'order_number' => 'ORD-BOM-001',
+            'customer_id' => $customer->id,
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'total_amount' => 1250000,
+            'created_by' => $this->produksi->id,
+        ]);
+        $order->details()->create([
+            'product_id' => $product->id,
+            'quantity' => 50,
+            'unit_price' => 25000,
+            'subtotal' => 1250000,
+        ]);
+
         $this->actingAs($this->produksi)
             ->post(route('production-plans.store'), [
+                'catering_order_id' => $order->id,
                 'plan_date' => $today,
                 'production_date' => $today,
                 'items' => [

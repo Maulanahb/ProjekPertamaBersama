@@ -248,6 +248,7 @@ class CateringOrderDetailTest extends TestCase
             [
                 'customer_id' => $this->customer->id,
                 'delivery_date' => '2026-10-28',
+                'backdate_reason' => 'Pembaruan data pesanan historis uji test',
                 'status' => 'confirmed',
                 'notes' => 'Catatan pesanan diperbarui oleh admin.',
             ]

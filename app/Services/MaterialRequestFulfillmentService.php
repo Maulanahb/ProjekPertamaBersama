@@ -173,7 +173,7 @@ class MaterialRequestFulfillmentService
 
             if ($totalIssuedThisBatch <= 0.0001) {
                 throw ValidationException::withMessages([
-                    'items' => 'Minimal satu bahan baku harus memiliki jumlah pengiriman lebih besar dari 0. Gunakan tombol Setujui (Menunggu Pengiriman) jika belum ada barang yang dikirim.',
+                    'items' => 'Minimal satu bahan baku harus memiliki jumlah penyerahan lebih besar dari 0. Gunakan tombol Setujui (Menunggu Diterima Produksi) jika belum ada barang yang diserahkan.',
                 ]);
             }
 
@@ -254,7 +254,9 @@ class MaterialRequestFulfillmentService
             $ingredient->save();
 
             $planNumber = $lockedUsage->productionPlan?->plan_number ?? ('Rencana #'.$lockedUsage->production_plan_id);
-            $txNote = "Pengembalian sisa bahan layak pakai dari produksi {$planNumber}";
+            $mr = $lockedUsage->productionPlan?->materialRequests()->latest('id')->first();
+            $mrSuffix = $mr ? ' / MR-'.str_pad((string) $mr->id, 4, '0', STR_PAD_LEFT) : '';
+            $txNote = "Pengembalian sisa bahan layak pakai dari Realisasi {$planNumber}{$mrSuffix}";
             if ($notes !== null && trim($notes) !== '') {
                 $txNote .= ' — '.trim($notes);
             }

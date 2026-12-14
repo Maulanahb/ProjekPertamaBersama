@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Rules\ValidPhoneNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -29,7 +30,7 @@ class StoreCustomerRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255', 'unique:customers,name'],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'phone' => ['nullable', 'string', 'max:50', new ValidPhoneNumber],
             'email' => ['nullable', 'string', 'email', 'max:255'],
             'address' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
@@ -48,7 +49,7 @@ class StoreCustomerRequest extends FormRequest
             'name' => 'nama pelanggan',
             'phone' => 'nomor telepon',
             'email' => 'alamat email',
-            'address' => 'alamat pengiriman',
+            'address' => 'alamat penerimaan / acara',
             'notes' => 'catatan pesanan',
             'is_active' => 'status aktif',
         ];

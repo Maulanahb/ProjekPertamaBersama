@@ -155,9 +155,16 @@
                             </td>
 
                             <td class="whitespace-nowrap px-6 py-4">
-                                <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-small font-medium {{ $badge[0] }}">
-                                    <span class="h-1.5 w-1.5 rounded-full {{ $badge[1] }}"></span> {{ $plan->status->label() }}
-                                </span>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-small font-medium {{ $badge[0] }}">
+                                        <span class="h-1.5 w-1.5 rounded-full {{ $badge[1] }}"></span> {{ $plan->status->label() }}
+                                    </span>
+                                    @if (($plan->needs_review_count ?? 0) > 0)
+                                    <span class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-tiny font-semibold text-amber-900">
+                                        Perlu Ditinjau
+                                    </span>
+                                    @endif
+                                </div>
                             </td>
 
                             <!-- Aksi (teks, bukan tombol) -->

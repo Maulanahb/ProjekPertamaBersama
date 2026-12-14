@@ -252,10 +252,9 @@ class ProductActiveCheckboxTest extends TestCase
         $orderCreate->assertSee($activeProduct->name);
         $orderCreate->assertDontSee($inactiveProduct->name);
 
-        // Form Rencana Produksi baru
+        // Form Rencana Produksi baru mengunci menu dari pesanan katering (tidak ada dropdown menu bebas)
         $planCreate = $this->actingAs($this->produksi)->get(route('production-plans.create'));
         $planCreate->assertOk();
-        $planCreate->assertSee($activeProduct->name);
         $planCreate->assertDontSee($inactiveProduct->name);
     }
 

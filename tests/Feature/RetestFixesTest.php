@@ -192,8 +192,26 @@ class RetestFixesTest extends TestCase
         $admin = $this->createRealAdmin();
         $product = Product::create(['name' => 'Paket Sehat Fiktif', 'selling_price' => 25000, 'is_active' => true]);
 
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $order = CateringOrder::create([
+            'order_number' => 'ORD-BTN-001',
+            'customer_id' => $customer->id,
+            'order_date' => now()->toDateString(),
+            'delivery_date' => now()->addDay()->toDateString(),
+            'status' => 'confirmed',
+            'total_amount' => 500000,
+            'created_by' => $admin->id,
+        ]);
+        $order->details()->create([
+            'product_id' => $product->id,
+            'quantity' => 20,
+            'unit_price' => 25000,
+            'subtotal' => 500000,
+        ]);
+
         // New plan starts as Draft and can be deleted cleanly
         $this->actingAs($admin)->post(route('production-plans.store'), [
+            'catering_order_id' => $order->id,
             'plan_date' => now()->toDateString(),
             'production_date' => now()->addDay()->toDateString(),
             'items' => [

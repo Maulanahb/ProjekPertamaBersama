@@ -42,7 +42,7 @@
         @endif
 
         <x-card class="w-full">
-            <form method="POST" action="{{ route('customers.update', $customer) }}" class="space-y-6">
+            <form method="POST" action="{{ route('customers.update', $customer) }}" novalidate class="space-y-6">
                 @csrf
                 @method('PUT')
 
@@ -75,7 +75,7 @@
 
                 {{-- Alamat --}}
                 <div>
-                    <label for="address" class="{{ $labelClass }}">Alamat Pengiriman Pesanan Katering</label>
+                    <label for="address" class="{{ $labelClass }}">Alamat Penerimaan / Acara Katering</label>
                     <textarea id="address" name="address" rows="3" class="{{ $inputClass }}">{{ old('address', $customer->address) }}</textarea>
                     @error('address')<p class="mt-1 text-small text-danger-text">{{ $message }}</p>@enderror
                 </div>

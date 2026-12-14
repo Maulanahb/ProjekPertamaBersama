@@ -2,6 +2,7 @@
     @php
         view()->share('resolvedPageTitle', 'Buat Rencana Produksi');
         $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
+        $readonlyClass = 'block w-full rounded-input border border-line bg-slate-50 px-3 py-2.5 text-body text-slate-600 cursor-not-allowed';
         $labelClass = 'mb-1.5 block text-label uppercase text-muted';
     @endphp
 
@@ -19,7 +20,7 @@
             <div class="mt-2 flex flex-wrap items-center gap-3">
                 <h1 class="text-2xl font-semibold text-ink">Susun Rencana Produksi &amp; Jadwal Masak</h1>
             </div>
-            <p class="mt-1 text-small text-muted">Tentukan tanggal masak dan target porsi untuk setiap hidangan katering sehat.</p>
+            <p class="mt-1 text-small text-muted">Pilih pesanan katering terkonfirmasi. Tanggal masak, menu, dan target porsi terkunci otomatis mengikuti pesanan.</p>
         </div>
 
         <a href="{{ route('production-plans.index') }}"
@@ -44,14 +45,20 @@
         </div>
         @endif
 
+        @if ($availableOrders->isEmpty())
+        <div class="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-800" role="alert">
+            <p class="font-semibold">Belum ada pesanan katering terkonfirmasi yang menunggu rencana produksi.</p>
+            <p class="mt-1 text-small">Pastikan Admin sudah mencatat dan mengonfirmasi pesanan katering, atau periksa daftar rencana produksi yang sudah ada.</p>
+        </div>
+        @endif
+
         <form method="POST" action="{{ route('production-plans.store') }}"
+              novalidate
               x-data="productionPlanForm({
-                  availableProducts: @js($products),
                   availableOrders: @js($availableOrders ?? []),
                   selectedOrderId: @js(old('catering_order_id', $selectedOrderId ?? '')),
-                  hasOldItems: @js($errors->any()),
                   defaultDate: @js(old('production_date', $defaultProductionDate ?? $today)),
-                  oldItems: @js(old('items', [['product_id' => '', 'planned_quantity' => 50, 'notes' => '']]))
+                  oldNotesByProduct: @js(collect(old('items', []))->pluck('notes', 'product_id')->all())
               })"
               class="space-y-6">
             @csrf
@@ -59,21 +66,24 @@
             <!-- Bagian 1 -->
             <x-card class="w-full sm:p-8">
                 <div class="border-b border-line pb-4">
-                    <h2 class="text-lg font-semibold text-ink">Informasi Jadwal &amp; Waktu Pelaksanaan</h2>
-                    <p class="mt-0.5 text-small text-muted">Tentukan waktu perencanaan dan pelaksanaan masak di dapur katering.</p>
+                    <h2 class="text-lg font-semibold text-ink">Informasi Pesanan &amp; Jadwal Pelaksanaan</h2>
+                    <p class="mt-0.5 text-small text-muted">Rencana produksi wajib terhubung ke pesanan katering berstatus Dikonfirmasi yang belum memiliki rencana aktif.</p>
                 </div>
 
                 <div class="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
                     <div class="md:col-span-2">
-                        <label for="catering_order_id" class="{{ $labelClass }}">Hubungkan ke Pesanan Catering (Opsional)</label>
-                        <select name="catering_order_id" id="catering_order_id" x-model="cateringOrderId" @change="onOrderSelect()" class="{{ $inputClass }}">
-                            <option value="">-- Tidak terhubung (Input manual menu &amp; porsi) --</option>
+                        <label for="catering_order_id" class="{{ $labelClass }}">Pesanan Catering <span class="text-danger-text">*</span></label>
+                        <select name="catering_order_id" id="catering_order_id" x-model="cateringOrderId" @change="onOrderSelect()" required class="{{ $inputClass }}">
+                            <option value="">-- Pilih Pesanan Catering Terkonfirmasi --</option>
                             <template x-for="ord in availableOrders" :key="ord.id">
                                 <option :value="ord.id" :selected="cateringOrderId == ord.id"
-                                    x-text="ord.order_number + ' — ' + ord.customer_name + ' (Kirim: ' + ord.delivery_date_label + ')'"></option>
+                                    x-text="ord.order_number + ' — ' + ord.customer_name + ' (Acara: ' + ord.delivery_date_label + ' · ' + ord.total_portions + ' porsi)'"></option>
                             </template>
                         </select>
-                        <p class="mt-1 text-small text-muted">Pilih pesanan katering terkonfirmasi agar tanggal masak, daftar menu, dan jumlah porsi terisi otomatis.</p>
+                        <p class="mt-1 text-small text-muted">Hanya pesanan berstatus Dikonfirmasi dan belum memiliki rencana aktif yang dapat dipilih.</p>
+                        @error('catering_order_id')
+                        <p class="mt-1 text-small text-danger-text">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <div>
@@ -84,8 +94,8 @@
 
                     <div>
                         <label for="production_date" class="{{ $labelClass }}">Tanggal Jadwal Masak / Produksi <span class="text-danger-text">*</span></label>
-                        <input type="date" name="production_date" id="production_date" x-model="productionDate" value="{{ old('production_date', $defaultProductionDate ?? $today) }}" required class="{{ $inputClass }}">
-                        <p class="mt-1 text-small text-muted">Tanggal pelaksanaan masak di dapur katering (otomatis mengikuti tanggal kirim pesanan bila terhubung).</p>
+                        <input type="date" name="production_date" id="production_date" x-model="productionDate" value="{{ old('production_date', $defaultProductionDate ?? $today) }}" readonly required class="{{ $readonlyClass }}">
+                        <p class="mt-1 text-small text-muted">Terkunci otomatis mengikuti tanggal pesanan katering yang dipilih.</p>
                     </div>
 
                     <div class="md:col-span-2">
@@ -101,71 +111,71 @@
             <x-card class="w-full sm:p-8">
                 <div class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h2 class="text-lg font-semibold text-ink">Daftar Menu Hidangan yang Dimasak</h2>
-                        <p class="mt-0.5 text-small text-muted">Pilih menu makanan katering dan tentukan jumlah porsi yang harus dimasak.</p>
+                        <h2 class="text-lg font-semibold text-ink">Daftar Menu Hidangan (Terkunci dari Pesanan)</h2>
+                        <p class="mt-0.5 text-small text-muted">Menu dan jumlah porsi diambil langsung dari snapshot pesanan katering agar sinkron dengan BOM, Material Request, dan Realisasi.</p>
                     </div>
-                    <button type="button" @click="addItem()"
-                            class="inline-flex shrink-0 items-center gap-2 self-start rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-primary transition hover:bg-primary/5">
-                        <x-icon name="plus" class="h-4 w-4" />
-                        Tambah Menu Lain
-                    </button>
+                    <span class="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 border border-blue-200/70">
+                        <x-icon name="lock" class="h-3.5 w-3.5" />
+                        Menu &amp; Porsi Terkunci
+                    </span>
                 </div>
 
-                <div class="mt-6 space-y-4">
-                    <template x-for="(item, index) in items" :key="index">
-                        <div class="rounded-input border border-line bg-primary/5 p-4">
-                            <div class="mb-3 flex items-center justify-between">
-                                <span class="text-label uppercase text-muted" x-text="'Menu #' + (index + 1)"></span>
-                                <button type="button" x-show="items.length > 1" @click="removeItem(index)"
-                                        class="text-small font-medium text-danger-text transition hover:underline">Hapus</button>
-                            </div>
-
-                            <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
-                                <div class="md:col-span-6">
-                                    <label :for="'plan_product_' + index" class="{{ $labelClass }}">Menu Makanan <span class="text-danger-text">*</span></label>
-                                    <select :id="'plan_product_' + index" :name="'items[' + index + '][product_id]'" aria-label="Pilih menu masakan" x-model="item.product_id" required class="{{ $inputClass }}">
-                                        <option value="">-- Pilih Menu Masakan --</option>
-                                        <template x-for="p in availableProducts" :key="p.id">
-                                            <option :value="p.id" :selected="item.product_id == p.id"
-                                                    x-text="p.name + (p.recipe_items_count > 0 ? ' (Resep Siap)' : ' (Belum ada resep)')"></option>
-                                        </template>
-                                    </select>
-
-                                    <div class="mt-2" x-show="item.product_id">
-                                        <template x-if="getProductRecipeCount(item.product_id) > 0">
-                                            <span class="text-small font-medium text-primary">
-                                                Resep bahan siap (<span x-text="getProductRecipeCount(item.product_id)"></span> bahan)
-                                            </span>
-                                        </template>
-                                        <template x-if="getProductRecipeCount(item.product_id) === 0">
-                                            <span class="text-small font-medium text-amber-700">
-                                                Resep belum diracik, kebutuhan bahan belum dapat dihitung otomatis
-                                            </span>
-                                        </template>
-                                    </div>
-                                </div>
-
-                                <div class="md:col-span-3">
-                                    <label :for="'plan_qty_' + index" class="{{ $labelClass }}">Target Porsi <span class="text-danger-text">*</span></label>
-                                    <input :id="'plan_qty_' + index" type="number" :name="'items[' + index + '][planned_quantity]'" aria-label="Target porsi produksi"
-                                           x-model.number="item.planned_quantity" min="1" step="1" required placeholder="50"
-                                           class="{{ $inputClass }}">
-                                </div>
-
-                                <div class="md:col-span-3">
-                                    <label :for="'plan_notes_' + index" class="{{ $labelClass }}">Catatan Khusus (Opsional)</label>
-                                    <input :id="'plan_notes_' + index" type="text" :name="'items[' + index + '][notes]'" aria-label="Catatan khusus rencana produksi" x-model="item.notes"
-                                           placeholder="Contoh: pisah kuah, rendah garam" class="{{ $inputClass }}">
-                                </div>
-                            </div>
+                <div class="mt-6">
+                    <template x-if="items.length === 0">
+                        <div class="rounded-input border border-dashed border-line bg-slate-50 p-6 text-center text-small text-muted">
+                            Pilih <strong>Pesanan Catering</strong> di atas untuk memuat daftar menu dan jumlah porsi yang terkunci.
                         </div>
                     </template>
+
+                    <div class="space-y-4" x-show="items.length > 0">
+                        <template x-for="(item, index) in items" :key="item.product_id + '-' + index">
+                            <div class="rounded-input border border-line bg-primary/5 p-4">
+                                <div class="mb-3 flex items-center justify-between">
+                                    <span class="text-label uppercase text-muted" x-text="'Menu #' + (index + 1)"></span>
+                                    <span class="text-xs font-medium text-blue-700">Dari Pesanan</span>
+                                </div>
+
+                                <input type="hidden" :name="'items[' + index + '][product_id]'" :value="item.product_id">
+                                <input type="hidden" :name="'items[' + index + '][planned_quantity]'" :value="item.planned_quantity">
+
+                                <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
+                                    <div class="md:col-span-6">
+                                        <div class="{{ $labelClass }}">Menu Makanan</div>
+                                        <div class="{{ $readonlyClass }} font-medium text-ink" x-text="item.product_name"></div>
+                                        <div class="mt-1.5">
+                                            <template x-if="item.recipe_items_count > 0">
+                                                <span class="text-small font-medium text-primary">
+                                                    Resep bahan siap (<span x-text="item.recipe_items_count"></span> bahan)
+                                                </span>
+                                            </template>
+                                            <template x-if="!item.recipe_items_count">
+                                                <span class="text-small font-medium text-amber-700">
+                                                    Resep belum diracik, kebutuhan bahan belum dapat dihitung otomatis
+                                                </span>
+                                            </template>
+                                        </div>
+                                    </div>
+
+                                    <div class="md:col-span-3">
+                                        <div class="{{ $labelClass }}">Target Porsi</div>
+                                        <div class="{{ $readonlyClass }} font-semibold text-ink" x-text="item.planned_quantity + ' porsi'"></div>
+                                    </div>
+
+                                    <div class="md:col-span-3">
+                                        <label :for="'plan_notes_' + index" class="{{ $labelClass }}">Catatan Khusus (Opsional)</label>
+                                        <input :id="'plan_notes_' + index" type="text" :name="'items[' + index + '][notes]'" aria-label="Catatan khusus rencana produksi" x-model="item.notes"
+                                               placeholder="Contoh: pisah kuah, rendah garam" class="{{ $inputClass }}">
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
                 </div>
 
                 <div class="mt-6 flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-line pt-6">
                     <div>
                         <div class="text-label uppercase text-muted">Total Ragam Menu</div>
-                        <div class="mt-1 text-body font-medium text-ink" x-text="items.filter(i => i.product_id).length + ' menu'"></div>
+                        <div class="mt-1 text-body font-medium text-ink" x-text="items.length + ' menu'"></div>
                     </div>
                     <div>
                         <div class="text-label uppercase text-muted">Total Target Masak</div>
@@ -176,33 +186,32 @@
 
             <div class="flex items-center justify-end gap-3">
                 <x-button variant="outline" :href="route('production-plans.index')">Batal</x-button>
-                <x-button type="submit">Simpan &amp; Jadwalkan Rencana</x-button>
+                <x-button type="submit" x-bind:disabled="!cateringOrderId || items.length === 0">Simpan Rencana Produksi</x-button>
             </div>
         </form>
     </div>
 
-    <!-- Alpine.js Component Script (tidak diubah) -->
     <script>
         function productionPlanForm(config) {
             return {
-                availableProducts: config.availableProducts || [],
                 availableOrders: config.availableOrders || [],
                 cateringOrderId: config.selectedOrderId || '',
                 productionDate: config.defaultDate || '',
-                items: (config.oldItems && Array.isArray(config.oldItems) && config.oldItems.length > 0)
-                    ? config.oldItems
-                    : [{ product_id: '', planned_quantity: 50, notes: '' }],
+                oldNotesByProduct: config.oldNotesByProduct || {},
+                items: [],
                 init() {
-                    if (this.cateringOrderId && !config.hasOldItems) {
+                    if (this.cateringOrderId) {
                         this.onOrderSelect();
                     }
                 },
                 onOrderSelect() {
                     if (!this.cateringOrderId) {
+                        this.items = [];
                         return;
                     }
                     const ord = this.availableOrders.find(o => o.id == this.cateringOrderId);
                     if (!ord) {
+                        this.items = [];
                         return;
                     }
                     if (ord.delivery_date) {
@@ -215,23 +224,14 @@
                     if (Array.isArray(ord.items) && ord.items.length > 0) {
                         this.items = ord.items.map(it => ({
                             product_id: it.product_id,
+                            product_name: it.product_name || 'Menu',
+                            recipe_items_count: it.recipe_items_count || 0,
                             planned_quantity: it.planned_quantity,
-                            notes: it.notes || ''
+                            notes: this.oldNotesByProduct[it.product_id] ?? (it.notes || '')
                         }));
+                    } else {
+                        this.items = [];
                     }
-                },
-                addItem() {
-                    this.items.push({ product_id: '', planned_quantity: 50, notes: '' });
-                },
-                removeItem(index) {
-                    if (this.items.length > 1) {
-                        this.items.splice(index, 1);
-                    }
-                },
-                getProductRecipeCount(productId) {
-                    if (!productId) return 0;
-                    const p = this.availableProducts.find(item => item.id == productId);
-                    return p ? (p.recipe_items_count || 0) : 0;
                 },
                 totalPlannedQuantity() {
                     return this.items.reduce((total, item) => {

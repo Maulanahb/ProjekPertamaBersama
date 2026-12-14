@@ -1,7 +1,7 @@
 <x-app-layout>
     @php
     $stats = [
-    ['Rata-rata Energi', $avgCalories, 'kkal', 'Target MBG: 500-750 kkal'],
+    ['Rata-rata Energi', $avgCalories, 'kkal', 'Target Katering: 500-750 kkal'],
     ['Rata-rata Protein', $avgProtein, 'g', 'Target: 20-30 gram'],
     ['Rata-rata Lemak', $avgFat, 'g', 'Target: 15-25 gram'],
     ['Rata-rata Karbohidrat', $avgCarbs, 'g', 'Target: 60-90 gram'],
@@ -10,7 +10,7 @@
     @endphp
 
     <x-page-header eyebrow="PEMANTAUAN GIZI" :title="__('Monitoring & Evaluasi Kepatuhan Gizi Menu')"
-        subtitle="Pemantauan kandungan nilai nutrisi hidangan katering MBG (Kalori, Makronutrisi & Serat Pangan).">
+        subtitle="Pemantauan kandungan nilai nutrisi hidangan katering (Kalori, Makronutrisi & Serat Pangan).">
         <x-slot name="actions">
             <x-button :href="route('owner.reports.index')">
                 <x-icon name="printer" class="h-4 w-4" />

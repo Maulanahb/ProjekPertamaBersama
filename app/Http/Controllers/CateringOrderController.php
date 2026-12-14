@@ -331,12 +331,21 @@ class CateringOrderController extends Controller
                 ->withErrors(['status' => "Pesanan {$cateringOrder->order_number} berstatus \"{$cateringOrder->status_label}\" sudah terkunci dan tidak dapat diperbarui."]);
         }
 
-        if ($request->has('delivery_date') || $request->has('notes') || $request->has('customer_id')) {
+        if ($request->has('delivery_date') || $request->has('notes') || $request->has('customer_id') || $request->has('backdate_reason')) {
             $validated = $request->validate([
                 'customer_id' => ['sometimes', 'required', 'exists:customers,id'],
                 'delivery_date' => ['sometimes', 'required', 'date'],
                 'status' => ['sometimes', 'required', 'string', 'in:pending,confirmed,processing,delivered,cancelled'],
                 'notes' => ['nullable', 'string', 'max:1000'],
+                'backdate_reason' => ['nullable', 'string', 'max:500'],
+            ], [
+                'customer_id.required' => 'Pelanggan pemesan wajib dipilih.',
+                'customer_id.exists' => 'Pelanggan yang dipilih tidak ditemukan.',
+                'delivery_date.required' => 'Tanggal acara/penerimaan wajib diisi.',
+                'delivery_date.date' => 'Format tanggal acara/penerimaan tidak valid.',
+                'status.in' => 'Status pesanan tidak valid.',
+                'notes.max' => 'Catatan pesanan maksimal 1000 karakter.',
+                'backdate_reason.max' => 'Alasan pencatatan mundur maksimal 500 karakter.',
             ]);
 
             $targetStatus = $validated['status'] ?? null;
@@ -344,6 +353,16 @@ class CateringOrderController extends Controller
 
             $effectiveStatus = $targetStatus ?? $currentStatus;
             $effectiveDate = $validated['delivery_date'] ?? $cateringOrder->delivery_date?->toDateString();
+
+            if ($effectiveDate && Carbon::parse($effectiveDate)->startOfDay()->lt(Carbon::today())) {
+                $reason = trim((string) ($validated['backdate_reason'] ?? $cateringOrder->backdate_reason ?? ''));
+                if (mb_strlen($reason) < 5) {
+                    return back()
+                        ->withErrors(['backdate_reason' => 'Alasan pencatatan mundur wajib diisi minimal 5 karakter untuk tanggal yang sudah lewat.'])
+                        ->withInput();
+                }
+                $validated['backdate_reason'] = $reason;
+            }
 
             DB::transaction(function () use (
                 $cateringOrder,

@@ -45,10 +45,15 @@
         @endif
 
         <form method="POST" action="{{ route('catering-orders.store') }}" id="catering-order-form"
+              novalidate
               x-data="cateringOrderForm({
                   availableCustomers: @js($customers),
                   availableProducts: @js($products),
                   oldCustomerId: @js(old('customer_id', '')),
+                  today: @js($today),
+                  oldDeliveryDate: @js(old('delivery_date', $today)),
+                  oldBackdateReason: @js(old('backdate_reason', '')),
+                  hasBackdateError: @js($errors->has('backdate_reason')),
                   oldItems: @js(old('items', [['product_id' => '', 'quantity' => 1, 'unit_price' => '', 'notes' => '']]))
               })"
               class="space-y-6">
@@ -82,9 +87,31 @@
                     </div>
 
                     <div>
-                        <label for="delivery_date" class="{{ $labelClass }}">Tanggal Pengiriman / Acara <span class="text-danger-text">*</span></label>
-                        <input type="date" name="delivery_date" id="delivery_date" value="{{ old('delivery_date', $today) }}" required class="{{ $inputClass }}">
-                        <p class="mt-1 text-small text-muted">Tanggal makanan dikirim atau disajikan.</p>
+                        <label for="delivery_date" class="{{ $labelClass }}">Tanggal Diterima / Acara <span class="text-danger-text">*</span></label>
+                        <input type="date" name="delivery_date" id="delivery_date" x-model="deliveryDate" value="{{ old('delivery_date', $today) }}" required class="{{ $inputClass }}">
+                        <p class="mt-1 text-small text-muted">Tanggal makanan diterima atau disajikan.</p>
+                    </div>
+
+                    <!-- Alasan Pencatatan Mundur (wajib jika tanggal sudah lewat) -->
+                    <div x-show="isBackdate() || hasBackdateError" x-cloak class="rounded-input border border-amber-200 bg-amber-50/70 p-4 md:col-span-3">
+                        <label for="backdate_reason" class="mb-1.5 block text-label uppercase text-amber-900">
+                            Alasan Pencatatan Mundur <span class="text-danger-text">*</span>
+                        </label>
+                        <textarea name="backdate_reason" id="backdate_reason" rows="2" minlength="5"
+                                  x-model="backdateReason"
+                                  :required="isBackdate()"
+                                  placeholder="Jelaskan alasan pencatatan tanggal lampau minimal 5 karakter (contoh: Pencatatan ulang pesanan WA yang sudah terlaksana)"
+                                  class="{{ $inputClass }}">{{ old('backdate_reason') }}</textarea>
+                        <p class="mt-1 text-small text-amber-800">
+                            Wajib diisi minimal 5 karakter karena tanggal sudah lewat. Catatan pesanan di bawah tidak menggantikan alasan ini.
+                        </p>
+                        <p x-show="isBackdate() && backdateReason.trim().length > 0 && backdateReason.trim().length < 5"
+                           class="mt-1 text-small font-medium text-danger-text">
+                            Alasan pencatatan mundur minimal 5 karakter.
+                        </p>
+                        @error('backdate_reason')
+                        <p class="mt-1 text-small font-medium text-danger-text">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <!-- Pratinjau pelanggan -->
@@ -216,6 +243,10 @@
                 availableCustomers: config.availableCustomers || [],
                 availableProducts: config.availableProducts || [],
                 selectedCustomerId: config.oldCustomerId || '',
+                today: config.today || '',
+                deliveryDate: config.oldDeliveryDate || '',
+                backdateReason: config.oldBackdateReason || '',
+                hasBackdateError: Boolean(config.hasBackdateError),
                 items: (config.oldItems && Array.isArray(config.oldItems) && config.oldItems.length > 0)
                     ? config.oldItems.map(item => ({
                         product_id: item.product_id || '',
@@ -224,6 +255,10 @@
                         notes: item.notes || ''
                     }))
                     : [{ product_id: '', quantity: 1, unit_price: '', notes: '' }],
+
+                isBackdate() {
+                    return Boolean(this.deliveryDate && this.today && this.deliveryDate < this.today);
+                },
 
                 init() {
                     this.items.forEach((item, index) => {

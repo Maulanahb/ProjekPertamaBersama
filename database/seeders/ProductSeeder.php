@@ -87,7 +87,7 @@ class ProductSeeder extends Seeder
                 'dietary_fiber' => 5.80,
             ],
             [
-                'name' => 'Bento MBG Daging Sapi Lada Hitam Rendah Lemak',
+                'name' => 'Bento Katering Daging Sapi Lada Hitam Rendah Lemak',
                 'description' => 'Irisan daging sapi gandik bumbu lada hitam segar dipadu nasi putih pandan wangi dan rebusan brokoli wortel manis.',
                 'unit' => 'porsi',
                 'selling_price' => 38000,
@@ -195,7 +195,7 @@ class ProductSeeder extends Seeder
                 'dietary_fiber' => 3.10,
             ],
             [
-                'name' => 'Bento Sekolah MBG Nasi Kuning Rempah Telur Suwir',
+                'name' => 'Bento Sekolah Katering Nasi Kuning Rempah Telur Suwir',
                 'description' => 'Nasi kuning rempah kunyit harum disajikan dengan telur dadar suwir tipis, tempe orek manis kering, dan ketimun segar.',
                 'unit' => 'porsi',
                 'selling_price' => 25000,

@@ -56,9 +56,9 @@ class CustomerSeeder extends Seeder
             [
                 'name' => 'SMP Negeri Unggulan 01 Malang',
                 'phone' => '082112345006',
-                'email' => 'mbg@smpn1malang.sch.id',
+                'email' => 'katering@smpn1malang.sch.id',
                 'address' => 'Jl. Veteran No. 15, Malang, Jawa Timur',
-                'notes' => 'Program Makan Bergizi Gratis (MBG) 200 porsi siswa kelas 7-9.',
+                'notes' => 'Program Makan Bergizi Katering 200 porsi siswa kelas 7-9.',
                 'is_active' => true,
             ],
             [

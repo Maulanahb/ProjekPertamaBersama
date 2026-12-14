@@ -342,7 +342,7 @@ class MaterialRequestController extends Controller
 
         return redirect()
             ->route('material-requests.show', $materialRequest)
-            ->with('success', 'Permintaan bahan #MR-'.str_pad((string) $materialRequest->id, 4, '0', STR_PAD_LEFT).' disetujui (Menunggu Pengiriman). Stok belum dikurangi hingga bahan dikirim ke dapur.');
+            ->with('success', 'Permintaan bahan #MR-'.str_pad((string) $materialRequest->id, 4, '0', STR_PAD_LEFT).' disetujui (Menunggu Diterima Produksi). Stok belum dikurangi hingga bahan diserahkan ke dapur.');
     }
 
     /**
@@ -429,7 +429,7 @@ class MaterialRequestController extends Controller
 
             if (! $lockedRequest->canBeRejected()) {
                 throw ValidationException::withMessages([
-                    'status' => 'Hanya permintaan bahan berstatus Menunggu Verifikasi atau Disetujui Menunggu Pengiriman yang dapat ditolak.',
+                    'status' => 'Hanya permintaan bahan berstatus Menunggu Verifikasi atau Disetujui Menunggu Diterima Produksi yang dapat ditolak.',
                 ]);
             }
 

@@ -2,8 +2,10 @@
     @php
         view()->share('resolvedPageTitle', 'Edit Rencana ' . $plan->plan_number);
         $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
+        $readonlyClass = 'block w-full rounded-input border border-line bg-slate-50 px-3 py-2.5 text-body text-slate-600 cursor-not-allowed';
         $labelClass = 'mb-1.5 block text-label uppercase text-muted';
         $currentVal = old('status', $plan->status instanceof \App\Enums\ProductionPlanStatus ? $plan->status->value : $plan->status);
+        $isOrderLocked = $plan->catering_order_id !== null;
     @endphp
 
     {{-- Header --}}
@@ -24,7 +26,7 @@
             <div class="mt-2 flex flex-wrap items-center gap-3">
                 <h1 class="text-2xl font-semibold text-ink">Edit Rencana Produksi: {{ $plan->plan_number }}</h1>
             </div>
-            <p class="mt-1 text-small text-muted">Perbarui tanggal pelaksanaan, status operasional, atau target porsi hidangan katering.</p>
+            <p class="mt-1 text-small text-muted">Perbarui tanggal perencanaan, status operasional, atau catatan dapur. Menu dan porsi terkunci mengikuti pesanan.</p>
         </div>
 
         <a href="{{ route('production-plans.show', $plan) }}"
@@ -49,24 +51,19 @@
         </div>
         @endif
 
-        <form method="POST" action="{{ route('production-plans.update', $plan) }}"
-              x-data="productionPlanForm({
-                  availableProducts: @js($products),
-                  oldItems: @js(old('items', $plan->details->map(fn($d) => [
-                      'product_id' => $d->product_id,
-                      'planned_quantity' => $d->planned_quantity,
-                      'notes' => $d->notes ?? '',
-                  ])->toArray()))
-              })"
-              class="space-y-6">
+        <form method="POST" action="{{ route('production-plans.update', $plan) }}" novalidate class="space-y-6">
             @csrf
             @method('PUT')
+
+            @if ($isOrderLocked)
+                <input type="hidden" name="catering_order_id" value="{{ $plan->catering_order_id }}">
+            @endif
 
             <!-- Bagian 1 -->
             <x-card class="w-full sm:p-8">
                 <div class="border-b border-line pb-4">
                     <h2 class="text-lg font-semibold text-ink">Jadwal &amp; Status Rencana Produksi</h2>
-                    <p class="mt-0.5 text-small text-muted">Atur jadwal pelaksanaan dan status operasional dapur.</p>
+                    <p class="mt-0.5 text-small text-muted">Atur tanggal perencanaan, status operasional, dan catatan dapur.</p>
                 </div>
 
                 <div class="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
@@ -78,7 +75,8 @@
 
                     <div>
                         <label for="production_date" class="{{ $labelClass }}">Tanggal Jadwal Masak <span class="text-danger-text">*</span></label>
-                        <input type="date" name="production_date" id="production_date" required class="{{ $inputClass }}"
+                        <input type="date" name="production_date" id="production_date" required
+                               @if ($isOrderLocked) readonly class="{{ $readonlyClass }}" @else class="{{ $inputClass }}" @endif
                                value="{{ old('production_date', $plan->production_date ? $plan->production_date->format('Y-m-d') : '') }}">
                     </div>
 
@@ -92,15 +90,14 @@
                     </div>
 
                     <div class="md:col-span-3">
-                        <label for="catering_order_id" class="{{ $labelClass }}">Referensi Pesanan Catering (Opsional)</label>
-                        <select name="catering_order_id" id="catering_order_id" class="{{ $inputClass }}">
-                            <option value="">-- Tidak terhubung --</option>
-                            @foreach ($availableOrders ?? [] as $ord)
-                            <option value="{{ $ord->id }}" {{ old('catering_order_id', $plan->catering_order_id) == $ord->id ? 'selected' : '' }}>
-                                {{ $ord->order_number }} — {{ $ord->customer?->name ?? 'Pelanggan' }}
-                            </option>
-                            @endforeach
-                        </select>
+                        <div class="{{ $labelClass }}">Pesanan Catering Terkait</div>
+                        @if ($plan->cateringOrder)
+                            <div class="{{ $readonlyClass }} font-medium text-ink">
+                                {{ $plan->cateringOrder->order_number }} — {{ $plan->cateringOrder->customer?->name ?? 'Pelanggan' }}
+                            </div>
+                        @else
+                            <div class="{{ $readonlyClass }}">Rencana lama (tanpa referensi pesanan)</div>
+                        @endif
                     </div>
 
                     <div class="md:col-span-3">
@@ -114,60 +111,54 @@
             <x-card class="w-full sm:p-8">
                 <div class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h2 class="text-lg font-semibold text-ink">Daftar Menu Hidangan yang Dimasak</h2>
-                        <p class="mt-0.5 text-small text-muted">Perbarui menu makanan atau sesuaikan target porsi.</p>
+                        <h2 class="text-lg font-semibold text-ink">Daftar Menu Hidangan (Terkunci)</h2>
+                        <p class="mt-0.5 text-small text-muted">Menu dan jumlah porsi terkunci mengikuti snapshot rencana produksi.</p>
                     </div>
-                    <button type="button" @click="addItem()"
-                            class="inline-flex shrink-0 items-center gap-2 self-start rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-primary transition hover:bg-primary/5">
-                        <x-icon name="plus" class="h-4 w-4" />
-                        Tambah Menu Lain
-                    </button>
+                    <span class="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 border border-blue-200/70">
+                        <x-icon name="lock" class="h-3.5 w-3.5" />
+                        Terkunci
+                    </span>
                 </div>
 
                 <div class="mt-6 space-y-4">
-                    <template x-for="(item, index) in items" :key="index">
+                    @foreach ($plan->details as $index => $detail)
                         <div class="rounded-input border border-line bg-primary/5 p-4">
                             <div class="mb-3 flex items-center justify-between">
-                                <span class="text-label uppercase text-muted" x-text="'Menu #' + (index + 1)"></span>
-                                <button type="button" x-show="items.length > 1" @click="removeItem(index)"
-                                        class="text-small font-medium text-danger-text transition hover:underline">Hapus</button>
+                                <span class="text-label uppercase text-muted">Menu #{{ $index + 1 }}</span>
                             </div>
+
+                            <input type="hidden" name="items[{{ $index }}][product_id]" value="{{ $detail->product_id }}">
+                            <input type="hidden" name="items[{{ $index }}][planned_quantity]" value="{{ $detail->planned_quantity }}">
 
                             <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
                                 <div class="md:col-span-6">
-                                    <label class="{{ $labelClass }}">Menu Makanan <span class="text-danger-text">*</span></label>
-                                    <select :name="'items[' + index + '][product_id]'" x-model="item.product_id" required class="{{ $inputClass }}">
-                                        <option value="">-- Pilih Menu Masakan --</option>
-                                        <template x-for="p in availableProducts" :key="p.id">
-                                            <option :value="p.id" :selected="item.product_id == p.id"
-                                                    x-text="p.name + (p.recipe_items_count > 0 ? ' (Resep Siap)' : ' (Belum ada resep)')"></option>
-                                        </template>
-                                    </select>
+                                    <div class="{{ $labelClass }}">Menu Makanan</div>
+                                    <div class="{{ $readonlyClass }} font-medium text-ink">{{ $detail->resolvedProductName() }}</div>
                                 </div>
 
                                 <div class="md:col-span-3">
-                                    <label class="{{ $labelClass }}">Target Porsi <span class="text-danger-text">*</span></label>
-                                    <input type="number" :name="'items[' + index + '][planned_quantity]'"
-                                           x-model.number="item.planned_quantity" min="1" step="1" required class="{{ $inputClass }}">
+                                    <div class="{{ $labelClass }}">Target Porsi</div>
+                                    <div class="{{ $readonlyClass }} font-semibold text-ink">{{ number_format((int) $detail->planned_quantity, 0, ',', '.') }} porsi</div>
                                 </div>
 
                                 <div class="md:col-span-3">
-                                    <label class="{{ $labelClass }}">Catatan Khusus (Opsional)</label>
-                                    <input type="text" :name="'items[' + index + '][notes]'" x-model="item.notes" class="{{ $inputClass }}">
+                                    <label for="plan_notes_{{ $index }}" class="{{ $labelClass }}">Catatan Khusus (Opsional)</label>
+                                    <input id="plan_notes_{{ $index }}" type="text" name="items[{{ $index }}][notes]"
+                                           value="{{ old("items.{$index}.notes", $detail->notes) }}" class="{{ $inputClass }}">
                                 </div>
                             </div>
                         </div>
-                    </template>
+                    @endforeach
                 </div>
 
                 <div class="mt-6 flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-line pt-6">
                     <div>
                         <div class="text-label uppercase text-muted">Total Ragam Menu</div>
-                        <div class="mt-1 text-body font-medium text-ink" x-text="items.filter(i => i.product_id).length + ' menu'"></div>
+                        <div class="mt-1 text-body font-medium text-ink">{{ $plan->details->count() }} menu</div>
                     </div>
                     <div>
                         <div class="text-label uppercase text-muted">Total Target Masak</div>
-                        <div class="mt-1 text-2xl font-semibold text-primary" x-text="totalPlannedQuantity() + ' porsi'"></div>
+                        <div class="mt-1 text-2xl font-semibold text-primary">{{ number_format($plan->totalPlannedQuantity(), 0, ',', '.') }} porsi</div>
                     </div>
                 </div>
             </x-card>
@@ -178,30 +169,4 @@
             </div>
         </form>
     </div>
-
-    <!-- Alpine.js Component Script (tidak diubah) -->
-    <script>
-        function productionPlanForm(config) {
-            return {
-                availableProducts: config.availableProducts || [],
-                items: (config.oldItems && Array.isArray(config.oldItems) && config.oldItems.length > 0)
-                    ? config.oldItems
-                    : [{ product_id: '', planned_quantity: 50, notes: '' }],
-                addItem() {
-                    this.items.push({ product_id: '', planned_quantity: 50, notes: '' });
-                },
-                removeItem(index) {
-                    if (this.items.length > 1) {
-                        this.items.splice(index, 1);
-                    }
-                },
-                totalPlannedQuantity() {
-                    return this.items.reduce((total, item) => {
-                        const qty = parseInt(item.planned_quantity, 10);
-                        return total + (isNaN(qty) ? 0 : qty);
-                    }, 0);
-                }
-            };
-        }
-    </script>
 </x-app-layout>

@@ -226,6 +226,56 @@ class ProductionMaterialUsageController extends Controller
     }
 
     /**
+     * Menampilkan daftar pengembalian sisa bahan layak pakai dari dapur ke gudang.
+     */
+    public function returnsIndex(Request $request): View
+    {
+        $status = (string) $request->input('status', 'pending_return');
+        $allowedStatuses = ['pending_return', 'returned', 'rejected_return', 'all'];
+        if (! in_array($status, $allowedStatuses, true)) {
+            $status = 'pending_return';
+        }
+
+        $baseQuery = ProductionMaterialUsage::query()
+            ->where(function ($q): void {
+                $q->where('remaining_quantity', '>', 0)
+                    ->orWhereIn('return_status', ['pending_return', 'returned', 'rejected_return']);
+            });
+
+        $rawCounts = (clone $baseQuery)
+            ->selectRaw('return_status, COUNT(*) as total')
+            ->groupBy('return_status')
+            ->pluck('total', 'return_status');
+
+        $counts = [
+            'pending_return' => (int) ($rawCounts['pending_return'] ?? 0),
+            'returned' => (int) ($rawCounts['returned'] ?? 0),
+            'rejected_return' => (int) ($rawCounts['rejected_return'] ?? 0),
+            'all' => (int) $rawCounts->sum(),
+        ];
+
+        $query = (clone $baseQuery)
+            ->with([
+                'productionPlan.materialRequests:id,production_plan_id,status',
+                'ingredient:id,name,unit',
+                'recorder:id,name',
+                'returnConfirmer:id,name',
+            ]);
+
+        if ($status !== 'all') {
+            $query->where('return_status', $status);
+        }
+
+        $returns = $query->orderByDesc('updated_at')->orderByDesc('id')->paginate(15)->withQueryString();
+
+        return view('material-returns.index', [
+            'returns' => $returns,
+            'currentStatus' => $status,
+            'counts' => $counts,
+        ]);
+    }
+
+    /**
      * Mengonfirmasi pengembalian sisa bahan layak pakai dari dapur ke stok gudang (khusus Gudang).
      */
     public function confirmReturn(
@@ -243,6 +293,12 @@ class ProductionMaterialUsageController extends Controller
         ]);
 
         $fulfillmentService->confirmMaterialReturn($materialUsage, $user, $validated['return_notes'] ?? null);
+
+        if (str_contains((string) $request->headers->get('referer', ''), '/material-returns')) {
+            return redirect()
+                ->route('material-returns.index')
+                ->with('success', 'Pengembalian sisa bahan berhasil dikonfirmasi dan ditambahkan kembali ke stok gudang.');
+        }
 
         return redirect()
             ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
@@ -270,6 +326,12 @@ class ProductionMaterialUsageController extends Controller
         ]);
 
         $fulfillmentService->rejectMaterialReturn($materialUsage, $user, (string) $validated['return_notes']);
+
+        if (str_contains((string) $request->headers->get('referer', ''), '/material-returns')) {
+            return redirect()
+                ->route('material-returns.index')
+                ->with('status', 'Pengembalian sisa bahan ditolak. Stok gudang tidak berubah.');
+        }
 
         return redirect()
             ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)

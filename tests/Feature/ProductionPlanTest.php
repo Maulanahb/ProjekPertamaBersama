@@ -127,7 +127,30 @@ class ProductionPlanTest extends TestCase
 
     public function test_produksi_can_create_production_plan_with_multiple_items(): void
     {
+        $customer = Customer::factory()->create();
+        $order = CateringOrder::create([
+            'customer_id' => $customer->id,
+            'created_by' => $this->admin->id,
+            'order_date' => '2026-10-15',
+            'delivery_date' => '2026-10-16',
+            'status' => 'confirmed',
+            'total_amount' => 4500000,
+        ]);
+        $order->details()->create([
+            'product_id' => $this->product1->id,
+            'quantity' => 100,
+            'unit_price' => 25000,
+            'subtotal' => 2500000,
+        ]);
+        $order->details()->create([
+            'product_id' => $this->product2->id,
+            'quantity' => 80,
+            'unit_price' => 25000,
+            'subtotal' => 2000000,
+        ]);
+
         $payload = [
+            'catering_order_id' => $order->id,
             'plan_date' => '2026-10-15',
             'production_date' => '2026-10-16',
             'notes' => 'Produksi katering sehat shift pagi RS Mitra Sehat',
@@ -183,7 +206,7 @@ class ProductionPlanTest extends TestCase
     {
         $response = $this->actingAs($this->produksi)->post(route('production-plans.store'), []);
 
-        $response->assertSessionHasErrors(['plan_date', 'production_date', 'items']);
+        $response->assertSessionHasErrors(['catering_order_id', 'plan_date', 'production_date']);
     }
 
     public function test_validation_fails_when_production_date_is_before_plan_date(): void
@@ -348,6 +371,12 @@ class ProductionPlanTest extends TestCase
             'status' => 'confirmed',
             'total_amount' => 250000,
         ]);
+        $order->details()->create([
+            'product_id' => $this->product1->id,
+            'quantity' => 10,
+            'unit_price' => 25000,
+            'subtotal' => 250000,
+        ]);
 
         $response = $this->actingAs($this->produksi)->post(route('production-plans.store'), [
             'catering_order_id' => $order->id,
@@ -399,7 +428,24 @@ class ProductionPlanTest extends TestCase
         // Soft-delete PLN-20261210-0002
         $plan2->delete();
 
+        $customer = Customer::factory()->create();
+        $order = CateringOrder::create([
+            'customer_id' => $customer->id,
+            'created_by' => $this->admin->id,
+            'order_date' => '2026-12-10',
+            'delivery_date' => '2026-12-11',
+            'status' => 'confirmed',
+            'total_amount' => 375000,
+        ]);
+        $order->details()->create([
+            'product_id' => $this->product1->id,
+            'quantity' => 15,
+            'unit_price' => 25000,
+            'subtotal' => 375000,
+        ]);
+
         $response = $this->actingAs($this->produksi)->post(route('production-plans.store'), [
+            'catering_order_id' => $order->id,
             'plan_date' => '2026-12-10',
             'production_date' => '2026-12-11',
             'items' => [

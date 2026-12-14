@@ -41,7 +41,7 @@
         </div>
         @endif
 
-        <form method="POST" action="{{ route('suppliers.store') }}" class="space-y-6">
+        <form method="POST" action="{{ route('suppliers.store') }}" novalidate class="space-y-6">
             @csrf
 
             <div class="grid grid-cols-1 gap-6 md:grid-cols-2">

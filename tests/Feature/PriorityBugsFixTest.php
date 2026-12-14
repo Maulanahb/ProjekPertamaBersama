@@ -6,6 +6,8 @@ use App\Enums\MaterialCondition;
 use App\Enums\ProductionPlanStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\UserRole;
+use App\Models\CateringOrder;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\Product;
@@ -164,8 +166,26 @@ class PriorityBugsFixTest extends TestCase
             'unit' => 'kg',
         ]);
 
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $order1 = CateringOrder::create([
+            'order_number' => 'ORD-SNAP-001',
+            'customer_id' => $customer->id,
+            'order_date' => now()->toDateString(),
+            'delivery_date' => now()->addDay()->toDateString(),
+            'status' => 'confirmed',
+            'total_amount' => 1400000,
+            'created_by' => $admin->id,
+        ]);
+        $order1->details()->create([
+            'product_id' => $product->id,
+            'quantity' => 50,
+            'unit_price' => 28000,
+            'subtotal' => 1400000,
+        ]);
+
         // Create Plan 1 (50 porsi -> 10 kg, Rp28.000)
         $this->actingAs($admin)->post(route('production-plans.store'), [
+            'catering_order_id' => $order1->id,
             'plan_date' => now()->toDateString(),
             'production_date' => now()->addDay()->toDateString(),
             'items' => [
@@ -185,8 +205,25 @@ class PriorityBugsFixTest extends TestCase
         $this->assertSame('Ayam Bakar Madu', $plan1->details()->first()->resolvedProductName());
         $this->assertEquals(28000.0, $plan1->details()->first()->resolvedSellingPrice());
 
+        $order2 = CateringOrder::create([
+            'order_number' => 'ORD-SNAP-002',
+            'customer_id' => $customer->id,
+            'order_date' => now()->toDateString(),
+            'delivery_date' => now()->addDays(2)->toDateString(),
+            'status' => 'confirmed',
+            'total_amount' => 1750000,
+            'created_by' => $admin->id,
+        ]);
+        $order2->details()->create([
+            'product_id' => $product->id,
+            'quantity' => 50,
+            'unit_price' => 35000,
+            'subtotal' => 1750000,
+        ]);
+
         // New Plan 2 MUST use latest values (50 porsi -> 12.5 kg, Rp35.000)
         $this->actingAs($admin)->post(route('production-plans.store'), [
+            'catering_order_id' => $order2->id,
             'plan_date' => now()->toDateString(),
             'production_date' => now()->addDays(2)->toDateString(),
             'items' => [

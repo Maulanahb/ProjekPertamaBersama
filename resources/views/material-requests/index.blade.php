@@ -5,7 +5,7 @@
         $tabLink = fn ($s) => route('material-requests.index', ['status' => $s, 'search' => $currentSearch]);
         $tabs = [
             ['label' => 'Menunggu Verifikasi', 'href' => $tabLink('pending'), 'active' => $currentStatus === 'pending'],
-            ['label' => 'Menunggu Pengiriman', 'href' => $tabLink('approved_waiting_delivery'), 'active' => $currentStatus === 'approved_waiting_delivery'],
+            ['label' => 'Menunggu Diterima Produksi', 'href' => $tabLink('approved_waiting_delivery'), 'active' => $currentStatus === 'approved_waiting_delivery'],
             ['label' => 'Terpenuhi Sebagian', 'href' => $tabLink('partially_fulfilled'), 'active' => $currentStatus === 'partially_fulfilled'],
             ['label' => 'Terpenuhi', 'href' => $tabLink('fulfilled'), 'active' => in_array($currentStatus, ['fulfilled', 'approved'], true)],
             ['label' => 'Ditolak', 'href' => $tabLink('rejected'), 'active' => $currentStatus === 'rejected'],

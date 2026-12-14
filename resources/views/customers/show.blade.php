@@ -69,7 +69,7 @@
                 </div>
 
                 <div class="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">
-                    <dt class="text-label uppercase text-muted">Alamat Pengiriman Pesanan Katering</dt>
+                    <dt class="text-label uppercase text-muted">Alamat Penerimaan / Acara Katering</dt>
                     <dd class="mt-1.5 text-body font-medium text-ink">{{ $customer->address ?: '-' }}</dd>
                 </div>
 

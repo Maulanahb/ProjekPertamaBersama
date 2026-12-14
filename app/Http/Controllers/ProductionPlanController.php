@@ -235,7 +235,7 @@ class ProductionPlanController extends Controller
         });
 
         $unplannedOrdersByDate = $confirmedOrders
-            ->filter(fn (CateringOrder $order): bool => ! ($orderMeta[$order->id]['has_plan'] ?? false))
+            ->filter(fn (CateringOrder $order): bool => $order->status === 'confirmed' && ! ($orderMeta[$order->id]['has_plan'] ?? false))
             ->groupBy(function (CateringOrder $order): string {
                 return $order->delivery_date ? $order->delivery_date->format('Y-m-d') : '';
             });
@@ -307,22 +307,15 @@ class ProductionPlanController extends Controller
      */
     public function create(Request $request): View
     {
-        $products = Product::query()
-            ->active()
-            ->withCount('recipeItems')
-            ->orderBy('name')
-            ->get();
-
         $selectedOrderId = $request->integer('catering_order_id') ?: null;
 
         $availableOrders = CateringOrder::query()
-            ->with(['customer:id,name', 'details.product:id,name'])
-            ->where(function ($query) use ($selectedOrderId): void {
-                $query->whereIn('status', ['confirmed', 'processing']);
-                if ($selectedOrderId) {
-                    $query->orWhere('id', $selectedOrderId);
-                }
-            })
+            ->with([
+                'customer:id,name',
+                'details.product' => fn ($q) => $q->withCount('recipeItems'),
+            ])
+            ->where('status', 'confirmed')
+            ->whereDoesntHave('productionPlans', fn ($q) => $q->where('status', '!=', ProductionPlanStatus::Cancelled->value))
             ->orderBy('delivery_date')
             ->orderByDesc('id')
             ->get()
@@ -335,8 +328,11 @@ class ProductionPlanController extends Controller
                     'delivery_date_label' => $order->delivery_date?->locale('id')->translatedFormat('d M Y') ?? '-',
                     'status_label' => $order->status_label,
                     'notes' => $order->notes ?? '',
+                    'total_portions' => (int) $order->details->sum('quantity'),
                     'items' => $order->details->map(fn ($d) => [
                         'product_id' => $d->product_id,
+                        'product_name' => $d->product?->name ?? 'Menu',
+                        'recipe_items_count' => (int) ($d->product?->recipe_items_count ?? 0),
                         'planned_quantity' => (int) $d->quantity,
                         'notes' => $d->notes ?? '',
                     ])->values()->all(),
@@ -347,11 +343,13 @@ class ProductionPlanController extends Controller
         $suggestedPlanNumber = ProductionPlan::generatePlanNumber();
         $today = Carbon::today()->format('Y-m-d');
         $selectedOrder = $selectedOrderId ? $availableOrders->firstWhere('id', $selectedOrderId) : null;
+        if (! $selectedOrder) {
+            $selectedOrderId = null;
+        }
         $defaultProductionDate = $selectedOrder['delivery_date'] ?? ($request->input('production_date') ?: $today);
         $defaultPlanDate = ($defaultProductionDate < $today) ? $defaultProductionDate : $today;
 
         return view('production-plans.create', [
-            'products' => $products,
             'availableOrders' => $availableOrders,
             'selectedOrderId' => $selectedOrderId,
             'suggestedPlanNumber' => $suggestedPlanNumber,
@@ -362,13 +360,17 @@ class ProductionPlanController extends Controller
     }
 
     /**
-     * Menyimpan rencana produksi dan rincian menu hidangan ke database.
+     * Menyimpan rencana produksi dan rincian menu hidangan yang terkunci dari snapshot pesanan.
      */
     public function store(StoreProductionPlanRequest $request): RedirectResponse
     {
         $validated = $request->validated();
 
         $plan = DB::transaction(function () use ($request, $validated) {
+            $order = CateringOrder::with(['details.product.recipeItems.ingredient'])
+                ->lockForUpdate()
+                ->findOrFail((int) $validated['catering_order_id']);
+
             $planNumber = ProductionPlan::generatePlanNumber(
                 Carbon::parse($validated['plan_date'])
             );
@@ -377,29 +379,39 @@ class ProductionPlanController extends Controller
                 ? (ProductionPlanStatus::tryFrom((string) $validated['status']) ?? ProductionPlanStatus::Draft)
                 : ProductionPlanStatus::Draft;
 
+            $lockedProductionDate = $order->delivery_date?->format('Y-m-d') ?? $validated['production_date'];
+
             $productionPlan = ProductionPlan::create([
                 'plan_number' => $planNumber,
-                'catering_order_id' => $validated['catering_order_id'] ?? null,
+                'catering_order_id' => $order->id,
                 'plan_date' => $validated['plan_date'],
-                'production_date' => $validated['production_date'],
+                'production_date' => $lockedProductionDate,
                 'status' => $initialStatus,
                 'notes' => $validated['notes'] ?? null,
                 'created_by' => $request->user()->id,
             ]);
 
-            $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
-            $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+            $submittedNotesByProduct = collect($validated['items'] ?? [])
+                ->mapWithKeys(fn ($row) => [(int) ($row['product_id'] ?? 0) => $row['notes'] ?? null]);
 
-            foreach ($validated['items'] as $item) {
-                $product = $productsById->get($item['product_id']);
+            // Gabungkan per product_id dari snapshot detail pesanan agar konsisten dengan validasi
+            $groupedOrderDetails = $order->details->groupBy('product_id');
+
+            foreach ($groupedOrderDetails as $productId => $detailRows) {
+                $firstDetail = $detailRows->first();
+                $product = $firstDetail?->product;
+                $plannedQty = (int) $detailRows->sum('quantity');
                 $snapshot = $product
-                    ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
+                    ? ProductionPlanDetail::buildSnapshotAttributes($product, $plannedQty)
                     : [];
 
+                $itemNote = $submittedNotesByProduct->get((int) $productId)
+                    ?? $detailRows->pluck('notes')->filter()->implode('; ');
+
                 $productionPlan->details()->create(array_merge([
-                    'product_id' => $item['product_id'],
-                    'planned_quantity' => $item['planned_quantity'],
-                    'notes' => $item['notes'] ?? null,
+                    'product_id' => (int) $productId,
+                    'planned_quantity' => $plannedQty,
+                    'notes' => $itemNote !== '' ? $itemNote : null,
                 ], $snapshot));
             }
 
@@ -408,7 +420,7 @@ class ProductionPlanController extends Controller
 
         return redirect()
             ->route('production-plans.show', $plan)
-            ->with('success', "Rencana produksi {$plan->plan_number} berhasil dibuat dan dijadwalkan.");
+            ->with('success', "Rencana produksi {$plan->plan_number} berhasil dibuat dari snapshot pesanan.");
     }
 
     /**
@@ -479,25 +491,7 @@ class ProductionPlanController extends Controller
                 ->with('error', 'Rencana produksi yang sudah selesai, dibatalkan, atau memiliki permintaan bahan/realisasi tidak dapat diubah lagi.');
         }
 
-        $productionPlan->load(['details.product', 'cateringOrder:id,order_number']);
-
-        $products = Product::query()
-            ->active()
-            ->withCount('recipeItems')
-            ->orderBy('name')
-            ->get();
-
-        $availableOrders = CateringOrder::query()
-            ->with('customer:id,name')
-            ->where(function ($query) use ($productionPlan): void {
-                $query->whereIn('status', ['confirmed', 'processing']);
-                if ($productionPlan->catering_order_id) {
-                    $query->orWhere('id', $productionPlan->catering_order_id);
-                }
-            })
-            ->orderBy('delivery_date')
-            ->orderByDesc('id')
-            ->get(['id', 'order_number', 'customer_id', 'delivery_date']);
+        $productionPlan->load(['details.product', 'cateringOrder.customer:id,name']);
 
         $hasRealization = $productionPlan->details()->whereHas('production')->exists();
         $allowedStatuses = collect(ProductionPlanStatus::cases())
@@ -507,8 +501,6 @@ class ProductionPlanController extends Controller
 
         return view('production-plans.edit', [
             'plan' => $productionPlan,
-            'products' => $products,
-            'availableOrders' => $availableOrders,
             'statuses' => $allowedStatuses,
         ]);
     }
@@ -546,31 +538,58 @@ class ProductionPlanController extends Controller
         }
 
         DB::transaction(function () use ($validated, $productionPlan) {
+            if ($productionPlan->catering_order_id !== null) {
+                $productionPlan->loadMissing(['cateringOrder', 'details']);
+                $lockedDate = $productionPlan->cateringOrder?->delivery_date?->format('Y-m-d')
+                    ?? $productionPlan->production_date?->format('Y-m-d')
+                    ?? $validated['production_date'];
+
+                $productionPlan->update([
+                    'plan_date' => $validated['plan_date'],
+                    'production_date' => $lockedDate,
+                    'status' => $validated['status'],
+                    'notes' => $validated['notes'] ?? null,
+                ]);
+
+                // Menu, porsi, dan snapshot resep tetap terkunci; hanya catatan per item yang boleh diperbarui
+                $notesByProduct = collect($validated['items'] ?? [])
+                    ->mapWithKeys(fn ($row) => [(int) ($row['product_id'] ?? 0) => $row['notes'] ?? null]);
+
+                foreach ($productionPlan->details as $detail) {
+                    if ($notesByProduct->has((int) $detail->product_id)) {
+                        $detail->update(['notes' => $notesByProduct->get((int) $detail->product_id)]);
+                    }
+                }
+
+                return;
+            }
+
+            // Rencana legacy tanpa catering_order_id: izinkan update jadwal/status/catatan tanpa menghapus snapshot menu
             $productionPlan->update([
-                'catering_order_id' => $validated['catering_order_id'] ?? $productionPlan->catering_order_id,
                 'plan_date' => $validated['plan_date'],
                 'production_date' => $validated['production_date'],
                 'status' => $validated['status'],
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            // Hapus detail lama dan ganti dengan yang baru
-            $productionPlan->details()->delete();
+            if (! empty($validated['items'])) {
+                $productionPlan->details()->delete();
 
-            $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
-            $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
+                $productIds = collect($validated['items'])->pluck('product_id')->unique()->all();
+                $productsById = Product::with('recipeItems.ingredient')->whereIn('id', $productIds)->get()->keyBy('id');
 
-            foreach ($validated['items'] as $item) {
-                $product = $productsById->get($item['product_id']);
-                $snapshot = $product
-                    ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
-                    : [];
+                foreach ($validated['items'] as $item) {
+                    $product = $productsById->get($item['product_id']);
+                    $snapshot = $product
+                        ? ProductionPlanDetail::buildSnapshotAttributes($product, (int) $item['planned_quantity'])
+                        : [];
 
-                $productionPlan->details()->create(array_merge([
-                    'product_id' => $item['product_id'],
-                    'planned_quantity' => $item['planned_quantity'],
-                    'notes' => $item['notes'] ?? null,
-                ], $snapshot));
+                    $productionPlan->details()->create(array_merge([
+                        'product_id' => $item['product_id'],
+                        'planned_quantity' => $item['planned_quantity'],
+                        'notes' => $item['notes'] ?? null,
+                    ], $snapshot));
+                }
             }
         });
 
