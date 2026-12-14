@@ -65,15 +65,48 @@ class MaterialReceiptController extends Controller
             }
         };
 
+        $rawCounts = MaterialReceipt::query()
+            ->tap($applySearchAndDate)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $pendingSet = array_map('strtolower', MaterialReceiptStatus::pendingValues());
+        $confirmedSet = array_map('strtolower', MaterialReceiptStatus::confirmedValues());
+        $rejectedSet = array_map('strtolower', MaterialReceiptStatus::rejectedValues());
+
         $statusCounts = [
-            'pending_confirmation' => MaterialReceipt::query()->pendingConfirmation()->tap($applySearchAndDate)->count(),
-            'confirmed' => MaterialReceipt::query()->confirmed()->tap($applySearchAndDate)->count(),
-            'rejected' => MaterialReceipt::query()->rejected()->tap($applySearchAndDate)->count(),
-            'all' => MaterialReceipt::query()->tap($applySearchAndDate)->count(),
+            'pending_confirmation' => 0,
+            'confirmed' => 0,
+            'rejected' => 0,
+            'all' => 0,
         ];
 
+        foreach ($rawCounts as $statusKey => $count) {
+            $qty = (int) $count;
+            $statusCounts['all'] += $qty;
+            $normalized = strtolower((string) $statusKey);
+
+            if (in_array($normalized, $pendingSet, true)) {
+                $statusCounts['pending_confirmation'] += $qty;
+            } elseif (in_array($normalized, $confirmedSet, true)) {
+                $statusCounts['confirmed'] += $qty;
+            } elseif (in_array($normalized, $rejectedSet, true)) {
+                $statusCounts['rejected'] += $qty;
+            }
+        }
+
         $query = MaterialReceipt::query()
-            ->with(['purchaseOrder.vendor', 'supplier', 'creator', 'confirmer', 'rejecter', 'receiver', 'details.ingredient'])
+            ->with([
+                'purchaseOrder:id,order_number,vendor_id',
+                'purchaseOrder.vendor:id,name',
+                'supplier:id,name',
+                'creator:id,name',
+                'confirmer:id,name',
+                'rejecter:id,name',
+                'receiver:id,name',
+                'details.ingredient:id,name,unit',
+            ])
             ->withCount('details')
             ->tap($applySearchAndDate);
 
