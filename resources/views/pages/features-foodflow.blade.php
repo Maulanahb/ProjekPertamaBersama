@@ -109,11 +109,17 @@
 </head>
 
 <body class="min-h-screen overflow-x-clip bg-canvas font-sans text-ink antialiased">
+    @php
+        $mitraConfig = config('mitra');
+        $waUrl = $mitraConfig['whatsapp_url'] ?? null;
+        $phoneDisplay = $mitraConfig['phone_display'] ?? '0853-3477-2234';
+        $phoneHref = $mitraConfig['phone_href'] ?? '+6285334772234';
+    @endphp
     <x-public-header active="features" />
 
     <main id="konten-utama" class="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:space-y-12 sm:px-6 sm:py-16">
         <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-small text-muted">
-            <a href="{{ url('/') }}" class="transition hover:text-primary">FoodFlow</a>
+            <a href="{{ route('welcome') }}" class="transition hover:text-primary">Beranda</a>
             <span>/</span>
             <span class="font-medium text-ink">Fitur FoodFlow</span>
         </nav>
@@ -143,29 +149,25 @@
         <section class="rounded-3xl bg-ink p-5 text-white sm:p-10">
             <h2 class="font-display text-xl font-bold sm:text-2xl">Siap Menggunakan FoodFlow?</h2>
             <p class="mt-2 max-w-2xl text-body text-white/80">
-                Staf operasional Dapur Tiara dapat langsung masuk menggunakan akun resmi atau Google SSO, sementara informasi lengkap mengenai arsitektur sistem tersedia di halaman Tentang FoodFlow.
+                Hubungi Dapur Tiara untuk pemesanan katering atau masuk ke portal staf operasional. Informasi lengkap mengenai arsitektur sistem juga tersedia di halaman Tentang FoodFlow.
             </p>
             <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <a href="{{ route('login') }}" class="inline-flex min-h-[44px] items-center justify-center rounded-full bg-primary px-5 py-2.5 text-small font-semibold text-white transition hover:bg-primary-dark">
-                    Masuk ke FoodFlow ERP
-                </a>
+                @if ($waUrl)
+                    <a href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center justify-center rounded-full bg-primary px-5 py-2.5 text-small font-semibold text-white transition hover:bg-primary-dark">
+                        Hubungi via WhatsApp ({{ $phoneDisplay }})
+                    </a>
+                @endif
                 <a href="{{ route('pages.about-foodflow') }}" class="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-small font-semibold text-white transition hover:bg-white/20">
-                    Baca Tentang FoodFlow &amp; FAQ
+                    Baca Tentang FoodFlow
+                </a>
+                <a href="{{ route('welcome') }}" class="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/25 bg-transparent px-5 py-2.5 text-small font-semibold text-white transition hover:bg-white/10">
+                    Kembali ke Beranda
                 </a>
             </div>
         </section>
     </main>
 
-    <footer class="border-t border-line bg-white py-8">
-        <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-center text-small text-muted sm:flex-row sm:px-6 sm:text-left">
-            <p>&copy; {{ date('Y') }} FoodFlow — Sistem ERP Manajemen Katering &amp; Dapur Produksi.</p>
-            <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
-                <a href="{{ url('/') }}" class="inline-flex min-h-[44px] items-center transition hover:text-primary">Beranda</a>
-                <a href="{{ route('pages.about-foodflow') }}" class="inline-flex min-h-[44px] items-center transition hover:text-primary">Tentang FoodFlow</a>
-                <a href="{{ route('login') }}" class="inline-flex min-h-[44px] items-center transition hover:text-primary">Login ERP</a>
-            </div>
-        </div>
-    </footer>
+    <x-public-footer />
 </body>
 
 </html>

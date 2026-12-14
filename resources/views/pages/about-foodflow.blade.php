@@ -94,11 +94,17 @@
 </head>
 
 <body class="min-h-screen overflow-x-clip bg-canvas font-sans text-ink antialiased">
+    @php
+        $mitraConfig = config('mitra');
+        $waUrl = $mitraConfig['whatsapp_url'] ?? null;
+        $phoneDisplay = $mitraConfig['phone_display'] ?? '0853-3477-2234';
+        $phoneHref = $mitraConfig['phone_href'] ?? '+6285334772234';
+    @endphp
     <x-public-header active="about" />
 
     <main id="konten-utama" class="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:space-y-12 sm:px-6 sm:py-16">
         <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-small text-muted">
-            <a href="{{ url('/') }}" class="transition hover:text-primary">FoodFlow</a>
+            <a href="{{ route('welcome') }}" class="transition hover:text-primary">Beranda</a>
             <span>/</span>
             <span class="font-medium text-ink">Tentang FoodFlow</span>
         </nav>
@@ -114,11 +120,16 @@
                 <strong>FoodFlow</strong> adalah aplikasi sistem informasi dan ERP katering berbasis web yang membantu dapur sentral mengelola seluruh rantai operasional secara terpadu — mulai dari penerimaan pesanan katering, perhitungan otomatis kebutuhan bahan baku berdasarkan resep standar, pengadaan ke supplier, kontrol kartu stok gudang, realisasi masak harian, hingga pemantauan performa oleh pemilik usaha.
             </p>
             <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <a href="{{ route('pages.features-foodflow') }}" class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-small font-semibold text-white transition hover:bg-primary-dark">
-                    Lihat Semua Fitur FoodFlow
+                @if ($waUrl)
+                    <a href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-small font-semibold text-white transition hover:bg-primary-dark">
+                        Hubungi via WhatsApp ({{ $phoneDisplay }})
+                    </a>
+                @endif
+                <a href="{{ route('pages.features-foodflow') }}" class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-5 py-2.5 text-small font-semibold text-primary transition hover:bg-primary/10">
+                    Lihat Fitur FoodFlow
                 </a>
-                <a href="{{ route('login') }}" class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 text-small font-semibold text-ink transition hover:bg-slate-50">
-                    Masuk ke Portal Staf
+                <a href="{{ route('welcome') }}" class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 text-small font-semibold text-ink transition hover:bg-slate-50">
+                    Kembali ke Beranda
                 </a>
             </div>
         </section>
@@ -163,16 +174,7 @@
         </section>
     </main>
 
-    <footer class="border-t border-line bg-white py-8">
-        <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-center text-small text-muted sm:flex-row sm:px-6 sm:text-left">
-            <p>&copy; {{ date('Y') }} FoodFlow — Sistem ERP Manajemen Katering &amp; Dapur Produksi.</p>
-            <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
-                <a href="{{ url('/') }}" class="inline-flex min-h-[44px] items-center transition hover:text-primary">Beranda</a>
-                <a href="{{ route('pages.features-foodflow') }}" class="inline-flex min-h-[44px] items-center transition hover:text-primary">Fitur FoodFlow</a>
-                <a href="{{ route('login') }}" class="inline-flex min-h-[44px] items-center transition hover:text-primary">Login ERP</a>
-            </div>
-        </div>
-    </footer>
+    <x-public-footer />
 </body>
 
 </html>
