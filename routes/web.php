@@ -238,9 +238,9 @@ Route::middleware(['auth'])->group(function () {
 
 // Perencanaan Produksi & Jadwal Masak (UC-14, UC-15, FR-18)
 Route::middleware(['auth'])->group(function () {
-    // 1. Rute list (khusus Admin & Produksi)
+    // 1. Rute list (Admin, Produksi, & Owner untuk monitoring read-only)
     Route::get('/production-plans', [ProductionPlanController::class, 'index'])
-        ->middleware('role:admin,produksi')
+        ->middleware('role:admin,produksi,owner')
         ->name('production-plans.index');
 
     // 1.1 Kalender visual jadwal masak dapur katering (semua role)

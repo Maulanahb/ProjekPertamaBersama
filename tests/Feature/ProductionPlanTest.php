@@ -71,16 +71,15 @@ class ProductionPlanTest extends TestCase
             'created_by' => $this->produksi->id,
         ]);
 
-        foreach ([$this->admin, $this->produksi] as $user) {
+        foreach ([$this->admin, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('production-plans.index'));
             $response->assertOk();
             $response->assertSee('PLN-20261015-0001');
         }
 
-        foreach ([$this->gudang, $this->owner] as $user) {
-            $response = $this->actingAs($user)->get(route('production-plans.index'));
-            $response->assertForbidden();
-        }
+        $this->actingAs($this->gudang)
+            ->get(route('production-plans.index'))
+            ->assertForbidden();
     }
 
     public function test_all_authenticated_roles_can_view_production_plan_show(): void

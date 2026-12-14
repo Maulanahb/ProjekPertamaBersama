@@ -83,7 +83,7 @@ class ProductionPlanListTest extends TestCase
     }
 
     /**
-     * 4. Pengguna dengan role lain (selain admin dan produksi) ditolak dengan 403 Forbidden.
+     * 4. Pengguna Gudang ditolak 403, sedangkan Owner boleh monitoring read-only daftar rencana produksi.
      */
     public function test_other_roles_are_forbidden_from_accessing_production_plans_list(): void
     {
@@ -91,7 +91,8 @@ class ProductionPlanListTest extends TestCase
         $gudangResponse->assertForbidden();
 
         $ownerResponse = $this->actingAs($this->owner)->get(route('production-plans.index'));
-        $ownerResponse->assertForbidden();
+        $ownerResponse->assertOk();
+        $ownerResponse->assertDontSee('Buat Rencana Baru');
     }
 
     /**
