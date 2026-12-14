@@ -31,9 +31,6 @@
     // ---------- Produksi ----------
     $validStatuses = ['scheduled', 'in_progress', 'completed'];
     $ownerMetrics = $ownerMetricsService->summarize($periode, $today);
-    $plansQuery = \App\Models\ProductionPlan::with(['details.product', 'details.production']);
-    $ownerMetricsService->applyPeriodFilter($plansQuery, $periodBounds);
-    $plans = $plansQuery->get()->unique('id');
     $validPlans = $ownerMetrics['unique_plans'];
     $target = $ownerMetrics['total_planned_portions'];
     $scheduledActual = $ownerMetrics['scheduled_actual_portions'];
@@ -42,31 +39,47 @@
     $achievement = (int) min(100, round($ownerMetrics['overall_efficiency_rate']));
     $planDone = $ownerMetrics['completed_batch_count'];
 
-        $statusDefs = [
+    $statusDefs = [
         'scheduled' => ['Dijadwalkan', 'bg-info-text'],
         'in_progress' => ['Sedang Dimasak', 'bg-warning-text'],
         'completed' => ['Selesai', 'bg-success-text'],
         'draft' => ['Draft', 'bg-muted'],
         'cancelled' => ['Dibatalkan', 'bg-danger-text'],
-        ];
-        $statusCounts = $plans->groupBy(fn ($p) => $val($p->status))->map->count();
-        $planTotal = $plans->count();
+    ];
 
-        // Tren harian (7 hari, atau awal bulan sampai hari ini)
-        $chartStart = $periode === 'month' ? $today->copy()->startOfMonth() : $today->copy()->subDays(6)->startOfDay();
-        $chartStartStr = $chartStart->toDateString();
-        $chartValidPlans = \App\Models\ProductionPlan::with('details.production')
-            ->where(function ($q) use ($chartStartStr, $toStr) {
-                $q->where(function ($sq) use ($chartStartStr, $toStr) {
-                    $sq->whereDate('production_date', '>=', $chartStartStr)
-                        ->whereDate('production_date', '<=', $toStr);
-                })->orWhereHas('details.production', function ($pq) use ($chartStartStr, $toStr) {
-                    $pq->whereDate('production_date', '>=', $chartStartStr)
-                        ->whereDate('production_date', '<=', $toStr);
-                });
+    // 1 query GROUP BY ringan untuk distribusi status (tanpa hidrasi ulang relasi plans/details/products)
+    $statusCountsQuery = \App\Models\ProductionPlan::query();
+    $ownerMetricsService->applyPeriodFilter($statusCountsQuery, $periodBounds);
+    $statusCounts = $statusCountsQuery
+        ->selectRaw('status, COUNT(*) as total')
+        ->groupBy('status')
+        ->pluck('total', 'status')
+        ->map(fn ($v) => (int) $v);
+    $planTotal = (int) $statusCounts->sum();
+
+    // Tren harian (7 hari, atau awal bulan sampai hari ini) — filter status langsung di SQL + lean select
+    $chartStart = $periode === 'month' ? $today->copy()->startOfMonth() : $today->copy()->subDays(6)->startOfDay();
+    $chartStartStr = $chartStart->toDateString();
+    $toEndStr = $toStr . ' 23:59:59';
+
+    if ($periode === 'month') {
+        $chartValidPlans = $validPlans;
+    } else {
+        $chartValidPlans = \App\Models\ProductionPlan::query()
+            ->select(['id', 'production_date', 'status'])
+            ->whereIn('status', $validStatuses)
+            ->with([
+                'details:id,production_plan_id,planned_quantity',
+                'details.production:id,production_plan_detail_id,production_date,actual_quantity',
+            ])
+            ->where(function ($q) use ($chartStartStr, $toEndStr) {
+                $q->whereBetween('production_date', [$chartStartStr, $toEndStr])
+                    ->orWhereHas('details.production', function ($pq) use ($chartStartStr, $toEndStr) {
+                        $pq->whereBetween('production_date', [$chartStartStr, $toEndStr]);
+                    });
             })
-            ->get()
-            ->filter(fn ($p) => in_array($val($p->status), $validStatuses, true));
+            ->get();
+    }
 
         $chartPlans = $chartValidPlans->groupBy(fn ($p) => $p->production_date?->toDateString());
         $trend = [];
@@ -118,23 +131,23 @@
 
             $ownerKpis = \Illuminate\Support\Facades\DB::selectOne(
                 "SELECT
-                    (SELECT COUNT(*) FROM catering_orders WHERE deleted_at IS NULL AND DATE(delivery_date) >= ? AND DATE(delivery_date) <= ?) AS orders_in_period,
+                    (SELECT COUNT(*) FROM catering_orders WHERE deleted_at IS NULL AND delivery_date >= ? AND delivery_date <= ?) AS orders_in_period,
                     (SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL) AS customer_count,
-                    (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND DATE(order_date) >= ? AND DATE(order_date) <= ? AND status NOT IN ({$poCancelledIn})) AS po_in_period,
+                    (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND order_date >= ? AND order_date <= ? AND status NOT IN ({$poCancelledIn})) AS po_in_period,
                     (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND status NOT IN ({$poDoneIn})) AS po_active,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ?) AS ingredient_total,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > minimum_stock) AS ingredient_safe,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= 0) AS ingredient_out,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS attention_count,
-                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND DATE(receipt_date) >= ? AND DATE(receipt_date) <= ?) AS receipts_in_period,
-                    (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count",
+                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND receipt_date >= ? AND receipt_date <= ?) AS receipts_in_period,
+                    (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'approved_waiting_delivery', 'partially_fulfilled', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count",
                 array_merge(
-                    [$fromStr, $toStr, $fromStr, $toStr],
+                    [$fromStr, $toEndStr, $fromStr, $toEndStr],
                     $poCancelled,
                     $poDone,
                     [true, true, true, true],
                     $receiptConfirmedVals,
-                    [$fromStr, $toStr]
+                    [$fromStr, $toEndStr]
                 )
             );
 
@@ -149,7 +162,12 @@
             $receiptsInPeriod = (int) ($ownerKpis->receipts_in_period ?? 0);
             $pendingRequestCount = (int) ($ownerKpis->pending_request_count ?? 0);
 
-            $lowStockItems = \App\Models\Ingredient::query()->where('is_active', true)->whereColumn('current_stock', '<=', 'minimum_stock')->orderBy('current_stock')->limit(5)->get();
+            $lowStockItems = \App\Models\Ingredient::query()
+                ->where('is_active', true)
+                ->whereColumn('current_stock', '<=', 'minimum_stock')
+                ->orderBy('current_stock')
+                ->limit(5)
+                ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock']);
             $stockHealth = $pct($ingredientSafe, $ingredientTotal);
 
                                     // ---------- Tampilan ----------

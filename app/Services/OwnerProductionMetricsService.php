@@ -99,12 +99,16 @@ class OwnerProductionMetricsService
         $excludedStatuses = $this->excludedStatuses();
 
         $scheduledPlans = ProductionPlan::query()
+            ->select(['id', 'plan_number', 'catering_order_id', 'production_date', 'status'])
             ->whereNotIn('status', $excludedStatuses)
             ->when($bounds !== null, function (Builder $q) use ($bounds): void {
-                $q->whereDate('production_date', '>=', $bounds[0])
-                    ->whereDate('production_date', '<=', $bounds[1]);
+                $q->whereBetween('production_date', [$bounds[0], $bounds[1].' 23:59:59']);
             })
-            ->with(['details.product', 'details.production'])
+            ->with([
+                'details:id,production_plan_id,product_id,product_name_snapshot,planned_quantity',
+                'details.product:id,name',
+                'details.production:id,production_plan_detail_id,production_date,actual_quantity',
+            ])
             ->get()
             ->unique('id')
             ->values();
@@ -114,12 +118,12 @@ class OwnerProductionMetricsService
 
         if ($bounds !== null) {
             $periodProductions = Production::query()
-                ->whereDate('production_date', '>=', $bounds[0])
-                ->whereDate('production_date', '<=', $bounds[1])
+                ->select(['id', 'production_plan_detail_id', 'production_date', 'actual_quantity'])
+                ->whereBetween('production_date', [$bounds[0], $bounds[1].' 23:59:59'])
                 ->whereHas('planDetail.plan', function (Builder $q) use ($excludedStatuses): void {
                     $q->whereNotIn('status', $excludedStatuses);
                 })
-                ->with(['planDetail.plan:id,production_date'])
+                ->with(['planDetail:id,production_plan_id', 'planDetail.plan:id,production_date'])
                 ->get();
 
             $totalActualPortions = (int) $periodProductions->sum('actual_quantity');

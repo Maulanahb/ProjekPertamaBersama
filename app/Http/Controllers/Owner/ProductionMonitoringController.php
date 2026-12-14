@@ -36,23 +36,32 @@ class ProductionMonitoringController extends Controller
 
         $metrics = $this->metricsService->summarize($period, $today);
 
-        // Metrik Efisiensi Pemakaian Bahan Baku Riil Dapur (FR-35 & FR-37)
-        $materialUsages = ProductionMaterialUsage::query()
-            ->whereIn('production_plan_id', $metrics['summary_plan_ids'])
-            ->get();
+        // Metrik Efisiensi Pemakaian Bahan Baku Riil Dapur dalam 1 query SQL agregat (tanpa hidrasi model PHP)
+        $summaryPlanIds = $metrics['summary_plan_ids'];
+        if ($summaryPlanIds->isNotEmpty()) {
+            $usageAgg = ProductionMaterialUsage::query()
+                ->whereIn('production_plan_id', $summaryPlanIds)
+                ->selectRaw('COALESCE(SUM(planned_quantity), 0) as total_planned, COALESCE(SUM(actual_quantity), 0) as total_actual, COALESCE(SUM(difference_quantity), 0) as total_diff')
+                ->first();
 
-        $totalPlannedMaterial = (float) $materialUsages->sum('planned_quantity');
-        $totalActualMaterial = (float) $materialUsages->sum('actual_quantity');
-        $materialVariance = (float) $materialUsages->sum('difference_quantity');
+            $totalPlannedMaterial = (float) ($usageAgg->total_planned ?? 0);
+            $totalActualMaterial = (float) ($usageAgg->total_actual ?? 0);
+            $materialVariance = (float) ($usageAgg->total_diff ?? 0);
+        } else {
+            $totalPlannedMaterial = 0.0;
+            $totalActualMaterial = 0.0;
+            $materialVariance = 0.0;
+        }
 
         // Query Tabel Pemantauan Batch Produksi Realtime (rencana unik)
         $plansQuery = ProductionPlan::query()
             ->with([
-                'cateringOrder.customer',
-                'creator',
-                'details.product',
+                'cateringOrder:id,order_number,customer_id',
+                'cateringOrder.customer:id,name',
+                'creator:id,name',
+                'details.product:id,name',
                 'details.production',
-                'materialUsages.ingredient',
+                'materialUsages.ingredient:id,name,unit',
             ])
             ->orderByDesc('production_date')
             ->orderByDesc('id');
