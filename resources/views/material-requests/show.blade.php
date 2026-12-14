@@ -54,8 +54,17 @@
         <span class="font-medium text-ink">Detail Permintaan</span>
     </nav>
 
+    @php
+        $mrSubtitle = match ($resolvedStatus) {
+            \App\Enums\MaterialRequestStatus::Pending => 'Status: Menunggu Verifikasi — Permintaan bahan sedang menunggu pemeriksaan stok oleh Gudang.',
+            \App\Enums\MaterialRequestStatus::ApprovedWaitingDelivery => 'Status: Disetujui Menunggu Diterima — Permintaan disetujui, menunggu penyerahan dan penerimaan bahan oleh Produksi.',
+            \App\Enums\MaterialRequestStatus::PartiallyFulfilled => 'Status: Terpenuhi Sebagian — Sebagian bahan sudah diserahkan; sisa kekurangan masih menunggu pemenuhan.',
+            \App\Enums\MaterialRequestStatus::Fulfilled => 'Status: Terpenuhi — Seluruh bahan baku yang diminta telah diserahkan dan diterima Produksi.',
+            \App\Enums\MaterialRequestStatus::Rejected => 'Status: Ditolak — Permintaan bahan ditolak oleh Gudang.',
+        };
+    @endphp
     <x-page-header :title="'Permintaan Bahan ' . $mrNumber"
-                   subtitle="Pantau pemenuhan bahan baku, pengiriman awal maupun susulan, dan referensi Kartu Stok keluar.">
+                   :subtitle="$mrSubtitle">
         <x-slot name="actions">
             @php
                 $badgeVariant = match ($resolvedStatus) {
@@ -208,7 +217,7 @@
                         @if ($isPartiallyFulfilled)
                             Sebagian bahan telah dikirim. Gunakan form di bawah untuk mengirim sisa bahan pada Material Request yang sama setelah stok tersedia.
                         @elseif ($canIssue)
-                            Periksa stok fisik gudang. Anda dapat mengirim seluruh bahan sekaligus, mengirim sebagian, menyetujui menunggu pengiriman, atau menolak dengan alasan.
+                            Periksa stok fisik gudang. Anda dapat menyerahkan seluruh bahan sekaligus, menyerahkan sebagian, menyetujui menunggu diterima Produksi, atau menolak dengan alasan.
                         @elseif ($isRejected)
                             Daftar bahan pada permintaan yang ditolak. Tidak ada stok keluar yang dicatat.
                         @else
@@ -310,7 +319,7 @@
                             @if ($canApproveOnly)
                                 <button type="submit" formaction="{{ route('material-requests.approve', $materialRequest) }}" formnovalidate
                                         class="inline-flex items-center justify-center gap-2 rounded-full border border-blue-300 bg-white px-5 py-2.5 text-body font-medium text-blue-700 transition hover:bg-blue-50">
-                                    Setujui (Menunggu Pengiriman)
+                                    Setujui (Menunggu Diterima Produksi)
                                 </button>
                             @endif
 

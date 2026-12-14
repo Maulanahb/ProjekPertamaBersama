@@ -206,12 +206,12 @@
                 </div>
 
                 <div class="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">
-                    <dt class="text-label uppercase text-muted">Alamat Pengiriman Lengkap</dt>
-                    <dd class="mt-1.5 whitespace-pre-line text-body font-medium text-ink" id="customer-address">{{ $order->customer?->address ?? 'Belum ada alamat pengiriman terdaftar' }}</dd>
+                    <dt class="text-label uppercase text-muted">Alamat Penerimaan / Acara Lengkap</dt>
+                    <dd class="mt-1.5 whitespace-pre-line text-body font-medium text-ink" id="customer-address">{{ $order->customer?->address ?? 'Belum ada alamat penerimaan / acara terdaftar' }}</dd>
                 </div>
 
                 <div class="rounded-input border border-line bg-primary/5 p-4">
-                    <dt class="text-label uppercase text-muted">Tanggal Pengiriman</dt>
+                    <dt class="text-label uppercase text-muted">Tanggal Diterima / Acara</dt>
                     <dd class="mt-1.5 text-body font-medium text-ink" id="order-delivery-date">{{ $order->delivery_date?->locale('id')->translatedFormat('d F Y') ?? '-' }}</dd>
                 </div>
 
@@ -347,7 +347,7 @@
                 </div>
 
                 <div class="invoice-date">
-                    <span>Tanggal Pengiriman</span>
+                    <span>Tanggal Diterima / Acara</span>
                     <strong>{{ $order->delivery_date?->locale('id')->translatedFormat('d F Y') ?? '-' }}</strong>
                 </div>
             </div>
@@ -507,7 +507,7 @@
                                 <dd class="mt-1.5 text-body font-medium text-ink">{{ $order->order_number }}</dd>
                             </div>
                             <div class="rounded-input border border-line bg-primary/5 p-4">
-                                <dt class="text-label uppercase text-muted">Tanggal Pengiriman</dt>
+                                <dt class="text-label uppercase text-muted">Tanggal Diterima / Acara</dt>
                                 <dd class="mt-1.5 text-body font-medium text-ink">{{ $order->delivery_date?->locale('id')->translatedFormat('d F Y') }}</dd>
                             </div>
                             <div class="rounded-input border border-line bg-primary/5 p-4">

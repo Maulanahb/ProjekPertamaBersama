@@ -76,7 +76,7 @@
                     </div>
 
                     <div>
-                        <x-input-label for="delivery_date">Tanggal Pengiriman / Acara <span class="text-danger-text">*</span></x-input-label>
+                        <x-input-label for="delivery_date">Tanggal Diterima / Acara <span class="text-danger-text">*</span></x-input-label>
                         <input type="date" id="delivery_date" name="delivery_date" x-model="deliveryDate" required
                             value="{{ old('delivery_date', $order->delivery_date?->format('Y-m-d')) }}"
                             class="{{ $inputClass }} mt-1.5">

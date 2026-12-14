@@ -30,7 +30,7 @@ enum MaterialRequestStatus: string
     {
         return match ($this) {
             self::Pending => 'Menunggu Verifikasi',
-            self::ApprovedWaitingDelivery => 'Disetujui, Menunggu Pengiriman',
+            self::ApprovedWaitingDelivery => 'Disetujui, Menunggu Diterima Produksi',
             self::PartiallyFulfilled => 'Terpenuhi Sebagian',
             self::Fulfilled => 'Terpenuhi',
             self::Rejected => 'Ditolak',

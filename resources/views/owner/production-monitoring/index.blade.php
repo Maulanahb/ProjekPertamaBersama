@@ -120,7 +120,7 @@
         <x-card class="!p-5 flex flex-col justify-between">
             <div>
                 <div class="text-label uppercase text-muted">Layanan Terkait</div>
-                <p class="mt-1 text-small text-muted">Laporan resmi siap cetak & evaluasi standar gizi menu MBG.</p>
+                <p class="mt-1 text-small text-muted">Laporan resmi siap cetak & evaluasi standar gizi menu katering.</p>
             </div>
             <div class="mt-3 flex flex-col gap-2">
                 <x-button variant="secondary" size="sm" :href="route('owner.reports.production')" target="_blank">

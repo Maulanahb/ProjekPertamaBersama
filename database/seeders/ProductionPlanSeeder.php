@@ -43,7 +43,7 @@ class ProductionPlanSeeder extends Seeder
                 'order_index' => 0,
                 'days_ago' => 12,
                 'status' => ProductionPlanStatus::Completed,
-                'notes' => 'Batch katering MBG SDIT Insan Mandiri 150 porsi.',
+                'notes' => 'Batch katering SDIT Insan Mandiri 150 porsi.',
                 'items' => [['qty' => 150, 'actual' => 150]],
             ],
             [

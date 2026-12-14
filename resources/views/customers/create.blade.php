@@ -73,7 +73,7 @@
 
                 {{-- Alamat --}}
                 <div>
-                    <label for="address" class="{{ $labelClass }}">Alamat Pengiriman Pesanan Katering</label>
+                    <label for="address" class="{{ $labelClass }}">Alamat Penerimaan / Acara Katering</label>
                     <textarea id="address" name="address" rows="3"
                         placeholder="Ketik alamat lengkap gedung, jalan, nomor, lantai, patokan pengiriman..."
                         class="{{ $inputClass }}">{{ old('address') }}</textarea>

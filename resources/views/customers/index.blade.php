@@ -73,7 +73,7 @@
                         <tr>
                             <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Nama Pelanggan / Instansi</th>
                             <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Kontak</th>
-                            <th scope="col" class="hidden px-3 py-3 text-left text-label uppercase text-muted xl:table-cell">Alamat Pengiriman</th>
+                            <th scope="col" class="hidden px-3 py-3 text-left text-label uppercase text-muted xl:table-cell">Alamat Penerimaan / Acara</th>
                             <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Status</th>
                             <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Aksi</th>
                         </tr>

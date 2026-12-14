@@ -74,7 +74,7 @@ class UpdateCustomerRequest extends FormRequest
             'name' => 'nama pelanggan',
             'phone' => 'nomor telepon',
             'email' => 'alamat email',
-            'address' => 'alamat pengiriman',
+            'address' => 'alamat penerimaan / acara',
             'notes' => 'catatan pesanan',
             'is_active' => 'status aktif',
         ];

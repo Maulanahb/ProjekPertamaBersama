@@ -372,7 +372,7 @@ class IngredientSeeder extends Seeder
                 'protein' => 16.50,
                 'fat' => 30.70,
                 'carbohydrates' => 42.10,
-                'notes' => 'Untuk dessert puding sehat penutup makan siang MBG.',
+                'notes' => 'Untuk dessert puding sehat penutup makan siang katering.',
                 'is_active' => true,
             ],
             [

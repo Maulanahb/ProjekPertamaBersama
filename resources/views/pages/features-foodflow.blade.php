@@ -84,7 +84,7 @@
     <x-seo-meta
         :title="$pageTitle"
         :description="$pageDescription"
-        keywords="fitur FoodFlow, FoodFlow ERP, software katering Indonesia, kartu stok bahan baku, kalkulator resep katering, aplikasi dapur MBG"
+        keywords="fitur FoodFlow, FoodFlow ERP, software katering Indonesia, kartu stok bahan baku, kalkulator resep katering, aplikasi dapur katering"
         :canonical="route('pages.features-foodflow')"
         robots="index, follow" />
 

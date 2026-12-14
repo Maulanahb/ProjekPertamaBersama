@@ -173,7 +173,7 @@ class MaterialRequestFulfillmentService
 
             if ($totalIssuedThisBatch <= 0.0001) {
                 throw ValidationException::withMessages([
-                    'items' => 'Minimal satu bahan baku harus memiliki jumlah pengiriman lebih besar dari 0. Gunakan tombol Setujui (Menunggu Pengiriman) jika belum ada barang yang dikirim.',
+                    'items' => 'Minimal satu bahan baku harus memiliki jumlah penyerahan lebih besar dari 0. Gunakan tombol Setujui (Menunggu Diterima Produksi) jika belum ada barang yang diserahkan.',
                 ]);
             }
 

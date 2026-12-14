@@ -11,7 +11,7 @@
     @endphp
 
     <x-page-header
-        eyebrow="Gudang &amp; Produksi"
+        eyebrow="Gudang & Produksi"
         title="Pengembalian Sisa Bahan Layak Pakai"
         subtitle="Verifikasi pengembalian sisa bahan layak pakai dari realisasi masak Produksi agar masuk kembali ke stok dan Kartu Stok gudang.">
     </x-page-header>

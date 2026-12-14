@@ -18,7 +18,7 @@
         ];
     @endphp
 
-    <x-page-header eyebrow="Pengadaan &amp; Penerimaan" title="Penerimaan Bahan Baku"
+    <x-page-header eyebrow="Pengadaan & Penerimaan" title="Penerimaan Bahan Baku"
                    subtitle="Admin mengisi penerimaan bahan (dengan PO maupun langsung), lalu petugas Gudang mengonfirmasi atau menolak sebelum stok gudang bertambah.">
         <x-slot name="actions">
             @if (($statusCounts['pending_confirmation'] ?? 0) > 0)

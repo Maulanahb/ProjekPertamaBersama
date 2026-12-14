@@ -87,7 +87,7 @@
                     </div>
 
                     <div>
-                        <label for="delivery_date" class="{{ $labelClass }}">Tanggal Pengiriman / Acara <span class="text-danger-text">*</span></label>
+                        <label for="delivery_date" class="{{ $labelClass }}">Tanggal Diterima / Acara <span class="text-danger-text">*</span></label>
                         <input type="date" name="delivery_date" id="delivery_date" x-model="deliveryDate" value="{{ old('delivery_date', $today) }}" required class="{{ $inputClass }}">
                         <p class="mt-1 text-small text-muted">Tanggal makanan diterima atau disajikan.</p>
                     </div>

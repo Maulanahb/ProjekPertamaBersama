@@ -112,7 +112,7 @@
         {{-- KOP SURAT RESMI --}}
         <div class="mb-6 flex items-start justify-between border-b-2 border-ink pb-4">
             <div>
-                <h1 class="font-display text-2xl font-bold tracking-tight text-ink">FOODFLOW CATERING &amp; MBG</h1>
+                <h1 class="font-display text-2xl font-bold tracking-tight text-ink">FOODFLOW CATERING &amp; LOGISTICS</h1>
                 <p class="mt-0.5 text-small text-muted">Sistem Informasi Manajemen Persediaan &amp; Pengadaan Bahan Makanan Sehat</p>
                 <p class="text-small text-muted">{{ config('mitra.address') }} | Telp: {{ config('mitra.phone_display') }}</p>
             </div>
