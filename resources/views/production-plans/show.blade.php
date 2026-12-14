@@ -461,7 +461,6 @@
                             <th scope="col" class="px-3 py-3.5 text-right text-label uppercase text-muted">Saran Permintaan</th>
                             <th scope="col" class="px-3 py-3.5 text-left text-label uppercase text-muted">Kebutuhan</th>
                             <th scope="col" class="px-3 py-3.5 text-left text-label uppercase text-muted">Stok Akhir</th>
-                            <th scope="col" class="w-20 px-3 py-3.5 text-center text-label uppercase text-muted">Cek Fisik</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
@@ -512,14 +511,10 @@
                             <td class="whitespace-nowrap px-3 py-4 text-right font-medium {{ ($item['suggested_request_quantity'] ?? 0) > 0 ? 'text-primary' : 'text-muted' }}">{{ $item['formatted_suggested_request'] ?? ('0 ' . $item['unit']) }}</td>
                             <td class="whitespace-nowrap px-3 py-4">{!! $badge($av[0], $av[1]) !!}</td>
                             <td class="whitespace-nowrap px-3 py-4">{!! $badge($en[0], $en[1]) !!}</td>
-                            <td class="px-3 py-4 text-center">
-                                <input type="checkbox" class="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20"
-                                       aria-label="Cek fisik {{ $item['ingredient_name'] }}">
-                            </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="11" class="px-6 py-10 text-center text-muted">
+                            <td colspan="10" class="px-6 py-10 text-center text-muted">
                                 Belum ada kebutuhan bahan baku yang dapat dihitung. Pastikan setiap menu sudah memiliki komposisi resep bahan baku.
                             </td>
                         </tr>
