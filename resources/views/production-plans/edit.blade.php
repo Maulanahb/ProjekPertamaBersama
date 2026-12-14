@@ -133,7 +133,7 @@
                             <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
                                 <div class="md:col-span-6">
                                     <div class="{{ $labelClass }}">Menu Makanan</div>
-                                    <div class="{{ $readonlyClass }} font-medium text-ink">{{ $detail->displayProductName() }}</div>
+                                    <div class="{{ $readonlyClass }} font-medium text-ink">{{ $detail->resolvedProductName() }}</div>
                                 </div>
 
                                 <div class="md:col-span-3">

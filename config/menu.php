@@ -6,7 +6,7 @@ $kartuStok = ['label' => 'Kartu Stok', 'route' => ['stock-cards.index'], 'icon' 
 $purchaseOrder = ['label' => 'Purchase Order', 'route' => ['purchase-orders.index', 'purchase-orders.create'], 'icon' => 'file'];
 $penerimaan = ['label' => 'Penerimaan Bahan', 'route' => ['material-receipts.index'], 'icon' => 'inbox'];
 $monitoring = ['label' => 'Monitoring Produksi', 'route' => ['owner.production-monitoring.index', 'owner.monitoring.index'], 'icon' => 'activity'];
-$laporan = ['label' => 'Cetak Laporan', 'route' => ['owner.reports.index'], 'icon' => 'printer'];
+$laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index', 'owner.reports.index'], 'icon' => 'printer'];
 
 return [
 
@@ -41,6 +41,7 @@ return [
             ['label' => 'Pengembalian Sisa', 'route' => ['material-returns.index'], 'icon' => 'inbox'],
         ]],
         ['title' => 'Pengadaan', 'items' => [$penerimaan, $purchaseOrder]],
+        ['title' => 'Laporan', 'items' => [$laporan]],
     ],
 
     'produksi' => [
@@ -55,6 +56,7 @@ return [
         ['title' => 'Permintaan', 'items' => [
             ['label' => 'Permintaan Bahan', 'route' => ['material-requests.index'], 'icon' => 'check'],
         ]],
+        ['title' => 'Laporan', 'items' => [$laporan]],
     ],
 
     'owner' => [

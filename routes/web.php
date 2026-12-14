@@ -101,6 +101,29 @@ Route::middleware(['auth', 'role:admin,owner'])->group(function () {
         ->name('owner.reports.suppliers');
 });
 
+// Pusat Cetak Laporan Seragam untuk Seluruh Role (Admin, Owner, Gudang, Produksi)
+Route::middleware(['auth', 'role:admin,owner,gudang,produksi'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/', [OwnerReportController::class, 'index'])->name('index');
+    Route::get('/material-requests', [OwnerReportController::class, 'materialRequests'])->name('material-requests');
+});
+
+Route::middleware(['auth', 'role:admin,owner'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/orders', [OwnerReportController::class, 'orders'])->name('orders');
+});
+
+Route::middleware(['auth', 'role:admin,owner,gudang'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/inventory', [OwnerReportController::class, 'inventory'])->name('inventory');
+    Route::get('/stock-cards', [OwnerReportController::class, 'stockCards'])->name('stock-cards');
+    Route::get('/material-receipts', [OwnerReportController::class, 'materialReceipts'])->name('material-receipts');
+    Route::get('/purchase-orders', [OwnerReportController::class, 'purchaseOrders'])->name('purchase-orders');
+});
+
+Route::middleware(['auth', 'role:admin,owner,produksi'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/production', [OwnerReportController::class, 'production'])->name('production');
+    Route::get('/production-plans', [OwnerReportController::class, 'productionPlans'])->name('production-plans');
+    Route::get('/material-usages', [OwnerReportController::class, 'materialUsages'])->name('material-usages');
+});
+
 // Monitoring Evaluasi Gizi Menu (URUTAN 18, FR-39, UC-11: Khusus Owner)
 Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::get('/owner/nutrition-monitoring', [OwnerReportController::class, 'nutrition'])
