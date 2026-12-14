@@ -99,17 +99,10 @@
                         <x-icon name="menu" class="h-5 w-5" />
                     </button>
 
-                    {{-- Status Operasional Dapur Katering --}}
-                    <div class="hidden items-center gap-3 whitespace-nowrap md:flex">
-                        <div class="inline-flex shrink-0 items-center gap-2 rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200/60">
-                            <span class="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                            <span>Operasional Katering Aktif</span>
-                        </div>
-                        <span class="text-slate-200" aria-hidden="true">|</span>
-                        <div class="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500">
-                            <x-icon name="calendar" class="h-3.5 w-3.5 text-slate-400" />
-                            <span>{{ now()->locale('id')->translatedFormat('l, d F Y') }}</span>
-                        </div>
+                    {{-- Tanggal Operasional --}}
+                    <div class="hidden items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-500 md:flex">
+                        <x-icon name="calendar" class="h-3.5 w-3.5 text-slate-400" />
+                        <span>{{ now()->locale('id')->translatedFormat('l, d F Y') }}</span>
                     </div>
 
                     {{-- Tanggal ringkas khusus HP --}}
@@ -142,12 +135,6 @@
             <main class="min-w-0 flex-1 p-4 sm:p-6">
                 {{ $slot }}
             </main>
-
-            @if (config('app.release_commit') && auth()->user()?->isAdmin())
-            <footer class="border-t border-line/60 px-4 py-2.5 text-right text-[11px] text-muted sm:px-6">
-                FoodFlow ERP &middot; build <span class="font-mono">{{ config('app.release_commit') }}</span>
-            </footer>
-            @endif
         </div>
     </div>
 

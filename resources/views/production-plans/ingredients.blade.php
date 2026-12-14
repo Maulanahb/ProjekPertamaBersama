@@ -260,7 +260,6 @@
                             <th scope="col" class="col-min px-3 py-3.5 text-right text-label uppercase text-muted">Min Stok</th>
                             <th scope="col" class="col-status-req px-3 py-3.5 text-left text-label uppercase text-muted">Status Kebutuhan</th>
                             <th scope="col" class="col-status-end px-3 py-3.5 text-left text-label uppercase text-muted">Status Stok Akhir</th>
-                            <th scope="col" class="col-check px-3 py-3.5 text-center text-label uppercase text-muted">Cek Fisik</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
@@ -310,14 +309,10 @@
                             <td class="whitespace-nowrap px-3 py-3 text-right text-muted">{{ $item['formatted_minimum_stock'] }}</td>
                             <td class="whitespace-nowrap px-3 py-3">{!! $badge($av[0], $av[1]) !!}</td>
                             <td class="whitespace-nowrap px-3 py-3">{!! $badge($en[0], $en[1]) !!}</td>
-                            <td class="px-3 py-3 text-center">
-                                <input type="checkbox" class="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20"
-                                       aria-label="Cek fisik {{ $item['ingredient_name'] }}">
-                            </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="10" class="px-4 py-8 text-center text-muted">Tidak ada bahan baku yang terdaftar pada menu rencana produksi ini.</td>
+                            <td colspan="9" class="px-4 py-8 text-center text-muted">Tidak ada bahan baku yang terdaftar pada menu rencana produksi ini.</td>
                         </tr>
                         @endforelse
                     </tbody>
@@ -482,7 +477,7 @@
             }
 
             .col-no { width: 4% !important; }
-            .col-name { width: 25% !important; }
+            .col-name { width: 30% !important; }
             .col-req { width: 9.5% !important; }
             .col-stock { width: 9% !important; }
             .col-proj { width: 9.5% !important; }
@@ -490,7 +485,6 @@
             .col-min { width: 8.5% !important; }
             .col-status-req { width: 9.5% !important; }
             .col-status-end { width: 10.5% !important; }
-            .col-check { width: 5% !important; }
 
             .signature-section {
                 margin-top: 10px !important;

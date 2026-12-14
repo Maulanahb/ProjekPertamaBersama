@@ -123,7 +123,7 @@ class ProductionIngredientCalculatorFeatureTest extends TestCase
         $response->assertSee('Stok Akhir');
         $response->assertSee('Kekurangan');
         $response->assertSee('Min Stok');
-        $response->assertSee('Cek Fisik');
+        $response->assertDontSee('Cek Fisik');
 
         // Kebutuhan ayam = 20 kg, stok = 12 kg, defisit 8 kg
         $response->assertSee('20 kg');
