@@ -136,5 +136,66 @@
                 @endif
             </div>
         </x-card>
+
+        {{-- Arsipkan Akun Staf (Soft Delete) --}}
+        @if ($user->id !== Auth::id())
+            <x-card class="w-full sm:p-6" x-data="{ archiveOpen: false }">
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h2 class="text-base font-semibold text-ink">Arsipkan Akun Staf</h2>
+                        <p class="mt-1 text-small text-muted">
+                            @if ($user->isActive())
+                                Akun berstatus <strong>Aktif</strong> tidak dapat langsung diarsipkan. Ubah status akun menjadi <strong>Nonaktif</strong> terlebih dahulu agar dapat diarsipkan.
+                            @else
+                                Mengarsipkan akun (soft delete) akan memblokir login, mencabut sesi &amp; token aktif, tetap menjaga riwayat operasional, dan akun hanya dapat dipulihkan dari tab <strong>Terarsip</strong>.
+                            @endif
+                        </p>
+                    </div>
+
+                    @if ($user->isActive())
+                        <button type="button" disabled
+                            class="inline-flex cursor-not-allowed items-center justify-center rounded-full border border-line bg-slate-100 px-4 py-2 text-small font-medium text-muted">
+                            Arsipkan (Nonaktifkan Dulu)
+                        </button>
+                    @else
+                        <x-button type="button" variant="danger" @click="archiveOpen = true">Arsipkan Akun</x-button>
+                    @endif
+                </div>
+
+                @if (! $user->isActive())
+                    <div x-show="archiveOpen" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true" @keydown.escape.window="archiveOpen = false">
+                        <div class="flex min-h-screen items-center justify-center px-4 py-8">
+                            <div class="fixed inset-0 bg-black/50" @click="archiveOpen = false" aria-hidden="true"></div>
+                            <div class="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                                <h3 class="text-lg font-semibold text-ink">Arsipkan Akun Staf?</h3>
+                                <div class="mt-3 rounded-input border border-danger-text/20 bg-danger-bg p-3.5 text-small text-danger-text space-y-1.5">
+                                    <p class="font-semibold">Periksa detail akun yang akan diarsipkan:</p>
+                                    <ul class="list-inside list-disc space-y-1 text-xs">
+                                        <li>Nama: <strong>{{ $user->name }}</strong></li>
+                                        <li>Email: <strong class="font-mono">{{ $user->email }}</strong></li>
+                                        <li>Peran: <strong>{{ $user->role?->label() ?? 'Tanpa Role' }}</strong></li>
+                                        <li>Akun tidak dapat login, seluruh sesi/token dicabut, riwayat tetap disimpan, dan hanya dapat dipulihkan dari tab <strong>Terarsip</strong>.</li>
+                                    </ul>
+                                </div>
+                                <form method="POST" action="{{ route('admin.users.archive', $user) }}" class="mt-4 space-y-4">
+                                    @csrf
+                                    @method('DELETE')
+                                    <div>
+                                        <x-input-label for="edit_archive_reason" value="Alasan Pengarsipan (Opsional)" />
+                                        <x-textarea name="archive_reason" id="edit_archive_reason" rows="2" maxlength="500"
+                                            class="mt-1.5 block w-full bg-white"
+                                            placeholder="Contoh: Staf sudah tidak bertugas..."></x-textarea>
+                                    </div>
+                                    <div class="flex items-center justify-end gap-3 border-t border-line pt-4">
+                                        <x-button type="button" variant="outline" @click="archiveOpen = false">Batal</x-button>
+                                        <x-button type="submit" variant="danger">Ya, Arsipkan Akun</x-button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+            </x-card>
+        @endif
     </div>
 </x-app-layout>

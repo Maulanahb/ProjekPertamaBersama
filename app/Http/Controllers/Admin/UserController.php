@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -150,6 +151,16 @@ class UserController extends Controller
             ]);
         }
 
+        // Mencegah menonaktifkan atau menurunkan peran Admin aktif terakhir
+        $wouldLoseAdmin = $user->isAdmin()
+            && $user->isActive()
+            && ($validated['status'] === UserStatus::TidakAktif->value || $validated['role'] !== UserRole::Admin->value);
+        if ($wouldLoseAdmin && $this->otherActiveAdminCount($user) === 0) {
+            return back()->withErrors([
+                'status' => 'Tidak dapat menonaktifkan atau mengubah peran Admin aktif terakhir agar sistem tidak kehilangan administrator.',
+            ]);
+        }
+
         $normalizedEmail = Str::lower($validated['email']);
         $emailChanged = Str::lower($user->email) !== $normalizedEmail;
         $hadGoogleLink = $user->google_id !== null;
@@ -214,6 +225,12 @@ class UserController extends Controller
 
         $newStatus = $user->isActive() ? UserStatus::TidakAktif : UserStatus::Aktif;
 
+        if ($newStatus === UserStatus::TidakAktif && $user->isAdmin() && $this->otherActiveAdminCount($user) === 0) {
+            return back()->withErrors([
+                'status' => 'Tidak dapat menonaktifkan Admin aktif terakhir agar sistem tidak kehilangan administrator.',
+            ]);
+        }
+
         if ($newStatus === UserStatus::Aktif && $user->hasInvalidArchiveEmail()) {
             return back()->withErrors([
                 'status' => 'Akun dengan email arsip (.invalid) tidak dapat diaktifkan sebelum email diganti dengan alamat yang valid.',
@@ -234,6 +251,76 @@ class UserController extends Controller
         return redirect()
             ->route('admin.users.index', ['status' => $newStatus->value])
             ->with('status', "Akun {$user->name} berhasil {$statusText}.");
+    }
+
+    /**
+     * Arsipkan akun staf berstatus Nonaktif (soft delete) dengan pencabutan sesi & token aktif.
+     */
+    public function archive(Request $request, User $user): RedirectResponse
+    {
+        $this->abortIfArchived($user);
+
+        if ($user->id === $request->user()->id) {
+            return back()->withErrors([
+                'archive' => 'Anda tidak dapat mengarsipkan akun Anda sendiri.',
+            ]);
+        }
+
+        if ($user->isActive()) {
+            return back()->withErrors([
+                'archive' => 'Akun aktif tidak dapat langsung diarsipkan. Nonaktifkan akun terlebih dahulu sebelum mengarsipkan.',
+            ]);
+        }
+
+        if ($user->isAdmin() && $this->otherActiveAdminCount($user) === 0) {
+            return back()->withErrors([
+                'archive' => 'Tidak dapat mengarsipkan akun Admin ini karena sistem harus memiliki minimal satu Admin aktif.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'archive_reason' => ['nullable', 'string', 'max:500'],
+        ], [
+            'archive_reason.max' => 'Alasan pengarsipan maksimal 500 karakter.',
+        ]);
+
+        $reason = trim((string) ($validated['archive_reason'] ?? ''));
+
+        DB::transaction(function () use ($user, $request, $reason): void {
+            // Cabut seluruh API token (Sanctum) jika ada
+            if (method_exists($user, 'tokens')) {
+                $user->tokens()->delete();
+            }
+
+            // Cabut seluruh sesi database aktif untuk akun ini jika tabel sessions tersedia
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            }
+
+            // Pastikan status Nonaktif, remember_token dicabut, dan metadata arsip tersimpan
+            $user->forceFill([
+                'status' => UserStatus::TidakAktif,
+                'remember_token' => null,
+                'archived_by' => $request->user()->id,
+                'archive_reason' => $reason !== '' ? $reason : null,
+            ])->save();
+
+            // Soft delete agar seluruh riwayat transaksi/audit tetap terjaga
+            $user->delete();
+        });
+
+        Log::info('admin.user.archived', [
+            'actor_id' => $request->user()->id,
+            'target_user_id' => $user->id,
+            'target_email' => $user->email,
+            'target_role' => $user->role?->value,
+            'archive_reason' => $reason !== '' ? $reason : null,
+            'ip' => $request->ip(),
+        ]);
+
+        return redirect()
+            ->route('admin.users.index', ['status' => 'archived'])
+            ->with('status', "Akun {$user->name} berhasil diarsipkan. Riwayat operasional tetap disimpan dan akun hanya dapat dipulihkan melalui tab Terarsip.");
     }
 
     /**
@@ -283,6 +370,8 @@ class UserController extends Controller
 
             $payload = [
                 'status' => UserStatus::TidakAktif,
+                'archived_by' => null,
+                'archive_reason' => null,
             ];
 
             if ($newEmail !== null) {
@@ -341,8 +430,20 @@ class UserController extends Controller
     private function abortIfArchived(User $user): void
     {
         if ($user->isArchived()) {
-            abort(403, 'Akun terarsip tidak dapat diedit, direset kata sandinya, atau diaktifkan langsung. Gunakan aksi Pulihkan terlebih dahulu.');
+            abort(403, 'Akun terarsip tidak dapat diedit, direset kata sandinya, diarsipkan ulang, atau diaktifkan langsung. Gunakan aksi Pulihkan terlebih dahulu.');
         }
+    }
+
+    /**
+     * Hitung jumlah Admin aktif selain akun target (untuk mencegah hilangnya administrator terakhir).
+     */
+    private function otherActiveAdminCount(User $targetUser): int
+    {
+        return User::notArchived()
+            ->where('role', UserRole::Admin)
+            ->where('status', UserStatus::Aktif)
+            ->where('id', '!=', $targetUser->id)
+            ->count();
     }
 
     /**
