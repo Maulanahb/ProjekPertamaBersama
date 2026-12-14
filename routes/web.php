@@ -429,6 +429,11 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'store'])
         ->middleware('role:produksi')
         ->name('production-plans.material-usages.store');
+    // Daftar pengembalian sisa bahan layak pakai dari Produksi ke Gudang (Gudang: konfirmasi/tolak; Produksi/Admin/Owner: pantau)
+    Route::get('/material-returns', [ProductionMaterialUsageController::class, 'returnsIndex'])
+        ->middleware('role:gudang,produksi,admin,owner')
+        ->name('material-returns.index');
+
     Route::post('/material-usages/{materialUsage}/confirm-return', [ProductionMaterialUsageController::class, 'confirmReturn'])
         ->middleware('role:gudang')
         ->name('material-usages.confirm-return');

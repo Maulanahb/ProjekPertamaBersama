@@ -237,18 +237,27 @@
 
                         <!-- Efisiensi bahan -->
                         <td class="whitespace-nowrap px-6 py-4">
+                            @php
+                                $hasNeedsReview = $plan->materialUsages->contains('needs_review', true);
+                            @endphp
                             @if ($usagesCount > 0)
-                            @if ($netVariance < 0)
-                                <x-badge variant="success">Hemat {{ number_format(abs($netVariance), 2) }} Unit</x-badge>
-                                @elseif ($netVariance > 0)
-                                <x-badge variant="danger">Boros +{{ number_format($netVariance, 2) }} Unit</x-badge>
-                                @else
-                                <x-badge variant="neutral">Presisi Sesuai Resep</x-badge>
-                                @endif
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    @if ($netVariance < 0)
+                                        <x-badge variant="success">Hemat {{ number_format(abs($netVariance), 2) }} Unit</x-badge>
+                                    @elseif ($netVariance > 0)
+                                        <x-badge variant="danger">Boros +{{ number_format($netVariance, 2) }} Unit</x-badge>
+                                    @else
+                                        <x-badge variant="neutral">Presisi Sesuai Resep</x-badge>
+                                    @endif
+
+                                    @if ($hasNeedsReview)
+                                        <x-badge variant="warning">Perlu Ditinjau</x-badge>
+                                    @endif
+                                </div>
                                 <div class="mt-1 text-small text-muted">{{ $usagesCount }} Jenis Bahan Dicatat</div>
-                                @else
+                            @else
                                 <span class="text-small italic text-muted">Belum Dicatat</span>
-                                @endif
+                            @endif
                         </td>
 
                         <!-- Aksi (teks) -->

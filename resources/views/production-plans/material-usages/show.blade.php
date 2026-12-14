@@ -147,19 +147,27 @@
                                 <div class="text-rose-600">Waste: {{ number_format($wasteQty, 2, ',', '.') }} {{ $usage->unit }}</div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
-                                @if ($diff > 0)
-                                <span class="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-tiny font-medium text-danger-text">
-                                    +{{ number_format($diff, 2, ',', '.') }} (boros)
-                                </span>
-                                @elseif ($diff < 0)
-                                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-tiny font-medium text-emerald-700">
-                                    {{ number_format($diff, 2, ',', '.') }} (hemat)
-                                </span>
-                                @else
-                                <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-tiny font-medium text-gray-600">
-                                    Sesuai
-                                </span>
-                                @endif
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    @if ($diff > 0)
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-tiny font-medium text-danger-text">
+                                        +{{ number_format($diff, 2, ',', '.') }} (boros)
+                                    </span>
+                                    @elseif ($diff < 0)
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-tiny font-medium text-emerald-700">
+                                        {{ number_format($diff, 2, ',', '.') }} (hemat)
+                                    </span>
+                                    @else
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-tiny font-medium text-gray-600">
+                                        Sesuai
+                                    </span>
+                                    @endif
+
+                                    @if ($usage->needs_review)
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-tiny font-semibold text-amber-900">
+                                        Perlu Ditinjau
+                                    </span>
+                                    @endif
+                                </div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5 text-right text-muted font-mono text-small">
                                 @if ($usage->has_unit_cost)

@@ -38,6 +38,7 @@ return [
         ]],
         ['title' => 'Permintaan', 'items' => [
             ['label' => 'Verifikasi Permintaan', 'route' => ['material-requests.index'], 'icon' => 'check'],
+            ['label' => 'Pengembalian Sisa', 'route' => ['material-returns.index'], 'icon' => 'inbox'],
         ]],
         ['title' => 'Pengadaan', 'items' => [$penerimaan, $purchaseOrder]],
     ],

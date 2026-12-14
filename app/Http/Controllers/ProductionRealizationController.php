@@ -36,7 +36,11 @@ class ProductionRealizationController extends Controller
 
         $query = ProductionPlan::query()
             ->with(['creator', 'details.product', 'details.production'])
-            ->withCount(['details', 'materialUsages']);
+            ->withCount([
+                'details',
+                'materialUsages',
+                'materialUsages as needs_review_count' => fn ($q) => $q->where('needs_review', true),
+            ]);
 
         if ($hasSearch) {
             $search = trim((string) $request->input('search'));
