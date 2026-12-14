@@ -33,6 +33,9 @@ class MaterialRequest extends Model
         'production_plan_id',
         'requested_by',
         'verified_by',
+        'rejected_by',
+        'rejected_at',
+        'rejection_reason',
         'request_date',
         'status',
         'notes',
@@ -47,6 +50,7 @@ class MaterialRequest extends Model
     {
         return [
             'request_date' => 'date',
+            'rejected_at' => 'datetime',
         ];
     }
 
@@ -78,6 +82,16 @@ class MaterialRequest extends Model
     public function verifiedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    /**
+     * Petugas gudang / admin yang menolak permintaan bahan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function rejectedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
     }
 
     /**
@@ -118,6 +132,14 @@ class MaterialRequest extends Model
     }
 
     /**
+     * Cek apakah permintaan ditolak oleh gudang.
+     */
+    public function isRejected(): bool
+    {
+        return strcasecmp((string) $this->status, 'rejected') === 0;
+    }
+
+    /**
      * Scope filter untuk permintaan berstatus pending.
      *
      * @param  Builder<MaterialRequest>  $query
@@ -142,6 +164,20 @@ class MaterialRequest extends Model
         return $query->where(function ($q) {
             $q->where('status', 'approved')
                 ->orWhere('status', 'Approved');
+        });
+    }
+
+    /**
+     * Scope filter untuk permintaan berstatus rejected.
+     *
+     * @param  Builder<MaterialRequest>  $query
+     * @return Builder<MaterialRequest>
+     */
+    public function scopeRejected(Builder $query): Builder
+    {
+        return $query->where(function ($q) {
+            $q->where('status', 'rejected')
+                ->orWhere('status', 'Rejected');
         });
     }
 }

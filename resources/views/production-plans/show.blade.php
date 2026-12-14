@@ -50,6 +50,10 @@
             ?? $plan->materialRequests->where('status', 'Pending')->first();
         $planApprovedMR = $plan->materialRequests->where('status', 'approved')->first()
             ?? $plan->materialRequests->where('status', 'Approved')->first();
+        $planRejectedMR = $plan->materialRequests
+            ->filter(fn ($mr) => strcasecmp((string) $mr->status, 'rejected') === 0)
+            ->sortByDesc('id')
+            ->first();
 
         $totPlanned = $plan->totalPlannedQuantity();
         $totActual = $plan->totalActualQuantity();
@@ -147,6 +151,8 @@
                         {!! $badge('warn', 'Menunggu verifikasi gudang (#MR-' . str_pad($planPendingMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
                         @elseif ($planApprovedMR)
                         {!! $badge('primary', 'Sudah diserahkan (#MR-' . str_pad($planApprovedMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
+                        @elseif ($planRejectedMR)
+                        {!! $badge('danger', 'Permintaan terakhir ditolak (#MR-' . str_pad($planRejectedMR->id, 4, '0', STR_PAD_LEFT) . ')') !!}
                         @else
                         {!! $badge('gray', 'Belum diajukan ke gudang') !!}
                         @endif
@@ -156,6 +162,9 @@
                         Permintaan bahan telah terkirim. Petugas gudang sedang memeriksa ketersediaan stok fisik.
                         @elseif ($planApprovedMR)
                         Bahan baku telah diserahkan oleh gudang dan transaksi stok keluar telah dicatat.
+                        @elseif ($planRejectedMR)
+                        Permintaan #MR-{{ str_pad($planRejectedMR->id, 4, '0', STR_PAD_LEFT) }} ditolak gudang: <strong>{{ $planRejectedMR->rejection_reason ?? '-' }}</strong>.
+                        <a href="{{ route('material-requests.show', $planRejectedMR) }}" class="ml-1 font-medium text-primary underline">Lihat detail penolakan</a>
                         @else
                         Dapur belum mengirim permintaan bahan resmi. Ajukan ke gudang berdasarkan racikan resep menu.
                         @endif
