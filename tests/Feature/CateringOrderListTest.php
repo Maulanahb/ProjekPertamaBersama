@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MaterialRequestStatus;
+use App\Enums\ProductionPlanStatus;
 use App\Enums\UserRole;
 use App\Models\CateringOrder;
 use App\Models\Customer;
+use App\Models\MaterialRequest;
 use App\Models\Product;
+use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -292,6 +296,23 @@ class CateringOrderListTest extends TestCase
 
         $this->assertEquals('confirmed', $order->fresh()->status);
         $this->assertEquals('Dikonfirmasi', $order->fresh()->status_label);
+
+        // Siapkan Rencana Produksi Dijadwalkan + Material Request Terpenuhi agar siap diproses
+        $plan = ProductionPlan::create([
+            'plan_number' => 'PLN-LIST-0001',
+            'catering_order_id' => $order->id,
+            'plan_date' => '2026-10-17',
+            'production_date' => '2026-10-24',
+            'status' => ProductionPlanStatus::Scheduled,
+            'created_by' => $this->produksi->id,
+        ]);
+        MaterialRequest::create([
+            'production_plan_id' => $plan->id,
+            'requested_by' => $this->produksi->id,
+            'verified_by' => $this->gudang->id,
+            'request_date' => '2026-10-17',
+            'status' => MaterialRequestStatus::Fulfilled->value,
+        ]);
 
         // Admin update status selanjutnya dari confirmed ke processing
         $response2 = $this->actingAs($this->admin)

@@ -19,6 +19,8 @@
     'processing' => ['status' => 'delivered', 'label' => 'Selesai'],
     ];
     $next = $nextStep[$st] ?? null;
+    $readiness = $materialReadiness ?? ['ready' => true, 'reason' => '', 'shortages' => []];
+    $processingBlocked = $next && $next['status'] === 'processing' && ! ($readiness['ready'] ?? false);
 
     $nextConfirm = $next ? [
     'formId' => 'next-order-form',
@@ -27,7 +29,9 @@
     'title' => $next['label'] . ' pesanan ini?',
     'subjectLabel' => 'Pesanan',
     'subject' => $order->order_number,
-    'message' => 'Apakah Anda yakin ingin mengubah status pesanan ini?',
+    'message' => $next['status'] === 'processing'
+        ? 'Seluruh bahan sudah Terpenuhi. Mengubah pesanan menjadi Diproses akan otomatis mengubah Rencana Produksi terkait menjadi Sedang Dimasak.'
+        : 'Apakah Anda yakin ingin mengubah status pesanan ini?',
     'detail' => '',
     'confirmLabel' => 'Ya, ' . $next['label'],
     ] : null;
@@ -87,6 +91,19 @@
 
         <x-flash-alert />
 
+        @if ($errors->has('status'))
+            <div class="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body font-medium text-danger-text" role="alert">
+                {{ $errors->first('status') }}
+            </div>
+        @endif
+
+        @if ($processingBlocked && $isAdmin)
+            <div class="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-900" role="status">
+                <p class="font-semibold">Menunggu Pemenuhan Bahan Baku dari Gudang</p>
+                <p class="mt-0.5 text-small text-amber-800">{{ $readiness['reason'] }}</p>
+            </div>
+        @endif
+
         <!-- Informasi Pesanan -->
         <x-card class="w-full sm:p-8">
             <div class="flex flex-col gap-3 border-b border-line pb-4 md:flex-row md:items-center md:justify-between">
@@ -121,16 +138,24 @@
                     @endif
 
                     @if ($next)
-                    <form id="next-order-form" method="POST" action="{{ route('catering-orders.update-status', $order) }}" class="inline-block">
-                        @csrf
-                        @method('PATCH')
-                        <input type="hidden" name="status" value="{{ $next['status'] }}">
-                        <button type="button" @click="$dispatch('open-confirm', @js($nextConfirm))"
-                            class="inline-flex items-center gap-1.5 rounded-input bg-primary px-3.5 py-1.5 text-small font-medium text-white shadow-sm transition hover:bg-primary-dark">
-                            <x-icon name="check" class="h-4 w-4" />
-                            <span>{{ $next['label'] }}</span>
+                        @if ($processingBlocked)
+                        <button type="button" disabled title="{{ $readiness['reason'] }}" id="btn-process-order-disabled"
+                            class="inline-flex cursor-not-allowed items-center gap-1.5 rounded-input bg-slate-200 px-3.5 py-1.5 text-small font-medium text-slate-500">
+                            <x-icon name="lock" class="h-4 w-4" />
+                            <span>{{ $next['label'] }} (Bahan Belum Siap)</span>
                         </button>
-                    </form>
+                        @else
+                        <form id="next-order-form" method="POST" action="{{ route('catering-orders.update-status', $order) }}" class="inline-block">
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="status" value="{{ $next['status'] }}">
+                            <button type="button" @click="$dispatch('open-confirm', @js($nextConfirm))" id="btn-next-order-status"
+                                class="inline-flex items-center gap-1.5 rounded-input bg-primary px-3.5 py-1.5 text-small font-medium text-white shadow-sm transition hover:bg-primary-dark">
+                                <x-icon name="check" class="h-4 w-4" />
+                                <span>{{ $next['label'] }}</span>
+                            </button>
+                        </form>
+                        @endif
                     @endif
 
                     @if (! $isOrderLocked)

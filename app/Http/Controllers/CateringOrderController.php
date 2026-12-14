@@ -6,6 +6,7 @@ use App\Http\Requests\StoreCateringOrderRequest;
 use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Services\OrderProductionStatusService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -198,36 +199,32 @@ class CateringOrderController extends Controller
     /**
      * Menampilkan detail rincian pesanan katering.
      */
-    public function show(CateringOrder $cateringOrder): View
+    public function show(CateringOrder $cateringOrder, OrderProductionStatusService $statusService): View
     {
         $cateringOrder->load([
             'customer',
             'creator',
             'details.product',
-            'productionPlans:id,catering_order_id,plan_number,production_date,status',
+            'productionPlans.materialRequests.details.ingredient',
         ]);
+
+        $materialReadiness = $statusService->evaluateMaterialReadiness($cateringOrder);
 
         return view('catering-orders.show', [
             'order' => $cateringOrder,
+            'materialReadiness' => $materialReadiness,
         ]);
     }
 
     /**
-     * Memperbarui status pesanan katering secara cepat.
+     * Memperbarui status pesanan katering secara cepat (dengan validasi kesiapan bahan & sinkronisasi rencana produksi).
      * Hanya role Admin yang berwenang (kelola penuh).
      */
-    public function updateStatus(Request $request, CateringOrder $cateringOrder): RedirectResponse
-    {
-        $currentStatus = $cateringOrder->status instanceof \BackedEnum
-            ? (string) $cateringOrder->status->value
-            : (string) $cateringOrder->status;
-
-        if (in_array($currentStatus, ['delivered', 'cancelled'], true)) {
-            return back()->withErrors([
-                'status' => "Pesanan {$cateringOrder->order_number} berstatus \"{$cateringOrder->status_label}\" sudah terkunci dan tidak dapat diubah lagi.",
-            ]);
-        }
-
+    public function updateStatus(
+        Request $request,
+        CateringOrder $cateringOrder,
+        OrderProductionStatusService $statusService
+    ): RedirectResponse {
         // Normalisasi input status jika dikirim dalam bahasa Indonesia atau lowercase
         $statusInput = strtolower(trim((string) $request->input('status')));
         $statusMap = [
@@ -252,26 +249,18 @@ class CateringOrderController extends Controller
             'status' => ['required', 'string', 'in:pending,confirmed,processing,delivered,cancelled'],
         ]);
 
-        $orderRank = ['pending' => 1, 'confirmed' => 2, 'processing' => 3, 'delivered' => 4];
-        $nextStatus = $validated['status'];
-        if (
-            $nextStatus !== 'cancelled' &&
-            isset($orderRank[$currentStatus], $orderRank[$nextStatus]) &&
-            $orderRank[$nextStatus] < $orderRank[$currentStatus]
-        ) {
-            return back()->withErrors([
-                'status' => "Status pesanan {$cateringOrder->order_number} tidak dapat dimundurkan dari \"{$cateringOrder->status_label}\".",
-            ]);
+        $result = $statusService->transitionOrderStatus($cateringOrder, (string) $validated['status']);
+
+        if (! $result['changed']) {
+            return back()->with('info', "Pesanan {$cateringOrder->order_number} sudah berstatus \"{$result['new_label']}\".");
         }
 
-        $oldStatusLabel = $cateringOrder->status_label;
-        $cateringOrder->update([
-            'status' => $nextStatus,
-        ]);
+        $message = "Status pesanan {$cateringOrder->order_number} berhasil diperbarui dari \"{$result['old_label']}\" menjadi \"{$result['new_label']}\".";
+        if ($result['synced_plan'] !== null) {
+            $message .= " Rencana produksi {$result['synced_plan']->plan_number} otomatis berubah menjadi Sedang Dimasak.";
+        }
 
-        $newStatusLabel = $cateringOrder->fresh()->status_label;
-
-        return back()->with('success', "Status pesanan {$cateringOrder->order_number} berhasil diperbarui dari \"{$oldStatusLabel}\" menjadi \"{$newStatusLabel}\".");
+        return back()->with('success', $message);
     }
 
     /**
@@ -302,8 +291,11 @@ class CateringOrderController extends Controller
     /**
      * Memperbarui informasi pesanan katering atau status pesanan.
      */
-    public function update(Request $request, CateringOrder $cateringOrder): RedirectResponse
-    {
+    public function update(
+        Request $request,
+        CateringOrder $cateringOrder,
+        OrderProductionStatusService $statusService
+    ): RedirectResponse {
         $currentStatus = $cateringOrder->status instanceof \BackedEnum
             ? (string) $cateringOrder->status->value
             : (string) $cateringOrder->status;
@@ -322,25 +314,22 @@ class CateringOrderController extends Controller
                 'notes' => ['nullable', 'string', 'max:1000'],
             ]);
 
-            $orderRank = ['pending' => 1, 'confirmed' => 2, 'processing' => 3, 'delivered' => 4];
-            if (
-                isset($validated['status']) &&
-                $validated['status'] !== 'cancelled' &&
-                isset($orderRank[$currentStatus], $orderRank[$validated['status']]) &&
-                $orderRank[$validated['status']] < $orderRank[$currentStatus]
-            ) {
-                return back()->withErrors([
-                    'status' => "Status pesanan {$cateringOrder->order_number} tidak dapat dimundurkan dari \"{$cateringOrder->status_label}\".",
-                ])->withInput();
+            $targetStatus = $validated['status'] ?? null;
+            unset($validated['status']);
+
+            if ($targetStatus !== null && $targetStatus !== $currentStatus) {
+                $statusService->transitionOrderStatus($cateringOrder, (string) $targetStatus);
             }
 
-            $cateringOrder->update($validated);
+            if ($validated !== []) {
+                $cateringOrder->update($validated);
+            }
 
             return redirect()
                 ->route('catering-orders.show', $cateringOrder)
                 ->with('success', "Pesanan katering {$cateringOrder->order_number} berhasil diperbarui.");
         }
 
-        return $this->updateStatus($request, $cateringOrder);
+        return $this->updateStatus($request, $cateringOrder, $statusService);
     }
 }
