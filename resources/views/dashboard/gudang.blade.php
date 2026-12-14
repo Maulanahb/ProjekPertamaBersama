@@ -10,16 +10,19 @@
     $receiptConfirmedIn = implode(',', array_fill(0, count($receiptConfirmedVals), '?'));
     $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
 
+    $todayStr = $today->toDateString();
+    $todayEnd = $today->copy()->endOfDay()->toDateTimeString();
+
     $gudangKpis = \Illuminate\Support\Facades\DB::selectOne(
         "SELECT
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ?) AS total_count,
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > minimum_stock) AS safe_count,
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > 0 AND current_stock <= minimum_stock) AS low_count,
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= 0) AS out_count,
-            (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count,
-            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND DATE(receipt_date) = ?) AS today_receipt_count,
+            (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'approved_waiting_delivery', 'partially_fulfilled', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count,
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND receipt_date >= ? AND receipt_date <= ?) AS today_receipt_count,
             (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS pending_receipt_count",
-        array_merge([true, true, true, true], $receiptConfirmedVals, [$today->toDateString()], $receiptPendingVals)
+        array_merge([true, true, true, true], $receiptConfirmedVals, [$todayStr, $todayEnd], $receiptPendingVals)
     );
     $totalIngredients = (int) ($gudangKpis->total_count ?? 0);
     $stockSummary = [
@@ -63,25 +66,32 @@
         ];
     })->values()->all();
 
-    $recentTransactions = $txModel::query()->with('ingredient')->latest()->limit(8)->get();
+    $recentTransactions = $txModel::query()->with('ingredient:id,name,unit')->latest()->limit(8)->get();
 
-    // Permintaan bahan dari dapur
+    // Permintaan bahan dari dapur (eager load untuk cegah N+1)
     $pendingRequests = \App\Models\MaterialRequest::query()
-        ->whereIn('status', ['pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting'])
+        ->with(['productionPlan:id,plan_number', 'requestedBy:id,name'])
+        ->withCount('details')
+        ->whereIn('status', ['pending', 'approved_waiting_delivery', 'partially_fulfilled', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting'])
         ->latest()
         ->limit(5)
         ->get();
 
-    // Purchase order yang belum selesai
+    // Purchase order yang belum selesai (eager load vendor)
     $poDone = collect(\App\Enums\PurchaseOrderStatus::cases())
         ->filter(fn ($c) => preg_match('/draft|cancel|complete|received|selesai|batal/i', ($c instanceof \BackedEnum ? $c->value : '') . $c->name))
         ->map(fn ($c) => $c instanceof \BackedEnum ? $c->value : $c->name)
         ->values()->all();
-    $incomingOrders = \App\Models\PurchaseOrder::query()->whereNotIn('status', $poDone)->latest()->limit(5)->get();
+    $incomingOrders = \App\Models\PurchaseOrder::query()
+        ->with('vendor:id,name')
+        ->whereNotIn('status', $poDone)
+        ->latest()
+        ->limit(5)
+        ->get();
 
     // Penerimaan bahan dari Admin (PO maupun Langsung Tanpa PO) yang menunggu konfirmasi Gudang
     $pendingReceipts = \App\Models\MaterialReceipt::query()
-        ->with(['purchaseOrder.vendor', 'supplier', 'creator'])
+        ->with(['purchaseOrder:id,order_number,vendor_id', 'purchaseOrder.vendor:id,name', 'supplier:id,name', 'creator:id,name'])
         ->pendingConfirmation()
         ->latest('receipt_date')
         ->latest('id')

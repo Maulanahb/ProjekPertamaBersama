@@ -29,7 +29,7 @@ class DashboardController extends Controller
         $criticalIngredients = Ingredient::active()
             ->lowStock()
             ->orderBy('current_stock')
-            ->get();
+            ->get(['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock']);
 
         return view('dashboard.gudang', [
             'criticalIngredients' => $criticalIngredients,

@@ -30,7 +30,13 @@ class MaterialRequestController extends Controller
             : ($hasSearch ? 'all' : 'pending');
 
         $query = MaterialRequest::query()
-            ->with(['productionPlan', 'requestedBy', 'approvedBy', 'verifiedBy', 'rejectedBy', 'details.ingredient'])
+            ->with([
+                'productionPlan:id,plan_number',
+                'requestedBy:id,name,role',
+                'approvedBy:id,name',
+                'verifiedBy:id,name',
+                'rejectedBy:id,name',
+            ])
             ->withCount('details');
 
         if ($statusFilter === 'pending') {
@@ -83,11 +89,27 @@ class MaterialRequestController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        $pendingCount = MaterialRequest::pending()->count();
-        $approvedWaitingCount = MaterialRequest::approvedWaitingDelivery()->count();
-        $partiallyFulfilledCount = MaterialRequest::partiallyFulfilled()->count();
-        $fulfilledCount = MaterialRequest::fulfilled()->count();
-        $rejectedCount = MaterialRequest::rejected()->count();
+        $rawCounts = MaterialRequest::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $pendingCount = 0;
+        $approvedWaitingCount = 0;
+        $partiallyFulfilledCount = 0;
+        $fulfilledCount = 0;
+        $rejectedCount = 0;
+
+        foreach ($rawCounts as $rawStatus => $count) {
+            $qty = (int) $count;
+            match (MaterialRequestStatus::fromRaw((string) $rawStatus)) {
+                MaterialRequestStatus::Pending => $pendingCount += $qty,
+                MaterialRequestStatus::ApprovedWaitingDelivery => $approvedWaitingCount += $qty,
+                MaterialRequestStatus::PartiallyFulfilled => $partiallyFulfilledCount += $qty,
+                MaterialRequestStatus::Fulfilled => $fulfilledCount += $qty,
+                MaterialRequestStatus::Rejected => $rejectedCount += $qty,
+            };
+        }
 
         return view('material-requests.index', [
             'materialRequests' => $materialRequests,
