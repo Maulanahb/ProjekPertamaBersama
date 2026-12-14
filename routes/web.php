@@ -52,6 +52,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/users/{user}/edit', [UserController::class, 'edit'])->withTrashed()->name('users.edit');
     Route::put('/users/{user}', [UserController::class, 'update'])->withTrashed()->name('users.update');
     Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->withTrashed()->name('users.toggle-status');
+    Route::delete('/users/{user}/archive', [UserController::class, 'archive'])->withTrashed()->name('users.archive');
     Route::patch('/users/{user}/restore', [UserController::class, 'restore'])->withTrashed()->name('users.restore');
     Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->withTrashed()->name('users.reset-password');
     Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->withTrashed()->name('users.unlink-google');
@@ -388,10 +389,13 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang,produksi,owner')
         ->name('material-requests.show');
 
-    // 4. Verifikasi Permintaan Bahan & Transaksi Stok Keluar (KHUSUS Gudang & Admin - BR-05)
+    // 4. Verifikasi & Penolakan Permintaan Bahan (KHUSUS Gudang & Admin - BR-05)
     Route::post('/material-requests/{materialRequest}/verify', [MaterialRequestController::class, 'verify'])
         ->middleware('role:admin,gudang')
         ->name('material-requests.verify');
+    Route::post('/material-requests/{materialRequest}/reject', [MaterialRequestController::class, 'reject'])
+        ->middleware('role:admin,gudang')
+        ->name('material-requests.reject');
 });
 
 // Pencatatan Realisasi Porsi Masak & Status Selesai Rencana Produksi (URUTAN 14, FR-33, FR-34, UC-17)

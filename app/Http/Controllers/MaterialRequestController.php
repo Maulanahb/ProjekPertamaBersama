@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -28,13 +29,15 @@ class MaterialRequestController extends Controller
             : ($hasSearch ? 'all' : 'pending');
 
         $query = MaterialRequest::query()
-            ->with(['productionPlan', 'requestedBy', 'verifiedBy', 'details.ingredient'])
+            ->with(['productionPlan', 'requestedBy', 'verifiedBy', 'rejectedBy', 'details.ingredient'])
             ->withCount('details');
 
         if ($statusFilter === 'pending') {
             $query->pending();
         } elseif ($statusFilter === 'approved') {
             $query->approved();
+        } elseif ($statusFilter === 'rejected') {
+            $query->rejected();
         } elseif ($statusFilter !== 'all') {
             $query->where('status', $statusFilter);
         }
@@ -76,11 +79,13 @@ class MaterialRequestController extends Controller
             ->withQueryString();
 
         $pendingCount = MaterialRequest::pending()->count();
+        $rejectedCount = MaterialRequest::rejected()->count();
 
         return view('material-requests.index', [
             'materialRequests' => $materialRequests,
             'currentStatus' => $statusFilter,
             'pendingCount' => $pendingCount,
+            'rejectedCount' => $rejectedCount,
             'currentSearch' => $request->input('search'),
         ]);
     }
@@ -278,6 +283,7 @@ class MaterialRequestController extends Controller
             'productionPlan',
             'requestedBy',
             'verifiedBy',
+            'rejectedBy',
             'details.ingredient',
             'stockTransactions.ingredient',
         ]);
@@ -319,8 +325,12 @@ class MaterialRequestController extends Controller
                 ->firstOrFail();
 
             if (! $lockedRequest->isPending()) {
+                $message = $lockedRequest->isRejected()
+                    ? 'Permintaan bahan yang sudah ditolak tidak dapat diverifikasi atau dikeluarkan stoknya.'
+                    : 'Permintaan bahan ini sudah pernah diverifikasi sebelumnya.';
+
                 throw ValidationException::withMessages([
-                    'status' => 'Permintaan bahan ini sudah pernah diverifikasi sebelumnya.',
+                    'status' => $message,
                 ]);
             }
 
@@ -412,5 +422,72 @@ class MaterialRequestController extends Controller
         return redirect()
             ->route('material-requests.show', $materialRequest)
             ->with('success', "Permintaan bahan #{$materialRequest->id} berhasil diverifikasi dan transaksi stok keluar telah dicatat.");
+    }
+
+    /**
+     * Menolak permintaan bahan baku yang masih berstatus Menunggu Verifikasi (KHUSUS Gudang & Admin).
+     */
+    public function reject(Request $request, MaterialRequest $materialRequest): RedirectResponse
+    {
+        $user = $request->user();
+        if (! $user->isGudang() && ! $user->isAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya petugas gudang dan admin yang dapat menolak permintaan bahan.');
+        }
+
+        $validated = $request->validate([
+            'rejection_reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ], [
+            'rejection_reason.required' => 'Alasan penolakan wajib diisi.',
+            'rejection_reason.min' => 'Alasan penolakan minimal 5 karakter agar jelas bagi bagian dapur.',
+            'rejection_reason.max' => 'Alasan penolakan maksimal 1.000 karakter.',
+        ]);
+
+        $reason = trim((string) $validated['rejection_reason']);
+
+        DB::transaction(function () use ($materialRequest, $user, $reason): void {
+            /** @var MaterialRequest $lockedRequest */
+            $lockedRequest = MaterialRequest::query()
+                ->where('id', $materialRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedRequest->isApproved()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Permintaan bahan yang sudah diverifikasi tidak dapat ditolak.',
+                ]);
+            }
+
+            if ($lockedRequest->isRejected()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Permintaan bahan ini sudah ditolak sebelumnya.',
+                ]);
+            }
+
+            if (! $lockedRequest->isPending()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya permintaan bahan berstatus Menunggu Verifikasi yang dapat ditolak.',
+                ]);
+            }
+
+            $lockedRequest->update([
+                'status' => 'rejected',
+                'rejected_by' => $user->id,
+                'rejected_at' => now(),
+                'rejection_reason' => $reason,
+            ]);
+        });
+
+        Log::info('material_request.rejected', [
+            'actor_id' => $user->id,
+            'actor_role' => $user->role?->value,
+            'material_request_id' => $materialRequest->id,
+            'production_plan_id' => $materialRequest->production_plan_id,
+            'rejection_reason' => $reason,
+            'ip' => $request->ip(),
+        ]);
+
+        return redirect()
+            ->route('material-requests.show', $materialRequest)
+            ->with('status', 'Permintaan bahan #MR-'.str_pad($materialRequest->id, 4, '0', STR_PAD_LEFT).' telah ditolak. Stok gudang tidak berkurang.');
     }
 }

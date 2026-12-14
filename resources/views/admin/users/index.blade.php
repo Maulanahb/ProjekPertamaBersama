@@ -43,7 +43,9 @@
         selectedUser: null,
         resetAction: '',
         restoreModalOpen: false,
-        restoreUser: { name: '', email: '', role: '', archivedAt: '', needsNewEmail: false, action: '' }
+        restoreUser: { name: '', email: '', role: '', archivedAt: '', needsNewEmail: false, action: '' },
+        archiveModalOpen: false,
+        archiveUser: { name: '', email: '', role: '', action: '' }
     }">
 
         <x-flash-alert />
@@ -248,6 +250,19 @@
                                                 {{ $userItem->isActive() ? 'Nonaktifkan' : 'Aktifkan' }}
                                             </button>
                                         </form>
+
+                                        @if (! $userItem->isActive())
+                                            <button type="button"
+                                                @click="archiveUser = @js([
+                                                    'name' => $userItem->name,
+                                                    'email' => $userItem->email,
+                                                    'role' => $userItem->role?->label() ?? 'Tanpa Role',
+                                                    'action' => route('admin.users.archive', $userItem),
+                                                ]); archiveModalOpen = true"
+                                                class="text-small font-medium text-danger-text transition hover:underline">
+                                                Arsipkan
+                                            </button>
+                                        @endif
                                         @else
                                         <span class="text-muted">(Akun Anda)</span>
                                         @endif
@@ -379,6 +394,47 @@
                         <div class="flex items-center justify-end gap-3 border-t border-line pt-4">
                             <x-button type="button" variant="outline" @click="restoreModalOpen = false">Batal</x-button>
                             <x-button type="submit">Ya, Pulihkan sebagai Nonaktif</x-button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal Arsipkan Akun Staf (Soft Delete) -->
+        <div x-show="archiveModalOpen" x-cloak class="fixed inset-0 z-50 overflow-y-auto"
+            aria-labelledby="archive-modal-title" role="dialog" aria-modal="true"
+            @keydown.escape.window="archiveModalOpen = false">
+            <div class="flex min-h-screen items-center justify-center px-4 py-8">
+                <div class="fixed inset-0 bg-black/50" @click="archiveModalOpen = false" aria-hidden="true"></div>
+
+                <div x-show="archiveModalOpen" x-transition
+                    class="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                    <h3 class="text-lg font-semibold text-ink" id="archive-modal-title">Arsipkan Akun Staf?</h3>
+                    <div class="mt-3 rounded-input border border-danger-text/20 bg-danger-bg p-3.5 text-small text-danger-text space-y-1.5">
+                        <p class="font-semibold">Periksa detail akun yang akan diarsipkan:</p>
+                        <ul class="list-inside list-disc space-y-1 text-xs">
+                            <li>Nama: <strong x-text="archiveUser.name"></strong></li>
+                            <li>Email: <strong class="font-mono" x-text="archiveUser.email"></strong></li>
+                            <li>Peran: <strong x-text="archiveUser.role"></strong></li>
+                            <li>Akun yang diarsipkan <strong>tidak dapat login</strong> (kata sandi maupun Google SSO) dan seluruh sesi/token aktif akan dicabut.</li>
+                            <li><strong>Riwayat transaksi &amp; audit tetap disimpan</strong> (soft delete). Akun hanya dapat dipulihkan melalui tab <strong>Terarsip</strong>.</li>
+                        </ul>
+                    </div>
+
+                    <form :action="archiveUser.action" method="POST" class="mt-4 space-y-4">
+                        @csrf
+                        @method('DELETE')
+
+                        <div>
+                            <label for="archive_reason" class="mb-1.5 block text-label uppercase text-muted">Alasan Pengarsipan (Opsional)</label>
+                            <textarea name="archive_reason" id="archive_reason" rows="2" maxlength="500"
+                                placeholder="Contoh: Staf sudah tidak bertugas / akun uji sudah selesai digunakan..."
+                                class="{{ $inputClass }}"></textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-3 border-t border-line pt-4">
+                            <x-button type="button" variant="outline" @click="archiveModalOpen = false">Batal</x-button>
+                            <x-button type="submit" variant="danger">Ya, Arsipkan Akun</x-button>
                         </div>
                     </form>
                 </div>

@@ -6,10 +6,14 @@
         $tabs = [
             ['label' => 'Menunggu Verifikasi', 'href' => $tabLink('pending'),  'active' => $currentStatus === 'pending'],
             ['label' => 'Sudah Diverifikasi',  'href' => $tabLink('approved'), 'active' => $currentStatus === 'approved'],
+            ['label' => 'Ditolak',             'href' => $tabLink('rejected'), 'active' => $currentStatus === 'rejected'],
             ['label' => 'Semua Status',        'href' => $tabLink('all'),      'active' => $currentStatus === 'all'],
         ];
         if ($pendingCount > 0) {
             $tabs[0]['count'] = $pendingCount;
+        }
+        if (($rejectedCount ?? 0) > 0) {
+            $tabs[2]['count'] = $rejectedCount;
         }
     @endphp
 
@@ -106,11 +110,18 @@
                                     <td class="hidden whitespace-nowrap px-4 py-4 text-ink xl:table-cell xl:px-6">
                                         {{ $req->details_count ?? $req->details->count() }} Bahan
                                     </td>
-                                    <td class="whitespace-nowrap px-4 py-4 xl:px-6">
+                                    <td class="px-4 py-4 xl:px-6">
                                         @if ($req->isPending())
                                             <x-badge variant="warning">Menunggu Verifikasi Gudang</x-badge>
                                         @elseif ($req->isApproved())
                                             <x-badge variant="success">Selesai Diverifikasi</x-badge>
+                                        @elseif ($req->isRejected())
+                                            <x-badge variant="danger">Ditolak</x-badge>
+                                            @if ($req->rejection_reason)
+                                                <div class="mt-1 max-w-[220px] truncate text-xs text-danger-text" title="{{ $req->rejection_reason }}">
+                                                    {{ $req->rejection_reason }}
+                                                </div>
+                                            @endif
                                         @else
                                             <x-badge variant="neutral">{{ ucfirst($req->status) }}</x-badge>
                                         @endif
