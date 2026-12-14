@@ -66,6 +66,14 @@
                 <p class="text-small text-muted">
                     Dibuat pada
                     <span class="font-medium text-ink">{{ $order->created_at?->locale('id')->translatedFormat('d F Y, H:i') ?? '-' }}</span>
+                    @if ($order->materialRequest)
+                        <span class="mx-1.5 text-muted">&middot;</span>
+                        <span>Terkait MR:</span>
+                        <a href="{{ route('material-requests.show', $order->materialRequest) }}" class="font-semibold text-primary hover:underline">
+                            #MR-{{ str_pad((string) $order->materialRequest->id, 4, '0', STR_PAD_LEFT) }}
+                        </a>
+                        <span class="text-xs text-muted">({{ $order->materialRequest->statusLabel() }})</span>
+                    @endif
                 </p>
 
                 {{-- Ubah status (Admin & Gudang; Diterima wajib lewat Penerimaan Bahan; terkunci jika sudah Diterima/Dibatalkan) --}}

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Ingredient;
 use App\Models\ProductionMaterialUsage;
 use App\Models\ProductionPlan;
+use App\Services\MaterialRequestFulfillmentService;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class ProductionMaterialUsageController extends Controller
             'details.product',
             'materialUsages.ingredient',
             'materialUsages.recorder',
+            'materialUsages.returnConfirmer',
         ]);
 
         $calculation = $this->calculator->calculateForPlan($productionPlan);
@@ -197,5 +199,56 @@ class ProductionMaterialUsageController extends Controller
         return redirect()
             ->route('production-plans.material-usages.show', $productionPlan)
             ->with('success', "Catatan pemakaian bahan riil untuk jadwal masak {$productionPlan->plan_code} berhasil disimpan.");
+    }
+
+    /**
+     * Mengonfirmasi pengembalian sisa bahan layak pakai dari dapur ke stok gudang (khusus Gudang).
+     */
+    public function confirmReturn(
+        Request $request,
+        ProductionMaterialUsage $materialUsage,
+        MaterialRequestFulfillmentService $fulfillmentService
+    ): RedirectResponse {
+        $user = $request->user();
+        if (! $user || ! $user->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat mengonfirmasi pengembalian sisa bahan.');
+        }
+
+        $validated = $request->validate([
+            'return_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $fulfillmentService->confirmMaterialReturn($materialUsage, $user, $validated['return_notes'] ?? null);
+
+        return redirect()
+            ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
+            ->with('success', 'Pengembalian sisa bahan berhasil dikonfirmasi dan ditambahkan kembali ke stok gudang.');
+    }
+
+    /**
+     * Menolak pengembalian sisa bahan dari dapur (khusus Gudang; stok gudang tidak bertambah).
+     */
+    public function rejectReturn(
+        Request $request,
+        ProductionMaterialUsage $materialUsage,
+        MaterialRequestFulfillmentService $fulfillmentService
+    ): RedirectResponse {
+        $user = $request->user();
+        if (! $user || ! $user->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat menolak pengembalian sisa bahan.');
+        }
+
+        $validated = $request->validate([
+            'return_notes' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'return_notes.required' => 'Alasan penolakan pengembalian sisa bahan wajib diisi.',
+            'return_notes.min' => 'Alasan penolakan minimal 5 karakter.',
+        ]);
+
+        $fulfillmentService->rejectMaterialReturn($materialUsage, $user, (string) $validated['return_notes']);
+
+        return redirect()
+            ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
+            ->with('status', 'Pengembalian sisa bahan ditolak. Stok gudang tidak berubah.');
     }
 }

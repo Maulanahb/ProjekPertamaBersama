@@ -6,6 +6,7 @@ use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialRequest;
+use App\Models\ProductionMaterialUsage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -127,11 +128,27 @@ class StockCardController extends Controller
                 ->keyBy('id')
             : collect();
 
+        $returnIds = $transactions->getCollection()
+            ->filter(fn ($tx) => strcasecmp((string) $tx->reference_type, 'material_return') === 0)
+            ->pluck('reference_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $returnSources = $returnIds->isNotEmpty()
+            ? ProductionMaterialUsage::withTrashed()
+                ->with(['productionPlan:id,plan_number'])
+                ->whereIn('id', $returnIds->all())
+                ->get()
+                ->keyBy('id')
+            : collect();
+
         return view('stock-cards.index', [
             'transactions' => $transactions,
             'runningBalances' => $runningBalances,
             'receiptSources' => $receiptSources,
             'requestSources' => $requestSources,
+            'returnSources' => $returnSources,
             'ingredients' => $ingredients,
             'selectedIngredient' => $selectedIngredient,
             'selectedIngredientId' => $request->input('ingredient_id'),

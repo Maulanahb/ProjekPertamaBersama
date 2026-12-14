@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MaterialRequestStatus;
 use App\Enums\ProductionPlanStatus;
 use App\Models\Ingredient;
-use App\Models\IngredientStockTransaction;
 use App\Models\MaterialRequest;
 use App\Models\ProductionPlan;
+use App\Services\MaterialRequestFulfillmentService;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,13 +30,17 @@ class MaterialRequestController extends Controller
             : ($hasSearch ? 'all' : 'pending');
 
         $query = MaterialRequest::query()
-            ->with(['productionPlan', 'requestedBy', 'verifiedBy', 'rejectedBy', 'details.ingredient'])
+            ->with(['productionPlan', 'requestedBy', 'approvedBy', 'verifiedBy', 'rejectedBy', 'details.ingredient'])
             ->withCount('details');
 
         if ($statusFilter === 'pending') {
             $query->pending();
-        } elseif ($statusFilter === 'approved') {
-            $query->approved();
+        } elseif ($statusFilter === 'approved_waiting_delivery') {
+            $query->approvedWaitingDelivery();
+        } elseif ($statusFilter === 'partially_fulfilled') {
+            $query->partiallyFulfilled();
+        } elseif (in_array($statusFilter, ['approved', 'fulfilled'], true)) {
+            $query->fulfilled();
         } elseif ($statusFilter === 'rejected') {
             $query->rejected();
         } elseif ($statusFilter !== 'all') {
@@ -79,12 +84,18 @@ class MaterialRequestController extends Controller
             ->withQueryString();
 
         $pendingCount = MaterialRequest::pending()->count();
+        $approvedWaitingCount = MaterialRequest::approvedWaitingDelivery()->count();
+        $partiallyFulfilledCount = MaterialRequest::partiallyFulfilled()->count();
+        $fulfilledCount = MaterialRequest::fulfilled()->count();
         $rejectedCount = MaterialRequest::rejected()->count();
 
         return view('material-requests.index', [
             'materialRequests' => $materialRequests,
             'currentStatus' => $statusFilter,
             'pendingCount' => $pendingCount,
+            'approvedWaitingCount' => $approvedWaitingCount,
+            'partiallyFulfilledCount' => $partiallyFulfilledCount,
+            'fulfilledCount' => $fulfilledCount,
             'rejectedCount' => $rejectedCount,
             'currentSearch' => $request->input('search'),
         ]);
@@ -267,17 +278,20 @@ class MaterialRequestController extends Controller
     }
 
     /**
-     * Menampilkan detail permintaan bahan baku dan form verifikasi.
+     * Menampilkan detail permintaan bahan baku dan form verifikasi / stock-out awal & susulan.
      */
     public function show(MaterialRequest $materialRequest): View
     {
         $materialRequest->load([
-            'productionPlan',
+            'productionPlan.cateringOrder.customer',
             'requestedBy',
+            'approvedBy',
             'verifiedBy',
             'rejectedBy',
             'details.ingredient',
+            'purchaseOrders.vendor',
             'stockTransactions.ingredient',
+            'stockTransactions.creator',
         ]);
 
         return view('material-requests.show', [
@@ -286,11 +300,38 @@ class MaterialRequestController extends Controller
     }
 
     /**
-     * Memverifikasi permintaan bahan dan mencatat transaksi stok keluar (Stok OUT - BR-05).
+     * Menyetujui permintaan bahan tanpa langsung mengeluarkan stok (Disetujui, Menunggu Pengiriman).
      */
-    public function verify(Request $request, MaterialRequest $materialRequest): RedirectResponse
-    {
-        // Pastikan hanya role gudang dan admin yang dapat melakukan verifikasi
+    public function approve(
+        Request $request,
+        MaterialRequest $materialRequest,
+        MaterialRequestFulfillmentService $fulfillmentService
+    ): RedirectResponse {
+        $user = $request->user();
+        if (! $user->isGudang() && ! $user->isAdmin()) {
+            abort(403, 'Akses Ditolak: Anda tidak memiliki wewenang untuk menyetujui permintaan bahan.');
+        }
+
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $fulfillmentService->approveWithoutDelivery($materialRequest, $user, $validated['notes'] ?? null);
+
+        return redirect()
+            ->route('material-requests.show', $materialRequest)
+            ->with('success', 'Permintaan bahan #MR-'.str_pad((string) $materialRequest->id, 4, '0', STR_PAD_LEFT).' disetujui (Menunggu Pengiriman). Stok belum dikurangi hingga bahan dikirim ke dapur.');
+    }
+
+    /**
+     * Memverifikasi permintaan bahan dan mencatat transaksi stok keluar (Stock-out awal maupun susulan - BR-05).
+     */
+    public function verify(
+        Request $request,
+        MaterialRequest $materialRequest,
+        MaterialRequestFulfillmentService $fulfillmentService
+    ): RedirectResponse {
+        // Pastikan hanya role gudang dan admin yang dapat melakukan verifikasi/pengeluaran
         $user = $request->user();
         if (! $user->isGudang() && ! $user->isAdmin()) {
             abort(403, 'Akses Ditolak: Anda tidak memiliki wewenang untuk memverifikasi permintaan bahan.');
@@ -308,116 +349,25 @@ class MaterialRequestController extends Controller
             'items.*.issued_quantity.min' => 'Jumlah diserahkan tidak boleh bernilai negatif.',
         ]);
 
-        DB::transaction(function () use ($materialRequest, $validated, $user) {
-            // Penguncian baris (lockForUpdate) untuk mencegah konkurensi / verifikasi ganda
-            /** @var MaterialRequest $lockedRequest */
-            $lockedRequest = MaterialRequest::query()
-                ->where('id', $materialRequest->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        $result = $fulfillmentService->issueStock(
+            $materialRequest,
+            $validated['items'],
+            $user,
+            $validated['notes'] ?? null
+        );
 
-            if (! $lockedRequest->isPending()) {
-                $message = $lockedRequest->isRejected()
-                    ? 'Permintaan bahan yang sudah ditolak tidak dapat diverifikasi atau dikeluarkan stoknya.'
-                    : 'Permintaan bahan ini sudah pernah diverifikasi sebelumnya.';
-
-                throw ValidationException::withMessages([
-                    'status' => $message,
-                ]);
-            }
-
-            $itemsByDetailId = collect($validated['items'])->keyBy('detail_id');
-            $details = $lockedRequest->details()->with('ingredient')->get();
-
-            // Keterangan transaksi stok keluar sesuai nomor rencana produksi jika ada
-            $planNumber = $lockedRequest->productionPlan?->plan_number;
-            $transactionNote = $planNumber
-                ? "Dikeluarkan untuk rencana produksi {$planNumber}, menunggu pencatatan pemakaian"
-                : "Dikeluarkan untuk permintaan bahan #{$lockedRequest->id}, menunggu pencatatan pemakaian";
-
-            $today = Carbon::today()->toDateString();
-
-            foreach ($details as $detail) {
-                if (! $itemsByDetailId->has($detail->id)) {
-                    throw ValidationException::withMessages([
-                        'items' => "Rincian bahan ID {$detail->id} tidak ditemukan dalam input verifikasi.",
-                    ]);
-                }
-
-                $issuedQty = (float) $itemsByDetailId[$detail->id]['issued_quantity'];
-                $requestedQty = (float) $detail->requested_quantity;
-
-                // 1. Validasi: tidak boleh negatif
-                if ($issuedQty < 0) {
-                    throw ValidationException::withMessages([
-                        "items.{$detail->id}.issued_quantity" => "Jumlah diserahkan untuk {$detail->ingredient->name} tidak boleh bernilai negatif.",
-                    ]);
-                }
-
-                // 2. Validasi: tidak melebihi jumlah yang diminta
-                if ($issuedQty > $requestedQty) {
-                    throw ValidationException::withMessages([
-                        "items.{$detail->id}.issued_quantity" => "Jumlah diserahkan ({$issuedQty} {$detail->unit}) melebihi jumlah yang diminta ({$requestedQty} {$detail->unit}) untuk bahan {$detail->ingredient->name}.",
-                    ]);
-                }
-
-                // 3. Penguncian dan validasi stok bahan baku
-                /** @var Ingredient $ingredient */
-                $ingredient = Ingredient::query()
-                    ->where('id', $detail->ingredient_id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
-
-                $availableStock = (float) ($ingredient->current_stock ?? 0);
-
-                if ($issuedQty > $availableStock) {
-                    throw ValidationException::withMessages([
-                        "items.{$detail->id}.issued_quantity" => "Stok gudang bahan {$ingredient->name} tidak mencukupi (Tersedia: {$availableStock} {$ingredient->unit}, Diserahkan: {$issuedQty} {$detail->unit}).",
-                    ]);
-                }
-
-                // Simpan jumlah aktual yang diserahkan ke detail permintaan
-                $detail->issued_quantity = $issuedQty;
-                $detail->approved_quantity = $issuedQty;
-                $detail->save();
-
-                // Kurangi stok bahan jika ada bahan yang diserahkan
-                if ($issuedQty > 0) {
-                    $ingredient->current_stock = max(0.0, $availableStock - $issuedQty);
-                    $ingredient->save();
-
-                    // Catat transaksi stok keluar (Stok OUT) pada ingredient_stock_transactions
-                    IngredientStockTransaction::create([
-                        'ingredient_id' => $ingredient->id,
-                        'transaction_type' => 'out',
-                        'quantity' => $issuedQty,
-                        'transaction_date' => $today,
-                        'reference_type' => 'material_request',
-                        'reference_id' => $lockedRequest->id,
-                        'notes' => $transactionNote,
-                        'created_by' => $user->id,
-                    ]);
-                }
-            }
-
-            // Update status permintaan menjadi approved dan catat petugas verifikasi
-            $lockedRequest->status = 'approved';
-            $lockedRequest->verified_by = $user->id;
-            if (! empty($validated['notes'])) {
-                $lockedRequest->notes = $lockedRequest->notes
-                    ? $lockedRequest->notes."\nCatatan Verifikasi: ".$validated['notes']
-                    : 'Catatan Verifikasi: '.$validated['notes'];
-            }
-            $lockedRequest->save();
-        });
+        $mrCode = '#MR-'.str_pad((string) $materialRequest->id, 4, '0', STR_PAD_LEFT);
+        $message = $result['is_fulfilled']
+            ? "Permintaan bahan {$mrCode} telah Terpenuhi penuh (Pengiriman #{$result['batch_number']}) dan transaksi stok keluar telah dicatat."
+            : "Pengiriman sebagian (#{$result['batch_number']}) untuk {$mrCode} berhasil dicatat (Status: Terpenuhi Sebagian). Sisa kekurangan tetap tercatat untuk pengiriman susulan atau pembuatan PO.";
 
         return redirect()
             ->route('material-requests.show', $materialRequest)
-            ->with('success', "Permintaan bahan #{$materialRequest->id} berhasil diverifikasi dan transaksi stok keluar telah dicatat.");
+            ->with('success', $message);
     }
 
     /**
-     * Menolak permintaan bahan baku yang masih berstatus Menunggu Verifikasi (KHUSUS Gudang & Admin).
+     * Menolak permintaan bahan baku yang masih belum dikeluarkan stoknya (KHUSUS Gudang & Admin).
      */
     public function reject(Request $request, MaterialRequest $materialRequest): RedirectResponse
     {
@@ -443,9 +393,9 @@ class MaterialRequestController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($lockedRequest->isApproved()) {
+            if ($lockedRequest->isFulfilled() || $lockedRequest->isPartiallyFulfilled()) {
                 throw ValidationException::withMessages([
-                    'status' => 'Permintaan bahan yang sudah diverifikasi tidak dapat ditolak.',
+                    'status' => 'Permintaan bahan yang sudah dikeluarkan sebagian atau penuh tidak dapat ditolak.',
                 ]);
             }
 
@@ -455,14 +405,14 @@ class MaterialRequestController extends Controller
                 ]);
             }
 
-            if (! $lockedRequest->isPending()) {
+            if (! $lockedRequest->canBeRejected()) {
                 throw ValidationException::withMessages([
-                    'status' => 'Hanya permintaan bahan berstatus Menunggu Verifikasi yang dapat ditolak.',
+                    'status' => 'Hanya permintaan bahan berstatus Menunggu Verifikasi atau Disetujui Menunggu Pengiriman yang dapat ditolak.',
                 ]);
             }
 
             $lockedRequest->update([
-                'status' => 'rejected',
+                'status' => MaterialRequestStatus::Rejected->value,
                 'rejected_by' => $user->id,
                 'rejected_at' => now(),
                 'rejection_reason' => $reason,

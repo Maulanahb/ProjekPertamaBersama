@@ -391,7 +391,10 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang,produksi,owner')
         ->name('material-requests.show');
 
-    // 4. Verifikasi & Penolakan Permintaan Bahan (KHUSUS Gudang & Admin - BR-05)
+    // 4. Persetujuan, Pengeluaran (Awal & Susulan), dan Penolakan Permintaan Bahan (Gudang & Admin - BR-05)
+    Route::post('/material-requests/{materialRequest}/approve', [MaterialRequestController::class, 'approve'])
+        ->middleware('role:admin,gudang')
+        ->name('material-requests.approve');
     Route::post('/material-requests/{materialRequest}/verify', [MaterialRequestController::class, 'verify'])
         ->middleware('role:admin,gudang')
         ->name('material-requests.verify');
@@ -415,7 +418,7 @@ Route::middleware(['auth'])->group(function () {
     });
 });
 
-// Pencatatan Pemakaian Riil Bahan Masak Dapur (Input khusus Produksi; Admin, Gudang & Owner hanya melihat/monitoring)
+// Pencatatan Pemakaian Riil Bahan Masak Dapur (Input khusus Produksi; Konfirmasi Pengembalian Sisa khusus Gudang)
 Route::middleware(['auth'])->group(function () {
     Route::get('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'show'])
         ->middleware('role:admin,produksi,gudang,owner')
@@ -426,6 +429,12 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'store'])
         ->middleware('role:produksi')
         ->name('production-plans.material-usages.store');
+    Route::post('/material-usages/{materialUsage}/confirm-return', [ProductionMaterialUsageController::class, 'confirmReturn'])
+        ->middleware('role:gudang')
+        ->name('material-usages.confirm-return');
+    Route::post('/material-usages/{materialUsage}/reject-return', [ProductionMaterialUsageController::class, 'rejectReturn'])
+        ->middleware('role:gudang')
+        ->name('material-usages.reject-return');
 });
 
 // Buku Kartu Mutasi Stok Bahan & Penyesuaian Fisik / Stock Adjustment (URUTAN 16, FR-24, FR-26, FR-29, UC-09: Tulis khusus Gudang; Admin & Owner hanya monitoring)

@@ -4,10 +4,22 @@
         $hasFilter = $selectedIngredientId || $selectedType || $fromDate || $toDate;
         $receiptMap = $receiptSources ?? collect();
         $requestMap = $requestSources ?? collect();
+        $returnMap = $returnSources ?? collect();
 
-        $resolveSource = function ($tx) use ($receiptMap, $requestMap): array {
+        $resolveSource = function ($tx) use ($receiptMap, $requestMap, $returnMap): array {
             $refType = strtolower((string) ($tx->reference_type ?? ''));
             $refId = $tx->reference_id;
+
+            if ($refType === 'material_return' && $refId) {
+                $ret = $returnMap->get($refId);
+                $planNum = $ret?->productionPlan?->plan_number;
+
+                return [
+                    'label' => 'Pengembalian Sisa',
+                    'sub' => $planNum ? 'Rencana ' . $planNum : ('Pemakaian #' . $refId),
+                    'href' => $ret && $ret->productionPlan ? route('production-plans.material-usages.show', $ret->productionPlan) : null,
+                ];
+            }
 
             if (in_array($refType, ['material_receipt', 'materialreceipt'], true) && $refId) {
                 $rc = $receiptMap->get($refId);

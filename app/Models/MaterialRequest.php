@@ -33,6 +33,8 @@ class MaterialRequest extends Model
     protected $fillable = [
         'production_plan_id',
         'requested_by',
+        'approved_by',
+        'approved_at',
         'verified_by',
         'rejected_by',
         'rejected_at',
@@ -51,6 +53,7 @@ class MaterialRequest extends Model
     {
         return [
             'request_date' => 'date',
+            'approved_at' => 'datetime',
             'rejected_at' => 'datetime',
         ];
     }
@@ -73,6 +76,26 @@ class MaterialRequest extends Model
     public function requestedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    /**
+     * Petugas gudang yang menyetujui permintaan bahan (sebelum/saat pengiriman).
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function approvedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /**
+     * Purchase Order yang dibuat untuk memenuhi kekurangan bahan pada permintaan ini.
+     *
+     * @return HasMany<PurchaseOrder, $this>
+     */
+    public function purchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class, 'material_request_id');
     }
 
     /**
