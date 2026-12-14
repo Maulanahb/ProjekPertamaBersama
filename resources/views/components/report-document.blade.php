@@ -18,6 +18,9 @@
         'produksi' => 'Staff Produksi Dapur',
         default => 'Petugas FoodFlow',
     };
+    $signerAriaLabel = $roleValue === 'owner'
+        ? 'Nama owner atau direktur operasional'
+        : 'Nama penanggung jawab ' . $signerRoleLabel;
     $signerName = $user?->name ?? 'Petugas';
     $printed = $printedAt ?? now(config('app.timezone', 'Asia/Jakarta'));
     $companyAddress = config('mitra.address', 'Jl. Perintis Kemerdekaan No. 85, Kota Kediri 64127');
@@ -30,6 +33,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
     <title>{{ $title }} — FoodFlow</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
@@ -76,15 +80,30 @@
 </head>
 <body class="bg-slate-100 text-ink antialiased">
 
-    {{-- Toolbar Aksi Cetak (disembunyikan saat print) --}}
+    {{-- Toolbar Aksi Cetak & Filter Periode (disembunyikan saat print) --}}
     <div class="no-print sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
         <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3">
                 <a href="{{ $resolvedBackUrl }}" class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50">
                     &larr; Kembali ke Pusat Laporan
                 </a>
-                <span class="hidden text-xs text-muted sm:inline">Pratinjau Dokumen Resmi Siap Cetak / Simpan PDF</span>
+
+                @if ($fromDate && $toDate)
+                <form method="GET" action="{{ url()->current() }}" class="flex flex-wrap items-center gap-2 text-xs">
+                    <label for="filter_from_date" class="sr-only">Dari Tanggal</label>
+                    <input type="date" id="filter_from_date" name="from_date" value="{{ $fromDate }}"
+                        class="rounded border border-line bg-white px-2 py-1 text-xs text-ink">
+                    <span class="text-muted">s/d</span>
+                    <label for="filter_to_date" class="sr-only">Sampai Tanggal</label>
+                    <input type="date" id="filter_to_date" name="to_date" value="{{ $toDate }}"
+                        class="rounded border border-line bg-white px-2 py-1 text-xs text-ink">
+                    <button type="submit" class="rounded border border-line bg-slate-100 px-2.5 py-1 text-xs font-semibold text-ink hover:bg-slate-200 cursor-pointer">
+                        Terapkan
+                    </button>
+                </form>
+                @endif
             </div>
+
             <button type="button" onclick="window.print()"
                 class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-dark cursor-pointer">
                 <x-icon name="printer" class="h-4 w-4" />
@@ -94,7 +113,7 @@
     </div>
 
     {{-- Lembar Dokumen Laporan Resmi --}}
-    <div class="mx-auto my-6 max-w-5xl px-4 sm:px-6">
+    <main class="print-container mx-auto my-6 max-w-5xl px-4 sm:px-6">
         <article class="report-sheet rounded-xl border border-line bg-white p-6 shadow-sm sm:p-10">
 
             {{-- Kop Perusahaan Seragam --}}
@@ -123,7 +142,7 @@
 
             {{-- Judul & Periode Laporan --}}
             <section class="mt-6">
-                <h1 class="font-display text-xl font-bold text-slate-900">{{ $title }}</h1>
+                <h1 class="font-display text-xl font-bold uppercase tracking-tight text-slate-900">{{ $title }}</h1>
                 @if ($subtitle)
                     <p class="mt-1 text-xs text-slate-600">{{ $subtitle }}</p>
                 @endif
@@ -156,21 +175,22 @@
                 {{ $slot }}
             </section>
 
-            {{-- Blok Tanda Tangan Digital / Manual --}}
-            <section class="signature-block mt-10 border-t border-slate-200 pt-6" x-data="{ mode: 'manual', signer: @js($signerName), roleTitle: @js($signerRoleLabel) }">
+            {{-- Blok Tanda Tangan Digital / Manual (Mode Cetak Fleksibel) --}}
+            <section class="signature-block mt-10 border-t border-slate-200 pt-6" x-data="digitalSignatureApp(@js($signerName), @js($signerRoleLabel))">
                 <div class="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                    <div class="flex items-center gap-3">
-                        <span class="font-semibold text-slate-700">Mode Tanda Tangan:</span>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="font-semibold text-slate-700">Mode Cetak Fleksibel:</span>
                         <label class="inline-flex items-center gap-1.5 cursor-pointer">
                             <input type="radio" x-model="mode" value="manual" class="text-primary"> Manual (Cetak)
                         </label>
                         <label class="inline-flex items-center gap-1.5 cursor-pointer">
-                            <input type="radio" x-model="mode" value="digital" class="text-primary"> Digital (Verifikasi Sistem)
+                            <input type="radio" x-model="mode" value="digital" class="text-primary"> Tanda Tangani Digital
                         </label>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <label class="text-slate-600">Penanggung Jawab:</label>
-                        <input type="text" x-model="signer" class="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">
+                        <label for="signer_name_input" class="text-slate-600">Penanggung Jawab:</label>
+                        <input id="signer_name_input" type="text" x-model="signer" aria-label="{{ $signerAriaLabel }}"
+                            class="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">
                     </div>
                 </div>
 
@@ -197,6 +217,16 @@
                 </div>
             </section>
         </article>
-    </div>
+    </main>
+
+    <script>
+        function digitalSignatureApp(defaultSigner, defaultRole) {
+            return {
+                mode: 'manual',
+                signer: defaultSigner || 'Petugas',
+                roleTitle: defaultRole || 'Petugas FoodFlow',
+            };
+        }
+    </script>
 </body>
 </html>

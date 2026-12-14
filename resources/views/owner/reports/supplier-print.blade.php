@@ -1,5 +1,5 @@
 <x-report-document
-    title="Laporan Rekapitulasi Mitra Supplier"
+    title="LAPORAN REKAPITULASI & EVALUASI MITRA SUPPLIER"
     subtitle="Rekap profil vendor pemasok, jumlah Purchase Order aktif (tanpa PO dibatalkan), dan akumulasi nilai belanja."
     :fromDate="$fromDate"
     :toDate="$toDate"
@@ -27,7 +27,7 @@
                 <td class="border border-slate-200 px-3 py-2 text-center">{{ $i + 1 }}</td>
                 <td class="border border-slate-200 px-3 py-2 font-medium">{{ $row['supplier']->name }}</td>
                 <td class="border border-slate-200 px-3 py-2">{{ $row['supplier']->phone ?: ($row['supplier']->email ?: '-') }}</td>
-                <td class="border border-slate-200 px-3 py-2 text-right">{{ number_format($row['po_count'], 0, ',', '.') }} PO</td>
+                <td class="border border-slate-200 px-3 py-2 text-right">{{ number_format($row['po_count'], 0, ',', '.') }} Transaksi</td>
                 <td class="border border-slate-200 px-3 py-2 text-right font-mono">Rp {{ number_format($row['po_spend'], 0, ',', '.') }}</td>
                 <td class="border border-slate-200 px-3 py-2">{{ $row['supplier']->is_active ? 'Aktif' : 'Nonaktif' }}</td>
             </tr>

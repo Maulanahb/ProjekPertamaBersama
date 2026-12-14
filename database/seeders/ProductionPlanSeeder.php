@@ -152,14 +152,19 @@ class ProductionPlanSeeder extends Seeder
             ],
         ];
 
+        $usedOrderIds = [];
         foreach ($plansData as $index => $data) {
             $order = $orders->get($data['order_index'] % max(1, $orders->count()));
+            $orderId = ($order && ! in_array($order->id, $usedOrderIds, true)) ? $order->id : null;
+            if ($orderId !== null && $data['status'] !== ProductionPlanStatus::Cancelled) {
+                $usedOrderIds[] = $orderId;
+            }
             $prodDate = $now->copy()->subDays($data['days_ago'])->format('Y-m-d');
 
             $plan = ProductionPlan::updateOrCreate(
                 ['plan_number' => $data['plan_number']],
                 [
-                    'catering_order_id' => $order?->id,
+                    'catering_order_id' => $orderId,
                     'plan_date' => $prodDate,
                     'production_date' => $prodDate,
                     'status' => $data['status'],

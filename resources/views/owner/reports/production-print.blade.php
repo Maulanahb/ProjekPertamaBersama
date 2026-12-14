@@ -1,5 +1,5 @@
 <x-report-document
-    title="Laporan Rekapitulasi Produksi Masak Dapur"
+    title="LAPORAN REKAPITULASI CAPAIAN PRODUKSI MASAK"
     subtitle="Rekap target rencana porsi, realisasi matang aktual, persentase ketercapaian, dan status batch produksi."
     :fromDate="$fromDate"
     :toDate="$toDate"

@@ -294,7 +294,14 @@ class ProductionMaterialUsageController extends Controller
 
         $fulfillmentService->confirmMaterialReturn($materialUsage, $user, $validated['return_notes'] ?? null);
 
-        return back()
+        if (str_contains((string) $request->headers->get('referer', ''), '/material-returns')) {
+            return redirect()
+                ->route('material-returns.index')
+                ->with('success', 'Pengembalian sisa bahan berhasil dikonfirmasi dan ditambahkan kembali ke stok gudang.');
+        }
+
+        return redirect()
+            ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
             ->with('success', 'Pengembalian sisa bahan berhasil dikonfirmasi dan ditambahkan kembali ke stok gudang.');
     }
 
@@ -320,7 +327,14 @@ class ProductionMaterialUsageController extends Controller
 
         $fulfillmentService->rejectMaterialReturn($materialUsage, $user, (string) $validated['return_notes']);
 
-        return back()
+        if (str_contains((string) $request->headers->get('referer', ''), '/material-returns')) {
+            return redirect()
+                ->route('material-returns.index')
+                ->with('status', 'Pengembalian sisa bahan ditolak. Stok gudang tidak berubah.');
+        }
+
+        return redirect()
+            ->route('production-plans.material-usages.show', $materialUsage->production_plan_id)
             ->with('status', 'Pengembalian sisa bahan ditolak. Stok gudang tidak berubah.');
     }
 }

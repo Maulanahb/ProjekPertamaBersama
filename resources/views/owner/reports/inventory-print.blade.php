@@ -1,5 +1,5 @@
 <x-report-document
-    title="Laporan Mutasi & Persediaan Bahan Baku Gudang"
+    title="LAPORAN MUTASI & PERSEDIAAN BAHAN BAKU GUDANG"
     subtitle="Rekapitulasi mutasi barang masuk (IN), pengeluaran ke dapur (OUT), penyesuaian fisik, dan saldo akhir stok bahan."
     :fromDate="$fromDate"
     :toDate="$toDate"
@@ -28,8 +28,8 @@
                 <td class="border border-slate-200 px-3 py-2 text-center">{{ $i + 1 }}</td>
                 <td class="border border-slate-200 px-3 py-2 font-medium">{{ $row['ingredient']->name }}</td>
                 <td class="border border-slate-200 px-3 py-2">{{ $row['ingredient']->unit }}</td>
-                <td class="border border-slate-200 px-3 py-2 text-right font-mono">{{ number_format($row['total_in'], 2, ',', '.') }}</td>
-                <td class="border border-slate-200 px-3 py-2 text-right font-mono">{{ number_format($row['total_out'], 2, ',', '.') }}</td>
+                <td class="border border-slate-200 px-3 py-2 text-right font-mono text-emerald-700">{{ $row['total_in'] > 0 ? '+' : '' }}{{ number_format($row['total_in'], 2, ',', '.') }}</td>
+                <td class="border border-slate-200 px-3 py-2 text-right font-mono text-rose-700">{{ $row['total_out'] > 0 ? '-' : '' }}{{ number_format($row['total_out'], 2, ',', '.') }}</td>
                 <td class="border border-slate-200 px-3 py-2 text-right font-mono">{{ number_format($row['total_adj'], 2, ',', '.') }}</td>
                 <td class="border border-slate-200 px-3 py-2 text-right font-mono font-semibold">{{ number_format($row['current_stock'], 2, ',', '.') }}</td>
             </tr>
