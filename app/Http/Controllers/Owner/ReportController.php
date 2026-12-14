@@ -26,13 +26,16 @@ class ReportController extends Controller
      */
     public function nutrition(Request $request): View
     {
-        $baseQuery = Product::query()->active();
+        $agg = Product::query()
+            ->active()
+            ->selectRaw('COALESCE(AVG(calories), 0) as avg_calories, COALESCE(AVG(protein), 0) as avg_protein, COALESCE(AVG(fat), 0) as avg_fat, COALESCE(AVG(carbohydrates), 0) as avg_carbs, COALESCE(AVG(dietary_fiber), 0) as avg_fiber')
+            ->first();
 
-        $averageCalories = round((float) ($baseQuery->avg('calories') ?? 0), 1);
-        $averageProtein = round((float) ($baseQuery->avg('protein') ?? 0), 1);
-        $averageFat = round((float) ($baseQuery->avg('fat') ?? 0), 1);
-        $averageCarbs = round((float) ($baseQuery->avg('carbohydrates') ?? 0), 1);
-        $averageFiber = round((float) ($baseQuery->avg('dietary_fiber') ?? 0), 1);
+        $averageCalories = round((float) ($agg->avg_calories ?? 0), 1);
+        $averageProtein = round((float) ($agg->avg_protein ?? 0), 1);
+        $averageFat = round((float) ($agg->avg_fat ?? 0), 1);
+        $averageCarbs = round((float) ($agg->avg_carbs ?? 0), 1);
+        $averageFiber = round((float) ($agg->avg_fiber ?? 0), 1);
 
         $products = Product::query()
             ->active()
@@ -115,28 +118,30 @@ class ReportController extends Controller
         $ingredients = Ingredient::query()
             ->active()
             ->orderBy('name')
-            ->get();
+            ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock']);
 
-        // Ambil agregat mutasi per bahan baku dalam rentang periode
-        $transactions = IngredientStockTransaction::query()
+        // Agregasi mutasi langsung di SQL GROUP BY agar tidak memuat ribuan baris ke memori PHP
+        $aggRows = IngredientStockTransaction::query()
+            ->selectRaw('ingredient_id, transaction_type, COALESCE(SUM(quantity), 0) as total_qty')
             ->whereDate('transaction_date', '>=', $fromDate)
             ->whereDate('transaction_date', '<=', $toDate)
+            ->groupBy('ingredient_id', 'transaction_type')
             ->get();
 
-        $reportData = $ingredients->map(function ($ing) use ($transactions) {
-            $ingTx = $transactions->where('ingredient_id', $ing->id);
+        $totalsByIngredient = [];
+        foreach ($aggRows as $row) {
+            $totalsByIngredient[(int) $row->ingredient_id][(string) $row->transaction_type] = (float) $row->total_qty;
+        }
 
-            $totalIn = (float) $ingTx->where('transaction_type', 'in')->sum('quantity');
-            $totalOut = (float) $ingTx->where('transaction_type', 'out')->sum('quantity');
-            $totalAdj = (float) $ingTx->where('transaction_type', 'adjustment')->sum('quantity');
-            $currentStock = (float) ($ing->current_stock ?? 0);
+        $reportData = $ingredients->map(function ($ing) use ($totalsByIngredient) {
+            $bucket = $totalsByIngredient[$ing->id] ?? [];
 
             return [
                 'ingredient' => $ing,
-                'total_in' => $totalIn,
-                'total_out' => $totalOut,
-                'total_adj' => $totalAdj,
-                'current_stock' => $currentStock,
+                'total_in' => (float) ($bucket['in'] ?? 0),
+                'total_out' => (float) ($bucket['out'] ?? 0),
+                'total_adj' => (float) ($bucket['adjustment'] ?? 0),
+                'current_stock' => (float) ($ing->current_stock ?? 0),
             ];
         });
 

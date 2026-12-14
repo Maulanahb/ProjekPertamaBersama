@@ -8,6 +8,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\IngredientController;
+use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MaterialReceiptController;
 use App\Http\Controllers\MaterialRequestController;
 use App\Http\Controllers\Owner\ProductionMonitoringController;
@@ -105,6 +106,12 @@ Route::middleware(['auth', 'role:admin,owner'])->group(function () {
 Route::middleware(['auth', 'role:admin,owner,gudang,produksi'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [OwnerReportController::class, 'index'])->name('index');
     Route::get('/material-requests', [OwnerReportController::class, 'materialRequests'])->name('material-requests');
+});
+
+// Pencarian server-side ringan untuk dropdown menu & bahan baku
+Route::middleware(['auth', 'throttle:60,1'])->prefix('lookup')->name('lookup.')->group(function () {
+    Route::get('/products', [LookupController::class, 'products'])->name('products');
+    Route::get('/ingredients', [LookupController::class, 'ingredients'])->name('ingredients');
 });
 
 Route::middleware(['auth', 'role:admin,owner'])->prefix('reports')->name('reports.')->group(function () {
