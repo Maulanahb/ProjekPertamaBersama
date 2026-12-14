@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -95,9 +97,41 @@ class StockCardController extends Controller
             $selectedIngredient = $ingredients->firstWhere('id', (int) $request->input('ingredient_id'));
         }
 
+        // Batch load referensi sumber mutasi (Penerimaan Bahan / PO & Permintaan Bahan / Rencana) tanpa N+1
+        $receiptIds = $transactions->getCollection()
+            ->filter(fn ($tx) => strcasecmp((string) $tx->reference_type, 'material_receipt') === 0 || strcasecmp((string) $tx->reference_type, 'MaterialReceipt') === 0)
+            ->pluck('reference_id')
+            ->filter()
+            ->unique()
+            ->values();
+        $requestIds = $transactions->getCollection()
+            ->filter(fn ($tx) => strcasecmp((string) $tx->reference_type, 'material_request') === 0)
+            ->pluck('reference_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $receiptSources = $receiptIds->isNotEmpty()
+            ? MaterialReceipt::withTrashed()
+                ->with(['purchaseOrder:id,order_number', 'supplier:id,name'])
+                ->whereIn('id', $receiptIds->all())
+                ->get()
+                ->keyBy('id')
+            : collect();
+
+        $requestSources = $requestIds->isNotEmpty()
+            ? MaterialRequest::withTrashed()
+                ->with(['productionPlan:id,plan_number'])
+                ->whereIn('id', $requestIds->all())
+                ->get()
+                ->keyBy('id')
+            : collect();
+
         return view('stock-cards.index', [
             'transactions' => $transactions,
             'runningBalances' => $runningBalances,
+            'receiptSources' => $receiptSources,
+            'requestSources' => $requestSources,
             'ingredients' => $ingredients,
             'selectedIngredient' => $selectedIngredient,
             'selectedIngredientId' => $request->input('ingredient_id'),
@@ -108,10 +142,14 @@ class StockCardController extends Controller
     }
 
     /**
-     * Menampilkan formulir penyesuaian stok fisik / stock adjustment (FR-26).
+     * Menampilkan formulir penyesuaian stok fisik / stock adjustment (FR-26, khusus Gudang).
      */
     public function createAdjustment(Request $request): View
     {
+        if (! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
+        }
+
         $ingredients = Ingredient::active()->orderBy('name')->get(['id', 'name', 'unit', 'current_stock']);
         $requestedId = $request->integer('ingredient_id');
         $selectedIngredientId = ($requestedId > 0 && $ingredients->contains('id', $requestedId))
@@ -126,10 +164,14 @@ class StockCardController extends Controller
     }
 
     /**
-     * Menyimpan penyesuaian stok fisik dan mencatat mutasi penyesuaian (BR-03, FR-26).
+     * Menyimpan penyesuaian stok fisik dan mencatat mutasi penyesuaian (BR-03, FR-26, khusus Gudang).
      */
     public function storeAdjustment(Request $request): RedirectResponse
     {
+        if (! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
+        }
+
         $validated = $request->validate([
             'ingredient_id' => ['required', 'exists:ingredients,id'],
             'physical_count' => ['required', 'numeric', 'min:0'],

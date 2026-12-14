@@ -1,6 +1,6 @@
 <x-app-layout>
     @php
-    $canManage = in_array(Auth::user()->role?->value, ['admin', 'produksi'], true);
+    $canManage = Auth::user()->isProduksi();
     $planCode = $plan->plan_number ?? $plan->plan_code;
     view()->share('resolvedPageTitle', 'Pemakaian Bahan ' . $planCode);
     @endphp

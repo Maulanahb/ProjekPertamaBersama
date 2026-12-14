@@ -211,10 +211,10 @@ class PurchaseOrderController extends Controller
         ]);
 
         if ($validated['status'] === PurchaseOrderStatus::Received->value
-            && ! $purchaseOrder->materialReceipts()->exists()) {
+            && ! $purchaseOrder->materialReceipts()->confirmed()->exists()) {
             return redirect()
                 ->back()
-                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima/Selesai secara manual sebelum ada catatan Penerimaan Bahan. Silakan gunakan tombol "Catat Penerimaan Bahan" agar stok gudang ikut bertambah secara konsisten.');
+                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima/Selesai secara manual sebelum ada Penerimaan Bahan yang sudah dikonfirmasi Gudang.');
         }
 
         $purchaseOrder->update([

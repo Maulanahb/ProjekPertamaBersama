@@ -186,9 +186,13 @@
                         readonly disabled
                         class="mt-1.5 block w-full cursor-not-allowed rounded-input border border-line bg-slate-100 px-3 py-2.5 text-body font-semibold text-slate-600">
                     <p class="mt-1 text-small text-muted">
-                        Saldo stok tidak dapat diubah langsung di sini demi menjaga keutuhan jejak audit. Gunakan
-                        <a href="{{ route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]) }}" class="font-medium text-primary hover:underline">Penyesuaian Stok / Opname</a>
-                        atau Penerimaan Bahan.
+                        Saldo stok tidak dapat diubah langsung di sini demi menjaga keutuhan jejak audit.
+                        @if (Auth::user()->isGudang())
+                            Gunakan <a href="{{ route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]) }}" class="font-medium text-primary hover:underline">Penyesuaian Stok / Opname</a>
+                            atau konfirmasi Penerimaan Bahan.
+                        @else
+                            Penyesuaian stok atau opname fisik dilakukan oleh petugas Gudang.
+                        @endif
                     </p>
                 </div>
 

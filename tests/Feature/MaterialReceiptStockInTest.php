@@ -66,7 +66,9 @@ class MaterialReceiptStockInTest extends TestCase
             ],
         ];
 
-        $receipt = $service->recordReceipt($payload, $this->gudang);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $draft = $service->createDraft($payload, $admin);
+        $receipt = $service->confirmReceipt($draft, $this->gudang);
 
         // 1. Baris transaksi mutasi stok masuk HANYA ada untuk ingredient1 (Beras)
         $this->assertDatabaseHas('ingredient_stock_transactions', [
@@ -113,7 +115,9 @@ class MaterialReceiptStockInTest extends TestCase
             ],
         ];
 
-        $receipt = $service->recordReceipt($payload, $this->gudang);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $draft = $service->createDraft($payload, $admin);
+        $receipt = $service->confirmReceipt($draft, $this->gudang);
 
         // Tidak ada transaksi masuk sama sekali
         $this->assertEquals(0, IngredientStockTransaction::where('reference_id', $receipt->id)->count());

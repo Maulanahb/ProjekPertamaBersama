@@ -32,6 +32,10 @@ class ExportController extends Controller
             abort(404, 'Modul ekspor tidak ditemukan.');
         }
 
+        if ($module === 'customers' && ! $request->user()?->isAdmin()) {
+            abort(403, 'Akses Ditolak: Data pelanggan hanya dapat diakses dan diekspor oleh Admin.');
+        }
+
         // Format 1: Background Queue Worker Job (Materi Pertemuan 9 - Langkah 8)
         if ($format === 'queue') {
             ExportDataJob::dispatch($module, 'csv', (int) auth()->id(), $search);

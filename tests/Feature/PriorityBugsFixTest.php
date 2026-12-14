@@ -403,10 +403,11 @@ class PriorityBugsFixTest extends TestCase
             'subtotal' => 150000,
         ]);
 
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
         $service = app(MaterialReceiptService::class);
 
-        // Receipt 1: 12 kg Baik + 3 kg Rusak
-        $service->recordReceipt([
+        // Receipt 1: 12 kg Baik + 3 kg Rusak (Admin draft -> Gudang konfirmasi)
+        $draft1 = $service->createDraft([
             'purchase_order_id' => $po->id,
             'receipt_date' => now()->toDateString(),
             'items' => [
@@ -423,7 +424,8 @@ class PriorityBugsFixTest extends TestCase
                     'condition' => MaterialCondition::Rusak->value,
                 ],
             ],
-        ], $gudang);
+        ], $admin);
+        $service->confirmReceipt($draft1, $gudang);
 
         $this->assertEquals(12.0, (float) $ingredient->fresh()->current_stock);
         $this->assertSame(PurchaseOrderStatus::PartiallyReceived, $po->fresh()->status);
@@ -432,7 +434,7 @@ class PriorityBugsFixTest extends TestCase
         $this->assertEquals(3.0, (float) $progress['items'][$ingredient->id]['remaining']);
 
         // Follow-up Receipt 2: 3 kg Baik -> closes PO to Received
-        $service->recordReceipt([
+        $draft2 = $service->createDraft([
             'purchase_order_id' => $po->id,
             'receipt_date' => now()->toDateString(),
             'items' => [
@@ -443,7 +445,8 @@ class PriorityBugsFixTest extends TestCase
                     'condition' => MaterialCondition::Baik->value,
                 ],
             ],
-        ], $gudang);
+        ], $admin);
+        $service->confirmReceipt($draft2, $gudang);
 
         $this->assertEquals(15.0, (float) $ingredient->fresh()->current_stock);
         $this->assertSame(PurchaseOrderStatus::Received, $po->fresh()->status);

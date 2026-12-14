@@ -21,8 +21,10 @@ class MaterialReceiptDetail extends Model
     protected $fillable = [
         'material_receipt_id',
         'ingredient_id',
+        'ingredient_name_snapshot',
         'quantity',
         'unit',
+        'unit_price',
         'condition',
         'notes',
     ];
@@ -31,8 +33,18 @@ class MaterialReceiptDetail extends Model
     {
         return [
             'quantity' => 'decimal:3',
+            'unit_price' => 'decimal:2',
             'condition' => MaterialCondition::class,
         ];
+    }
+
+    /**
+     * Nama bahan ter-snapshot agar tidak berubah jika master bahan diubah/dihapus.
+     */
+    public function resolvedIngredientName(): string
+    {
+        return $this->ingredient_name_snapshot
+            ?: ($this->ingredient?->name ?? 'Bahan #'.$this->ingredient_id);
     }
 
     public function receipt(): BelongsTo

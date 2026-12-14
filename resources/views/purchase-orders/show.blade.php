@@ -42,7 +42,7 @@
                 Kembali ke Daftar
             </a>
 
-            @if ($canManagePo && $canReceivePo)
+            @if (Auth::user()->isAdmin() && $canReceivePo)
             <a href="{{ route('material-receipts.create', ['purchase_order_id' => $order->id]) }}"
                 class="inline-flex items-center gap-2 rounded-input border border-primary bg-primary/5 px-4 py-2.5 text-label uppercase text-primary transition hover:bg-primary/10">
                 Catat Penerimaan Bahan
@@ -230,7 +230,7 @@
                     <h2 class="text-lg font-semibold text-ink">Riwayat Penerimaan Bahan Baku</h2>
                     <p class="mt-0.5 text-small text-muted">Status PO hanya menjadi Diterima setelah pemeriksaan fisik dicatat di Penerimaan Bahan.</p>
                 </div>
-                @if ($canManagePo && $canReceivePo)
+                @if (Auth::user()->isAdmin() && $canReceivePo)
                 <a href="{{ route('material-receipts.create', ['purchase_order_id' => $order->id]) }}"
                     class="text-small font-semibold text-primary hover:underline">+ Catat Penerimaan Sekarang</a>
                 @endif
@@ -244,17 +244,22 @@
                             <th scope="col" class="px-6 py-3 text-left text-label uppercase text-muted">No. Penerimaan</th>
                             <th scope="col" class="px-6 py-3 text-left text-label uppercase text-muted">Tanggal Terima</th>
                             <th scope="col" class="px-6 py-3 text-left text-label uppercase text-muted">Petugas</th>
+                            <th scope="col" class="px-6 py-3 text-left text-label uppercase text-muted">Status</th>
                             <th scope="col" class="px-6 py-3 text-right text-label uppercase text-muted">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
                         @foreach ($order->materialReceipts as $rc)
+                        @php $rcStatus = $rc->resolvedStatus(); @endphp
                         <tr class="transition hover:bg-primary/5">
                             <td class="whitespace-nowrap px-6 py-3 font-medium text-primary">
                                 <a href="{{ route('material-receipts.show', $rc) }}" class="hover:underline">{{ $rc->receipt_number }}</a>
                             </td>
                             <td class="whitespace-nowrap px-6 py-3 text-ink">{{ $rc->receipt_date?->locale('id')->translatedFormat('d M Y') ?? '-' }}</td>
-                            <td class="whitespace-nowrap px-6 py-3 text-muted">{{ $rc->receiver?->name ?? '-' }}</td>
+                            <td class="whitespace-nowrap px-6 py-3 text-muted">{{ $rc->confirmer?->name ?? $rc->creator?->name ?? $rc->receiver?->name ?? '-' }}</td>
+                            <td class="whitespace-nowrap px-6 py-3">
+                                <x-badge :variant="$rcStatus->badgeVariant()">{{ $rcStatus->shortLabel() }}</x-badge>
+                            </td>
                             <td class="whitespace-nowrap px-6 py-3 text-right text-small font-medium">
                                 <a href="{{ route('material-receipts.show', $rc) }}" class="text-primary hover:text-primary-dark">Lihat Bukti</a>
                             </td>

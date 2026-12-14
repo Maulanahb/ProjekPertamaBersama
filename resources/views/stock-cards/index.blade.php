@@ -1,7 +1,52 @@
 <x-app-layout>
     @php
-        $canManage = in_array(Auth::user()->role?->value, ['admin', 'gudang'], true);
+        $canManage = Auth::user()?->isGudang() ?? false;
         $hasFilter = $selectedIngredientId || $selectedType || $fromDate || $toDate;
+        $receiptMap = $receiptSources ?? collect();
+        $requestMap = $requestSources ?? collect();
+
+        $resolveSource = function ($tx) use ($receiptMap, $requestMap): array {
+            $refType = strtolower((string) ($tx->reference_type ?? ''));
+            $refId = $tx->reference_id;
+
+            if (in_array($refType, ['material_receipt', 'materialreceipt'], true) && $refId) {
+                $rc = $receiptMap->get($refId);
+                $label = $rc ? $rc->receipt_number : ('Penerimaan #' . $refId);
+                $po = $rc?->po_number_snapshot ?? $rc?->purchaseOrder?->order_number;
+
+                return [
+                    'label' => $label,
+                    'sub' => $po ? 'PO ' . $po : 'Penerimaan Langsung',
+                    'href' => $rc && ! $rc->trashed() ? route('material-receipts.show', $rc) : null,
+                ];
+            }
+
+            if ($refType === 'material_request' && $refId) {
+                $mr = $requestMap->get($refId);
+                $label = '#MR-' . str_pad((string) $refId, 4, '0', STR_PAD_LEFT);
+                $plan = $mr?->productionPlan?->plan_number;
+
+                return [
+                    'label' => $label,
+                    'sub' => $plan ? 'Rencana ' . $plan : 'Permintaan Mandiri',
+                    'href' => $mr && ! $mr->trashed() ? route('material-requests.show', $mr) : null,
+                ];
+            }
+
+            if ($refType === 'initial_stock') {
+                return ['label' => 'Saldo Awal', 'sub' => 'Master Bahan Baku', 'href' => null];
+            }
+
+            if ($refType === 'adjustment') {
+                return ['label' => 'Penyesuaian Fisik', 'sub' => 'Stock Opname', 'href' => null];
+            }
+
+            return [
+                'label' => $refType !== '' ? ucfirst(str_replace('_', ' ', $refType)) : '-',
+                'sub' => $refId ? '#' . $refId : null,
+                'href' => null,
+            ];
+        };
 
         $selectClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
         $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
@@ -33,7 +78,7 @@
         </x-slot>
     </x-page-header>
 
-    <div class="space-y-4 sm:space-y-6">
+    <div class="space-y-4 sm:space-y-6" x-data="{ detailModalOpen: false, detailTx: { date: '', time: '', ingredient: '', typeLabel: '', qtyText: '', balanceText: '', sourceLabel: '', sourceSub: '', sourceHref: '', operator: '', notes: '' } }">
 
         <x-flash-alert />
 
@@ -169,7 +214,17 @@
                     @if ($tx->notes)
                     <p class="break-words text-xs text-muted">{{ $tx->notes }}</p>
                     @endif
-                    <p class="text-xs text-muted">Operator: <span class="font-medium text-ink">{{ $tx->creator?->name ?? '-' }}</span></p>
+                    @php $source = $resolveSource($tx); @endphp
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                        <span>Sumber:
+                            @if ($source['href'])
+                                <a href="{{ $source['href'] }}" class="font-medium text-primary hover:underline">{{ $source['label'] }}</a>
+                            @else
+                                <span class="font-medium text-ink">{{ $source['label'] }}</span>
+                            @endif
+                        </span>
+                        <span>Operator: <span class="font-medium text-ink">{{ $tx->creator?->name ?? '-' }}</span></span>
+                    </div>
                 </li>
                 @empty
                 <li class="px-4 py-12 text-center text-muted">
@@ -186,15 +241,16 @@
                 <table class="min-w-[900px] w-full text-body">
                     <thead class="bg-primary/5">
                         <tr>
-                            <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Tanggal</th>
+                            <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Tanggal &amp; Waktu</th>
                             <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Bahan Baku</th>
                             <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Mutasi</th>
                             <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Masuk</th>
                             <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Keluar</th>
                             <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Penyesuaian</th>
-                            <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Saldo Berjalan</th>
-                            <th scope="col" class="hidden px-3 py-3 text-left text-label uppercase text-muted xl:table-cell">Catatan</th>
-                            <th scope="col" class="hidden px-3 py-3 text-left text-label uppercase text-muted lg:table-cell">Operator</th>
+                            <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Saldo Sesudah</th>
+                            <th scope="col" class="px-3 py-3 text-left text-label uppercase text-muted">Sumber</th>
+                            <th scope="col" class="hidden px-3 py-3 text-left text-label uppercase text-muted lg:table-cell">Pengguna</th>
+                            <th scope="col" class="px-3 py-3 text-right text-label uppercase text-muted">Detail</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
@@ -204,9 +260,21 @@
                             $qty = (float) $tx->quantity;
                             $unit = $tx->ingredient?->unit ?? '';
                             $balanceAfter = $runningBalances[$tx->id] ?? null;
+                            $source = $resolveSource($tx);
+                            $typeLabel = $type === 'in' ? 'Masuk' : ($type === 'out' ? 'Keluar' : 'Penyesuaian');
+                            $qtyTextModal = $type === 'in'
+                                ? '+' . number_format($qty, 2, ',', '.') . ' ' . $unit
+                                : ($type === 'out'
+                                    ? '-' . number_format($qty, 2, ',', '.') . ' ' . $unit
+                                    : (($qty >= 0 ? '+' : '') . number_format($qty, 2, ',', '.') . ' ' . $unit));
                         @endphp
                         <tr class="transition hover:bg-primary/5">
-                            <td class="whitespace-nowrap px-3 py-3 text-xs tabular-nums text-ink">{{ $tx->transaction_date?->format('d/m/Y') }}</td>
+                            <td class="whitespace-nowrap px-3 py-3 text-xs tabular-nums text-ink">
+                                <div>{{ $tx->transaction_date?->format('d/m/Y') }}</div>
+                                @if ($tx->created_at)
+                                    <div class="text-[11px] text-muted">{{ $tx->created_at->format('H:i') }}</div>
+                                @endif
+                            </td>
                             <td class="px-3 py-3 font-medium text-ink">
                                 <div class="max-w-[9rem] truncate" title="{{ $tx->ingredient?->name ?? '-' }}">{{ $tx->ingredient?->name ?? '-' }}</div>
                             </td>
@@ -241,16 +309,40 @@
                             <td class="whitespace-nowrap px-3 py-3 text-right text-xs font-semibold tabular-nums text-ink">
                                 {{ $balanceAfter !== null ? number_format((float) $balanceAfter, 2, ',', '.') . ' ' . $unit : '-' }}
                             </td>
-                            <td class="hidden px-3 py-3 text-xs text-muted xl:table-cell">
-                                <div class="max-w-[9.5rem] truncate" title="{{ $tx->notes ?: '-' }}">{{ $tx->notes ?: '-' }}</div>
+                            <td class="whitespace-nowrap px-3 py-3 text-xs">
+                                @if ($source['href'])
+                                    <a href="{{ $source['href'] }}" class="font-medium text-primary hover:underline">{{ $source['label'] }}</a>
+                                @else
+                                    <span class="font-medium text-ink">{{ $source['label'] }}</span>
+                                @endif
+                                @if (! empty($source['sub']))
+                                    <div class="text-[11px] text-muted">{{ $source['sub'] }}</div>
+                                @endif
                             </td>
                             <td class="hidden whitespace-nowrap px-3 py-3 text-xs text-muted lg:table-cell">
                                 <div class="max-w-[7.5rem] truncate" title="{{ $tx->creator?->name ?? '-' }}">{{ $tx->creator?->name ?? '-' }}</div>
                             </td>
+                            <td class="whitespace-nowrap px-3 py-3 text-right text-xs font-medium">
+                                <button type="button"
+                                    @click="detailTx = @js([
+                                        'date' => $tx->transaction_date?->format('d/m/Y') ?? '-',
+                                        'time' => $tx->created_at?->format('H:i') ?? '-',
+                                        'ingredient' => $tx->ingredient?->name ?? '-',
+                                        'typeLabel' => $typeLabel,
+                                        'qtyText' => $qtyTextModal,
+                                        'balanceText' => $balanceAfter !== null ? number_format((float) $balanceAfter, 2, ',', '.') . ' ' . $unit : '-',
+                                        'sourceLabel' => $source['label'],
+                                        'sourceSub' => $source['sub'] ?? '',
+                                        'sourceHref' => $source['href'] ?? '',
+                                        'operator' => $tx->creator?->name ?? '-',
+                                        'notes' => $tx->notes ?: '-',
+                                    ]); detailModalOpen = true"
+                                    class="text-primary transition hover:text-primary-dark hover:underline">Detail</button>
+                            </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-12 text-center text-muted">
+                            <td colspan="10" class="px-6 py-12 text-center text-muted">
                                 <p class="font-medium text-ink">Belum ada riwayat mutasi stok yang sesuai dengan filter.</p>
                                 @if ($hasFilter)
                                 <a href="{{ route('stock-cards.index') }}" class="mt-1 inline-block text-small font-medium text-primary hover:text-primary-dark">Reset filter</a>
@@ -269,6 +361,62 @@
             </div>
             @endif
         </x-card>
+
+        {{-- Modal Detail Mutasi (Read-only untuk Penelusuran Sumber) --}}
+        <div x-show="detailModalOpen" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true" @keydown.escape.window="detailModalOpen = false">
+            <div class="flex min-h-screen items-center justify-center px-4 py-8">
+                <div class="fixed inset-0 bg-black/50" @click="detailModalOpen = false" aria-hidden="true"></div>
+                <div x-show="detailModalOpen" x-transition class="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                    <div class="flex items-start justify-between gap-3 border-b border-line pb-3">
+                        <div>
+                            <p class="text-label uppercase text-muted">Penelusuran Kartu Stok</p>
+                            <h3 class="mt-0.5 text-lg font-semibold text-ink" x-text="detailTx.ingredient"></h3>
+                        </div>
+                        <button type="button" @click="detailModalOpen = false" class="rounded-lg p-1.5 text-muted hover:bg-slate-100 hover:text-ink" aria-label="Tutup">
+                            <x-icon name="close" class="h-4 w-4" />
+                        </button>
+                    </div>
+                    <dl class="mt-4 grid grid-cols-2 gap-3 text-small">
+                        <div class="rounded-input bg-primary/5 p-3">
+                            <dt class="text-label uppercase text-muted">Tanggal &amp; Waktu</dt>
+                            <dd class="mt-1 font-medium text-ink" x-text="detailTx.date + ' ' + detailTx.time"></dd>
+                        </div>
+                        <div class="rounded-input bg-primary/5 p-3">
+                            <dt class="text-label uppercase text-muted">Jenis Mutasi</dt>
+                            <dd class="mt-1 font-medium text-ink" x-text="detailTx.typeLabel"></dd>
+                        </div>
+                        <div class="rounded-input bg-primary/5 p-3">
+                            <dt class="text-label uppercase text-muted">Jumlah Mutasi</dt>
+                            <dd class="mt-1 font-semibold text-ink" x-text="detailTx.qtyText"></dd>
+                        </div>
+                        <div class="rounded-input bg-primary/5 p-3">
+                            <dt class="text-label uppercase text-muted">Saldo Sesudah Mutasi</dt>
+                            <dd class="mt-1 font-semibold text-primary" x-text="detailTx.balanceText"></dd>
+                        </div>
+                        <div class="col-span-2 rounded-input bg-primary/5 p-3">
+                            <dt class="text-label uppercase text-muted">Sumber Dokumen &amp; Pengguna</dt>
+                            <dd class="mt-1 font-medium text-ink">
+                                <template x-if="detailTx.sourceHref">
+                                    <a :href="detailTx.sourceHref" class="text-primary hover:underline" x-text="detailTx.sourceLabel"></a>
+                                </template>
+                                <template x-if="!detailTx.sourceHref">
+                                    <span x-text="detailTx.sourceLabel"></span>
+                                </template>
+                                <span x-show="detailTx.sourceSub" class="text-muted" x-text="' (' + detailTx.sourceSub + ')'"></span>
+                                <div class="mt-1 text-xs text-muted">Oleh: <span class="font-medium text-ink" x-text="detailTx.operator"></span></div>
+                            </dd>
+                        </div>
+                        <div class="col-span-2 rounded-input bg-primary/5 p-3">
+                            <dt class="text-label uppercase text-muted">Catatan Lengkap</dt>
+                            <dd class="mt-1 whitespace-pre-line text-ink" x-text="detailTx.notes"></dd>
+                        </div>
+                    </dl>
+                    <div class="mt-5 flex justify-end">
+                        <x-button type="button" variant="outline" @click="detailModalOpen = false">Tutup</x-button>
+                    </div>
+                </div>
+            </div>
+        </div>
 
     </div>
 </x-app-layout>

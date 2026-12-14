@@ -113,6 +113,8 @@
 
             $poCancelledIn = $poCancelled ? implode(',', array_fill(0, count($poCancelled), '?')) : "'__none__'";
             $poDoneIn = $poDone ? implode(',', array_fill(0, count($poDone), '?')) : "'__none__'";
+            $receiptConfirmedVals = \App\Enums\MaterialReceiptStatus::confirmedValues();
+            $receiptConfirmedIn = implode(',', array_fill(0, count($receiptConfirmedVals), '?'));
 
             $ownerKpis = \Illuminate\Support\Facades\DB::selectOne(
                 "SELECT
@@ -124,13 +126,15 @@
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > minimum_stock) AS ingredient_safe,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= 0) AS ingredient_out,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS attention_count,
-                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND DATE(receipt_date) >= ? AND DATE(receipt_date) <= ?) AS receipts_in_period,
+                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND DATE(receipt_date) >= ? AND DATE(receipt_date) <= ?) AS receipts_in_period,
                     (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count",
                 array_merge(
                     [$fromStr, $toStr, $fromStr, $toStr],
                     $poCancelled,
                     $poDone,
-                    [true, true, true, true, $fromStr, $toStr]
+                    [true, true, true, true],
+                    $receiptConfirmedVals,
+                    [$fromStr, $toStr]
                 )
             );
 

@@ -4,7 +4,7 @@
            PENGATURAN: sesuaikan HANYA bagian ini dengan nama di proyekmu.
            ========================================================================== */
         $role = auth()->user()->role instanceof \BackedEnum ? auth()->user()->role->value : (string) auth()->user()->role;
-        $canManage = in_array($role, ['admin', 'produksi'], true);
+        $canManage = $role === 'produksi';
 
         $list = $products ?? $menus ?? $items ?? collect();
 

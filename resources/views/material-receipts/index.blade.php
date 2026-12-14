@@ -1,120 +1,220 @@
 <x-app-layout>
     @php
-        $canManage = in_array(Auth::user()->role?->value, ['admin', 'gudang'], true);
-        $hasFilter = $currentSearch || $currentDate;
+        $user = Auth::user();
+        $isAdmin = $user->isAdmin();
+        $isGudang = $user->isGudang();
 
-        $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
+        $tabLink = fn (string $s) => route('material-receipts.index', array_filter([
+            'status' => $s,
+            'search' => $currentSearch ?: null,
+            'date' => $currentDate ?: null,
+        ], fn ($v) => filled($v)));
+
+        $tabs = [
+            ['key' => 'pending_confirmation', 'label' => 'Menunggu Konfirmasi', 'count' => $statusCounts['pending_confirmation'] ?? 0],
+            ['key' => 'confirmed', 'label' => 'Terkonfirmasi', 'count' => $statusCounts['confirmed'] ?? 0],
+            ['key' => 'rejected', 'label' => 'Ditolak', 'count' => $statusCounts['rejected'] ?? 0],
+            ['key' => 'all', 'label' => 'Semua', 'count' => $statusCounts['all'] ?? 0],
+        ];
     @endphp
 
-    <x-page-header eyebrow="Pengadaan" :title="__('Penerimaan Bahan Baku Supplier')"
-                   subtitle="Pencatatan barang tiba dari supplier, verifikasi kondisi fisik (Baik/Rusak), dan mutasi stok masuk otomatis.">
+    <x-page-header eyebrow="Pengadaan &amp; Penerimaan" title="Penerimaan Bahan Baku"
+                   subtitle="Admin mengisi penerimaan bahan (dengan PO maupun langsung), lalu petugas Gudang mengonfirmasi atau menolak sebelum stok gudang bertambah.">
         <x-slot name="actions">
-            @if ($canManage)
-            <x-button :href="route('material-receipts.create')">
-                <x-icon name="plus" class="h-4 w-4" />
-                Catat Penerimaan Baru
-            </x-button>
+            @if (($statusCounts['pending_confirmation'] ?? 0) > 0)
+                <x-badge variant="warning">{{ $statusCounts['pending_confirmation'] }} Menunggu Konfirmasi</x-badge>
+            @endif
+
+            @if ($isAdmin)
+                <x-button :href="route('material-receipts.create')">
+                    <x-icon name="plus" class="h-4 w-4" />
+                    Catat Penerimaan Bahan
+                </x-button>
             @endif
         </x-slot>
     </x-page-header>
 
     <div class="space-y-6">
-
         <x-flash-alert />
 
-        <!-- Filter: pencarian + tanggal terima -->
-        <x-card>
-            <form method="GET" action="{{ route('material-receipts.index') }}"
-                  class="grid grid-cols-1 items-end gap-4 md:grid-cols-[1fr_12rem_auto]">
-                <div>
-                    <label for="search" class="mb-1.5 block text-label uppercase text-muted">Cari No. Penerimaan / No. PO</label>
-                    <input id="search" type="text" name="search" value="{{ $currentSearch }}"
-                           placeholder="Cari RC-2026... atau PO-2026..." class="{{ $inputClass }}">
-                </div>
+        {{-- Filter & Pencarian + Tab Status --}}
+        <x-card class="p-4">
+            <div class="flex flex-col gap-4">
+                <nav class="flex flex-wrap items-center gap-1.5 rounded-lg border border-line/70 bg-slate-100 p-1" aria-label="Filter status penerimaan">
+                    @foreach ($tabs as $tab)
+                        @php $isActive = $currentStatus === $tab['key']; @endphp
+                        <a href="{{ $tabLink($tab['key']) }}" @if ($isActive) aria-current="page" @endif
+                           class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition {{ $isActive ? 'bg-white text-primary shadow-sm' : 'text-slate-600 hover:text-ink' }}">
+                            <span>{{ $tab['label'] }}</span>
+                            <span class="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums {{ $isActive ? 'bg-primary/10 text-primary' : 'bg-slate-200/80 text-slate-600' }}">
+                                {{ $tab['count'] }}
+                            </span>
+                        </a>
+                    @endforeach
+                </nav>
 
-                <div>
-                    <label for="date" class="mb-1.5 block text-label uppercase text-muted">Tanggal Terima</label>
-                    <input id="date" type="date" name="date" value="{{ $currentDate }}"
-                           onchange="this.form.submit()" class="{{ $inputClass }}">
-                </div>
+                <form method="GET" action="{{ route('material-receipts.index') }}" class="flex flex-col gap-3 md:flex-row md:items-end" role="search">
+                    <input type="hidden" name="status" value="{{ $currentStatus }}">
 
-                <div class="flex items-center gap-4 md:h-[2.625rem]">
-                    @if ($hasFilter)
-                    <a href="{{ route('material-receipts.index') }}"
-                       class="text-small font-medium text-primary hover:text-primary-dark">Reset</a>
-                    @endif
-                </div>
+                    <div class="flex-1">
+                        <label for="receipt_search" class="mb-1 block text-xs font-medium text-muted">Cari Penerimaan</label>
+                        <div class="relative">
+                            <x-icon name="search" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                            <input id="receipt_search" type="search" name="search" value="{{ $currentSearch ?? '' }}"
+                                   placeholder="Cari No. RC, No. PO, Supplier, Bahan, Catatan, atau 'Langsung'..."
+                                   class="h-10 w-full rounded-lg border border-line bg-slate-50 pl-10 pr-4 text-sm text-ink placeholder:text-muted/70 focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20">
+                        </div>
+                    </div>
 
-                {{-- Enter pada kolom pencarian tetap mengirim form --}}
-                <button type="submit" class="sr-only">Cari</button>
-            </form>
+                    <div class="w-full md:w-48">
+                        <label for="receipt_date_filter" class="mb-1 block text-xs font-medium text-muted">Tanggal Terima</label>
+                        <input id="receipt_date_filter" type="date" name="date" value="{{ $currentDate ?? '' }}"
+                               class="h-10 w-full rounded-lg border border-line bg-slate-50 px-3 text-sm text-ink focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20">
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <x-button type="submit">Terapkan</x-button>
+                        @if (filled($currentSearch) || filled($currentDate))
+                            <a href="{{ route('material-receipts.index', ['status' => $currentStatus]) }}"
+                               class="inline-flex h-10 items-center rounded-lg border border-line bg-white px-3 text-small font-medium text-muted transition hover:text-ink">
+                                Reset
+                            </a>
+                        @endif
+                    </div>
+                </form>
+            </div>
         </x-card>
 
-        <!-- Tabel Penerimaan -->
+        {{-- Tabel Penerimaan Bahan --}}
         <x-card :padding="false" class="overflow-hidden">
-            <div class="overflow-x-auto">
-                <table class="min-w-full text-body">
-                    <thead class="bg-primary/5">
-                        <tr>
-                            <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">No. Tanda Terima</th>
-                            <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Tgl Terima</th>
-                            <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Referensi PO</th>
-                            <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Supplier</th>
-                            <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Jml Item</th>
-                            <th scope="col" class="px-6 py-3.5 text-left text-label uppercase text-muted">Penerima</th>
-                            <th scope="col" class="px-6 py-3.5 text-right text-label uppercase text-muted">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-line bg-white">
-                        @forelse ($receipts as $receipt)
-                        <tr class="transition hover:bg-primary/5">
-                            <td class="whitespace-nowrap px-6 py-4">
-                                <a href="{{ route('material-receipts.show', $receipt) }}" class="font-medium text-primary transition hover:text-primary-dark">
-                                    {{ $receipt->receipt_number }}
-                                </a>
-                            </td>
-                            <td class="whitespace-nowrap px-6 py-4 text-ink">{{ $receipt->receipt_date?->format('d/m/Y') ?? '-' }}</td>
-                            <td class="whitespace-nowrap px-6 py-4">
-                                @if ($receipt->purchaseOrder)
-                                <a href="{{ route('purchase-orders.show', $receipt->purchaseOrder) }}" class="text-primary transition hover:text-primary-dark">
-                                    {{ $receipt->purchaseOrder->order_number }}
-                                </a>
-                                @else
-                                <span class="text-muted">Penerimaan Langsung</span>
-                                @endif
-                            </td>
-                            <td class="px-6 py-4 text-ink">{{ $receipt->purchaseOrder?->vendor?->name ?? '-' }}</td>
-                            <td class="whitespace-nowrap px-6 py-4 text-ink">{{ $receipt->details_count }} item</td>
-                            <td class="whitespace-nowrap px-6 py-4 text-muted">{{ $receipt->receiver?->name ?? '-' }}</td>
+            @if ($receipts->isEmpty())
+                <div class="px-6 py-12 text-center text-muted">
+                    <div class="flex flex-col items-center justify-center">
+                        <x-icon name="inbox" class="mb-3 h-10 w-10 text-muted/50" />
+                        <p class="font-medium text-ink">Tidak ada data penerimaan bahan</p>
+                        <p class="mt-1 text-small text-muted">
+                            @if ($currentStatus === 'pending_confirmation')
+                                Belum ada penerimaan bahan yang menunggu konfirmasi Gudang saat ini.
+                            @else
+                                Tidak ditemukan data yang sesuai dengan filter atau pencarian Anda.
+                            @endif
+                        </p>
+                    </div>
+                </div>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-body">
+                        <thead class="bg-primary/5">
+                            <tr>
+                                <th class="px-4 py-3.5 text-left text-label uppercase text-muted xl:px-6">No. Penerimaan</th>
+                                <th class="hidden px-4 py-3.5 text-left text-label uppercase text-muted md:table-cell">Tanggal Terima</th>
+                                <th class="px-4 py-3.5 text-left text-label uppercase text-muted">Supplier &amp; Referensi</th>
+                                <th class="hidden px-4 py-3.5 text-left text-label uppercase text-muted lg:table-cell">Ringkasan Bahan</th>
+                                <th class="px-4 py-3.5 text-left text-label uppercase text-muted">Status</th>
+                                <th class="px-4 py-3.5 text-right text-label uppercase text-muted xl:px-6">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-line bg-white">
+                            @foreach ($receipts as $rc)
+                                @php
+                                    $statusEnum = $rc->resolvedStatus();
+                                    $poNumber = $rc->resolvedPoNumber();
+                                    $supplierName = $rc->resolvedSupplierName();
+                                    $goodSum = (float) $rc->details->filter(fn ($d) => $d->condition->isAccepted())->sum('quantity');
+                                    $badSum = (float) $rc->details->filter(fn ($d) => ! $d->condition->isAccepted())->sum('quantity');
+                                    $ingredientPreview = $rc->details->take(2)->map(fn ($d) => $d->resolvedIngredientName())->implode(', ');
+                                    $extraCount = max(0, $rc->details->count() - 2);
+                                @endphp
+                                <tr class="transition hover:bg-primary/5">
+                                    <td class="whitespace-nowrap px-4 py-4 xl:px-6">
+                                        <a href="{{ route('material-receipts.show', $rc) }}" class="font-semibold text-primary transition hover:text-primary-dark">
+                                            {{ $rc->receipt_number }}
+                                        </a>
+                                        <div class="mt-0.5 text-xs text-muted md:hidden">
+                                            {{ $rc->receipt_date?->locale('id')->translatedFormat('d M Y') ?? '-' }}
+                                            · {{ $rc->details_count ?? $rc->details->count() }} item
+                                        </div>
+                                    </td>
+                                    <td class="hidden whitespace-nowrap px-4 py-4 text-small text-muted md:table-cell">
+                                        <div>{{ $rc->receipt_date?->locale('id')->translatedFormat('d M Y') ?? '-' }}</div>
+                                        <div class="text-xs text-muted">Oleh: {{ $rc->creator?->name ?? $rc->receiver?->name ?? '-' }}</div>
+                                    </td>
+                                    <td class="px-4 py-4">
+                                        @if ($poNumber)
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <x-badge variant="info">Dari PO</x-badge>
+                                                @if ($rc->purchaseOrder)
+                                                    <a href="{{ route('purchase-orders.show', $rc->purchaseOrder) }}" class="text-small font-medium text-primary hover:underline">
+                                                        {{ $poNumber }}
+                                                    </a>
+                                                @else
+                                                    <span class="text-small font-medium text-ink">{{ $poNumber }}</span>
+                                                @endif
+                                            </div>
+                                        @else
+                                            <x-badge variant="neutral">Penerimaan Langsung (Tanpa PO)</x-badge>
+                                        @endif
+                                        <div class="mt-1 text-small text-muted">
+                                            Supplier: <span class="font-medium text-ink">{{ $supplierName ?? 'Pembelian Langsung / Umum' }}</span>
+                                        </div>
+                                    </td>
+                                    <td class="hidden px-4 py-4 lg:table-cell">
+                                        <div class="max-w-xs truncate font-medium text-ink" title="{{ $rc->details->map(fn ($d) => $d->resolvedIngredientName())->implode(', ') }}">
+                                            {{ $ingredientPreview ?: '-' }}@if ($extraCount > 0) <span class="text-muted">+{{ $extraCount }} lainnya</span>@endif
+                                        </div>
+                                        <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                                            <span class="text-success-text">Baik: {{ rtrim(rtrim(number_format($goodSum, 3, '.', ''), '0'), '.') }}</span>
+                                            @if ($badSum > 0)
+                                                <span class="text-danger-text">Rusak/Ditolak: {{ rtrim(rtrim(number_format($badSum, 3, '.', ''), '0'), '.') }}</span>
+                                            @endif
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-4">
+                                        <x-badge :variant="$statusEnum->badgeVariant()">{{ $statusEnum->shortLabel() }}</x-badge>
+                                        @if ($rc->isRejected() && $rc->rejection_reason)
+                                            <div class="mt-1 max-w-[190px] truncate text-xs text-danger-text" title="{{ $rc->rejection_reason }}">
+                                                {{ $rc->rejection_reason }}
+                                            </div>
+                                        @elseif ($rc->isConfirmed() && $rc->confirmer)
+                                            <div class="mt-1 text-xs text-muted">
+                                                Oleh {{ $rc->confirmer->name }}
+                                            </div>
+                                        @endif
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-4 text-right text-small font-medium xl:px-6">
+                                        <div class="inline-flex items-center justify-end gap-2">
+                                            @if ($isGudang && $rc->isPendingConfirmation())
+                                                <a href="{{ route('material-receipts.show', $rc) }}"
+                                                   class="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-dark">
+                                                    Konfirmasi / Tolak
+                                                </a>
+                                            @else
+                                                <a href="{{ route('material-receipts.show', $rc) }}"
+                                                   class="text-primary transition hover:text-primary-dark">
+                                                    Detail &rarr;
+                                                </a>
+                                            @endif
 
-                            <!-- Aksi (teks, bukan tombol) -->
-                            <td class="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
-                                <a href="{{ route('material-receipts.show', $receipt) }}" class="text-primary transition hover:text-primary-dark">Rincian</a>
-                            </td>
-                        </tr>
-                        @empty
-                        <tr>
-                            <td colspan="7" class="px-6 py-12 text-center text-muted">
-                                <p class="font-medium text-ink">Belum ada data penerimaan bahan yang dicatat.</p>
-                                @if ($hasFilter)
-                                <a href="{{ route('material-receipts.index') }}" class="mt-1 inline-block text-small font-medium text-primary hover:text-primary-dark">Reset filter</a>
-                                @elseif ($canManage)
-                                <a href="{{ route('material-receipts.create') }}" class="mt-1 inline-block text-small font-medium text-primary hover:text-primary-dark">Catat penerimaan bahan pertama</a>
-                                @endif
-                            </td>
-                        </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
+                                            @if ($isAdmin && $rc->isPendingConfirmation())
+                                                <a href="{{ route('material-receipts.edit', $rc) }}"
+                                                   class="rounded-md border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink transition hover:bg-slate-50">
+                                                    Edit
+                                                </a>
+                                            @endif
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
 
-            <!-- Pagination -->
-            @if ($receipts->hasPages())
-            <div class="border-t border-line bg-primary/5 px-6 py-4">
-                {{ $receipts->links() }}
-            </div>
+                @if ($receipts->hasPages())
+                    <div class="border-t border-line bg-primary/5 px-6 py-4">
+                        {{ $receipts->links() }}
+                    </div>
+                @endif
             @endif
         </x-card>
-
     </div>
 </x-app-layout>

@@ -107,6 +107,10 @@ class PurchaseOrder extends Model
         }
 
         foreach ($this->materialReceipts as $receipt) {
+            if (! $receipt->isConfirmed()) {
+                continue;
+            }
+
             foreach ($receipt->details as $rDetail) {
                 $ingId = (int) $rDetail->ingredient_id;
                 if (! isset($items[$ingId])) {

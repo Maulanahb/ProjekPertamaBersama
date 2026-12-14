@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\MaterialCondition;
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
@@ -61,7 +62,13 @@ class BackfillCompletedPoReceipts extends Command
 
                 $receipt = MaterialReceipt::create([
                     'purchase_order_id' => $po->id,
+                    'supplier_id' => $po->vendor_id,
+                    'po_number_snapshot' => $po->order_number,
+                    'created_by' => $po->created_by ?? $fallbackUserId,
                     'received_by' => $po->created_by ?? $fallbackUserId,
+                    'confirmed_by' => $po->created_by ?? $fallbackUserId,
+                    'confirmed_at' => $receiptDate->copy()->startOfDay(),
+                    'status' => MaterialReceiptStatus::Confirmed->value,
                     'receipt_number' => MaterialReceipt::generateReceiptNumber($receiptDate),
                     'receipt_date' => $receiptDate->format('Y-m-d'),
                     'notes' => "Penyelarasan riwayat penerimaan historis untuk PO {$po->order_number}.",
@@ -73,6 +80,7 @@ class BackfillCompletedPoReceipts extends Command
                         'ingredient_id' => $detail->ingredient_id,
                         'quantity' => $detail->quantity,
                         'unit' => $detail->unit,
+                        'unit_price' => $detail->price,
                         'condition' => MaterialCondition::Baik,
                         'notes' => "Data historis dari {$po->order_number} (tanpa perubahan ulang saldo stok).",
                     ]);

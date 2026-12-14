@@ -134,7 +134,11 @@
             <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-small font-medium">
                 @foreach ($missingRecipes as $missing)
                 @if ($missing->product)
-                <a href="{{ route('products.recipe.edit', $missing->product) }}" class="text-amber-900 underline">Racik resep: {{ $missing->product->name }}</a>
+                    @if (Auth::user()->isProduksi())
+                        <a href="{{ route('products.recipe.edit', $missing->product) }}" class="text-amber-900 underline">Racik resep: {{ $missing->product->name }}</a>
+                    @else
+                        <span class="text-amber-900">Resep belum diracik Produksi: {{ $missing->product->name }}</span>
+                    @endif
                 @endif
                 @endforeach
             </div>
@@ -223,7 +227,7 @@
                     </p>
                 </div>
 
-                @if ($isPlanCooking && $canManage)
+                @if ($isPlanCooking && Auth::user()->isProduksi())
                 <a href="{{ route('production-plans.realization.create', $plan) }}"
                    class="shrink-0 text-small font-medium text-primary transition hover:text-primary-dark">
                     {{ $totActual > 0 ? 'Perbarui realisasi dapur' : 'Input realisasi masak' }}
@@ -341,7 +345,7 @@
                             <td class="whitespace-nowrap px-6 py-4 text-right font-medium text-ink">{{ number_format($detail->planned_quantity, 0, ',', '.') }} porsi</td>
                             <td class="max-w-xs truncate px-6 py-4 text-small text-muted">{{ $detail->notes ?: '-' }}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
-                                @if ($detail->product && $canManage)
+                                @if ($detail->product && Auth::user()->isProduksi())
                                 <a href="{{ route('products.recipe.edit', $detail->product) }}" class="text-primary transition hover:text-primary-dark">Kelola Resep</a>
                                 @endif
                             </td>

@@ -17,6 +17,11 @@
     $todayEnd = $today->copy()->endOfDay()->toDateTimeString();
 
     // ---------- Agregasi seluruh metrik skalar dalam 1 round-trip SQL (efisien untuk remote DB) ----------
+    $receiptConfirmedVals = \App\Enums\MaterialReceiptStatus::confirmedValues();
+    $receiptPendingVals = \App\Enums\MaterialReceiptStatus::pendingValues();
+    $receiptConfirmedIn = implode(',', array_fill(0, count($receiptConfirmedVals), '?'));
+    $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
+
     $kpis = \Illuminate\Support\Facades\DB::selectOne(
         "SELECT
             (SELECT COUNT(*) FROM catering_orders WHERE deleted_at IS NULL AND DATE(delivery_date) = ?) AS orders_today,
@@ -29,21 +34,28 @@
             (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count,
             (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ?) AS requests_today,
             (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting') AND created_at BETWEEN ? AND ?) AS requests_today_pending,
-            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND DATE(receipt_date) = ?) AS receipts_today,
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND DATE(receipt_date) = ?) AS receipts_today,
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS pending_receipt_count,
             (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS user_total,
             (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND status = ?) AS user_active,
             (SELECT COUNT(*) FROM password_reset_requests WHERE deleted_at IS NULL AND status = ?) AS pending_reset_count,
             (SELECT COUNT(*) FROM account_requests WHERE deleted_at IS NULL AND status = ?) AS pending_account_request_count",
-        [
-            $todayStr,
-            true, true, true,
-            $todayStart, $todayEnd,
-            $todayStart, $todayEnd,
-            $todayStr,
-            \App\Enums\UserStatus::Aktif->value,
-            \App\Enums\PasswordResetStatus::Diajukan->value,
-            \App\Enums\AccountRequestStatus::Diajukan->value,
-        ]
+        array_merge(
+            [
+                $todayStr,
+                true, true, true,
+                $todayStart, $todayEnd,
+                $todayStart, $todayEnd,
+            ],
+            $receiptConfirmedVals,
+            [$todayStr],
+            $receiptPendingVals,
+            [
+                \App\Enums\UserStatus::Aktif->value,
+                \App\Enums\PasswordResetStatus::Diajukan->value,
+                \App\Enums\AccountRequestStatus::Diajukan->value,
+            ]
+        )
     );
 
     $ordersToday = (int) ($kpis->orders_today ?? 0);
@@ -57,6 +69,7 @@
     $requestsToday = (int) ($kpis->requests_today ?? 0);
     $requestsTodayPending = (int) ($kpis->requests_today_pending ?? 0);
     $receiptsToday = (int) ($kpis->receipts_today ?? 0);
+    $pendingReceiptCount = (int) ($kpis->pending_receipt_count ?? 0);
     $userTotal = (int) ($kpis->user_total ?? 0);
     $userActive = (int) ($kpis->user_active ?? 0);
     $pendingResetCount = (int) ($kpis->pending_reset_count ?? 0);
@@ -72,7 +85,7 @@
     $plansToday = $todayPlans->count();
     $plansDoneToday = $todayPlans->filter(fn ($p) => $val($p->status) === 'completed')->count();
 
-    $actionTotal = $pendingRequestCount + $pendingResetCount + $pendingAccountRequestCount + $attentionCount + $draftPlanCount;
+    $actionTotal = $pendingRequestCount + $pendingReceiptCount + $pendingResetCount + $pendingAccountRequestCount + $attentionCount + $draftPlanCount;
 
     // ---------- Alur kerja hari ini ----------
     $flow = [
@@ -98,10 +111,10 @@
             'href' => $r('material-requests.index'),
         ],
         [
-            'role' => 'Gudang', 'title' => 'Penerimaan bahan',
-            'value' => $fmt($receiptsToday), 'unit' => 'penerimaan',
-            'caption' => 'Bahan masuk dari supplier',
-            'progress' => null, 'has' => $receiptsToday > 0,
+            'role' => 'Admin → Gudang', 'title' => 'Penerimaan bahan',
+            'value' => $fmt($receiptsToday), 'unit' => 'terkonfirmasi',
+            'caption' => $pendingReceiptCount > 0 ? $pendingReceiptCount . ' menunggu konfirmasi gudang' : 'Bahan terkonfirmasi hari ini',
+            'progress' => null, 'has' => $receiptsToday > 0 || $pendingReceiptCount > 0,
             'href' => $r('material-receipts.index'),
         ],
         [
@@ -116,6 +129,7 @@
     // ---------- Perlu tindakan ----------
     $actions = [
         ['label' => 'Permintaan akun staf baru',     'caption' => 'Menunggu persetujuan admin',        'count' => $pendingAccountRequestCount, 'tone' => 'warning', 'href' => $r('admin.account-requests.index')],
+        ['label' => 'Penerimaan bahan menunggu',     'caption' => 'Menunggu konfirmasi fisik gudang',  'count' => $pendingReceiptCount,        'tone' => 'warning', 'href' => $r('material-receipts.index', ['status' => 'pending_confirmation'])],
         ['label' => 'Permintaan bahan menunggu',   'caption' => 'Perlu diverifikasi gudang',         'count' => $pendingRequestCount, 'tone' => 'warning', 'href' => $r('material-requests.index')],
         ['label' => 'Permintaan reset password',   'caption' => 'Menunggu diproses admin',            'count' => $pendingResetCount,   'tone' => 'warning', 'href' => $firstRoute(['admin.password-resets.index', 'admin.password-reset-requests.index'])],
         ['label' => 'Stok menipis atau habis',     'caption' => 'Di bawah batas minimum',             'count' => $attentionCount,      'tone' => 'danger',  'href' => $r('stock-cards.index')],

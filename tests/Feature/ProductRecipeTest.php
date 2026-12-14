@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\UserRole;
 use App\Models\Ingredient;
@@ -64,15 +65,17 @@ class ProductRecipeTest extends TestCase
         $response->assertRedirect(route('login'));
     }
 
-    public function test_admin_and_produksi_can_view_recipe_builder_page(): void
+    public function test_only_produksi_can_view_recipe_builder_page_and_admin_is_forbidden(): void
     {
-        foreach ([$this->admin, $this->produksi] as $user) {
-            $response = $this->actingAs($user)->get(route('products.recipe.edit', $this->product));
-            $response->assertOk();
-            $response->assertViewIs('products.recipe');
-            $response->assertSee('Paket Nasi Kuning Cakalang');
-            $response->assertSee('Beras Organik');
-        }
+        $response = $this->actingAs($this->produksi)->get(route('products.recipe.edit', $this->product));
+        $response->assertOk();
+        $response->assertViewIs('products.recipe');
+        $response->assertSee('Paket Nasi Kuning Cakalang');
+        $response->assertSee('Beras Organik');
+
+        $this->actingAs($this->admin)
+            ->get(route('products.recipe.edit', $this->product))
+            ->assertForbidden();
     }
 
     public function test_gudang_and_owner_cannot_access_recipe_builder_page(): void
@@ -139,7 +142,7 @@ class ProductRecipeTest extends TestCase
             ],
         ];
 
-        $response = $this->actingAs($this->admin)->put(route('products.recipe.update', $this->product), $payload);
+        $response = $this->actingAs($this->produksi)->put(route('products.recipe.update', $this->product), $payload);
 
         $response->assertSessionHasErrors(['items.0.ingredient_id', 'items.1.ingredient_id']);
     }
@@ -188,7 +191,7 @@ class ProductRecipeTest extends TestCase
         $this->assertEquals(1, $this->product->recipeItems()->count());
 
         // 2. Update dengan bahan baru
-        $response = $this->actingAs($this->admin)->put(route('products.recipe.update', $this->product), [
+        $response = $this->actingAs($this->produksi)->put(route('products.recipe.update', $this->product), [
             'items' => [
                 [
                     'ingredient_id' => $this->ingredient2->id,
@@ -202,7 +205,7 @@ class ProductRecipeTest extends TestCase
         $this->assertEquals($this->ingredient2->id, $this->product->fresh()->recipeItems()->first()->ingredient_id);
 
         // 3. Kosongkan resep
-        $response = $this->actingAs($this->admin)->put(route('products.recipe.update', $this->product), [
+        $response = $this->actingAs($this->produksi)->put(route('products.recipe.update', $this->product), [
             'items' => [],
         ]);
         $response->assertRedirect(route('products.show', $this->product));
@@ -218,7 +221,7 @@ class ProductRecipeTest extends TestCase
         ]);
 
         // Coba hapus menu yang sudah ada resepnya
-        $response = $this->actingAs($this->admin)->delete(route('products.destroy', $this->product));
+        $response = $this->actingAs($this->produksi)->delete(route('products.destroy', $this->product));
 
         $response->assertRedirect(route('products.index'));
         $response->assertSessionHas('warning');
@@ -237,7 +240,7 @@ class ProductRecipeTest extends TestCase
             'unit' => 'kg',
         ]);
 
-        $response = $this->actingAs($this->admin)->get(route('products.recipe.edit', $this->product));
+        $response = $this->actingAs($this->produksi)->get(route('products.recipe.edit', $this->product));
 
         $response->assertOk();
         $response->assertDontSee('0.1000000');
@@ -310,6 +313,7 @@ class ProductRecipeTest extends TestCase
         MaterialReceipt::create([
             'purchase_order_id' => $oldReceivedPo->id,
             'received_by' => $this->admin->id,
+            'status' => MaterialReceiptStatus::Confirmed->value,
             'receipt_number' => 'RC-HPP-0001',
             'receipt_date' => '2026-12-10',
         ]);
@@ -333,6 +337,7 @@ class ProductRecipeTest extends TestCase
         MaterialReceipt::create([
             'purchase_order_id' => $latestReceivedPo->id,
             'received_by' => $this->admin->id,
+            'status' => MaterialReceiptStatus::Confirmed->value,
             'receipt_number' => 'RC-HPP-0002',
             'receipt_date' => '2026-12-11',
         ]);
@@ -356,6 +361,7 @@ class ProductRecipeTest extends TestCase
         MaterialReceipt::create([
             'purchase_order_id' => $incompatiblePo->id,
             'received_by' => $this->admin->id,
+            'status' => MaterialReceiptStatus::Confirmed->value,
             'receipt_number' => 'RC-HPP-0003',
             'receipt_date' => '2026-12-12',
         ]);

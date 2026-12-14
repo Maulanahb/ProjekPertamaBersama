@@ -172,36 +172,23 @@ Route::middleware(['auth'])->group(function () {
     });
 });
 
-// Master Data Pelanggan (UC-26: Kelola oleh Admin, Lihat oleh Owner, Gudang & Produksi ditolak)
-Route::middleware(['auth'])->group(function () {
-    // 1. Rute list (Admin & Owner)
+// Master Data Pelanggan (Admin-only; role lain mendapat 403)
+Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/customers', [CustomerController::class, 'index'])
-        ->middleware('role:admin,owner')
         ->name('customers.index');
-
-    // 2. Form create & store (khusus Admin) - harus sebelum wildcard {customer}
     Route::get('/customers/create', [CustomerController::class, 'create'])
-        ->middleware('role:admin')
         ->name('customers.create');
     Route::post('/customers', [CustomerController::class, 'store'])
-        ->middleware('role:admin')
         ->name('customers.store');
-
-    // 3. Rute detail view (Admin & Owner)
     Route::get('/customers/{customer}', [CustomerController::class, 'show'])
-        ->middleware('role:admin,owner')
         ->name('customers.show');
-
-    // 4. Edit, update, toggle-status, destroy (khusus Admin)
-    Route::middleware('role:admin')->group(function () {
-        Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
-        Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
-        Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
-        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
-    });
+    Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
+    Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
+    Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
+    Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 });
 
-// Master Data Menu Makanan & Rekap Gizi (UC-23, FR-11, FR-12: Kelola oleh Admin & Produksi, Lihat oleh Gudang & Owner)
+// Master Data Menu Makanan & Rekap Gizi (UC-23, FR-11, FR-12: Kelola oleh Produksi; Admin, Gudang, & Owner hanya lihat/monitoring)
 Route::middleware(['auth'])->group(function () {
     // 1. Rute list (semua 4 role)
     Route::get('/products', [ProductController::class, 'index'])
@@ -210,10 +197,10 @@ Route::middleware(['auth'])->group(function () {
 
     // 2. Form create & store + redirect kompatibilitas export lama - sebelum wildcard {product}
     Route::get('/products/create', [ProductController::class, 'create'])
-        ->middleware('role:admin,produksi')
+        ->middleware('role:produksi')
         ->name('products.create');
     Route::post('/products', [ProductController::class, 'store'])
-        ->middleware('role:admin,produksi')
+        ->middleware('role:produksi')
         ->name('products.store');
     Route::get('/products/export', function (Request $request) {
         $format = in_array($request->query('format'), ['excel', 'pdf', 'csv', 'queue'], true)
@@ -234,8 +221,8 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,produksi,gudang,owner')
         ->name('products.show');
 
-    // 4. Edit, update, toggle-status, destroy (khusus Admin & Produksi)
-    Route::middleware('role:admin,produksi')->group(function () {
+    // 4. Edit, update, toggle-status, destroy & resep (khusus Produksi)
+    Route::middleware('role:produksi')->group(function () {
         Route::get('/products/{product}/edit', [ProductController::class, 'edit'])->whereNumber('product')->name('products.edit');
         Route::put('/products/{product}', [ProductController::class, 'update'])->whereNumber('product')->name('products.update');
         Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])->whereNumber('product')->name('products.toggle-status');
@@ -350,20 +337,35 @@ Route::middleware(['auth'])->group(function () {
         ->name('purchase-orders.update-status');
 });
 
-// Penerimaan Bahan Baku Supplier & Pemeriksaan Fisik (URUTAN 11 & 12, FR-21, FR-22, FR-23, BR-04)
+// Penerimaan Bahan Baku Supplier & Konfirmasi Gudang (Admin mengisi draft -> Gudang konfirmasi/tolak; Owner read-only)
 Route::middleware(['auth'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
         ->middleware('role:admin,gudang,owner')
         ->name('material-receipts.index');
     Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])
-        ->middleware('role:admin,gudang')
+        ->middleware('role:admin')
         ->name('material-receipts.create');
     Route::post('/material-receipts', [MaterialReceiptController::class, 'store'])
-        ->middleware('role:admin,gudang')
+        ->middleware('role:admin')
         ->name('material-receipts.store');
     Route::get('/material-receipts/{materialReceipt}', [MaterialReceiptController::class, 'show'])
         ->middleware('role:admin,gudang,owner')
         ->name('material-receipts.show');
+    Route::get('/material-receipts/{materialReceipt}/edit', [MaterialReceiptController::class, 'edit'])
+        ->middleware('role:admin')
+        ->name('material-receipts.edit');
+    Route::put('/material-receipts/{materialReceipt}', [MaterialReceiptController::class, 'update'])
+        ->middleware('role:admin')
+        ->name('material-receipts.update');
+    Route::patch('/material-receipts/{materialReceipt}/cancel', [MaterialReceiptController::class, 'cancel'])
+        ->middleware('role:admin')
+        ->name('material-receipts.cancel');
+    Route::post('/material-receipts/{materialReceipt}/confirm', [MaterialReceiptController::class, 'confirm'])
+        ->middleware('role:gudang')
+        ->name('material-receipts.confirm');
+    Route::post('/material-receipts/{materialReceipt}/reject', [MaterialReceiptController::class, 'reject'])
+        ->middleware('role:gudang')
+        ->name('material-receipts.reject');
 });
 
 // Pengajuan Permintaan Bahan Dapur & Verifikasi Stok Keluar Gudang (URUTAN 13, BR-05)
@@ -398,41 +400,44 @@ Route::middleware(['auth'])->group(function () {
         ->name('material-requests.reject');
 });
 
-// Pencatatan Realisasi Porsi Masak & Status Selesai Rencana Produksi (URUTAN 14, FR-33, FR-34, UC-17)
-Route::middleware(['auth', 'role:admin,produksi'])->group(function () {
+// Pencatatan Realisasi Porsi Masak & Status Selesai Rencana Produksi (Input khusus Produksi; Admin & Owner hanya monitoring)
+Route::middleware(['auth'])->group(function () {
     Route::get('/productions', [ProductionRealizationController::class, 'index'])
+        ->middleware('role:admin,produksi,owner')
         ->name('productions.index');
-    Route::get('/productions/create', [ProductionRealizationController::class, 'create'])
-        ->name('productions.create');
-    Route::get('/production-plans/{productionPlan}/realization', [ProductionRealizationController::class, 'create'])
-        ->name('production-plans.realization.create');
-    Route::post('/production-plans/{productionPlan}/realization', [ProductionRealizationController::class, 'store'])
-        ->name('production-plans.realization.store');
+    Route::middleware('role:produksi')->group(function () {
+        Route::get('/productions/create', [ProductionRealizationController::class, 'create'])
+            ->name('productions.create');
+        Route::get('/production-plans/{productionPlan}/realization', [ProductionRealizationController::class, 'create'])
+            ->name('production-plans.realization.create');
+        Route::post('/production-plans/{productionPlan}/realization', [ProductionRealizationController::class, 'store'])
+            ->name('production-plans.realization.store');
+    });
 });
 
-// Pencatatan Pemakaian Riil Bahan Masak Dapur (URUTAN 15, FR-35, UC-18)
+// Pencatatan Pemakaian Riil Bahan Masak Dapur (Input khusus Produksi; Admin, Gudang & Owner hanya melihat/monitoring)
 Route::middleware(['auth'])->group(function () {
     Route::get('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'show'])
         ->middleware('role:admin,produksi,gudang,owner')
         ->name('production-plans.material-usages.show');
     Route::get('/production-plans/{productionPlan}/material-usages/create', [ProductionMaterialUsageController::class, 'create'])
-        ->middleware('role:admin,produksi')
+        ->middleware('role:produksi')
         ->name('production-plans.material-usages.create');
     Route::post('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'store'])
-        ->middleware('role:admin,produksi')
+        ->middleware('role:produksi')
         ->name('production-plans.material-usages.store');
 });
 
-// Buku Kartu Mutasi Stok Bahan & Penyesuaian Fisik / Stock Adjustment (URUTAN 16, FR-24, FR-26, FR-29, UC-09)
+// Buku Kartu Mutasi Stok Bahan & Penyesuaian Fisik / Stock Adjustment (URUTAN 16, FR-24, FR-26, FR-29, UC-09: Tulis khusus Gudang; Admin & Owner hanya monitoring)
 Route::middleware(['auth'])->group(function () {
     Route::get('/stock-cards', [StockCardController::class, 'index'])
         ->middleware('role:admin,gudang,owner')
         ->name('stock-cards.index');
     Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])
-        ->middleware('role:admin,gudang')
+        ->middleware('role:gudang')
         ->name('stock-adjustments.create');
     Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])
-        ->middleware('role:admin,gudang')
+        ->middleware('role:gudang')
         ->name('stock-adjustments.store');
 });
 

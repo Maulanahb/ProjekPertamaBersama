@@ -21,8 +21,8 @@ class StoreProductionRealizationRequest extends FormRequest
             return false;
         }
 
-        // Hanya role produksi dan admin yang berwenang
-        return in_array($user->role?->value, ['admin', 'produksi'], true);
+        // Hanya role produksi yang berwenang mencatat realisasi masak
+        return $user->isProduksi();
     }
 
     /**

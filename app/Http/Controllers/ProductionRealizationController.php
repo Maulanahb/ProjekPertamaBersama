@@ -82,6 +82,10 @@ class ProductionRealizationController extends Controller
      */
     public function create(Request $request, ?ProductionPlan $productionPlan = null): View|RedirectResponse
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat realisasi masak.');
+        }
+
         // Jika parameter model binding tidak ada, cari lewat query parameter ?plan_id=
         if (! $productionPlan && $request->filled('plan_id')) {
             $productionPlan = ProductionPlan::find($request->input('plan_id'));
@@ -158,6 +162,10 @@ class ProductionRealizationController extends Controller
      */
     public function store(StoreProductionRealizationRequest $request, ProductionPlan $productionPlan): RedirectResponse
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat realisasi masak.');
+        }
+
         $validated = $request->validated();
         $productionDate = $validated['production_date'] ?? Carbon::today()->format('Y-m-d');
         $userId = $request->user()->id;

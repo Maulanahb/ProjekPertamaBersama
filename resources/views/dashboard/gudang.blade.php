@@ -5,6 +5,11 @@
     $r = fn (string $name, $params = []) => \Illuminate\Support\Facades\Route::has($name) ? route($name, $params) : '#';
 
     // Metrik gudang dalam 1 round-trip SQL (menggantikan 3 query terpisah)
+    $receiptConfirmedVals = \App\Enums\MaterialReceiptStatus::confirmedValues();
+    $receiptPendingVals = \App\Enums\MaterialReceiptStatus::pendingValues();
+    $receiptConfirmedIn = implode(',', array_fill(0, count($receiptConfirmedVals), '?'));
+    $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
+
     $gudangKpis = \Illuminate\Support\Facades\DB::selectOne(
         "SELECT
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ?) AS total_count,
@@ -12,8 +17,9 @@
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock > 0 AND current_stock <= minimum_stock) AS low_count,
             (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= 0) AS out_count,
             (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ('pending', 'submitted', 'requested', 'menunggu', 'diajukan', 'waiting')) AS pending_request_count,
-            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND DATE(receipt_date) = ?) AS today_receipt_count",
-        [true, true, true, true, $today->toDateString()]
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptConfirmedIn}) AND DATE(receipt_date) = ?) AS today_receipt_count,
+            (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS pending_receipt_count",
+        array_merge([true, true, true, true], $receiptConfirmedVals, [$today->toDateString()], $receiptPendingVals)
     );
     $totalIngredients = (int) ($gudangKpis->total_count ?? 0);
     $stockSummary = [
@@ -24,6 +30,7 @@
     $attentionCount = $stockSummary['low'] + $stockSummary['out'];
     $pendingRequestCount = (int) ($gudangKpis->pending_request_count ?? 0);
     $todayReceiptCount = (int) ($gudangKpis->today_receipt_count ?? 0);
+    $pendingReceiptCount = (int) ($gudangKpis->pending_receipt_count ?? 0);
     $lowStockItems = isset($criticalIngredients)
         ? $criticalIngredients->take(8)
         : \App\Models\Ingredient::query()->where('is_active', true)->whereColumn('current_stock', '<=', 'minimum_stock')->orderBy('current_stock')->limit(8)->get();
@@ -71,6 +78,15 @@
         ->map(fn ($c) => $c instanceof \BackedEnum ? $c->value : $c->name)
         ->values()->all();
     $incomingOrders = \App\Models\PurchaseOrder::query()->whereNotIn('status', $poDone)->latest()->limit(5)->get();
+
+    // Penerimaan bahan dari Admin (PO maupun Langsung Tanpa PO) yang menunggu konfirmasi Gudang
+    $pendingReceipts = \App\Models\MaterialReceipt::query()
+        ->with(['purchaseOrder.vendor', 'supplier', 'creator'])
+        ->pendingConfirmation()
+        ->latest('receipt_date')
+        ->latest('id')
+        ->limit(6)
+        ->get();
     // ---------- Akhir data ----------
 
     $fmt = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, ',', '.'), '0'), ',');
@@ -81,7 +97,9 @@
     $metrics = [
         ['label' => 'Jenis Bahan Baku',   'value' => number_format($totalIngredients, 0, ',', '.'),    'caption' => 'Terdaftar di gudang',               'href' => $r('ingredients.index'),       'icon' => 'clipboard', 'valueClass' => 'text-ink'],
         ['label' => 'Permintaan Menunggu', 'value' => number_format($pendingRequestCount, 0, ',', '.'), 'caption' => 'Perlu diverifikasi gudang',        'href' => $r('material-requests.index'), 'icon' => 'clock',     'valueClass' => $pendingRequestCount > 0 ? 'text-warning-text' : 'text-ink'],
-        ['label' => 'Penerimaan Hari Ini', 'value' => number_format($todayReceiptCount, 0, ',', '.'),  'caption' => 'Bahan masuk dari supplier',        'href' => $r('material-receipts.index'), 'icon' => 'check',     'valueClass' => 'text-primary'],
+        $pendingReceiptCount > 0
+            ? ['label' => 'Penerimaan Menunggu', 'value' => number_format($pendingReceiptCount, 0, ',', '.'), 'caption' => 'Perlu konfirmasi fisik gudang', 'href' => $r('material-receipts.index', ['status' => 'pending_confirmation']), 'icon' => 'clock', 'valueClass' => 'text-warning-text']
+            : ['label' => 'Penerimaan Hari Ini', 'value' => number_format($todayReceiptCount, 0, ',', '.'),  'caption' => 'Bahan terkonfirmasi hari ini', 'href' => $r('material-receipts.index', ['status' => 'confirmed']), 'icon' => 'check', 'valueClass' => 'text-primary'],
         ['label' => 'Stok Perlu Perhatian', 'value' => number_format($attentionCount, 0, ',', '.'),    'caption' => 'Bahan menipis atau habis',          'href' => $r('stock-cards.index'),       'icon' => 'warning',   'valueClass' => $attentionCount > 0 ? 'text-danger-text' : 'text-ink'],
     ];
 
@@ -104,9 +122,9 @@
                 <span class="font-display text-body font-semibold text-ink">{{ $today->translatedFormat('d F Y') }}</span>
             </div>
             <a href="{{ $r('stock-cards.index') }}" class="{{ $secondaryBtn }}">Kartu Stok</a>
-            <x-button :href="$r('material-receipts.create')">
-                <x-icon name="plus" class="h-4 w-4" />
-                Penerimaan Baru
+            <x-button :href="$r('material-receipts.index', ['status' => 'pending_confirmation'])">
+                <x-icon name="check" class="h-4 w-4" />
+                Konfirmasi Penerimaan
             </x-button>
         </x-slot>
     </x-page-header>
@@ -185,6 +203,48 @@
                 </dl>
             </x-card>
 
+        </section>
+
+        {{-- Antrean Konfirmasi Penerimaan Bahan dari Admin (PO & Langsung Tanpa PO) --}}
+        <section>
+            <x-card :padding="false" class="overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-5">
+                    <div>
+                        <h3 class="font-display text-h3 text-ink">Penerimaan bahan menunggu konfirmasi</h3>
+                        <p class="text-small text-muted">Draft penerimaan dari Admin (baik dengan PO maupun penerimaan langsung tanpa PO) yang menunggu pemeriksaan fisik.</p>
+                    </div>
+                    <a href="{{ $r('material-receipts.index', ['status' => 'pending_confirmation']) }}" class="shrink-0 text-small font-medium text-primary transition hover:text-primary-dark">Lihat antrean ({{ $pendingReceiptCount }})</a>
+                </div>
+
+                @forelse ($pendingReceipts as $rc)
+                <a href="{{ $r('material-receipts.show', $rc) }}"
+                    class="flex flex-wrap items-center justify-between gap-4 border-b border-line px-6 py-4 transition last:border-b-0 hover:bg-primary/5">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2 font-medium text-ink">
+                            <span>{{ $rc->receipt_number }}</span>
+                            @if ($rc->resolvedPoNumber())
+                                <span class="rounded-md bg-info-bg px-2 py-0.5 text-[11px] font-semibold uppercase text-info-text">PO {{ $rc->resolvedPoNumber() }}</span>
+                            @else
+                                <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-700">Penerimaan Langsung</span>
+                            @endif
+                        </div>
+                        <div class="mt-0.5 truncate text-small text-muted">
+                            {{ $rc->resolvedSupplierName() ?? 'Pembelian Langsung / Umum' }}
+                            &middot; {{ $rc->receipt_date?->locale('id')->translatedFormat('d M Y') ?? '-' }}
+                            @if ($rc->creator?->name) &middot; Diinput {{ $rc->creator->name }} @endif
+                        </div>
+                    </div>
+                    <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-warning-bg px-3 py-1 text-label uppercase text-warning-text">
+                        <span class="h-1.5 w-1.5 rounded-full bg-warning-text"></span>Konfirmasi / Tolak
+                    </span>
+                </a>
+                @empty
+                <div class="px-6 py-10 text-center">
+                    <p class="font-medium text-ink">Tidak ada penerimaan yang menunggu konfirmasi.</p>
+                    <p class="mt-1 text-small text-muted">Penerimaan PO maupun penerimaan langsung dari Admin akan muncul di sini.</p>
+                </div>
+                @endforelse
+            </x-card>
         </section>
 
         {{-- Antrean kerja gudang --}}

@@ -154,7 +154,8 @@ class RoleBugsFixTest extends TestCase
         $showResponse->assertOk();
         $showResponse->assertSee('Peringatan: Estimasi HPP bahan melebihi harga jual');
 
-        $recipeResponse = $this->actingAs($admin)->get(route('products.recipe.edit', $product));
+        $produksi = User::factory()->create(['role' => UserRole::Produksi]);
+        $recipeResponse = $this->actingAs($produksi)->get(route('products.recipe.edit', $product));
         $recipeResponse->assertOk();
         $recipeResponse->assertSee('sellingPrice > 0 && totalHpp() > sellingPrice', false);
     }
@@ -290,7 +291,8 @@ class RoleBugsFixTest extends TestCase
             'unit' => 'kg',
         ]);
 
-        $response = $this->actingAs($admin)->get(route('products.edit', $product));
+        $produksi = User::factory()->create(['role' => UserRole::Produksi]);
+        $response = $this->actingAs($produksi)->get(route('products.edit', $product));
         $response->assertOk();
         $response->assertSee('Estimasi HPP bahan saat ini:');
         $response->assertSee('isBelowHpp()', false);

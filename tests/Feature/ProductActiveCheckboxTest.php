@@ -73,10 +73,14 @@ class ProductActiveCheckboxTest extends TestCase
         $this->assertFalse($productZero->is_active);
 
         // Simulasi request tanpa key is_active sama sekali (tetap harus Nonaktif, bukan default true)
-        $responseOmitted = $this->actingAs($this->admin)->post(route('products.store'), [
+        $responseOmitted = $this->actingAs($this->produksi)->post(route('products.store'), [
             'name' => 'Menu Nonaktif Omitted Key',
             'unit' => 'porsi',
             'selling_price' => 21000,
+            'calories' => 410,
+            'protein' => 19,
+            'fat' => 9,
+            'carbohydrates' => 50,
         ]);
 
         $responseOmitted->assertRedirect(route('products.index'));
@@ -113,10 +117,14 @@ class ProductActiveCheckboxTest extends TestCase
         // Aktifkan lagi lalu coba PUT tanpa key is_active sama sekali -> tetap harus Nonaktif
         $product->update(['is_active' => true]);
 
-        $responseOmitted = $this->actingAs($this->admin)->put(route('products.update', $product), [
+        $responseOmitted = $this->actingAs($this->produksi)->put(route('products.update', $product), [
             'name' => 'Soto Lamongan Spesial',
             'unit' => $product->unit,
             'selling_price' => 24000,
+            'calories' => 400,
+            'protein' => 22,
+            'fat' => 10,
+            'carbohydrates' => 48,
         ]);
 
         $responseOmitted->assertRedirect(route('products.index'));
@@ -195,11 +203,15 @@ class ProductActiveCheckboxTest extends TestCase
         $editAfterError->assertDontSee('name="is_active" value="1" class="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20" checked', false);
 
         // Uji nilai boolean invalid ditolak validasi (422 / session error)
-        $invalidBool = $this->actingAs($this->admin)
+        $invalidBool = $this->actingAs($this->produksi)
             ->post(route('products.store'), [
                 'name' => 'Menu Nilai Aneh',
                 'unit' => 'porsi',
                 'selling_price' => 15000,
+                'calories' => 300,
+                'protein' => 15,
+                'fat' => 5,
+                'carbohydrates' => 40,
                 'is_active' => 'bukan-boolean',
             ]);
 

@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -17,7 +16,7 @@ class StoreProductRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && in_array($user->role, [UserRole::Admin, UserRole::Produksi], true);
+        return $user !== null && $user->isProduksi();
     }
 
     /**
@@ -27,34 +26,18 @@ class StoreProductRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var User|null $user */
-        $user = $this->user();
-        $isProduksi = $user !== null && $user->role === UserRole::Produksi;
-
-        $rules = [
+        return [
             'name' => ['required', 'string', 'max:255', 'unique:products,name'],
             'description' => ['nullable', 'string'],
             'unit' => ['required', 'string', 'max:50'],
             'selling_price' => ['required', 'numeric', 'min:0'],
             'is_active' => ['nullable', 'boolean'],
+            'calories' => ['required', 'numeric', 'min:0'],
+            'protein' => ['required', 'numeric', 'min:0'],
+            'fat' => ['required', 'numeric', 'min:0'],
+            'carbohydrates' => ['required', 'numeric', 'min:0'],
+            'dietary_fiber' => ['nullable', 'numeric', 'min:0'],
         ];
-
-        if ($isProduksi) {
-            $rules['calories'] = ['required', 'numeric', 'min:0'];
-            $rules['protein'] = ['required', 'numeric', 'min:0'];
-            $rules['fat'] = ['required', 'numeric', 'min:0'];
-            $rules['carbohydrates'] = ['required', 'numeric', 'min:0'];
-            $rules['dietary_fiber'] = ['nullable', 'numeric', 'min:0'];
-        } else {
-            // Admin hanya boleh melihat, tidak wajib isi nilai gizi saat create
-            $rules['calories'] = ['nullable', 'numeric', 'min:0'];
-            $rules['protein'] = ['nullable', 'numeric', 'min:0'];
-            $rules['fat'] = ['nullable', 'numeric', 'min:0'];
-            $rules['carbohydrates'] = ['nullable', 'numeric', 'min:0'];
-            $rules['dietary_fiber'] = ['nullable', 'numeric', 'min:0'];
-        }
-
-        return $rules;
     }
 
     /**

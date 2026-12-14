@@ -273,13 +273,16 @@ class Retest12DecFixesTest extends TestCase
             ->assertSee('novalidate', false)
             ->assertSee('Nama lengkap wajib diisi.');
 
-        $this->actingAs($admin)
+        $gudang = User::factory()->create(['role' => UserRole::Gudang]);
+        $produksi = User::factory()->create(['role' => UserRole::Produksi]);
+
+        $this->actingAs($gudang)
             ->get(route('stock-adjustments.create'))
             ->assertOk()
             ->assertSee("Intl.NumberFormat('id-ID'", false)
             ->assertSee('minimumFractionDigits: 2', false);
 
-        $this->actingAs($admin)
+        $this->actingAs($produksi)
             ->get(route('products.create'))
             ->assertOk()
             ->assertSee('lg:grid-cols-3', false);
@@ -353,7 +356,8 @@ class Retest12DecFixesTest extends TestCase
         $firstIng = Ingredient::factory()->create(['name' => 'A Bawang Merah', 'category' => 'Bumbu', 'is_active' => true]);
         $targetIng = Ingredient::factory()->create(['name' => 'Z Beras Uji', 'category' => null, 'is_active' => true]);
 
-        $this->actingAs($admin)
+        $gudang = User::factory()->create(['role' => UserRole::Gudang]);
+        $this->actingAs($gudang)
             ->get(route('stock-adjustments.create', ['ingredient_id' => $targetIng->id]))
             ->assertOk()
             ->assertViewHas('selectedIngredientId', $targetIng->id)

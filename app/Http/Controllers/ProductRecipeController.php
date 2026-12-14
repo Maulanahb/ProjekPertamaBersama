@@ -6,6 +6,7 @@ use App\Http\Requests\UpdateProductRecipeRequest;
 use App\Models\Ingredient;
 use App\Models\Product;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -14,8 +15,12 @@ class ProductRecipeController extends Controller
     /**
      * Show the recipe builder form for the specified product.
      */
-    public function edit(Product $product): View
+    public function edit(Request $request, Product $product): View
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya Staf Produksi yang dapat mengelola komposisi resep menu.');
+        }
+
         $product->load(['recipeItems.ingredient']);
 
         $ingredients = Ingredient::query()
@@ -61,6 +66,10 @@ class ProductRecipeController extends Controller
      */
     public function update(UpdateProductRecipeRequest $request, Product $product): RedirectResponse
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya Staf Produksi yang dapat memperbarui komposisi resep menu.');
+        }
+
         $items = $request->validated('items') ?? [];
 
         DB::transaction(function () use ($product, $items) {

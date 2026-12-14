@@ -84,8 +84,12 @@ class ProductionMaterialUsageController extends Controller
     /**
      * Menampilkan formulir input pencatatan pemakaian bahan riil saat proses memasak.
      */
-    public function create(ProductionPlan $productionPlan): View
+    public function create(Request $request, ProductionPlan $productionPlan): View
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat pemakaian bahan riil.');
+        }
+
         $productionPlan->load(['details.product.recipeItems.ingredient', 'materialUsages']);
 
         $calculation = $this->calculator->calculateForPlan($productionPlan);
@@ -120,6 +124,10 @@ class ProductionMaterialUsageController extends Controller
      */
     public function store(Request $request, ProductionPlan $productionPlan): RedirectResponse
     {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat pemakaian bahan riil.');
+        }
+
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.ingredient_id' => ['required', 'exists:ingredients,id'],
