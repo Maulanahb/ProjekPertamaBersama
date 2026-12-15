@@ -118,12 +118,13 @@ class LiveTestingCommit3ReturnAndNeedsReviewTest extends TestCase
             'recorded_by' => $this->produksi->id,
         ]);
 
-        // Daftar monitoring sisa bahan Gudang menampilkan catatan sisa secara read-only tanpa tombol Konfirmasi/Tolak
+        // Daftar monitoring sisa bahan Gudang menampilkan catatan sisa secara read-only tanpa filter Ditolak/Dikonfirmasi dan tanpa tombol aksi
         $this->actingAs($this->gudang)
             ->get(route('material-returns.index'))
             ->assertOk()
             ->assertSee('PLN-RET-0001')
-            ->assertSee('Tercatat (Monitoring)')
+            ->assertDontSee('Riwayat Ditolak')
+            ->assertDontSee('Riwayat Dikonfirmasi')
             ->assertDontSee('Konfirmasi Pengembalian')
             ->assertDontSee('Kirim Penolakan');
 

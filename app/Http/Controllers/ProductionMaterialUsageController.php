@@ -229,48 +229,20 @@ class ProductionMaterialUsageController extends Controller
      */
     public function returnsIndex(Request $request): View
     {
-        $status = (string) $request->input('status', 'all');
-        $allowedStatuses = ['all', 'pending_return', 'returned', 'rejected_return'];
-        if (! in_array($status, $allowedStatuses, true)) {
-            $status = 'all';
-        }
-
-        $baseQuery = ProductionMaterialUsage::query()
-            ->where(function ($q): void {
-                $q->where('remaining_quantity', '>', 0)
-                    ->orWhereIn('return_status', ['pending_return', 'returned', 'rejected_return']);
-            });
-
-        $rawCounts = (clone $baseQuery)
-            ->selectRaw('return_status, COUNT(*) as total')
-            ->groupBy('return_status')
-            ->pluck('total', 'return_status');
-
-        $counts = [
-            'all' => (int) $rawCounts->sum(),
-            'pending_return' => (int) ($rawCounts['pending_return'] ?? 0),
-            'returned' => (int) ($rawCounts['returned'] ?? 0),
-            'rejected_return' => (int) ($rawCounts['rejected_return'] ?? 0),
-        ];
-
-        $query = (clone $baseQuery)
+        $returns = ProductionMaterialUsage::query()
+            ->where('remaining_quantity', '>', 0)
             ->with([
                 'productionPlan.materialRequests:id,production_plan_id,status',
                 'ingredient:id,name,unit',
                 'recorder:id,name',
-                'returnConfirmer:id,name',
-            ]);
-
-        if ($status !== 'all') {
-            $query->where('return_status', $status);
-        }
-
-        $returns = $query->orderByDesc('updated_at')->orderByDesc('id')->paginate(15)->withQueryString();
+            ])
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString();
 
         return view('material-returns.index', [
             'returns' => $returns,
-            'currentStatus' => $status,
-            'counts' => $counts,
         ]);
     }
 }
