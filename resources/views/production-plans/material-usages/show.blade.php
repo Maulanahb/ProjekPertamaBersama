@@ -121,7 +121,7 @@
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Est. Biaya</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Real. Biaya</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Varians (Rp)</th>
-                            <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Pengembalian Gudang</th>
+                            <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Monitoring Sisa</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-line bg-white">
@@ -184,19 +184,14 @@
                                 {{ $costDiff > 0 ? '+' : '' }}Rp {{ number_format($costDiff, 0, ',', '.') }}
                             </td>
                             <td class="px-4 py-3.5 text-xs">
-                                <div class="font-medium text-ink">{{ $usage->returnStatusLabel() }}</div>
-                                <div class="text-muted">Oleh: {{ $usage->recorder?->name ?? '-' }}</div>
-                                @if ($usage->isPendingReturn() && Auth::user()->isGudang())
-                                    <div class="mt-1.5 flex flex-wrap gap-1.5">
-                                        <form method="POST" action="{{ route('material-usages.confirm-return', $usage) }}">
-                                            @csrf
-                                            <button type="submit" class="rounded bg-primary px-2 py-1 text-[11px] font-semibold text-white hover:bg-primary-dark">
-                                                Konfirmasi Masuk Stok
-                                            </button>
-                                        </form>
-                                    </div>
-                                @elseif ($usage->isReturned())
-                                    <div class="text-[11px] text-emerald-700">Dikonfirmasi {{ $usage->returnConfirmer?->name ?? 'Gudang' }}</div>
+                                @if ($remQty > 0)
+                                    <div class="font-medium text-ink">Sisa Tercatat (Monitoring)</div>
+                                @else
+                                    <div class="text-muted">Tidak ada sisa</div>
+                                @endif
+                                <div class="text-muted">Dicatat: {{ $usage->recorder?->name ?? '-' }}</div>
+                                @if ($usage->isReturned() && $usage->returnConfirmer)
+                                    <div class="text-[11px] text-emerald-700">Riwayat lama: {{ $usage->returnConfirmer->name }}</div>
                                 @endif
                             </td>
                         </tr>

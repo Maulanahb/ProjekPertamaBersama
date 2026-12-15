@@ -312,13 +312,16 @@ class EndToEndCateringFlowTest extends TestCase
         $this->assertEquals(4.0, (float) $beras->fresh()->current_stock);
 
         $usage = ProductionMaterialUsage::where('production_plan_id', $plan->id)->firstOrFail();
-        $this->actingAs($this->gudang)->post(route('material-usages.confirm-return', $usage))->assertRedirect();
-        $this->assertEquals(5.0, (float) $beras->fresh()->current_stock);
+        $this->assertEquals(1.0, (float) $usage->remaining_quantity);
 
-        // 7. Rekonsiliasi Kartu Stok: IN (4 + 10 + 1 = 15) - OUT (4 + 6 = 10) == 5.0!
+        // Gudang memantau catatan sisa bahan secara read-only (stok gudang tidak berubah)
+        $this->actingAs($this->gudang)->get(route('material-returns.index'))->assertOk()->assertSee($plan->plan_number);
+        $this->assertEquals(4.0, (float) $beras->fresh()->current_stock);
+
+        // 7. Rekonsiliasi Kartu Stok: IN (4 + 10 = 14) - OUT (4 + 6 = 10) == 4.0!
         $totalIn = (float) IngredientStockTransaction::where('ingredient_id', $beras->id)->where('transaction_type', 'in')->sum('quantity');
         $totalOut = (float) IngredientStockTransaction::where('ingredient_id', $beras->id)->where('transaction_type', 'out')->sum('quantity');
-        $this->assertEquals(15.0, $totalIn);
+        $this->assertEquals(14.0, $totalIn);
         $this->assertEquals(10.0, $totalOut);
         $this->assertEquals(round($totalIn - $totalOut, 3), (float) $beras->fresh()->current_stock);
     }

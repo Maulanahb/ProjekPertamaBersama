@@ -352,30 +352,17 @@ class Commit3GudangFulfillmentAndReceiptTest extends TestCase
             'recorded_by' => $this->produksi->id,
         ]);
 
-        // Admin & Produksi ditolak 403
-        $this->actingAs($this->admin)->post(route('material-usages.confirm-return', $usage))->assertForbidden();
-        $this->actingAs($this->produksi)->post(route('material-usages.confirm-return', $usage))->assertForbidden();
-
-        // Gudang konfirmasi -> stok +1.0 L tepat sekali & Kartu Stok tercatat
+        // Gudang hanya monitoring (read-only) pada halaman sisa bahan; endpoint tulis confirm-return sudah tidak tersedia
         $this->actingAs($this->gudang)
-            ->post(route('material-usages.confirm-return', $usage), ['return_notes' => 'Kemasan tersegel baik'])
-            ->assertRedirect(route('production-plans.material-usages.show', $plan));
+            ->get(route('material-returns.index'))
+            ->assertOk()
+            ->assertSee('PLN-RET-001')
+            ->assertDontSee('Konfirmasi Pengembalian');
 
-        $usage->refresh();
-        $this->assertSame('returned', $usage->return_status);
-        $this->assertEquals(6.0, (float) $ingredient->fresh()->current_stock);
-        $this->assertDatabaseHas('ingredient_stock_transactions', [
-            'ingredient_id' => $ingredient->id,
-            'transaction_type' => 'in',
-            'reference_type' => 'material_return',
-            'reference_id' => $usage->id,
-            'quantity' => 1.0,
-        ]);
-
-        // Konfirmasi ganda ditolak & stok tidak bertambah lagi
         $this->actingAs($this->gudang)
-            ->post(route('material-usages.confirm-return', $usage))
-            ->assertSessionHasErrors('return_status');
-        $this->assertEquals(6.0, (float) $ingredient->fresh()->current_stock);
+            ->post('/material-usages/'.$usage->id.'/confirm-return')
+            ->assertNotFound();
+
+        $this->assertEquals(5.0, (float) $ingredient->fresh()->current_stock);
     }
 }
