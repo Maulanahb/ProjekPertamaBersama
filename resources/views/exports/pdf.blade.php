@@ -109,7 +109,8 @@
             @forelse ($rows as $row)
                 <tr>
                     @foreach ($row as $cell)
-                        <td>{{ $cell }}</td>
+                        @php $isRupiah = is_string($cell) && str_starts_with(trim($cell), 'Rp'); @endphp
+                        <td @if($isRupiah) style="text-align: right; white-space: nowrap;" @endif>{{ $cell }}</td>
                     @endforeach
                 </tr>
             @empty

@@ -27,8 +27,8 @@
                 <td class="border border-slate-200 px-3 py-2 text-center">{{ $i + 1 }}</td>
                 <td class="border border-slate-200 px-3 py-2 font-medium">{{ $row['supplier']->name }}</td>
                 <td class="border border-slate-200 px-3 py-2">{{ $row['supplier']->phone ?: ($row['supplier']->email ?: '-') }}</td>
-                <td class="border border-slate-200 px-3 py-2 text-right">{{ number_format($row['po_count'], 0, ',', '.') }} Transaksi</td>
-                <td class="border border-slate-200 px-3 py-2 text-right font-mono">Rp {{ number_format($row['po_spend'], 0, ',', '.') }}</td>
+                <td class="border border-slate-200 px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ number_format($row['po_count'], 0, ',', '.') }} Transaksi</td>
+                <td class="border border-slate-200 px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">Rp {{ number_format($row['po_spend'], 0, ',', '.') }}</td>
                 <td class="border border-slate-200 px-3 py-2">{{ $row['supplier']->is_active ? 'Aktif' : 'Nonaktif' }}</td>
             </tr>
             @empty
@@ -37,5 +37,14 @@
             </tr>
             @endforelse
         </tbody>
+        @if ($reportData->isNotEmpty())
+        <tfoot class="bg-slate-50 font-bold text-slate-900">
+            <tr>
+                <td colspan="4" class="border border-slate-200 px-3 py-2 text-right uppercase text-[11px]">Total Nilai Belanja Semua Mitra</td>
+                <td class="border border-slate-200 px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">Rp {{ number_format($totalAllSpend, 0, ',', '.') }}</td>
+                <td class="border border-slate-200 px-3 py-2"></td>
+            </tr>
+        </tfoot>
+        @endif
     </table>
 </x-report-document>
