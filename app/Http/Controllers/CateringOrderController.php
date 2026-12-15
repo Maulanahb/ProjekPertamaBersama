@@ -97,8 +97,10 @@ class CateringOrderController extends Controller
             }
         }
 
-        $orders = $query->orderByDesc('delivery_date')
-            ->orderByDesc('id')
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $orders = $query->orderBy('delivery_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(10)
             ->withQueryString();
 
@@ -110,6 +112,7 @@ class CateringOrderController extends Controller
             'startDate' => $startDate,
             'endDate' => $endDate,
             'currentDate' => $request->input('delivery_date'),
+            'currentSort' => $sortDirection,
         ]);
     }
 

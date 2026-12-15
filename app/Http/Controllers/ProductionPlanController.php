@@ -92,8 +92,10 @@ class ProductionPlanController extends Controller
             }
         }
 
-        $plans = $query->orderByDesc('production_date')
-            ->orderByDesc('id')
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $plans = $query->orderBy('production_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(10)
             ->withQueryString();
 
@@ -104,6 +106,7 @@ class ProductionPlanController extends Controller
             'currentSearch' => $request->input('search'),
             'currentStatus' => $activeStatus ?? $request->input('status'),
             'currentDate' => $productionDate,
+            'currentSort' => $sortDirection,
             'filterWarning' => $filterWarning,
         ]);
     }

@@ -1,15 +1,17 @@
 <x-app-layout>
     @php
     $canManagePo = Auth::user()->isAdmin() || Auth::user()->isGudang();
-    $hasFilter = $currentSearch || $currentStatus || $currentDate;
+    $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
+    $hasFilter = $currentSearch || $currentStatus || $currentDate || $currentSort === 'asc';
 
     $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
-    // Tab status membawa pencarian dan tanggal pesan
+    // Tab status membawa pencarian, tanggal pesan, dan urutan
     $tabLink = fn ($s) => route('purchase-orders.index', array_filter([
     'search' => $currentSearch,
     'order_date' => $currentDate,
     'status' => $s,
+    'sort' => $currentSort === 'asc' ? 'asc' : null,
     ]));
     $total = method_exists($orders, 'total') ? $orders->total() : null;
 
@@ -44,7 +46,7 @@
         <x-card>
             <div class="space-y-4">
                 <form method="GET" action="{{ route('purchase-orders.index') }}"
-                    class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_12rem_auto]">
+                    class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_12rem_12rem_auto]">
                     <input type="hidden" name="status" value="{{ $currentStatus }}">
 
                     <div>
@@ -57,6 +59,14 @@
                         <label for="order_date" class="mb-1.5 block text-label uppercase text-muted">Tanggal Pesan</label>
                         <input id="order_date" type="date" name="order_date" value="{{ $currentDate }}"
                             onchange="this.form.submit()" class="{{ $inputClass }}">
+                    </div>
+
+                    <div>
+                        <label for="sort" class="mb-1.5 block text-label uppercase text-muted">Urutan</label>
+                        <select id="sort" name="sort" onchange="this.form.submit()" class="{{ $inputClass }}">
+                            <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                            <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                        </select>
                     </div>
 
                     <div class="flex items-center gap-4 xl:h-[2.625rem]">

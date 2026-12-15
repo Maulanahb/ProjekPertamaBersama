@@ -1,14 +1,16 @@
 <x-app-layout>
     @php
         $isAdmin = Auth::user()?->isAdmin();
-        $hasFilter = $currentSearch || $currentStatus || $startDate || $endDate || $currentDate;
+        $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
+        $hasFilter = $currentSearch || $currentStatus || $startDate || $endDate || $currentDate || $currentSort === 'asc';
 
-        // Tab status membawa pencarian dan rentang tanggal
+        // Tab status membawa pencarian, rentang tanggal, dan urutan
         $tabLink = fn ($s) => route('catering-orders.index', array_filter([
             'search' => $currentSearch,
             'start_date' => $startDate,
             'end_date' => $endDate,
             'status' => $s,
+            'sort' => $currentSort === 'asc' ? 'asc' : null,
         ]));
         $tabs = [
             ['label' => 'Semua',              'key' => 'all',        'value' => ''],
@@ -83,7 +85,7 @@
         <x-card>
             <div class="space-y-4">
                 <form method="GET" action="{{ route('catering-orders.index') }}"
-                      class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_11rem_11rem_auto]">
+                      class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_10.5rem_10.5rem_11rem_auto]">
                     <input type="hidden" name="status" value="{{ $currentStatus }}">
 
                     <div>
@@ -102,6 +104,14 @@
                         <label for="end_date" class="mb-1.5 block text-label uppercase text-muted">Kirim Sampai</label>
                         <input id="end_date" type="date" name="end_date" value="{{ $endDate }}"
                                class="{{ $inputClass }}">
+                    </div>
+
+                    <div>
+                        <label for="sort" class="mb-1.5 block text-label uppercase text-muted">Urutan</label>
+                        <select id="sort" name="sort" x-on:change="$el.form.submit()" class="{{ $inputClass }}">
+                            <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                            <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                        </select>
                     </div>
 
                     <div class="flex items-center gap-3 xl:h-[2.625rem]">

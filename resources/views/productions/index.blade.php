@@ -1,14 +1,16 @@
 <x-app-layout>
     @php
-    $hasFilter = $currentSearch || $currentStatus !== 'in_progress' || $currentDate;
+    $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
+    $hasFilter = $currentSearch || $currentStatus !== 'in_progress' || $currentDate || $currentSort === 'asc';
 
     $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
-    // Tab status membawa pencarian dan tanggal masak
+    // Tab status membawa pencarian, tanggal masak, dan urutan
     $tabLink = fn ($s) => route('productions.index', array_filter([
     'search' => $currentSearch,
     'production_date' => $currentDate,
     'status' => $s,
+    'sort' => $currentSort === 'asc' ? 'asc' : null,
     ]));
     $tabs = [
     ['label' => 'Dijadwalkan' . (($scheduledCount ?? 0) > 0 ? ' (' . $scheduledCount . ')' : ''), 'value' => 'scheduled'],
@@ -46,7 +48,7 @@
         <!-- Filter: pencarian + tanggal + tab status -->
         <x-card>
             <form method="GET" action="{{ route('productions.index') }}"
-                class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_12rem_auto]">
+                class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_11rem_11rem_auto]">
                 @if (request()->has('status'))
                 <input type="hidden" name="status" value="{{ $currentStatus }}">
                 @endif
@@ -61,6 +63,14 @@
                     <label for="production_date" class="mb-1.5 block text-label uppercase text-muted">Tanggal Masak</label>
                     <input id="production_date" type="date" name="production_date" value="{{ $currentDate }}"
                         onchange="this.form.submit()" class="{{ $inputClass }}">
+                </div>
+
+                <div>
+                    <label for="sort" class="mb-1.5 block text-label uppercase text-muted">Urutan</label>
+                    <select id="sort" name="sort" onchange="this.form.submit()" class="{{ $inputClass }}">
+                        <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                        <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                    </select>
                 </div>
 
                 {{-- Tab status: sejajar dengan Tanggal Masak --}}

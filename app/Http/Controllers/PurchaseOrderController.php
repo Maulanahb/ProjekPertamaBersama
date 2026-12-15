@@ -49,8 +49,10 @@ class PurchaseOrderController extends Controller
             $query->orderDate($request->input('order_date'));
         }
 
-        $orders = $query->orderByDesc('order_date')
-            ->orderByDesc('id')
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $orders = $query->orderBy('order_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(10)
             ->withQueryString();
 
@@ -60,6 +62,7 @@ class PurchaseOrderController extends Controller
             'currentSearch' => $request->input('search'),
             'currentStatus' => $request->input('status'),
             'currentDate' => $request->input('order_date'),
+            'currentSort' => $sortDirection,
         ]);
     }
 

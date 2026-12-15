@@ -67,8 +67,10 @@ class ProductionRealizationController extends Controller
             $query->status(ProductionPlanStatus::InProgress);
         }
 
-        $plans = $query->orderByDesc('production_date')
-            ->orderByDesc('id')
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $plans = $query->orderBy('production_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(10)
             ->withQueryString();
 
@@ -86,6 +88,7 @@ class ProductionRealizationController extends Controller
             'currentSearch' => $request->input('search'),
             'currentStatus' => $statusFilter,
             'currentDate' => $request->input('production_date'),
+            'currentSort' => $sortDirection,
             'inProgressCount' => $inProgressCount,
             'scheduledCount' => $scheduledCount,
         ]);
