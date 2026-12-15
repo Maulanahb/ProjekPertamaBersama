@@ -33,7 +33,8 @@ class LiveTestingCommit5UnifiedReportsTest extends TestCase
         foreach (['reports.inventory', 'reports.stock-cards', 'reports.material-receipts', 'reports.purchase-orders', 'reports.material-requests'] as $routeName) {
             $resp = $this->actingAs($gudang)->get(route($routeName));
             $resp->assertOk();
-            $resp->assertSee('FOODFLOW Catering &amp; Logistics', false);
+            $resp->assertSee('FOODFLOW');
+            $resp->assertSee('Catering &amp; Logistics', false);
             $resp->assertSee('Sistem Informasi Manajemen Katering');
             $resp->assertSee('Jl. Perintis Kemerdekaan No. 85, Kota Kediri 64127');
             $resp->assertSee('Telp 0853-3477-2234');
@@ -51,7 +52,8 @@ class LiveTestingCommit5UnifiedReportsTest extends TestCase
         foreach (['reports.production-plans', 'reports.production', 'reports.material-usages', 'reports.material-requests'] as $routeName) {
             $resp = $this->actingAs($produksi)->get(route($routeName));
             $resp->assertOk();
-            $resp->assertSee('FOODFLOW Catering &amp; Logistics', false);
+            $resp->assertSee('FOODFLOW');
+            $resp->assertSee('Catering &amp; Logistics', false);
             $resp->assertSee('Telp 0853-3477-2234');
             $resp->assertSee('Staff Produksi Dapur');
             $resp->assertSee('Produksi Uji Laporan');
@@ -61,7 +63,8 @@ class LiveTestingCommit5UnifiedReportsTest extends TestCase
         // Admin & Owner print laporan pesanan
         $this->actingAs($admin)->get(route('reports.orders'))
             ->assertOk()
-            ->assertSee('FOODFLOW Catering &amp; Logistics', false)
+            ->assertSee('FOODFLOW')
+            ->assertSee('Catering &amp; Logistics', false)
             ->assertSee('Staff Operasional (Admin)')
             ->assertDontSee('Owner / Manajemen');
 

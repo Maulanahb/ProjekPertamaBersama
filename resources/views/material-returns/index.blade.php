@@ -50,7 +50,6 @@
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Rencana &amp; MR</th>
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Bahan Baku</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Sisa Layak</th>
-                            <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Waste</th>
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Status</th>
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Aksi / Keterangan</th>
                         </tr>
@@ -87,9 +86,6 @@
                             </td>
                             <td class="whitespace-nowrap px-4 py-4 text-right font-mono font-semibold text-primary">
                                 {{ number_format((float) $usage->remaining_quantity, 2, ',', '.') }} {{ $usage->unit }}
-                            </td>
-                            <td class="whitespace-nowrap px-4 py-4 text-right font-mono text-small text-rose-600">
-                                {{ number_format((float) ($usage->waste_quantity ?? 0), 2, ',', '.') }} {{ $usage->unit }}
                             </td>
                             <td class="whitespace-nowrap px-4 py-4">
                                 @if ($usage->return_status === 'pending_return')
@@ -149,7 +145,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-10 text-center text-muted">
+                            <td colspan="5" class="px-6 py-10 text-center text-muted">
                                 Tidak ada data pengembalian sisa bahan pada filter ini.
                             </td>
                         </tr>

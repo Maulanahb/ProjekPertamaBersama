@@ -201,9 +201,9 @@
             <!-- Pemakaian Bahan Aktual (Efisiensi & Varians Biaya Masak) -->
             <x-card :padding="false" class="overflow-hidden">
                 <div class="border-b border-line px-6 py-5">
-                    <h2 class="text-lg font-semibold text-ink">Pemakaian Bahan Baku Aktual, Sisa &amp; Waste</h2>
+                    <h2 class="text-lg font-semibold text-ink">Pemakaian Bahan Baku Aktual &amp; Sisa Layak</h2>
                     <p class="mt-0.5 text-small text-muted">
-                        Isi pemakaian riil, sisa bahan layak pakai, dan waste selama memasak. Realisasi tidak mengurangi stok gudang lagi (stok sudah dikeluarkan saat Material Request); sisa layak pakai akan menunggu konfirmasi pengembalian oleh Gudang.
+                        Isi pemakaian riil dan sisa bahan layak pakai selama memasak. Realisasi tidak mengurangi stok gudang lagi (stok sudah dikeluarkan saat Material Request); sisa layak pakai akan menunggu konfirmasi pengembalian oleh Gudang.
                     </p>
                 </div>
 
@@ -215,7 +215,6 @@
                                 <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Target Resep</th>
                                 <th scope="col" class="w-36 px-4 py-3.5 text-left text-label uppercase text-muted">Terpakai</th>
                                 <th scope="col" class="w-36 px-4 py-3.5 text-left text-label uppercase text-muted">Sisa Layak</th>
-                                <th scope="col" class="w-36 px-4 py-3.5 text-left text-label uppercase text-muted">Waste / Susut</th>
                                 <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Catatan Pemakaian</th>
                             </tr>
                         </thead>
@@ -244,13 +243,6 @@
                                            name="material_usages[{{ $mIdx }}][remaining_quantity]"
                                            aria-label="Sisa layak pakai {{ $mItem['ingredient_name'] }}"
                                            value="{{ old("material_usages.{$mIdx}.remaining_quantity", rtrim(rtrim(number_format((float) ($mItem['remaining_quantity'] ?? 0), 3, '.', ''), '0'), '.')) }}"
-                                           class="{{ $inputClass }} text-right">
-                                </td>
-                                <td class="px-4 py-4">
-                                    <input type="number" step="0.001" min="0"
-                                           name="material_usages[{{ $mIdx }}][waste_quantity]"
-                                           aria-label="Waste {{ $mItem['ingredient_name'] }}"
-                                           value="{{ old("material_usages.{$mIdx}.waste_quantity", rtrim(rtrim(number_format((float) ($mItem['waste_quantity'] ?? 0), 3, '.', ''), '0'), '.')) }}"
                                            class="{{ $inputClass }} text-right">
                                 </td>
                                 <td class="px-4 py-4">
