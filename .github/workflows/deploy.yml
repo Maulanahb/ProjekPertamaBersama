@@ -37,7 +37,7 @@ jobs:
               echo "server_tokens off;" | sudo -n tee /etc/nginx/conf.d/hide-version.conf >/dev/null || true
               sudo -n nginx -t && sudo -n systemctl reload nginx || true
             fi
-            if [ ! -f /etc/nginx/conf.d/gzip-performance.conf ]; then
-              printf "gzip on;\ngzip_comp_level 5;\ngzip_min_length 256;\ngzip_vary on;\ngzip_proxied any;\ngzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss image/svg+xml;\n" | sudo -n tee /etc/nginx/conf.d/gzip-performance.conf >/dev/null || true
+            if [ -f /etc/nginx/conf.d/gzip-performance.conf ]; then
+              sudo -n rm -f /etc/nginx/conf.d/gzip-performance.conf || true
               sudo -n nginx -t && sudo -n systemctl reload nginx || true
             fi
