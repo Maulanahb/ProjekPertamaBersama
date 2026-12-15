@@ -73,18 +73,34 @@
                     'button' => 'Buka & Cetak Realisasi Masak (PDF)',
                 ],
                 [
-                    'icon' => 'clipboard',
-                    'title' => 'Laporan Pemakaian Bahan & Sisa Layak',
-                    'desc' => 'Rekap pemakaian bahan riil dibanding resep, sisa bahan layak pakai kembali ke gudang, dan status Perlu Ditinjau.',
-                    'route' => 'reports.material-usages',
-                    'button' => 'Buka & Cetak Pemakaian Bahan (PDF)',
-                ],
-                [
                     'icon' => 'check',
                     'title' => 'Laporan Material Request Produksi',
                     'desc' => 'Rekap permintaan bahan baku ke Gudang beserta status pemenuhan dan referensi rencana produksi.',
                     'route' => 'reports.material-requests',
                     'button' => 'Buka & Cetak Material Request (PDF)',
+                ],
+            ],
+            'admin' => [
+                [
+                    'icon' => 'bar',
+                    'title' => 'Laporan Rekapitulasi Produksi',
+                    'desc' => 'Merekap target rencana porsi masakan dapur vs realisasi matang aktual, persentase ketercapaian efisiensi, dan daftar batch produksi.',
+                    'route' => 'owner.reports.production',
+                    'button' => 'Buka & Cetak Laporan Produksi (PDF)',
+                ],
+                [
+                    'icon' => 'cart',
+                    'title' => 'Laporan Pesanan Katering',
+                    'desc' => 'Merekap seluruh pesanan katering pelanggan, tanggal diterima/acara, total porsi, nilai pesanan, dan status pelaksanaan.',
+                    'route' => 'reports.orders',
+                    'button' => 'Buka & Cetak Laporan Pesanan (PDF)',
+                ],
+                [
+                    'icon' => 'package',
+                    'title' => 'Laporan Mutasi Persediaan Bahan Gudang',
+                    'desc' => 'Merekapitulasi seluruh mutasi barang masuk (IN), mutasi pengeluaran ke dapur (OUT), koreksi fisik, serta stok sisa per bahan baku.',
+                    'route' => 'owner.reports.inventory',
+                    'button' => 'Buka & Cetak Laporan Persediaan (PDF)',
                 ],
             ],
             default => [
@@ -115,13 +131,6 @@
                     'desc' => 'Merekapitulasi profil vendor pemasok bahan, akumulasi pesanan pembelian (PO), nominal belanja pengadaan bahan, serta status keaktifan mitra.',
                     'route' => 'owner.reports.suppliers',
                     'button' => 'Buka & Cetak Laporan Supplier (PDF)',
-                ],
-                [
-                    'icon' => 'clipboard',
-                    'title' => 'Laporan Pemakaian Bahan & Sisa Layak',
-                    'desc' => 'Rekap efisiensi pemakaian bahan dapur, sisa layak kembali ke gudang, dan catatan Perlu Ditinjau.',
-                    'route' => 'reports.material-usages',
-                    'button' => 'Buka & Cetak Pemakaian Bahan (PDF)',
                 ],
             ],
         };
