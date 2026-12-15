@@ -617,4 +617,54 @@ class ProductionPlanController extends Controller
             ->route('production-plans.index')
             ->with('success', "Rencana produksi {$planNumber} berhasil dihapus.");
     }
+
+    /**
+     * Memindahkan rencana produksi berstatus Dijadwalkan (scheduled) ke Sedang Dimasak (in_progress)
+     * agar staf Produksi dapat langsung mengisi Realisasi Masak.
+     */
+    public function startCooking(Request $request, ProductionPlan $productionPlan): RedirectResponse
+    {
+        if (! $request->user()?->isProduksi()) {
+            abort(403, 'Akses Ditolak: Hanya staf Produksi yang dapat memindahkan rencana ke tahap Realisasi Masak.');
+        }
+
+        if ($productionPlan->status === ProductionPlanStatus::InProgress) {
+            return redirect()
+                ->route('production-plans.realization.create', $productionPlan)
+                ->with('info', "Rencana produksi {$productionPlan->plan_number} sudah berstatus Sedang Dimasak dan siap dicatat realisasinya.");
+        }
+
+        if ($productionPlan->status !== ProductionPlanStatus::Scheduled) {
+            return redirect()
+                ->route('production-plans.show', $productionPlan)
+                ->with('warning', "Hanya rencana produksi berstatus Dijadwalkan yang dapat dipindahkan ke Realisasi Masak. Status saat ini: {$productionPlan->status->label()}.");
+        }
+
+        DB::transaction(function () use ($productionPlan): void {
+            /** @var ProductionPlan $lockedPlan */
+            $lockedPlan = ProductionPlan::query()
+                ->where('id', $productionPlan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPlan->status === ProductionPlanStatus::Scheduled) {
+                $lockedPlan->update(['status' => ProductionPlanStatus::InProgress]);
+
+                if ($lockedPlan->catering_order_id) {
+                    $order = CateringOrder::query()
+                        ->where('id', $lockedPlan->catering_order_id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($order && $order->status === 'confirmed') {
+                        $order->update(['status' => 'processing']);
+                    }
+                }
+            }
+        });
+
+        return redirect()
+            ->route('production-plans.realization.create', $productionPlan)
+            ->with('success', "Rencana produksi {$productionPlan->plan_number} berhasil dipindahkan ke Sedang Dimasak. Silakan catat realisasi masak.");
+    }
 }

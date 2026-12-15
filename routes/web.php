@@ -439,6 +439,8 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,produksi,owner')
         ->name('productions.index');
     Route::middleware('role:produksi')->group(function () {
+        Route::post('/production-plans/{productionPlan}/start-cooking', [ProductionPlanController::class, 'startCooking'])
+            ->name('production-plans.start-cooking');
         Route::get('/productions/create', [ProductionRealizationController::class, 'create'])
             ->name('productions.create');
         Route::get('/production-plans/{productionPlan}/realization', [ProductionRealizationController::class, 'create'])

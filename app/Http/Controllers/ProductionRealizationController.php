@@ -54,9 +54,12 @@ class ProductionRealizationController extends Controller
 
         if ($statusFilter === 'all') {
             $query->whereIn('status', [
+                ProductionPlanStatus::Scheduled->value,
                 ProductionPlanStatus::InProgress->value,
                 ProductionPlanStatus::Completed->value,
             ]);
+        } elseif ($statusFilter === 'scheduled') {
+            $query->status(ProductionPlanStatus::Scheduled);
         } elseif ($statusFilter === 'completed') {
             $query->status(ProductionPlanStatus::Completed);
         } else {
@@ -69,9 +72,13 @@ class ProductionRealizationController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        // Rencana produksi in_progress yang tersedia untuk tombol cepat
+        // Rencana produksi in_progress & scheduled yang tersedia untuk tombol cepat
         $inProgressCount = ProductionPlan::query()
             ->status(ProductionPlanStatus::InProgress)
+            ->count();
+
+        $scheduledCount = ProductionPlan::query()
+            ->status(ProductionPlanStatus::Scheduled)
             ->count();
 
         return view('productions.index', [
@@ -80,6 +87,7 @@ class ProductionRealizationController extends Controller
             'currentStatus' => $statusFilter,
             'currentDate' => $request->input('production_date'),
             'inProgressCount' => $inProgressCount,
+            'scheduledCount' => $scheduledCount,
         ]);
     }
 

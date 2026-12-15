@@ -11,6 +11,7 @@
     'status' => $s,
     ]));
     $tabs = [
+    ['label' => 'Dijadwalkan' . (($scheduledCount ?? 0) > 0 ? ' (' . $scheduledCount . ')' : ''), 'value' => 'scheduled'],
     ['label' => 'Sedang Dimasak', 'value' => 'in_progress'],
     ['label' => 'Selesai', 'value' => 'completed'],
     ['label' => 'Semua Status', 'value' => 'all'],
@@ -111,6 +112,7 @@
                         $percent = $totalPlanned > 0 ? min(100, round(($totalActual / $totalPlanned) * 100)) : 0;
                         $st = $plan->status->value;
                         $badge = match ($st) {
+                        'scheduled' => ['bg-blue-50 text-blue-800', 'bg-blue-500'],
                         'in_progress' => ['bg-amber-50 text-amber-800', 'bg-amber-500'],
                         'completed' => ['bg-primary/10 text-primary', 'bg-primary'],
                         'cancelled' => ['bg-danger-bg text-danger-text', 'bg-danger-text'],
@@ -170,6 +172,19 @@
                             <!-- Aksi (teks, bukan tombol) -->
                             <td class="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
                                 <div class="inline-flex flex-wrap items-center justify-end gap-3">
+                                    @if ($st === 'scheduled' && Auth::user()->isProduksi())
+                                    <form method="POST" action="{{ route('production-plans.start-cooking', $plan) }}" class="inline">
+                                        @csrf
+                                        <button type="submit" class="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-dark">
+                                            Mulai Masak &rarr; Realisasi
+                                        </button>
+                                    </form>
+                                    @elseif ($st === 'scheduled')
+                                    <a href="{{ route('production-plans.show', $plan) }}" class="text-primary transition hover:text-primary-dark">
+                                        Pantau Detail
+                                    </a>
+                                    @endif
+
                                     @if ($st === 'in_progress' && Auth::user()->isProduksi())
                                     <a href="{{ route('production-plans.realization.create', $plan) }}" class="text-primary transition hover:text-primary-dark">
                                         {{ $totalActual > 0 ? 'Perbarui Realisasi' : 'Catat Realisasi' }}
