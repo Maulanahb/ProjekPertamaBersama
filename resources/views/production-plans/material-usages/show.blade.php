@@ -115,7 +115,7 @@
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Bahan Baku</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Takaran Resep</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Pemakaian Riil</th>
-                            <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Sisa / Waste</th>
+                            <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Sisa Layak</th>
                             <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Selisih Fisik</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Harga Satuan</th>
                             <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Est. Biaya</th>
@@ -130,7 +130,6 @@
                             $diff = (float) $usage->difference_quantity;
                             $costDiff = (float) ($usage->cost_difference ?? 0);
                             $remQty = (float) ($usage->remaining_quantity ?? 0);
-                            $wasteQty = (float) ($usage->waste_quantity ?? 0);
                         @endphp
                         <tr class="transition hover:bg-primary/5">
                             <td class="px-4 py-3.5 text-center text-small text-muted">{{ $index + 1 }}</td>
@@ -143,8 +142,7 @@
                             <td class="whitespace-nowrap px-4 py-3.5 text-right text-ink font-mono text-small">{{ number_format((float) $usage->planned_quantity, 2, ',', '.') }} {{ $usage->unit }}</td>
                             <td class="whitespace-nowrap px-4 py-3.5 text-right font-semibold text-ink font-mono text-small">{{ number_format((float) $usage->actual_quantity, 2, ',', '.') }} {{ $usage->unit }}</td>
                             <td class="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs">
-                                <div class="text-primary">Sisa: {{ number_format($remQty, 2, ',', '.') }} {{ $usage->unit }}</div>
-                                <div class="text-rose-600">Waste: {{ number_format($wasteQty, 2, ',', '.') }} {{ $usage->unit }}</div>
+                                <div class="text-primary">{{ number_format($remQty, 2, ',', '.') }} {{ $usage->unit }}</div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
                                 <div class="flex flex-wrap items-center gap-1.5">

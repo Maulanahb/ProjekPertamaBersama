@@ -65,7 +65,6 @@
                                 <th scope="col" class="px-4 py-3.5 text-right text-label uppercase text-muted">Kebutuhan Rencana</th>
                                 <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Pemakaian Riil <span class="text-danger-text">*</span></th>
                                 <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Sisa Layak</th>
-                                <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Waste / Susut</th>
                                 <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Satuan</th>
                                 <th scope="col" class="px-4 py-3.5 text-left text-label uppercase text-muted">Catatan Dapur</th>
                             </tr>
@@ -93,12 +92,6 @@
                                         value="{{ old("items.{$index}.remaining_quantity", $item['remaining_quantity'] ?? 0) }}"
                                         class="{{ $inputClass }} w-28 text-right">
                                 </td>
-                                <td class="px-4 py-4">
-                                    <input type="number" step="0.001" min="0"
-                                        name="items[{{ $index }}][waste_quantity]"
-                                        value="{{ old("items.{$index}.waste_quantity", $item['waste_quantity'] ?? 0) }}"
-                                        class="{{ $inputClass }} w-28 text-right">
-                                </td>
                                 <td class="whitespace-nowrap px-4 py-4 text-muted">
                                     {{ $item['unit'] }}
                                     <input type="hidden" name="items[{{ $index }}][unit]" value="{{ $item['unit'] }}">
@@ -106,13 +99,13 @@
                                 <td class="px-4 py-4">
                                     <input type="text" name="items[{{ $index }}][notes]"
                                         value="{{ old("items.{$index}.notes", $item['notes']) }}"
-                                        placeholder="Misal: tumpah 100 gr atau sisa layak simpan..."
+                                        placeholder="Misal: sesuai resep atau sisa layak simpan..."
                                         class="{{ $inputClass }}">
                                 </td>
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="7" class="px-6 py-10 text-center text-muted">
+                                <td colspan="6" class="px-6 py-10 text-center text-muted">
                                     Tidak ada komposisi resep bahan baku yang terdaftar pada menu rencana produksi ini.
                                 </td>
                             </tr>

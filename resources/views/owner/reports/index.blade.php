@@ -74,8 +74,8 @@
                 ],
                 [
                     'icon' => 'clipboard',
-                    'title' => 'Laporan Pemakaian Bahan, Sisa & Waste',
-                    'desc' => 'Rekap pemakaian bahan riil dibanding resep, sisa bahan layak pakai, waste, dan status Perlu Ditinjau.',
+                    'title' => 'Laporan Pemakaian Bahan & Sisa Layak',
+                    'desc' => 'Rekap pemakaian bahan riil dibanding resep, sisa bahan layak pakai kembali ke gudang, dan status Perlu Ditinjau.',
                     'route' => 'reports.material-usages',
                     'button' => 'Buka & Cetak Pemakaian Bahan (PDF)',
                 ],
@@ -118,8 +118,8 @@
                 ],
                 [
                     'icon' => 'clipboard',
-                    'title' => 'Laporan Pemakaian Bahan, Sisa & Waste',
-                    'desc' => 'Rekap efisiensi pemakaian bahan dapur, sisa layak kembali ke gudang, waste, dan catatan Perlu Ditinjau.',
+                    'title' => 'Laporan Pemakaian Bahan & Sisa Layak',
+                    'desc' => 'Rekap efisiensi pemakaian bahan dapur, sisa layak kembali ke gudang, dan catatan Perlu Ditinjau.',
                     'route' => 'reports.material-usages',
                     'button' => 'Buka & Cetak Pemakaian Bahan (PDF)',
                 ],
