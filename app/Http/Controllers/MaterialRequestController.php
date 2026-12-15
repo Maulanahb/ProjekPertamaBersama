@@ -84,8 +84,10 @@ class MaterialRequestController extends Controller
             });
         }
 
-        $materialRequests = $query->orderByDesc('request_date')
-            ->orderByDesc('id')
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $materialRequests = $query->orderBy('request_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(15)
             ->withQueryString();
 
@@ -120,6 +122,7 @@ class MaterialRequestController extends Controller
             'fulfilledCount' => $fulfilledCount,
             'rejectedCount' => $rejectedCount,
             'currentSearch' => $request->input('search'),
+            'currentSort' => $sortDirection,
         ]);
     }
 

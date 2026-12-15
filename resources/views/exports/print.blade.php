@@ -132,7 +132,8 @@
                     @forelse ($rows as $row)
                         <tr class="transition hover:bg-primary/5">
                             @foreach ($row as $col)
-                                <td class="px-3 py-2 text-ink">{{ $col }}</td>
+                                @php $isRupiah = is_string($col) && str_starts_with(trim($col), 'Rp'); @endphp
+                                <td class="px-3 py-2 text-ink {{ $isRupiah ? 'text-right font-mono tabular-nums whitespace-nowrap' : '' }}">{{ $col }}</td>
                             @endforeach
                         </tr>
                     @empty

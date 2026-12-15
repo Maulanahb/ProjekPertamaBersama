@@ -7,7 +7,6 @@ use App\Enums\ProductionPlanStatus;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\MaterialRequest;
-use App\Models\ProductionMaterialUsage;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -215,100 +214,6 @@ class MaterialRequestFulfillmentService
                 'is_fulfilled' => $allFulfilled,
                 'total_issued' => round($totalIssuedThisBatch, 3),
             ];
-        });
-    }
-
-    /**
-     * Mengonfirmasi pengembalian sisa bahan layak pakai dari dapur ke stok gudang secara atomik (tepat satu kali).
-     */
-    public function confirmMaterialReturn(ProductionMaterialUsage $usage, User $gudang, ?string $notes = null): ProductionMaterialUsage
-    {
-        return DB::transaction(function () use ($usage, $gudang, $notes): ProductionMaterialUsage {
-            /** @var ProductionMaterialUsage $lockedUsage */
-            $lockedUsage = ProductionMaterialUsage::query()
-                ->with('productionPlan')
-                ->where('id', $usage->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! $lockedUsage->isPendingReturn()) {
-                throw ValidationException::withMessages([
-                    'return_status' => 'Pengembalian sisa bahan ini sudah diproses atau tidak memiliki sisa layak pakai.',
-                ]);
-            }
-
-            $returnQty = round((float) $lockedUsage->remaining_quantity, 3);
-            if ($returnQty <= 0) {
-                throw ValidationException::withMessages([
-                    'return_status' => 'Jumlah sisa bahan layak pakai harus lebih besar dari 0.',
-                ]);
-            }
-
-            /** @var Ingredient $ingredient */
-            $ingredient = Ingredient::query()
-                ->where('id', $lockedUsage->ingredient_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $ingredient->current_stock = round((float) ($ingredient->current_stock ?? 0) + $returnQty, 3);
-            $ingredient->save();
-
-            $planNumber = $lockedUsage->productionPlan?->plan_number ?? ('Rencana #'.$lockedUsage->production_plan_id);
-            $mr = $lockedUsage->productionPlan?->materialRequests()->latest('id')->first();
-            $mrSuffix = $mr ? ' / MR-'.str_pad((string) $mr->id, 4, '0', STR_PAD_LEFT) : '';
-            $txNote = "Pengembalian sisa bahan layak pakai dari Realisasi {$planNumber}{$mrSuffix}";
-            if ($notes !== null && trim($notes) !== '') {
-                $txNote .= ' — '.trim($notes);
-            }
-
-            IngredientStockTransaction::create([
-                'ingredient_id' => $ingredient->id,
-                'transaction_type' => 'in',
-                'quantity' => $returnQty,
-                'transaction_date' => Carbon::today()->toDateString(),
-                'reference_type' => 'material_return',
-                'reference_id' => $lockedUsage->id,
-                'notes' => $txNote,
-                'created_by' => $gudang->id,
-            ]);
-
-            $lockedUsage->update([
-                'return_status' => 'returned',
-                'return_confirmed_by' => $gudang->id,
-                'return_confirmed_at' => now(),
-                'return_notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : null,
-            ]);
-
-            return $lockedUsage;
-        });
-    }
-
-    /**
-     * Menolak pengembalian sisa bahan dari dapur (stok gudang tidak bertambah).
-     */
-    public function rejectMaterialReturn(ProductionMaterialUsage $usage, User $gudang, string $reason): ProductionMaterialUsage
-    {
-        return DB::transaction(function () use ($usage, $gudang, $reason): ProductionMaterialUsage {
-            /** @var ProductionMaterialUsage $lockedUsage */
-            $lockedUsage = ProductionMaterialUsage::query()
-                ->where('id', $usage->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! $lockedUsage->isPendingReturn()) {
-                throw ValidationException::withMessages([
-                    'return_status' => 'Pengembalian sisa bahan ini sudah diproses sebelumnya.',
-                ]);
-            }
-
-            $lockedUsage->update([
-                'return_status' => 'rejected_return',
-                'return_confirmed_by' => $gudang->id,
-                'return_confirmed_at' => now(),
-                'return_notes' => trim($reason),
-            ]);
-
-            return $lockedUsage;
         });
     }
 }

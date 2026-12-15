@@ -1,7 +1,8 @@
 <x-app-layout>
     @php
     $canManage = in_array(Auth::user()->role?->value, ['admin', 'produksi'], true);
-    $hasFilter = $currentSearch || $currentStatus || $currentDate;
+    $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
+    $hasFilter = $currentSearch || $currentStatus || $currentDate || $currentSort === 'asc';
 
     $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
@@ -9,6 +10,7 @@
     'search' => $currentSearch,
     'production_date' => $currentDate,
     'status' => $s,
+    'sort' => $currentSort === 'asc' ? 'asc' : null,
     ]));
 
     $tabs = [
@@ -110,7 +112,7 @@
         <x-card>
             <div class="space-y-4">
                 <form method="GET" action="{{ route('production-plans.index') }}"
-                    class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_12rem_auto]">
+                    class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_12rem_12rem_auto]">
                     <input type="hidden" name="status" value="{{ $currentStatus }}">
 
                     <div>
@@ -123,6 +125,14 @@
                         <label for="production_date" class="mb-1.5 block text-label uppercase text-muted">Tanggal Produksi</label>
                         <input id="production_date" type="date" name="production_date" value="{{ $currentDate }}"
                             onchange="this.form.submit()" class="{{ $inputClass }}">
+                    </div>
+
+                    <div>
+                        <label for="sort" class="mb-1.5 block text-label uppercase text-muted">Urutan</label>
+                        <select id="sort" name="sort" onchange="this.form.submit()" class="{{ $inputClass }}">
+                            <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                            <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                        </select>
                     </div>
 
                     <div class="flex items-center gap-4 xl:h-[2.625rem]">

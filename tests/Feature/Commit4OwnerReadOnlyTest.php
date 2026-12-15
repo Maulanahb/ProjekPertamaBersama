@@ -258,11 +258,9 @@ class Commit4OwnerReadOnlyTest extends TestCase
             ['patch', route('material-receipts.cancel', $receipt)],
             ['post', route('material-receipts.confirm', $receipt)],
             ['post', route('material-receipts.reject', $receipt)],
-            // Realizations, Material Usages & Returns
+            // Realizations & Material Usages
             ['post', route('production-plans.realization.store', $plan)],
             ['post', route('production-plans.material-usages.store', $plan)],
-            ['post', route('material-usages.confirm-return', $usage)],
-            ['post', route('material-usages.reject-return', $usage)],
             // Stock Adjustments
             ['get', route('stock-adjustments.create')],
             ['post', route('stock-adjustments.store')],

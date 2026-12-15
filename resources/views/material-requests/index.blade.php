@@ -1,8 +1,13 @@
 <x-app-layout>
     @php
         $canCreate = in_array(Auth::user()->role?->value, ['admin', 'produksi'], true);
+        $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        $tabLink = fn ($s) => route('material-requests.index', ['status' => $s, 'search' => $currentSearch]);
+        $tabLink = fn ($s) => route('material-requests.index', array_filter([
+            'status' => $s,
+            'search' => $currentSearch,
+            'sort' => $currentSort === 'asc' ? 'asc' : null,
+        ], fn ($v) => filled($v)));
         $tabs = [
             ['label' => 'Menunggu Verifikasi', 'href' => $tabLink('pending'), 'active' => $currentStatus === 'pending'],
             ['label' => 'Menunggu Diterima Produksi', 'href' => $tabLink('approved_waiting_delivery'), 'active' => $currentStatus === 'approved_waiting_delivery'],
@@ -52,13 +57,21 @@
             </div>
         @endif
 
-        {{-- Filter: pencarian + tab status --}}
+        {{-- Filter: pencarian + urutan + tab status --}}
         <x-filter-bar :action="route('material-requests.index')" :search="$currentSearch ?? ''"
                       placeholder="Cari ID, PLN-XXXX, atau pemohon..."
                       :tabs="$tabs" :hidden="request()->has('status') ? ['status' => $currentStatus] : []">
-            @if ($currentSearch)
-                <a href="{{ route('material-requests.index', ['status' => $currentStatus]) }}" class="text-small font-medium text-primary hover:text-primary-dark">Reset filter</a>
-            @endif
+            <div class="flex items-center gap-2">
+                <label for="mr_sort" class="sr-only">Urutan</label>
+                <select id="mr_sort" name="sort" onchange="this.form.submit()"
+                        class="rounded-input border border-line bg-white px-3 py-2 text-small text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+                    <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                    <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                </select>
+                @if ($currentSearch || $currentSort === 'asc')
+                    <a href="{{ route('material-requests.index', ['status' => $currentStatus]) }}" class="text-small font-medium text-primary hover:text-primary-dark">Reset filter</a>
+                @endif
+            </div>
         </x-filter-bar>
 
         {{-- Tabel --}}

@@ -4,10 +4,13 @@
         $isAdmin = $user->isAdmin();
         $isGudang = $user->isGudang();
 
+        $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
         $tabLink = fn (string $s) => route('material-receipts.index', array_filter([
             'status' => $s,
             'search' => $currentSearch ?: null,
             'date' => $currentDate ?: null,
+            'sort' => $currentSort === 'asc' ? 'asc' : null,
         ], fn ($v) => filled($v)));
 
         $tabs = [
@@ -66,15 +69,24 @@
                         </div>
                     </div>
 
-                    <div class="w-full md:w-48">
+                    <div class="w-full md:w-44">
                         <label for="receipt_date_filter" class="mb-1 block text-xs font-medium text-muted">Tanggal Terima</label>
                         <input id="receipt_date_filter" type="date" name="date" value="{{ $currentDate ?? '' }}"
                                class="h-10 w-full rounded-lg border border-line bg-slate-50 px-3 text-sm text-ink focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20">
                     </div>
 
+                    <div class="w-full md:w-44">
+                        <label for="receipt_sort" class="mb-1 block text-xs font-medium text-muted">Urutan</label>
+                        <select id="receipt_sort" name="sort" onchange="this.form.submit()"
+                                class="h-10 w-full rounded-lg border border-line bg-slate-50 px-3 text-sm text-ink focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20">
+                            <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                            <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                        </select>
+                    </div>
+
                     <div class="flex items-center gap-2">
                         <x-button type="submit">Terapkan</x-button>
-                        @if (filled($currentSearch) || filled($currentDate))
+                        @if (filled($currentSearch) || filled($currentDate) || $currentSort === 'asc')
                             <a href="{{ route('material-receipts.index', ['status' => $currentStatus]) }}"
                                class="inline-flex h-10 items-center rounded-lg border border-line bg-white px-3 text-small font-medium text-muted transition hover:text-ink">
                                 Reset

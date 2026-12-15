@@ -1,16 +1,19 @@
 <x-app-layout>
     @php
-    $hasFilter = $currentSearch || $currentStatus !== 'in_progress' || $currentDate;
+    $currentSort = ($currentSort ?? 'desc') === 'asc' ? 'asc' : 'desc';
+    $hasFilter = $currentSearch || $currentStatus !== 'in_progress' || $currentDate || $currentSort === 'asc';
 
     $inputClass = 'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
-    // Tab status membawa pencarian dan tanggal masak
+    // Tab status membawa pencarian, tanggal masak, dan urutan
     $tabLink = fn ($s) => route('productions.index', array_filter([
     'search' => $currentSearch,
     'production_date' => $currentDate,
     'status' => $s,
+    'sort' => $currentSort === 'asc' ? 'asc' : null,
     ]));
     $tabs = [
+    ['label' => 'Dijadwalkan' . (($scheduledCount ?? 0) > 0 ? ' (' . $scheduledCount . ')' : ''), 'value' => 'scheduled'],
     ['label' => 'Sedang Dimasak', 'value' => 'in_progress'],
     ['label' => 'Selesai', 'value' => 'completed'],
     ['label' => 'Semua Status', 'value' => 'all'],
@@ -45,7 +48,7 @@
         <!-- Filter: pencarian + tanggal + tab status -->
         <x-card>
             <form method="GET" action="{{ route('productions.index') }}"
-                class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_12rem_auto]">
+                class="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-[1fr_11rem_11rem_auto]">
                 @if (request()->has('status'))
                 <input type="hidden" name="status" value="{{ $currentStatus }}">
                 @endif
@@ -60,6 +63,14 @@
                     <label for="production_date" class="mb-1.5 block text-label uppercase text-muted">Tanggal Masak</label>
                     <input id="production_date" type="date" name="production_date" value="{{ $currentDate }}"
                         onchange="this.form.submit()" class="{{ $inputClass }}">
+                </div>
+
+                <div>
+                    <label for="sort" class="mb-1.5 block text-label uppercase text-muted">Urutan</label>
+                    <select id="sort" name="sort" onchange="this.form.submit()" class="{{ $inputClass }}">
+                        <option value="desc" @selected($currentSort === 'desc')>Terbaru (DESC)</option>
+                        <option value="asc" @selected($currentSort === 'asc')>Terlama (ASC)</option>
+                    </select>
                 </div>
 
                 {{-- Tab status: sejajar dengan Tanggal Masak --}}
@@ -111,6 +122,7 @@
                         $percent = $totalPlanned > 0 ? min(100, round(($totalActual / $totalPlanned) * 100)) : 0;
                         $st = $plan->status->value;
                         $badge = match ($st) {
+                        'scheduled' => ['bg-blue-50 text-blue-800', 'bg-blue-500'],
                         'in_progress' => ['bg-amber-50 text-amber-800', 'bg-amber-500'],
                         'completed' => ['bg-primary/10 text-primary', 'bg-primary'],
                         'cancelled' => ['bg-danger-bg text-danger-text', 'bg-danger-text'],
@@ -170,6 +182,19 @@
                             <!-- Aksi (teks, bukan tombol) -->
                             <td class="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
                                 <div class="inline-flex flex-wrap items-center justify-end gap-3">
+                                    @if ($st === 'scheduled' && Auth::user()->isProduksi())
+                                    <form method="POST" action="{{ route('production-plans.start-cooking', $plan) }}" class="inline">
+                                        @csrf
+                                        <button type="submit" class="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-dark">
+                                            Mulai Masak &rarr; Realisasi
+                                        </button>
+                                    </form>
+                                    @elseif ($st === 'scheduled')
+                                    <a href="{{ route('production-plans.show', $plan) }}" class="text-primary transition hover:text-primary-dark">
+                                        Pantau Detail
+                                    </a>
+                                    @endif
+
                                     @if ($st === 'in_progress' && Auth::user()->isProduksi())
                                     <a href="{{ route('production-plans.realization.create', $plan) }}" class="text-primary transition hover:text-primary-dark">
                                         {{ $totalActual > 0 ? 'Perbarui Realisasi' : 'Catat Realisasi' }}

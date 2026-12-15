@@ -203,10 +203,10 @@ class ExportService
             $i->name,
             $i->category ?? 'Umum',
             $i->unit,
-            $i->current_stock,
-            $i->minimum_stock,
+            number_format((float) $i->current_stock, 2, ',', '.'),
+            number_format((float) $i->minimum_stock, 2, ',', '.'),
             $status,
-            $i->last_purchase_price ? 'Rp '.number_format((float) $i->last_purchase_price, 0, ',', '.') : '-',
+            (float) ($i->standard_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->standard_price, 0, ',', '.') : '-',
         ];
     }
 

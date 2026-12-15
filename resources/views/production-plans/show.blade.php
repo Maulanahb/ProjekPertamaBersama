@@ -203,6 +203,31 @@
             </div>
         </x-card>
 
+        {{-- Mulai masak (transisi Dijadwalkan -> Sedang Dimasak & Realisasi) --}}
+        @if ($planStatus === 'scheduled' && Auth::user()->isProduksi())
+        <x-card class="w-full border-primary/20 bg-primary/5">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="text-lg font-semibold text-ink">Siap Mulai Memasak</h2>
+                        {!! $badge('primary', 'Dijadwalkan') !!}
+                    </div>
+                    <p class="mt-1 text-small text-muted">
+                        Bahan baku sudah diverifikasi dan status rencana berada di <strong>Dijadwalkan</strong>. Pindahkan ke tahap <strong>Sedang Dimasak</strong> untuk langsung mengisi Realisasi Masak.
+                    </p>
+                </div>
+
+                <form method="POST" action="{{ route('production-plans.start-cooking', $plan) }}" class="shrink-0">
+                    @csrf
+                    <button type="submit"
+                        class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-primary/20">
+                        Mulai Masak &amp; Pindahkan ke Realisasi &rarr;
+                    </button>
+                </form>
+            </div>
+        </x-card>
+        @endif
+
         {{-- Realisasi masak --}}
         @if ($isPlanCooking || $isPlanDone)
         <x-card class="w-full">

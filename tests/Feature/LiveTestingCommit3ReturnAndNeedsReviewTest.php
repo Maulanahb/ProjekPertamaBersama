@@ -6,7 +6,6 @@ use App\Enums\MaterialRequestStatus;
 use App\Enums\ProductionPlanStatus;
 use App\Enums\UserRole;
 use App\Models\Ingredient;
-use App\Models\IngredientStockTransaction;
 use App\Models\MaterialRequest;
 use App\Models\MaterialRequestDetail;
 use App\Models\Product;
@@ -119,75 +118,54 @@ class LiveTestingCommit3ReturnAndNeedsReviewTest extends TestCase
             'recorded_by' => $this->produksi->id,
         ]);
 
-        // Daftar pengembalian Gudang menampilkan item pending + tombol Konfirmasi Pengembalian
+        // Daftar monitoring sisa bahan Gudang menampilkan catatan sisa secara read-only tanpa filter Ditolak/Dikonfirmasi dan tanpa tombol aksi
         $this->actingAs($this->gudang)
             ->get(route('material-returns.index'))
             ->assertOk()
             ->assertSee('PLN-RET-0001')
-            ->assertSee('Menunggu Konfirmasi Pengembalian')
-            ->assertSee('Konfirmasi Pengembalian');
+            ->assertDontSee('Riwayat Ditolak')
+            ->assertDontSee('Riwayat Dikonfirmasi')
+            ->assertDontSee('Konfirmasi Pengembalian')
+            ->assertDontSee('Kirim Penolakan');
 
-        // Role lain (Admin/Owner/Produksi) tidak bisa konfirmasi -> 403
-        foreach ([$this->admin, $this->owner, $this->produksi] as $nonGudang) {
-            $this->actingAs($nonGudang)
-                ->post(route('material-usages.confirm-return', $usage))
-                ->assertForbidden();
-        }
-
-        // Gudang konfirmasi -> stok bertambah tepat sekali (50 + 2 = 52) & Kartu Stok tercatat
+        // Endpoint tulis konfirmasi/tolak pengembalian sudah dihapus (404) dan stok gudang tetap 50
         $this->actingAs($this->gudang)
-            ->from(route('material-returns.index'))
-            ->post(route('material-usages.confirm-return', $usage))
-            ->assertRedirect(route('material-returns.index'));
+            ->post('/material-usages/'.$usage->id.'/confirm-return')
+            ->assertNotFound();
 
-        $this->assertEquals(52.0, (float) $this->beras->fresh()->current_stock);
-        $this->assertSame('returned', $usage->fresh()->return_status);
-
-        $tx = IngredientStockTransaction::where('reference_type', 'material_return')
-            ->where('reference_id', $usage->id)
-            ->first();
-        $this->assertNotNull($tx);
-        $this->assertEquals(2.0, (float) $tx->quantity);
-        $this->assertStringContainsString('PLN-RET-0001', (string) $tx->notes);
-
-        // Konfirmasi dobel ditolak backend & stok tidak bertambah kedua kali
         $this->actingAs($this->gudang)
-            ->post(route('material-usages.confirm-return', $usage))
-            ->assertSessionHasErrors('return_status');
-
-        $this->assertEquals(52.0, (float) $this->beras->fresh()->current_stock);
-        $this->assertSame(1, IngredientStockTransaction::where('reference_type', 'material_return')->where('reference_id', $usage->id)->count());
-    }
-
-    public function test_gudang_reject_return_requires_reason_and_does_not_change_stock(): void
-    {
-        $usage = ProductionMaterialUsage::create([
-            'production_plan_id' => $this->plan->id,
-            'ingredient_id' => $this->beras->id,
-            'planned_quantity' => 10,
-            'actual_quantity' => 7,
-            'remaining_quantity' => 3,
-            'waste_quantity' => 0,
-            'difference_quantity' => -3,
-            'unit' => 'kg',
-            'return_status' => 'pending_return',
-            'needs_review' => false,
-            'recorded_by' => $this->produksi->id,
-        ]);
-
-        // Tanpa alasan -> ditolak
-        $this->actingAs($this->gudang)
-            ->post(route('material-usages.reject-return', $usage), ['return_notes' => ''])
-            ->assertSessionHasErrors('return_notes');
-
-        // Dengan alasan -> ditolak resmi, stok tetap 50
-        $this->actingAs($this->gudang)
-            ->post(route('material-usages.reject-return', $usage), ['return_notes' => 'Kemasan beras terbuka dan lembap'])
-            ->assertRedirect();
+            ->post('/material-usages/'.$usage->id.'/reject-return', ['return_notes' => 'Tidak dipakai lagi'])
+            ->assertNotFound();
 
         $this->assertEquals(50.0, (float) $this->beras->fresh()->current_stock);
-        $this->assertSame('rejected_return', $usage->fresh()->return_status);
-        $this->assertSame('Kemasan beras terbuka dan lembap', $usage->fresh()->return_notes);
+    }
+
+    public function test_produksi_still_records_remaining_quantity_and_gudang_only_monitors(): void
+    {
+        $this->actingAs($this->produksi)
+            ->post(route('production-plans.material-usages.store', $this->plan), [
+                'items' => [
+                    [
+                        'ingredient_id' => $this->beras->id,
+                        'planned_quantity' => 10,
+                        'actual_quantity' => 7,
+                        'remaining_quantity' => 3,
+                        'waste_quantity' => 0,
+                        'unit' => 'kg',
+                        'notes' => 'Sisa 3 kg layak simpan',
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $usage = ProductionMaterialUsage::where('production_plan_id', $this->plan->id)->firstOrFail();
+        $this->assertEquals(3.0, (float) $usage->remaining_quantity);
+
+        $this->actingAs($this->gudang)
+            ->get(route('production-plans.material-usages.show', $this->plan))
+            ->assertOk()
+            ->assertSee('Sisa Tercatat (Monitoring)')
+            ->assertDontSee('Konfirmasi Masuk Stok');
     }
 
     public function test_over_issued_usage_sets_needs_review_and_shows_perlu_ditinjau_across_roles(): void

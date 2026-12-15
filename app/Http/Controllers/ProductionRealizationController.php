@@ -54,9 +54,12 @@ class ProductionRealizationController extends Controller
 
         if ($statusFilter === 'all') {
             $query->whereIn('status', [
+                ProductionPlanStatus::Scheduled->value,
                 ProductionPlanStatus::InProgress->value,
                 ProductionPlanStatus::Completed->value,
             ]);
+        } elseif ($statusFilter === 'scheduled') {
+            $query->status(ProductionPlanStatus::Scheduled);
         } elseif ($statusFilter === 'completed') {
             $query->status(ProductionPlanStatus::Completed);
         } else {
@@ -64,14 +67,20 @@ class ProductionRealizationController extends Controller
             $query->status(ProductionPlanStatus::InProgress);
         }
 
-        $plans = $query->orderByDesc('production_date')
-            ->orderByDesc('id')
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $plans = $query->orderBy('production_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(10)
             ->withQueryString();
 
-        // Rencana produksi in_progress yang tersedia untuk tombol cepat
+        // Rencana produksi in_progress & scheduled yang tersedia untuk tombol cepat
         $inProgressCount = ProductionPlan::query()
             ->status(ProductionPlanStatus::InProgress)
+            ->count();
+
+        $scheduledCount = ProductionPlan::query()
+            ->status(ProductionPlanStatus::Scheduled)
             ->count();
 
         return view('productions.index', [
@@ -79,7 +88,9 @@ class ProductionRealizationController extends Controller
             'currentSearch' => $request->input('search'),
             'currentStatus' => $statusFilter,
             'currentDate' => $request->input('production_date'),
+            'currentSort' => $sortDirection,
             'inProgressCount' => $inProgressCount,
+            'scheduledCount' => $scheduledCount,
         ]);
     }
 

@@ -118,12 +118,14 @@ class MaterialReceiptController extends Controller
             $query->rejected();
         }
 
+        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+
         // Prioritaskan penerimaan yang masih Menunggu Konfirmasi Gudang agar selalu muncul teratas di halaman 1
         $pendingPlaceholders = implode(',', array_fill(0, count(MaterialReceiptStatus::pendingValues()), '?'));
         $receipts = $query
             ->orderByRaw("CASE WHEN status IN ({$pendingPlaceholders}) THEN 0 ELSE 1 END ASC", MaterialReceiptStatus::pendingValues())
-            ->orderByDesc('receipt_date')
-            ->orderByDesc('id')
+            ->orderBy('receipt_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(10)
             ->withQueryString();
 
@@ -132,6 +134,7 @@ class MaterialReceiptController extends Controller
             'currentSearch' => $request->input('search'),
             'currentDate' => $request->input('date'),
             'currentStatus' => $currentStatus,
+            'currentSort' => $sortDirection,
             'statusCounts' => $statusCounts,
         ]);
     }

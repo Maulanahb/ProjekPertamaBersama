@@ -64,7 +64,7 @@ class SidebarNavigationTest extends TestCase
         $response->assertSee('Pengadaan');
         $response->assertSee('Bahan Baku');
         $response->assertSee('Kartu Stok');
-        $response->assertSee('Pengembalian Sisa');
+        $response->assertSee('Monitoring Sisa Bahan');
         $response->assertSee('Cetak Laporan');
     }
 }

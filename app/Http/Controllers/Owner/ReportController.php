@@ -118,7 +118,7 @@ class ReportController extends Controller
         $ingredients = Ingredient::query()
             ->active()
             ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock']);
+            ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock', 'standard_price']);
 
         // Agregasi mutasi langsung di SQL GROUP BY agar tidak memuat ribuan baris ke memori PHP
         $aggRows = IngredientStockTransaction::query()
@@ -135,18 +135,23 @@ class ReportController extends Controller
 
         $reportData = $ingredients->map(function ($ing) use ($totalsByIngredient) {
             $bucket = $totalsByIngredient[$ing->id] ?? [];
+            $currentStock = (float) ($ing->current_stock ?? 0);
+            $unitPrice = (float) ($ing->standard_price ?? 0);
 
             return [
                 'ingredient' => $ing,
                 'total_in' => (float) ($bucket['in'] ?? 0),
                 'total_out' => (float) ($bucket['out'] ?? 0),
                 'total_adj' => (float) ($bucket['adjustment'] ?? 0),
-                'current_stock' => (float) ($ing->current_stock ?? 0),
+                'current_stock' => $currentStock,
+                'unit_price' => $unitPrice,
+                'stock_value' => $currentStock * $unitPrice,
             ];
         });
 
         return view('owner.reports.inventory-print', [
             'reportData' => $reportData,
+            'totalStockValue' => (float) $reportData->sum('stock_value'),
             'fromDate' => $fromDate,
             'toDate' => $toDate,
             'printedAt' => Carbon::now(),
@@ -265,7 +270,7 @@ class ReportController extends Controller
         $toDate = $request->input('to_date', $now->copy()->endOfMonth()->format('Y-m-d'));
 
         $receipts = MaterialReceipt::query()
-            ->with(['supplier:id,name', 'purchaseOrder:id,po_number', 'details.ingredient:id,name,unit', 'creator:id,name', 'confirmer:id,name'])
+            ->with(['supplier:id,name', 'purchaseOrder:id,order_number', 'details.ingredient:id,name,unit', 'creator:id,name', 'confirmer:id,name'])
             ->whereDate('receipt_date', '>=', $fromDate)
             ->whereDate('receipt_date', '<=', $toDate)
             ->orderByDesc('receipt_date')
@@ -290,7 +295,7 @@ class ReportController extends Controller
         $toDate = $request->input('to_date', $now->copy()->endOfMonth()->format('Y-m-d'));
 
         $purchaseOrders = PurchaseOrder::query()
-            ->with(['supplier:id,name', 'creator:id,name'])
+            ->with(['vendor:id,name', 'creator:id,name'])
             ->withSum('details as computed_total', 'subtotal')
             ->whereDate('order_date', '>=', $fromDate)
             ->whereDate('order_date', '<=', $toDate)

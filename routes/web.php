@@ -439,6 +439,8 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,produksi,owner')
         ->name('productions.index');
     Route::middleware('role:produksi')->group(function () {
+        Route::post('/production-plans/{productionPlan}/start-cooking', [ProductionPlanController::class, 'startCooking'])
+            ->name('production-plans.start-cooking');
         Route::get('/productions/create', [ProductionRealizationController::class, 'create'])
             ->name('productions.create');
         Route::get('/production-plans/{productionPlan}/realization', [ProductionRealizationController::class, 'create'])
@@ -459,17 +461,10 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/production-plans/{productionPlan}/material-usages', [ProductionMaterialUsageController::class, 'store'])
         ->middleware('role:produksi')
         ->name('production-plans.material-usages.store');
-    // Daftar pengembalian sisa bahan layak pakai dari Produksi ke Gudang (Gudang: konfirmasi/tolak; Produksi/Admin/Owner: pantau)
+    // Daftar monitoring sisa bahan layak pakai dari Produksi (read-only untuk Gudang, Produksi, Admin, Owner)
     Route::get('/material-returns', [ProductionMaterialUsageController::class, 'returnsIndex'])
         ->middleware('role:gudang,produksi,admin,owner')
         ->name('material-returns.index');
-
-    Route::post('/material-usages/{materialUsage}/confirm-return', [ProductionMaterialUsageController::class, 'confirmReturn'])
-        ->middleware('role:gudang')
-        ->name('material-usages.confirm-return');
-    Route::post('/material-usages/{materialUsage}/reject-return', [ProductionMaterialUsageController::class, 'rejectReturn'])
-        ->middleware('role:gudang')
-        ->name('material-usages.reject-return');
 });
 
 // Buku Kartu Mutasi Stok Bahan & Penyesuaian Fisik / Stock Adjustment (URUTAN 16, FR-24, FR-26, FR-29, UC-09: Tulis khusus Gudang; Admin & Owner hanya monitoring)
