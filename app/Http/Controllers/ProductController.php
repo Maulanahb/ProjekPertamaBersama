@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
+use App\Models\Ingredient;
 use App\Models\Product;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -83,8 +84,34 @@ class ProductController extends Controller
     {
         $this->authorizeProduksi($request);
 
+        $ingredients = Ingredient::query()
+            ->active()
+            ->orderBy('name')
+            ->get(['id', 'name', 'unit', 'category', 'standard_price', 'calories', 'protein', 'fat', 'carbohydrates']);
+
+        $receivedCosts = Ingredient::latestReceivedUnitCosts($ingredients->pluck('id')->all());
+
+        $availableIngredients = $ingredients
+            ->map(function (Ingredient $ing) use ($receivedCosts): array {
+                $resolvedCost = $ing->resolveEffectiveUnitCost($receivedCosts);
+
+                return [
+                    'id' => $ing->id,
+                    'name' => $ing->name,
+                    'unit' => $ing->unit,
+                    'category' => $ing->category,
+                    'unit_cost' => $resolvedCost !== null ? round($resolvedCost, 2) : null,
+                    'calories' => (float) ($ing->calories ?? 0),
+                    'protein' => (float) ($ing->protein ?? 0),
+                    'fat' => (float) ($ing->fat ?? 0),
+                    'carbohydrates' => (float) ($ing->carbohydrates ?? 0),
+                ];
+            })
+            ->values();
+
         return view('products.create', [
             'commonUnits' => self::COMMON_UNITS,
+            'availableIngredients' => $availableIngredients,
         ]);
     }
 
@@ -96,13 +123,31 @@ class ProductController extends Controller
         $this->authorizeProduksi($request);
 
         $data = $request->validated();
+        $items = $data['items'];
+        unset($data['items']);
         $data['is_active'] = $request->boolean('is_active');
 
-        $product = Product::create($data);
+        $product = DB::transaction(function () use ($data, $items): Product {
+            $product = Product::create($data);
+
+            $syncData = [];
+            foreach ($items as $item) {
+                $syncData[(int) $item['ingredient_id']] = [
+                    'quantity_per_unit' => $item['quantity_per_unit'],
+                    'unit' => $item['unit'],
+                ];
+            }
+
+            $product->ingredients()->sync($syncData);
+
+            return $product;
+        });
+
+        $ingredientCount = count($items);
 
         return redirect()
             ->route('products.index')
-            ->with('success', "Menu makanan \"{$product->name}\" berhasil ditambahkan.");
+            ->with('success', "Menu makanan \"{$product->name}\" berhasil ditambahkan beserta {$ingredientCount} komposisi bahan baku.");
     }
 
     /**

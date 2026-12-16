@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\UserRole;
 use App\Models\CateringOrderDetail;
+use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -65,6 +66,8 @@ class ProductCrudTest extends TestCase
 
     public function test_produksi_can_store_product_with_nutrition_facts(): void
     {
+        $ingredient = Ingredient::factory()->create(['is_active' => true]);
+
         $payload = [
             'name' => 'Nasi Bakar Beras Merah Cakalang',
             'description' => 'Nasi bakar beras merah rempah dengan isian ikan cakalang suwir pedas manis.',
@@ -76,6 +79,7 @@ class ProductCrudTest extends TestCase
             'fat' => 8.2,
             'carbohydrates' => 52.0,
             'dietary_fiber' => 5.4,
+            'items' => [['ingredient_id' => $ingredient->id, 'quantity_per_unit' => 0.2, 'unit' => $ingredient->unit]],
         ];
 
         $response = $this->actingAs($this->produksi)->post(route('products.store'), $payload);
