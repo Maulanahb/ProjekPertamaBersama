@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\Ingredient;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class IngredientMinimumStockTest extends TestCase
@@ -158,19 +159,25 @@ class IngredientMinimumStockTest extends TestCase
         $response = $this->actingAs($this->gudang)->get(route('ingredients.index'));
 
         $response->assertOk();
-        // Check for alert banner
-        $response->assertSee('Peringatan batas minimum stok');
-        $response->assertSee('2'); // 2 critical/low stock items
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Ingredients/Index')
+            ->where('criticalCount', 2)
+            ->where('ingredients.data', function ($items): bool {
+                $byName = collect($items)->keyBy('name');
 
-        // Check for visual badges
-        $response->assertSee('Stok Menipis');
-        $response->assertSee('Stok Habis');
-        $response->assertSee('Stok Aman');
+                return ($byName['Wortel Kritis Organik']['is_low_stock'] ?? false) === true
+                    && ($byName['Wortel Kritis Organik']['is_out_of_stock'] ?? true) === false
+                    && ($byName['Telur Habis Total']['is_out_of_stock'] ?? false) === true
+                    && ($byName['Bayam Aman Subur']['is_low_stock'] ?? true) === false
+                    && ($byName['Bayam Aman Subur']['is_out_of_stock'] ?? true) === false;
+            })
+        );
 
-        // Check table row names
-        $response->assertSee('Wortel Kritis Organik');
-        $response->assertSee('Telur Habis Total');
-        $response->assertSee('Bayam Aman Subur');
+        $indexSource = file_get_contents(resource_path('js/Pages/Ingredients/Index.tsx'));
+        $this->assertStringContainsString('Peringatan batas minimum stok', $indexSource);
+        $this->assertStringContainsString('Stok Menipis', $indexSource);
+        $this->assertStringContainsString('Stok Habis', $indexSource);
+        $this->assertStringContainsString('Stok Aman', $indexSource);
     }
 
     /**
@@ -237,23 +244,39 @@ class IngredientMinimumStockTest extends TestCase
         // 1. Low stock show page
         $responseLow = $this->actingAs($this->gudang)->get(route('ingredients.show', $lowStockIngredient));
         $responseLow->assertOk();
-        $responseLow->assertSee('Peringatan: batas minimum stok');
-        $responseLow->assertSee('Stok Menipis');
-        $responseLow->assertSee('12.00 kg');
-        $responseLow->assertSee('20.00 kg');
+        $responseLow->assertInertia(fn (Assert $page) => $page
+            ->component('Ingredients/Show')
+            ->where('ingredient.is_low_stock', true)
+            ->where('ingredient.is_out_of_stock', false)
+            ->where('ingredient.current_stock', fn ($v): bool => (float) $v === 12.0)
+            ->where('ingredient.minimum_stock', fn ($v): bool => (float) $v === 20.0)
+            ->where('ingredient.unit', 'kg')
+        );
 
         // 2. Out of stock show page
         $responseOut = $this->actingAs($this->gudang)->get(route('ingredients.show', $outOfStockIngredient));
         $responseOut->assertOk();
-        $responseOut->assertSee('Peringatan: stok bahan baku habis');
-        $responseOut->assertSee('Stok Habis');
+        $responseOut->assertInertia(fn (Assert $page) => $page
+            ->component('Ingredients/Show')
+            ->where('ingredient.is_out_of_stock', true)
+            ->where('ingredient.is_low_stock', true)
+        );
 
         // 3. Safe stock show page
         $responseSafe = $this->actingAs($this->gudang)->get(route('ingredients.show', $safeIngredient));
         $responseSafe->assertOk();
-        $responseSafe->assertDontSee('Peringatan: batas minimum stok');
-        $responseSafe->assertDontSee('Peringatan: stok bahan baku habis');
-        $responseSafe->assertSee('Stok Aman');
+        $responseSafe->assertInertia(fn (Assert $page) => $page
+            ->component('Ingredients/Show')
+            ->where('ingredient.is_low_stock', false)
+            ->where('ingredient.is_out_of_stock', false)
+        );
+
+        $showSource = file_get_contents(resource_path('js/Pages/Ingredients/Show.tsx'));
+        $this->assertStringContainsString('Peringatan: batas minimum stok', $showSource);
+        $this->assertStringContainsString('Peringatan: stok bahan baku habis', $showSource);
+        $this->assertStringContainsString('Stok Menipis', $showSource);
+        $this->assertStringContainsString('Stok Habis', $showSource);
+        $this->assertStringContainsString('Stok Aman', $showSource);
     }
 
     /**
@@ -287,11 +310,21 @@ class IngredientMinimumStockTest extends TestCase
 
         $response = $this->actingAs($this->gudang)->get(route('gudang.dashboard'));
 
-        $response->assertOk();
-        $response->assertSee('Peringatan stok');
-        $response->assertSee('2 bahan perlu tindakan');
-        $response->assertSee('Beras Pulen Kritis');
-        $response->assertSee('Daging Ayam Kritis');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Gudang')
+                ->where('attentionCount', 2)
+                ->where('lowStockItems', function ($items): bool {
+                    $names = collect($items)->pluck('name')->all();
+
+                    return in_array('Beras Pulen Kritis', $names, true)
+                        && in_array('Daging Ayam Kritis', $names, true);
+                })
+            );
+
+        $gudangTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/Gudang.tsx')));
+        $this->assertStringContainsString('Peringatan stok', (string) $gudangTsx);
+        $this->assertStringContainsString('bahan perlu tindakan', (string) $gudangTsx);
     }
 
     /**
@@ -315,8 +348,15 @@ class IngredientMinimumStockTest extends TestCase
 
         $response = $this->actingAs($this->gudang)->get(route('gudang.dashboard'));
 
-        $response->assertOk();
-        $response->assertSee('Peringatan stok');
-        $response->assertSee('Semua stok bahan di atas batas minimum');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Gudang')
+                ->where('attentionCount', 0)
+                ->has('lowStockItems', 0)
+            );
+
+        $gudangTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/Gudang.tsx')));
+        $this->assertStringContainsString('Peringatan stok', (string) $gudangTsx);
+        $this->assertStringContainsString('Semua stok bahan di atas batas minimum.', (string) $gudangTsx);
     }
 }

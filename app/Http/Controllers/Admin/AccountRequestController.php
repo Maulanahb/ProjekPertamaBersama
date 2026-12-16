@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ApproveAccountRequest;
 use App\Models\AccountRequest;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -16,14 +17,15 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class AccountRequestController extends Controller
 {
     /**
      * Tampilkan daftar permohonan pembuatan akun staf operasional.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $statusFilter = $request->filled('status') ? (string) $request->string('status') : '';
         $search = $request->filled('search') ? (string) $request->string('search')->trim() : '';
@@ -52,7 +54,7 @@ class AccountRequestController extends Controller
 
             if ($search !== '') {
                 $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-                $baseQuery->where(function ($q) use ($search, $like): void {
+                $baseQuery->where(function (Builder $q) use ($search, $like): void {
                     $q->where('name', $like, "%{$search}%")
                         ->orWhere('email', $like, "%{$search}%")
                         ->orWhere('phone', $like, "%{$search}%");
@@ -94,12 +96,22 @@ class AccountRequestController extends Controller
             );
         }
 
-        return view('admin.account-requests.index', [
-            'requests' => $requests,
-            'statuses' => AccountRequestStatus::cases(),
-            'roles' => UserRole::cases(),
+        return Inertia::render('Admin/AccountRequests/Index', [
+            'requests' => $requests->through(fn (AccountRequest $item): array => [
+                ...$item->only(['id', 'name', 'email', 'phone', 'notes']),
+                'requested_role' => $item->requested_role->value,
+                'status' => $item->status->value,
+                'is_pending' => $item->isPending(),
+                'created_at_formatted' => $item->created_at->locale('id')->translatedFormat('d M Y, H:i'),
+                'created_at_relative' => $item->created_at->locale('id')->diffForHumans(),
+                'processor_name' => $item->processor?->name,
+                'processed_at_formatted' => $item->processed_at?->locale('id')->translatedFormat('d M Y, H:i'),
+                'admin_notes' => $item->admin_notes,
+            ]),
+            'statuses' => collect(AccountRequestStatus::cases())->mapWithKeys(fn (AccountRequestStatus $option): array => [$option->value => $option->label()]),
+            'roles' => collect(UserRole::cases())->mapWithKeys(fn (UserRole $option): array => [$option->value => $option->label()]),
             'pendingCount' => $pendingCount,
-            'filters' => $request->only(['status', 'search']),
+            'filters' => ['status' => $statusFilter, 'search' => $search],
         ]);
     }
 

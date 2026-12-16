@@ -11,7 +11,8 @@ use App\Services\IngredientImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class IngredientController extends Controller
@@ -53,13 +54,13 @@ class IngredientController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $query = Ingredient::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search) {
+            $query->where(function ($q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(category) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(notes) LIKE ?', ["%{$search}%"]);
@@ -69,7 +70,7 @@ class IngredientController extends Controller
         if ($request->filled('category')) {
             $categoryFilter = $request->string('category')->trim()->toString();
             if (strtolower($categoryFilter) === 'umum') {
-                $query->where(function ($q) {
+                $query->where(function ($q): void {
                     $q->whereNull('category')
                         ->orWhere('category', '')
                         ->orWhereRaw('LOWER(category) = ?', ['umum']);
@@ -99,41 +100,53 @@ class IngredientController extends Controller
             }
         }
 
-        $ingredients = $query->orderBy('name')->paginate(10)->withQueryString();
+        $allowedSorts = ['name', 'category', 'current_stock', 'is_active', 'created_at'];
+        $sort = in_array($request->query('sort'), $allowedSorts, true)
+            ? (string) $request->query('sort')
+            : 'name';
+        $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
+
+        $ingredients = $query
+            ->orderBy($sort, $dir)
+            ->orderBy('id', 'asc')
+            ->paginate(10)
+            ->withQueryString()
+            ->through(fn (Ingredient $ingredient): array => $this->serializeIngredient($ingredient));
 
         $categories = Ingredient::query()
             ->whereNotNull('category')
             ->distinct()
             ->pluck('category')
-            ->map(fn ($c) => trim((string) $c))
+            ->map(fn ($c): string => trim((string) $c))
             ->filter()
             ->unique()
             ->values();
 
         $hasUncategorized = Ingredient::query()
-            ->where(function ($q) {
+            ->where(function ($q): void {
                 $q->whereNull('category')->orWhere('category', '');
             })
             ->exists();
 
-        if ($hasUncategorized && ! $categories->contains(fn ($c) => strtolower($c) === 'umum')) {
+        if ($hasUncategorized && ! $categories->contains(fn (string $c): bool => strtolower($c) === 'umum')) {
             $categories->push('Umum');
         }
 
-        $categories = $categories->sort()->values();
+        $categories = $categories->sort()->values()->all();
 
         $criticalCount = Ingredient::active()->lowStock()->count();
 
-        return view('ingredients.index', [
+        return Inertia::render('Ingredients/Index', [
             'ingredients' => $ingredients,
             'categories' => $categories,
-            'commonCategories' => self::COMMON_CATEGORIES,
             'criticalCount' => $criticalCount,
             'filters' => [
-                'search' => $request->query('search', ''),
-                'category' => $request->query('category', ''),
-                'status' => $request->query('status', ''),
-                'stock_status' => $request->query('stock_status', ''),
+                'search' => (string) $request->query('search', ''),
+                'category' => (string) $request->query('category', ''),
+                'status' => (string) $request->query('status', ''),
+                'stock_status' => (string) $request->query('stock_status', ''),
+                'sort' => $sort,
+                'dir' => $dir,
             ],
         ]);
     }
@@ -141,9 +154,9 @@ class IngredientController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create(): View
+    public function create(): InertiaResponse
     {
-        return view('ingredients.create', [
+        return Inertia::render('Ingredients/Create', [
             'commonCategories' => self::COMMON_CATEGORIES,
             'commonUnits' => self::COMMON_UNITS,
         ]);
@@ -186,20 +199,20 @@ class IngredientController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Ingredient $ingredient): View
+    public function show(Ingredient $ingredient): InertiaResponse
     {
-        return view('ingredients.show', [
-            'ingredient' => $ingredient,
+        return Inertia::render('Ingredients/Show', [
+            'ingredient' => $this->serializeIngredient($ingredient),
         ]);
     }
 
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Ingredient $ingredient): View
+    public function edit(Ingredient $ingredient): InertiaResponse
     {
-        return view('ingredients.edit', [
-            'ingredient' => $ingredient,
+        return Inertia::render('Ingredients/Edit', [
+            'ingredient' => $this->serializeIngredient($ingredient),
             'commonCategories' => self::COMMON_CATEGORIES,
             'commonUnits' => self::COMMON_UNITS,
         ]);
@@ -294,7 +307,7 @@ class IngredientController extends Controller
 
         $rows = array_map('str_getcsv', $lines);
         $header = array_shift($rows);
-        $header = array_map(fn ($h) => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)), $header);
+        $header = array_map(fn ($h): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)), $header);
 
         if (! in_array('name', $header, true) || ! in_array('unit', $header, true)) {
             return back()->withErrors(['csv' => 'Header berkas CSV wajib memuat minimal kolom name dan unit.']);
@@ -319,5 +332,45 @@ class IngredientController extends Controller
         $skippedMsg = $skipped > 0 ? " ({$skipped} baris dilewati karena format tidak sesuai)" : '';
 
         return back()->with('success', "Import berhasil: {$created} bahan baku baru, {$updated} diperbarui{$skippedMsg}.");
+    }
+
+    /**
+     * Serialisasi eksplisit Ingredient untuk halaman React Inertia.
+     *
+     * @return array{
+     *     id: int,
+     *     name: string,
+     *     category: string|null,
+     *     category_label: string,
+     *     unit: string,
+     *     current_stock: float,
+     *     minimum_stock: float,
+     *     standard_price: float,
+     *     notes: string|null,
+     *     is_active: bool,
+     *     is_out_of_stock: bool,
+     *     is_low_stock: bool,
+     *     stock_deficit: float,
+     *     created_at_formatted: string|null
+     * }
+     */
+    private function serializeIngredient(Ingredient $ingredient): array
+    {
+        return [
+            'id' => (int) $ingredient->getKey(),
+            'name' => $ingredient->name,
+            'category' => $ingredient->category,
+            'category_label' => $ingredient->category_label,
+            'unit' => $ingredient->unit,
+            'current_stock' => (float) ($ingredient->current_stock ?? 0),
+            'minimum_stock' => (float) ($ingredient->minimum_stock ?? 0),
+            'standard_price' => (float) ($ingredient->standard_price ?? 0),
+            'notes' => $ingredient->notes,
+            'is_active' => $ingredient->isActive(),
+            'is_out_of_stock' => $ingredient->isOutOfStock(),
+            'is_low_stock' => $ingredient->isLowStock(),
+            'stock_deficit' => (float) $ingredient->getStockDeficit(),
+            'created_at_formatted' => $ingredient->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
+        ];
     }
 }

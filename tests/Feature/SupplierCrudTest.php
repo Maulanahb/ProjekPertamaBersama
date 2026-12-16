@@ -7,6 +7,8 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class SupplierCrudTest extends TestCase
@@ -44,7 +46,12 @@ class SupplierCrudTest extends TestCase
         foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('suppliers.index'));
             $response->assertOk();
-            $response->assertViewIs('suppliers.index');
+            $response->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Suppliers/Index')
+                ->has('suppliers.data', 2)
+                ->where('auth.permissions', fn (Collection $permissions): bool => $permissions['suppliers.view']
+                    && $permissions['suppliers.manage'] === ($user === $this->admin))
+            );
         }
     }
 
@@ -56,11 +63,33 @@ class SupplierCrudTest extends TestCase
 
     public function test_only_admin_can_access_create_page(): void
     {
-        $this->actingAs($this->admin)->get(route('suppliers.create'))->assertOk();
+        $this->actingAs($this->admin)->get(route('suppliers.create'))->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Suppliers/Create'));
 
         $this->actingAs($this->gudang)->get(route('suppliers.create'))->assertForbidden();
         $this->actingAs($this->produksi)->get(route('suppliers.create'))->assertForbidden();
         $this->actingAs($this->owner)->get(route('suppliers.create'))->assertForbidden();
+    }
+
+    public function test_supplier_details_and_edit_form_include_supplier_data(): void
+    {
+        $supplier = Supplier::factory()->create();
+
+        foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
+            $this->actingAs($user)->get(route('suppliers.show', $supplier))->assertOk()
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('Suppliers/Show')
+                    ->where('supplier.name', $supplier->name)
+                    ->where('supplier.created_at_formatted', $supplier->created_at->locale('id')->translatedFormat('d F Y, H:i'))
+                );
+        }
+
+        $this->actingAs($this->admin)->get(route('suppliers.edit', $supplier))->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Suppliers/Edit')
+                ->where('supplier.id', $supplier->id)
+                ->where('supplier.email', $supplier->email)
+            );
     }
 
     public function test_admin_can_store_new_supplier(): void
@@ -187,12 +216,20 @@ class SupplierCrudTest extends TestCase
 
         // Filter search
         $response = $this->actingAs($this->admin)->get(route('suppliers.index', ['search' => 'Beras']));
-        $response->assertSee('PT Beras Nusantara');
-        $response->assertDontSee('CV Sayur Makmur');
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Suppliers/Index')
+            ->where('filters.search', 'Beras')
+            ->has('suppliers.data', 1)
+            ->where('suppliers.data.0.name', $activeSupplier->name)
+        );
 
         // Filter status inactive
         $response = $this->actingAs($this->admin)->get(route('suppliers.index', ['status' => 'inactive']));
-        $response->assertSee('CV Sayur Makmur');
-        $response->assertDontSee('PT Beras Nusantara');
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Suppliers/Index')
+            ->where('filters.status', 'inactive')
+            ->has('suppliers.data', 1)
+            ->where('suppliers.data.0.name', $inactiveSupplier->name)
+        );
     }
 }

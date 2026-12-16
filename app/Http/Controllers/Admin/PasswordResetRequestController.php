@@ -6,11 +6,13 @@ use App\Enums\PasswordResetStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ProcessPasswordResetRequest;
 use App\Models\PasswordResetRequest;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class PasswordResetRequestController extends Controller
 {
@@ -18,9 +20,9 @@ class PasswordResetRequestController extends Controller
      * Tampilkan daftar seluruh permohonan pemulihan kata sandi.
      * Sesuai UC-02 Langkah 6.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
-        $query = PasswordResetRequest::with(['user', 'processor'])->latest();
+        $query = PasswordResetRequest::with(['user:id,name,role,google_id', 'processor:id,name'])->latest();
 
         if ($request->filled('status')) {
             $query->where('status', $request->string('status'));
@@ -29,9 +31,9 @@ class PasswordResetRequestController extends Controller
         if ($request->filled('search')) {
             $search = $request->string('search')->trim();
             $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $query->where(function ($q) use ($search, $like) {
+            $query->where(function (Builder $q) use ($search, $like): void {
                 $q->where('email', $like, "%{$search}%")
-                    ->orWhereHas('user', function ($uq) use ($search, $like) {
+                    ->orWhereHas('user', function (Builder $uq) use ($search, $like): void {
                         $uq->where('name', $like, "%{$search}%");
                     });
             });
@@ -41,11 +43,28 @@ class PasswordResetRequestController extends Controller
 
         $pendingCount = PasswordResetRequest::where('status', PasswordResetStatus::Diajukan)->count();
 
-        return view('admin.password-resets.index', [
-            'requests' => $requests,
-            'statuses' => PasswordResetStatus::cases(),
+        return Inertia::render('Admin/PasswordResets/Index', [
+            'requests' => $requests->through(fn (PasswordResetRequest $item): array => [
+                ...$item->only(['id', 'email']),
+                'name' => $item->user?->name,
+                'role_label' => $item->user?->role?->label(),
+                'google_connected' => ! empty($item->user?->google_id),
+                'status' => $item->status->value,
+                'is_pending' => $item->isPending(),
+                'created_at_formatted' => $item->created_at->locale('id')->translatedFormat('d M Y, H:i'),
+                'created_at_relative' => $item->created_at->locale('id')->diffForHumans(),
+                'processor_name' => $item->processor?->name,
+                'processed_at_formatted' => $item->processed_at?->locale('id')->translatedFormat('d M Y, H:i'),
+                'admin_notes' => $item->admin_notes,
+            ]),
+            'generatedPassword' => session('generated_password'),
+            'generatedPasswordUser' => session('generated_password_user'),
+            'statuses' => collect(PasswordResetStatus::cases())->mapWithKeys(fn (PasswordResetStatus $option): array => [$option->value => $option->label()]),
             'pendingCount' => $pendingCount,
-            'filters' => $request->only(['status', 'search']),
+            'filters' => [
+                'status' => (string) $request->query('status', ''),
+                'search' => (string) $request->query('search', ''),
+            ],
         ]);
     }
 

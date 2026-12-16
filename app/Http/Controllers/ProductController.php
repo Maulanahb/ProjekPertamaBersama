@@ -10,7 +10,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class ProductController extends Controller
 {
@@ -41,13 +42,13 @@ class ProductController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $query = Product::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search) {
+            $query->where(function ($q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(description) LIKE ?', ["%{$search}%"]);
             });
@@ -62,17 +63,26 @@ class ProductController extends Controller
             }
         }
 
-        $products = $query->withCount('recipeItems')
-            ->with(['recipeItems.ingredient'])
-            ->orderBy('name')
-            ->paginate(10)
-            ->withQueryString();
+        $allowedSorts = ['name', 'selling_price', 'calories', 'is_active', 'created_at'];
+        $sort = in_array($request->query('sort'), $allowedSorts, true)
+            ? (string) $request->query('sort')
+            : 'name';
+        $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
 
-        return view('products.index', [
+        $products = $query->withCount('recipeItems')
+            ->orderBy($sort, $dir)
+            ->orderBy('id', 'asc')
+            ->paginate(10)
+            ->withQueryString()
+            ->through(fn (Product $product): array => $this->serializeProduct($product));
+
+        return Inertia::render('Products/Index', [
             'products' => $products,
             'filters' => [
-                'search' => $request->query('search', ''),
-                'status' => $request->query('status', ''),
+                'search' => (string) $request->query('search', ''),
+                'status' => (string) $request->query('status', ''),
+                'sort' => $sort,
+                'dir' => $dir,
             ],
         ]);
     }
@@ -80,7 +90,7 @@ class ProductController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create(Request $request): View
+    public function create(Request $request): InertiaResponse
     {
         $this->authorizeProduksi($request);
 
@@ -96,7 +106,7 @@ class ProductController extends Controller
                 $resolvedCost = $ing->resolveEffectiveUnitCost($receivedCosts);
 
                 return [
-                    'id' => $ing->id,
+                    'id' => (int) $ing->id,
                     'name' => $ing->name,
                     'unit' => $ing->unit,
                     'category' => $ing->category,
@@ -107,9 +117,10 @@ class ProductController extends Controller
                     'carbohydrates' => (float) ($ing->carbohydrates ?? 0),
                 ];
             })
-            ->values();
+            ->values()
+            ->all();
 
-        return view('products.create', [
+        return Inertia::render('Products/Create', [
             'commonUnits' => self::COMMON_UNITS,
             'availableIngredients' => $availableIngredients,
         ]);
@@ -153,26 +164,27 @@ class ProductController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Product $product): View
+    public function show(Product $product): InertiaResponse
     {
         $product->load('recipeItems.ingredient');
+        $hppBreakdown = $product->calculateHppBreakdown();
 
-        return view('products.show', [
-            'product' => $product,
-            'hppBreakdown' => $product->calculateHppBreakdown(),
+        return Inertia::render('Products/Show', [
+            'product' => $this->serializeProduct($product, true),
+            'hppBreakdown' => $hppBreakdown,
         ]);
     }
 
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Request $request, Product $product): View
+    public function edit(Request $request, Product $product): InertiaResponse
     {
         $this->authorizeProduksi($request);
         $product->load('recipeItems.ingredient');
 
-        return view('products.edit', [
-            'product' => $product,
+        return Inertia::render('Products/Edit', [
+            'product' => $this->serializeProduct($product, true),
             'commonUnits' => self::COMMON_UNITS,
             'hppBreakdown' => $product->calculateHppBreakdown(),
         ]);
@@ -235,7 +247,7 @@ class ProductController extends Controller
                 && DB::table('productions')->where('product_id', $product->id)->exists();
 
             $hasProductionViaPlan = Schema::hasTable('production_plan_details')
-                && DB::table('productions')->whereIn('production_plan_detail_id', function ($query) use ($product) {
+                && DB::table('productions')->whereIn('production_plan_detail_id', function ($query) use ($product): void {
                     $query->select('id')->from('production_plan_details')->where('product_id', $product->id);
                 })->exists();
 
@@ -257,5 +269,50 @@ class ProductController extends Controller
         return redirect()
             ->route('products.index')
             ->with('success', "Menu \"{$product->name}\" berhasil dihapus.");
+    }
+
+    /**
+     * Serialisasi eksplisit Product (dan opsional recipeItems) untuk Inertia.
+     *
+     * @return array<string, mixed>
+     */
+    private function serializeProduct(Product $product, bool $includeRecipeItems = false): array
+    {
+        $data = [
+            'id' => (int) $product->getKey(),
+            'name' => $product->name,
+            'unit' => $product->unit ?? 'porsi',
+            'selling_price' => (float) ($product->selling_price ?? 0),
+            'formatted_price' => $product->formattedPrice(),
+            'description' => $product->description,
+            'calories' => (float) ($product->calories ?? 0),
+            'protein' => (float) ($product->protein ?? 0),
+            'fat' => (float) ($product->fat ?? 0),
+            'carbohydrates' => (float) ($product->carbohydrates ?? 0),
+            'dietary_fiber' => (float) ($product->dietary_fiber ?? 0),
+            'is_active' => $product->isActive(),
+            'recipe_items_count' => $includeRecipeItems
+                ? $product->recipeItems->count()
+                : (int) ($product->recipe_items_count ?? 0),
+            'created_at_formatted' => $product->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
+            'updated_at_formatted' => $product->updated_at?->locale('id')->translatedFormat('d F Y, H:i'),
+        ];
+
+        if ($includeRecipeItems) {
+            $data['recipe_items'] = $product->recipeItems->map(static fn ($item): array => [
+                'id' => (int) $item->id,
+                'ingredient_id' => (int) $item->ingredient_id,
+                'quantity_per_unit' => (float) $item->quantity_per_unit,
+                'unit' => $item->unit,
+                'ingredient' => $item->ingredient ? [
+                    'id' => (int) $item->ingredient->id,
+                    'name' => $item->ingredient->name,
+                    'category' => $item->ingredient->category,
+                    'unit' => $item->ingredient->unit,
+                ] : null,
+            ])->values()->all();
+        }
+
+        return $data;
     }
 }

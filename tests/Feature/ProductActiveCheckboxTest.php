@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductActiveCheckboxTest extends TestCase
@@ -172,13 +173,21 @@ class ProductActiveCheckboxTest extends TestCase
 
         $activeView = $this->actingAs($this->produksi)->get(route('products.edit', $activeProduct));
         $activeView->assertOk();
-        $activeView->assertSee('<input type="hidden" name="is_active" value="0">', false);
-        $activeView->assertSee('name="is_active" value="1" class="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20" checked', false);
+        $activeView->assertInertia(fn (Assert $page) => $page
+            ->component('Products/Edit')
+            ->where('product.is_active', true)
+        );
 
         $inactiveView = $this->actingAs($this->produksi)->get(route('products.edit', $inactiveProduct));
         $inactiveView->assertOk();
-        $inactiveView->assertSee('<input type="hidden" name="is_active" value="0">', false);
-        $inactiveView->assertDontSee('name="is_active" value="1" class="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20" checked', false);
+        $inactiveView->assertInertia(fn (Assert $page) => $page
+            ->component('Products/Edit')
+            ->where('product.is_active', false)
+        );
+
+        $editSource = file_get_contents(resource_path('js/Pages/Products/Edit.tsx'));
+        $this->assertStringContainsString('is_active: product.is_active', $editSource);
+        $this->assertStringContainsString('checked={data.is_active}', $editSource);
     }
 
     public function test_6_validation_error_preserves_checkbox_choice_after_redirect(): void

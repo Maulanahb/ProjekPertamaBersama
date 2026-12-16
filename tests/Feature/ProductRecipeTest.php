@@ -13,6 +13,7 @@ use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductRecipeTest extends TestCase
@@ -69,9 +70,11 @@ class ProductRecipeTest extends TestCase
     {
         $response = $this->actingAs($this->produksi)->get(route('products.recipe.edit', $this->product));
         $response->assertOk();
-        $response->assertViewIs('products.recipe');
-        $response->assertSee('Paket Nasi Kuning Cakalang');
-        $response->assertSee('Beras Organik');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Products/Recipe')
+            ->where('product.name', 'Paket Nasi Kuning Cakalang')
+            ->where('availableIngredients', fn ($ingredients): bool => collect($ingredients)->contains('name', 'Beras Organik'))
+        );
 
         $this->actingAs($this->admin)
             ->get(route('products.recipe.edit', $this->product))
@@ -175,10 +178,17 @@ class ProductRecipeTest extends TestCase
         foreach ([$this->admin, $this->gudang, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('products.show', $this->product));
             $response->assertOk();
-            $response->assertSee('Beras Organik');
-            $response->assertSee('0,2');
-            $response->assertSee('Komposisi Resep Bahan Baku');
+            $response->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Show')
+                ->where('product.recipe_items.0.ingredient.name', 'Beras Organik')
+                ->where('product.recipe_items.0.quantity_per_unit', fn ($q): bool => (float) $q === 0.2)
+            );
         }
+
+        $this->assertStringContainsString(
+            'Komposisi Resep Bahan Baku',
+            file_get_contents(resource_path('js/Pages/Products/Show.tsx'))
+        );
     }
 
     public function test_recipe_can_be_updated_and_cleared(): void
@@ -266,22 +276,33 @@ class ProductRecipeTest extends TestCase
         // 200 gram (= 0.2 kg) x Rp 20.000 = Rp 4.000 HPP; Harga jual Rp 28.000 => Margin Rp 24.000
         $show = $this->actingAs($this->admin)->get(route('products.show', $this->product));
         $show->assertOk()
-            ->assertSee('Estimasi HPP')
-            ->assertSee('Estimasi Margin Kotor Bahan')
-            ->assertSee('Rp 4.000')
-            ->assertSee('Rp 24.000')
-            ->assertSee('1 bahan belum ada harga')
-            ->assertSee('Harga belum diatur');
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Show')
+                ->where('hppBreakdown.hpp', fn ($v): bool => (float) $v === 4000.0)
+                ->where('hppBreakdown.margin', fn ($v): bool => (float) $v === 24000.0)
+                ->where('hppBreakdown.missing_price_count', 1)
+            );
+
+        $showSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Products/Show.tsx')));
+        $this->assertStringContainsString('Estimasi HPP', (string) $showSource);
+        $this->assertStringContainsString('Estimasi Margin Kotor Bahan', (string) $showSource);
+        $this->assertStringContainsString('Harga belum diatur', (string) $showSource);
 
         $recipe = $this->actingAs($this->produksi)->get(route('products.recipe.edit', $this->product));
         $recipe->assertOk()
-            ->assertSee('Estimasi HPP Bahan')
-            ->assertSee('\u0022unit_cost\u0022:20000', false)
-            ->assertViewHas('availableIngredients', function ($ingredients): bool {
-                $first = $ingredients->firstWhere('id', $this->ingredient1->id);
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Recipe')
+                ->where('availableIngredients', function ($ingredients): bool {
+                    $first = collect($ingredients)->firstWhere('id', $this->ingredient1->id);
 
-                return $first !== null && (float) ($first['unit_cost'] ?? 0) === 20000.0;
-            });
+                    return $first !== null && (float) ($first['unit_cost'] ?? 0) === 20000.0;
+                })
+            );
+
+        $this->assertStringContainsString(
+            'Estimasi HPP Bahan',
+            file_get_contents(resource_path('js/Pages/Products/Recipe.tsx'))
+        );
     }
 
     public function test_hpp_only_uses_latest_received_po_with_compatible_unit_and_guards_zero_selling_price(): void
@@ -401,8 +422,14 @@ class ProductRecipeTest extends TestCase
 
         $show = $this->actingAs($this->admin)->get(route('products.show', $zeroPriceProduct));
         $show->assertOk()
-            ->assertSee('Rp 3.000')
-            ->assertSee('Estimasi Margin Kotor Bahan')
-            ->assertSee('Harga jual belum diatur');
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Show')
+                ->where('hppBreakdown.hpp', fn ($v): bool => (float) $v === 3000.0)
+                ->where('hppBreakdown.has_selling_price', false)
+            );
+        $this->assertStringContainsString(
+            'Harga jual belum diatur',
+            file_get_contents(resource_path('js/Pages/Products/Show.tsx'))
+        );
     }
 }

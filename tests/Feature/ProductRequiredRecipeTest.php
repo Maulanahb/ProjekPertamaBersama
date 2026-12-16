@@ -7,6 +7,7 @@ use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductRequiredRecipeTest extends TestCase
@@ -20,8 +21,14 @@ class ProductRequiredRecipeTest extends TestCase
         $this->actingAs($produksi)
             ->get(route('products.create'))
             ->assertOk()
-            ->assertSee('Belum Ada Bahan Baku Aktif')
-            ->assertSee('Bahan Baku Belum Tersedia');
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Create')
+                ->has('availableIngredients', 0)
+            );
+
+        $createSource = file_get_contents(resource_path('js/Pages/Products/Create.tsx'));
+        $this->assertStringContainsString('Belum Ada Bahan Baku Aktif', $createSource);
+        $this->assertStringContainsString('Bahan Baku Belum Tersedia', $createSource);
     }
 
     public function test_creating_menu_without_ingredients_is_rejected_by_backend(): void

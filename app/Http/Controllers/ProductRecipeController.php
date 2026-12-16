@@ -8,14 +8,15 @@ use App\Models\Product;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class ProductRecipeController extends Controller
 {
     /**
      * Show the recipe builder form for the specified product.
      */
-    public function edit(Request $request, Product $product): View
+    public function edit(Request $request, Product $product): InertiaResponse
     {
         if (! $request->user()?->isProduksi()) {
             abort(403, 'Akses Ditolak: Hanya Staf Produksi yang dapat mengelola komposisi resep menu.');
@@ -35,27 +36,35 @@ class ProductRecipeController extends Controller
                 $resolvedCost = $ing->resolveEffectiveUnitCost($receivedCosts);
 
                 return [
-                    'id' => $ing->id,
+                    'id' => (int) $ing->id,
                     'name' => $ing->name,
                     'unit' => $ing->unit,
                     'category' => $ing->category,
                     'unit_cost' => $resolvedCost !== null ? round($resolvedCost, 2) : null,
                 ];
             })
-            ->values();
+            ->values()
+            ->all();
 
-        $initialItems = $product->recipeItems->map(function ($item) {
+        $initialItems = $product->recipeItems->map(function ($item): array {
             $cleanQty = rtrim(rtrim(number_format(round((float) $item->quantity_per_unit, 4), 4, '.', ''), '0'), '.');
 
             return [
-                'ingredient_id' => $item->ingredient_id,
+                'ingredient_id' => (string) $item->ingredient_id,
                 'quantity_per_unit' => $cleanQty === '' ? '0' : $cleanQty,
                 'unit' => $item->unit,
             ];
-        })->values();
+        })->values()->all();
 
-        return view('products.recipe', [
-            'product' => $product,
+        return Inertia::render('Products/Recipe', [
+            'product' => [
+                'id' => (int) $product->getKey(),
+                'name' => $product->name,
+                'unit' => $product->unit ?? 'porsi',
+                'selling_price' => (float) ($product->selling_price ?? 0),
+                'formatted_price' => $product->formattedPrice(),
+                'calories' => (float) ($product->calories ?? 0),
+            ],
             'availableIngredients' => $availableIngredients,
             'initialItems' => $initialItems,
         ]);
@@ -72,7 +81,7 @@ class ProductRecipeController extends Controller
 
         $items = $request->validated('items') ?? [];
 
-        DB::transaction(function () use ($product, $items) {
+        DB::transaction(function () use ($product, $items): void {
             $syncData = [];
             foreach ($items as $item) {
                 $syncData[$item['ingredient_id']] = [

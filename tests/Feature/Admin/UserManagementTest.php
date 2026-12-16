@@ -6,7 +6,9 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class UserManagementTest extends TestCase
@@ -21,8 +23,14 @@ class UserManagementTest extends TestCase
         $response = $this->actingAs($admin)->get(route('admin.users.index'));
 
         $response->assertStatus(200);
-        $response->assertSee('Kelola Data Pengguna');
-        $response->assertSee('Staf Gudang 1');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Index')
+            ->where('users.data', fn (Collection $users): bool => $users->contains('name', 'Staf Gudang 1'))
+            ->missing('users.data.0.password')
+            ->missing('users.data.0.remember_token')
+            ->missing('users.data.0.two_factor_secret')
+            ->missing('users.data.0.two_factor_recovery_codes')
+        );
     }
 
     public function test_non_admin_cannot_access_user_management(): void
@@ -55,8 +63,13 @@ class UserManagementTest extends TestCase
         ]));
 
         $response->assertStatus(200);
-        $response->assertSee('Budi Gudang');
-        $response->assertDontSee('Siti Produksi');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Index')
+            ->where('filters.role', 'gudang')
+            ->where('filters.search', 'Budi')
+            ->has('users.data', 1)
+            ->where('users.data.0.name', 'Budi Gudang')
+        );
     }
 
     public function test_admin_can_view_create_user_form(): void
@@ -66,7 +79,11 @@ class UserManagementTest extends TestCase
         $response = $this->actingAs($admin)->get(route('admin.users.create'));
 
         $response->assertStatus(200);
-        $response->assertSee('Pendaftaran Akun Pengguna Baru');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Create')
+            ->has('roles', 4)
+            ->has('statuses', 2)
+        );
     }
 
     public function test_admin_can_register_new_user_with_role(): void
@@ -116,8 +133,15 @@ class UserManagementTest extends TestCase
         $response = $this->actingAs($admin)->get(route('admin.users.edit', $targetUser));
 
         $response->assertStatus(200);
-        $response->assertSee('Edit Pengguna');
-        $response->assertSee($targetUser->email);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Edit')
+            ->where('user.email', $targetUser->email)
+            ->missing('user.password')
+            ->missing('user.remember_token')
+            ->missing('user.two_factor_secret')
+            ->missing('user.two_factor_recovery_codes')
+            ->missing('user.google_id')
+        );
     }
 
     public function test_admin_can_update_user_information_and_role(): void
@@ -183,6 +207,28 @@ class UserManagementTest extends TestCase
         $targetUser->refresh();
 
         $this->assertTrue(Hash::check('NewSecurePass123', $targetUser->password));
+    }
+
+    public function test_generated_password_is_only_shown_on_the_first_visit_after_reset(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->gudang()->create();
+
+        $this->actingAs($admin)->put(route('admin.users.reset-password', $user), ['mode' => 'auto'])
+            ->assertRedirect(route('admin.users.index'))
+            ->assertSessionHas('generated_password');
+
+        $password = session('generated_password');
+        $this->assertTrue(Hash::check($password, $user->fresh()->password));
+        $this->get(route('admin.users.index'))->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Index')
+            ->where('generatedPassword', $password)
+            ->where('generatedPasswordUser', "{$user->name} ({$user->email})")
+        );
+        $this->get(route('admin.users.index'))->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('generatedPassword', null)
+            ->where('generatedPasswordUser', null)
+        );
     }
 
     public function test_admin_can_register_google_only_user_without_manual_password(): void

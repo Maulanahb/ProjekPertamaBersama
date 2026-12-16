@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\ResetUserPasswordRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class UserController extends Controller
 {
@@ -25,18 +27,18 @@ class UserController extends Controller
      * Tampilkan daftar pengguna dengan tab Aktif (default), Nonaktif, Terarsip, dan Semua.
      * Sesuai UC-22: Mengelola Data Pengguna dan Hak Akses.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $rawStatus = $request->filled('status') ? trim((string) $request->string('status')) : 'aktif';
         $activeTab = in_array($rawStatus, ['aktif', 'tidak_aktif', 'archived', 'all'], true)
             ? $rawStatus
             : 'aktif';
 
-        $applySearchAndRole = function ($q) use ($request): void {
+        $applySearchAndRole = function (Builder $q) use ($request): void {
             if ($request->filled('search')) {
                 $search = $request->string('search')->trim();
                 $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-                $q->where(function ($sq) use ($search, $like): void {
+                $q->where(function (Builder $sq) use ($search, $like): void {
                     $sq->where('name', $like, "%{$search}%")
                         ->orWhere('email', $like, "%{$search}%");
                 });
@@ -64,18 +66,32 @@ class UserController extends Controller
 
         $applySearchAndRole($query);
 
-        $users = $query->latest()->paginate(10)->withQueryString();
+        $allowedSorts = ['name', 'role', 'status', 'created_at'];
+        $sort = in_array($request->query('sort'), $allowedSorts, true)
+            ? (string) $request->query('sort')
+            : 'created_at';
+        $dir = match ($request->query('dir')) {
+            'asc' => 'asc',
+            'desc' => 'desc',
+            default => $sort === 'created_at' ? 'desc' : 'asc',
+        };
 
-        return view('admin.users.index', [
+        $users = $query->orderBy($sort, $dir)->orderBy('id', 'desc')->paginate(10)->withQueryString()
+            ->through(fn (User $user): array => $this->serializeUser($user));
+
+        return Inertia::render('Admin/Users/Index', [
             'users' => $users,
-            'roles' => UserRole::cases(),
-            'statuses' => UserStatus::cases(),
+            'roles' => collect(UserRole::cases())->mapWithKeys(fn (UserRole $option): array => [$option->value => $option->label()]),
+            'generatedPassword' => session('generated_password'),
+            'generatedPasswordUser' => session('generated_password_user'),
             'activeTab' => $activeTab,
             'tabCounts' => $tabCounts,
             'filters' => [
                 'search' => (string) $request->query('search', ''),
                 'role' => (string) $request->query('role', ''),
                 'status' => $activeTab,
+                'sort' => $sort,
+                'dir' => $dir,
             ],
         ]);
     }
@@ -84,11 +100,11 @@ class UserController extends Controller
      * Tampilkan form registrasi akun baru oleh Admin.
      * Sesuai UC-21: Register Akun.
      */
-    public function create(): View
+    public function create(): InertiaResponse
     {
-        return view('admin.users.create', [
-            'roles' => UserRole::cases(),
-            'statuses' => UserStatus::cases(),
+        return Inertia::render('Admin/Users/Create', [
+            'roles' => collect(UserRole::cases())->mapWithKeys(fn (UserRole $option): array => [$option->value => $option->label()]),
+            'statuses' => collect(UserStatus::cases())->mapWithKeys(fn (UserStatus $option): array => [$option->value => $option->label()]),
         ]);
     }
 
@@ -123,15 +139,36 @@ class UserController extends Controller
      * Tampilkan form edit pengguna.
      * Sesuai UC-22: Mengelola Data Pengguna dan Hak Akses.
      */
-    public function edit(User $user): View
+    public function edit(User $user): InertiaResponse
     {
         $this->abortIfArchived($user);
 
-        return view('admin.users.edit', [
-            'user' => $user,
-            'roles' => UserRole::cases(),
-            'statuses' => UserStatus::cases(),
+        return Inertia::render('Admin/Users/Edit', [
+            'user' => $this->serializeUser($user),
+            'roles' => collect(UserRole::cases())->mapWithKeys(fn (UserRole $option): array => [$option->value => $option->label()]),
+            'statuses' => collect(UserStatus::cases())->mapWithKeys(fn (UserStatus $option): array => [$option->value => $option->label()]),
         ]);
+    }
+
+    /**
+     * @return array{
+     *     id: int, name: string, email: string, role: ?string, status: ?string,
+     *     is_archived: bool, has_invalid_email: bool, archived_at_formatted: ?string,
+     *     created_at_formatted: ?string, google_sso: array{code: string, label: string, description: string}
+     * }
+     */
+    private function serializeUser(User $user): array
+    {
+        return [
+            ...$user->only(['id', 'name', 'email']),
+            'role' => $user->role?->value,
+            'status' => $user->status?->value,
+            'is_archived' => $user->isArchived(),
+            'has_invalid_email' => $user->hasInvalidArchiveEmail(),
+            'archived_at_formatted' => $user->archivedAt()?->format('d/m/Y H:i'),
+            'created_at_formatted' => $user->created_at?->format('d/m/Y, H:i'),
+            'google_sso' => $user->googleSsoStatus(),
+        ];
     }
 
     /**

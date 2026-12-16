@@ -9,20 +9,21 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class CustomerController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $query = Customer::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search) {
+            $query->where(function ($q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
@@ -40,13 +41,26 @@ class CustomerController extends Controller
             }
         }
 
-        $customers = $query->orderBy('name')->paginate(10)->withQueryString();
+        $allowedSorts = ['name', 'is_active', 'created_at'];
+        $sort = in_array($request->query('sort'), $allowedSorts, true)
+            ? (string) $request->query('sort')
+            : 'name';
+        $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
 
-        return view('customers.index', [
+        $customers = $query
+            ->orderBy($sort, $dir)
+            ->orderBy('id', 'asc')
+            ->paginate(10)
+            ->withQueryString()
+            ->through(fn (Customer $customer): array => $this->serializeCustomer($customer));
+
+        return Inertia::render('Customers/Index', [
             'customers' => $customers,
             'filters' => [
-                'search' => $request->query('search', ''),
-                'status' => $request->query('status', ''),
+                'search' => (string) $request->query('search', ''),
+                'status' => (string) $request->query('status', ''),
+                'sort' => $sort,
+                'dir' => $dir,
             ],
         ]);
     }
@@ -54,9 +68,9 @@ class CustomerController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create(): View
+    public function create(): InertiaResponse
     {
-        return view('customers.create');
+        return Inertia::render('Customers/Create');
     }
 
     /**
@@ -77,20 +91,20 @@ class CustomerController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Customer $customer): View
+    public function show(Customer $customer): InertiaResponse
     {
-        return view('customers.show', [
-            'customer' => $customer,
+        return Inertia::render('Customers/Show', [
+            'customer' => $this->serializeCustomer($customer),
         ]);
     }
 
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Customer $customer): View
+    public function edit(Customer $customer): InertiaResponse
     {
-        return view('customers.edit', [
-            'customer' => $customer,
+        return Inertia::render('Customers/Edit', [
+            'customer' => $this->serializeCustomer($customer),
         ]);
     }
 
@@ -154,5 +168,33 @@ class CustomerController extends Controller
         return redirect()
             ->route('customers.index')
             ->with('success', "Pelanggan \"{$name}\" berhasil dihapus.");
+    }
+
+    /**
+     * Serialisasi eksplisit atribut Customer untuk dikirim ke halaman React Inertia.
+     *
+     * @return array{
+     *     id: int,
+     *     name: string,
+     *     phone: string|null,
+     *     email: string|null,
+     *     address: string|null,
+     *     notes: string|null,
+     *     is_active: bool,
+     *     created_at_formatted: string|null
+     * }
+     */
+    private function serializeCustomer(Customer $customer): array
+    {
+        return [
+            'id' => (int) $customer->getKey(),
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'email' => $customer->email,
+            'address' => $customer->address,
+            'notes' => $customer->notes,
+            'is_active' => $customer->isActive(),
+            'created_at_formatted' => $customer->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
+        ];
     }
 }

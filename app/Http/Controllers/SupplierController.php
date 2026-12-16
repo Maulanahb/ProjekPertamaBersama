@@ -5,24 +5,26 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreSupplierRequest;
 use App\Http\Requests\UpdateSupplierRequest;
 use App\Models\Supplier;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class SupplierController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $query = Supplier::query();
 
         if ($request->filled('search')) {
             $search = strtolower($request->string('search')->trim());
-            $query->where(function ($q) use ($search) {
+            $query->where(function (Builder $q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
@@ -40,13 +42,22 @@ class SupplierController extends Controller
             }
         }
 
-        $suppliers = $query->orderBy('name')->paginate(10)->withQueryString();
+        $allowedSorts = ['name', 'is_active', 'created_at'];
+        $sort = in_array($request->query('sort'), $allowedSorts, true)
+            ? (string) $request->query('sort')
+            : 'name';
+        $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
 
-        return view('suppliers.index', [
+        $suppliers = $query->orderBy($sort, $dir)->orderBy('id', 'asc')->paginate(10)->withQueryString()
+            ->through(fn (Supplier $supplier): array => $this->serializeSupplier($supplier));
+
+        return Inertia::render('Suppliers/Index', [
             'suppliers' => $suppliers,
             'filters' => [
-                'search' => $request->query('search', ''),
-                'status' => $request->query('status', ''),
+                'search' => (string) $request->query('search', ''),
+                'status' => (string) $request->query('status', ''),
+                'sort' => $sort,
+                'dir' => $dir,
             ],
         ]);
     }
@@ -54,9 +65,9 @@ class SupplierController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create(): View
+    public function create(): InertiaResponse
     {
-        return view('suppliers.create');
+        return Inertia::render('Suppliers/Create');
     }
 
     /**
@@ -77,20 +88,20 @@ class SupplierController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Supplier $supplier): View
+    public function show(Supplier $supplier): InertiaResponse
     {
-        return view('suppliers.show', [
-            'supplier' => $supplier,
+        return Inertia::render('Suppliers/Show', [
+            'supplier' => $this->serializeSupplier($supplier),
         ]);
     }
 
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Supplier $supplier): View
+    public function edit(Supplier $supplier): InertiaResponse
     {
-        return view('suppliers.edit', [
-            'supplier' => $supplier,
+        return Inertia::render('Suppliers/Edit', [
+            'supplier' => $this->serializeSupplier($supplier),
         ]);
     }
 
@@ -146,5 +157,17 @@ class SupplierController extends Controller
         return redirect()
             ->route('suppliers.index')
             ->with('success', "Supplier \"{$name}\" berhasil dihapus.");
+    }
+
+    /**
+     * @return array{id: int, name: string, phone: ?string, email: ?string, address: ?string, notes: ?string, is_active: bool, created_at_formatted: ?string}
+     */
+    private function serializeSupplier(Supplier $supplier): array
+    {
+        return [
+            ...$supplier->only(['id', 'name', 'phone', 'email', 'address', 'notes']),
+            'is_active' => $supplier->isActive(),
+            'created_at_formatted' => $supplier->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
+        ];
     }
 }

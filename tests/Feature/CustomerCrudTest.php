@@ -7,6 +7,7 @@ use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class CustomerCrudTest extends TestCase
@@ -43,7 +44,66 @@ class CustomerCrudTest extends TestCase
 
         $response = $this->actingAs($this->admin)->get(route('customers.index'));
         $response->assertOk();
-        $response->assertViewIs('customers.index');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Customers/Index')
+            ->has('customers.data', 2)
+            ->where('filters.search', '')
+            ->where('filters.status', '')
+            ->where('auth.user.role', 'admin')
+            ->where('auth.permissions', fn ($perms): bool => (bool) ($perms['customers.create'] ?? false) === true)
+            ->missing('auth.user.password')
+            ->missing('auth.user.two_factor_secret')
+            ->has('navigation.groups')
+            ->where('migratedRoutes', fn ($routes): bool => collect($routes)->contains('customers.index'))
+        );
+    }
+
+    public function test_customers_inertia_pages_render_for_initial_and_spa_visits(): void
+    {
+        $customer = Customer::factory()->create([
+            'name' => 'SDN Harapan Bangsa',
+            'phone' => '081234567890',
+            'email' => 'pic@harapanbangsa.sch.id',
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('customers.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Customers/Create'));
+
+        $this->actingAs($this->admin)
+            ->get(route('customers.show', $customer))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Customers/Show')
+                ->where('customer.id', $customer->id)
+                ->where('customer.name', 'SDN Harapan Bangsa')
+            );
+
+        $this->actingAs($this->admin)
+            ->get(route('customers.edit', $customer))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Customers/Edit')
+                ->where('customer.id', $customer->id)
+                ->where('customer.email', 'pic@harapanbangsa.sch.id')
+            );
+
+        // Simulasikan kunjungan XHR Inertia (tanpa full reload)
+        $version = file_exists(public_path('build/manifest.json'))
+            ? hash_file('xxh128', public_path('build/manifest.json'))
+            : '';
+
+        $this->actingAs($this->admin)
+            ->get(route('customers.index'), [
+                'X-Inertia' => 'true',
+                'X-Inertia-Version' => $version,
+                'X-Requested-With' => 'XMLHttpRequest',
+            ])
+            ->assertOk()
+            ->assertHeader('X-Inertia', 'true')
+            ->assertJsonPath('component', 'Customers/Index')
+            ->assertJsonPath('encryptHistory', true);
     }
 
     public function test_non_admin_roles_cannot_access_customers(): void
@@ -56,7 +116,10 @@ class CustomerCrudTest extends TestCase
 
     public function test_only_admin_can_access_create_page(): void
     {
-        $this->actingAs($this->admin)->get(route('customers.create'))->assertOk();
+        $this->actingAs($this->admin)
+            ->get(route('customers.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Customers/Create'));
 
         $this->actingAs($this->gudang)->get(route('customers.create'))->assertForbidden();
         $this->actingAs($this->produksi)->get(route('customers.create'))->assertForbidden();
@@ -84,6 +147,19 @@ class CustomerCrudTest extends TestCase
             'email' => 'admin@insanteladan.sch.id',
             'is_active' => true,
         ]);
+    }
+
+    public function test_admin_store_validates_duplicate_name_and_invalid_phone(): void
+    {
+        Customer::factory()->create(['name' => 'Yayasan Duplikat']);
+
+        $response = $this->actingAs($this->admin)->post(route('customers.store'), [
+            'name' => 'Yayasan Duplikat',
+            'phone' => 'bukan-nomor',
+            'email' => 'tidak-valid',
+        ]);
+
+        $response->assertSessionHasErrors(['name', 'phone', 'email']);
     }
 
     public function test_other_roles_cannot_store_customer(): void
@@ -174,24 +250,72 @@ class CustomerCrudTest extends TestCase
 
     public function test_customers_can_be_filtered_by_search_and_status(): void
     {
-        $activeCustomer = Customer::factory()->create([
+        Customer::factory()->create([
             'name' => 'SMA Nusantara Harapan',
             'is_active' => true,
         ]);
 
-        $inactiveCustomer = Customer::factory()->create([
+        Customer::factory()->create([
             'name' => 'Klub Komunitas Yoga',
             'is_active' => false,
         ]);
 
         // Filter search
-        $response = $this->actingAs($this->admin)->get(route('customers.index', ['search' => 'Nusantara']));
-        $response->assertSee('SMA Nusantara Harapan');
-        $response->assertDontSee('Klub Komunitas Yoga');
+        $this->actingAs($this->admin)
+            ->get(route('customers.index', ['search' => 'Nusantara']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Customers/Index')
+                ->where('filters.search', 'Nusantara')
+                ->has('customers.data', 1)
+                ->where('customers.data.0.name', 'SMA Nusantara Harapan')
+            );
 
         // Filter status inactive
-        $response = $this->actingAs($this->admin)->get(route('customers.index', ['status' => 'inactive']));
-        $response->assertSee('Klub Komunitas Yoga');
-        $response->assertDontSee('SMA Nusantara Harapan');
+        $this->actingAs($this->admin)
+            ->get(route('customers.index', ['status' => 'inactive']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Customers/Index')
+                ->where('filters.status', 'inactive')
+                ->has('customers.data', 1)
+                ->where('customers.data.0.name', 'Klub Komunitas Yoga')
+            );
+    }
+
+    public function test_customers_can_be_sorted_safely_by_allowed_columns(): void
+    {
+        $older = Customer::factory()->create([
+            'name' => 'Alpha Lama',
+            'created_at' => now()->subDays(3),
+        ]);
+        $newer = Customer::factory()->create([
+            'name' => 'Beta Baru',
+            'created_at' => now(),
+        ]);
+
+        // Sort created_at desc -> newest first
+        $this->actingAs($this->admin)
+            ->get(route('customers.index', ['sort' => 'created_at', 'dir' => 'desc']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Customers/Index')
+                ->where('filters.sort', 'created_at')
+                ->where('filters.dir', 'desc')
+                ->where('customers.data.0.id', $newer->id)
+                ->where('customers.data.1.id', $older->id)
+                ->where('customers.data.0.created_at_formatted', fn ($v): bool => is_string($v) && $v !== '')
+            );
+
+        // Invalid sort column falls back safely to name asc
+        $this->actingAs($this->admin)
+            ->get(route('customers.index', ['sort' => 'DROP TABLE customers', 'dir' => 'invalid']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Customers/Index')
+                ->where('filters.sort', 'name')
+                ->where('filters.dir', 'asc')
+                ->where('customers.data.0.id', $older->id)
+            );
     }
 }

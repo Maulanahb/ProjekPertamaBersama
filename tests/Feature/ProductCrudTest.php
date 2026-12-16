@@ -8,6 +8,7 @@ use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductCrudTest extends TestCase
@@ -45,7 +46,10 @@ class ProductCrudTest extends TestCase
         foreach ([$this->admin, $this->gudang, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('products.index'));
             $response->assertOk();
-            $response->assertViewIs('products.index');
+            $response->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Index')
+                ->has('products.data', 2)
+            );
         }
     }
 
@@ -53,7 +57,7 @@ class ProductCrudTest extends TestCase
     {
         $response = $this->actingAs($this->produksi)->get(route('products.create'));
         $response->assertOk();
-        $response->assertViewIs('products.create');
+        $response->assertInertia(fn (Assert $page) => $page->component('Products/Create'));
     }
 
     public function test_admin_gudang_and_owner_cannot_access_create_page(): void
@@ -156,9 +160,11 @@ class ProductCrudTest extends TestCase
         foreach ([$this->admin, $this->gudang, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('products.show', $product));
             $response->assertOk();
-            $response->assertViewIs('products.show');
-            $response->assertSee('Salad Buah Sehat Granola');
-            $response->assertSee('220');
+            $response->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Show')
+                ->where('product.name', 'Salad Buah Sehat Granola')
+                ->where('product.calories', fn ($c): bool => (float) $c === 220.0)
+            );
         }
     }
 

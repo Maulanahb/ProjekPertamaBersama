@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\Ingredient;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class IngredientCrudTest extends TestCase
@@ -43,7 +44,10 @@ class IngredientCrudTest extends TestCase
         foreach ([$this->admin, $this->gudang, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('ingredients.index'));
             $response->assertOk();
-            $response->assertViewIs('ingredients.index');
+            $response->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Index')
+                ->has('ingredients.data', 3)
+            );
         }
     }
 
@@ -219,8 +223,15 @@ class IngredientCrudTest extends TestCase
 
         $showResponse = $this->actingAs($this->admin)->get(route('ingredients.show', $ingredient));
         $showResponse->assertOk();
-        $showResponse->assertSee('26.500');
-        $showResponse->assertDontSee('<title>FoodFlow</title>', false);
+        $showResponse->assertInertia(fn (Assert $page) => $page
+            ->component('Ingredients/Show')
+            ->where('ingredient.name', 'Gula Aren Organik')
+            ->where('ingredient.standard_price', fn ($price): bool => (float) $price === 26500.0)
+        );
+        $this->assertStringContainsString(
+            '<ErpLayout title={`Detail Bahan Baku: ${ingredient.name}`}>',
+            file_get_contents(resource_path('js/Pages/Ingredients/Show.tsx'))
+        );
     }
 
     public function test_manual_stock_edit_is_locked_from_ingredient_master_update(): void
@@ -260,13 +271,25 @@ class IngredientCrudTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('ingredients.edit', $ingredient))
             ->assertOk()
-            ->assertSee('Edit Bahan Baku: Beras Uji Edit')
-            ->assertDontSee(route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]), false);
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Edit')
+                ->where('ingredient.name', 'Beras Uji Edit')
+                ->where('auth.user.role', 'admin')
+            );
 
         $this->actingAs($this->gudang)
             ->get(route('ingredients.edit', $ingredient))
             ->assertOk()
-            ->assertSee('Edit Bahan Baku: Beras Uji Edit')
-            ->assertSee(route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]), false);
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Edit')
+                ->where('ingredient.name', 'Beras Uji Edit')
+                ->where('auth.user.role', 'gudang')
+            );
+
+        $editSource = file_get_contents(resource_path('js/Pages/Ingredients/Edit.tsx'));
+        $formSource = file_get_contents(resource_path('js/Pages/Ingredients/IngredientForm.tsx'));
+        $this->assertStringContainsString('Edit Bahan Baku: ${ingredient.name}', $editSource);
+        $this->assertStringContainsString("auth.user?.role === 'gudang'", $formSource);
+        $this->assertStringContainsString("'stock-adjustments.create'", $formSource);
     }
 }
