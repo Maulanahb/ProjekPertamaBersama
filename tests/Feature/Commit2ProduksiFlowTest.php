@@ -57,6 +57,13 @@ class Commit2ProduksiFlowTest extends TestCase
                 'protein' => 28,
                 'carbohydrates' => 65,
                 'fat' => 15,
+                'items' => [
+                    [
+                        'ingredient_id' => $ingredient->id,
+                        'quantity_per_unit' => 0.25,
+                        'unit' => 'kg',
+                    ],
+                ],
             ])
             ->assertRedirect();
 

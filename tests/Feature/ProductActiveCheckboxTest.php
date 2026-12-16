@@ -6,6 +6,7 @@ use App\Enums\ProductionPlanStatus;
 use App\Enums\UserRole;
 use App\Models\CateringOrder;
 use App\Models\Customer;
+use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
@@ -36,6 +37,8 @@ class ProductActiveCheckboxTest extends TestCase
 
     public function test_1_create_menu_with_checkbox_checked_saves_as_active(): void
     {
+        $ingredient = Ingredient::factory()->create(['is_active' => true]);
+
         $response = $this->actingAs($this->produksi)->post(route('products.store'), [
             'name' => 'Nasi Uduk Ayam Serundeng',
             'unit' => 'porsi',
@@ -46,6 +49,7 @@ class ProductActiveCheckboxTest extends TestCase
             'fat' => 14,
             'carbohydrates' => 68,
             'dietary_fiber' => 5,
+            'items' => [['ingredient_id' => $ingredient->id, 'quantity_per_unit' => 0.2, 'unit' => $ingredient->unit]],
         ]);
 
         $response->assertRedirect(route('products.index'));
@@ -56,6 +60,8 @@ class ProductActiveCheckboxTest extends TestCase
 
     public function test_2_create_menu_without_checkbox_checked_saves_as_inactive(): void
     {
+        $ingredient = Ingredient::factory()->create(['is_active' => true]);
+
         // Simulasi form submit dengan hidden input is_active=0 (checkbox tidak dicentang)
         $responseZero = $this->actingAs($this->produksi)->post(route('products.store'), [
             'name' => 'Menu Nonaktif Hidden Zero',
@@ -66,6 +72,7 @@ class ProductActiveCheckboxTest extends TestCase
             'protein' => 20,
             'fat' => 10,
             'carbohydrates' => 55,
+            'items' => [['ingredient_id' => $ingredient->id, 'quantity_per_unit' => 0.2, 'unit' => $ingredient->unit]],
         ]);
 
         $responseZero->assertRedirect(route('products.index'));
@@ -81,6 +88,7 @@ class ProductActiveCheckboxTest extends TestCase
             'protein' => 19,
             'fat' => 9,
             'carbohydrates' => 50,
+            'items' => [['ingredient_id' => $ingredient->id, 'quantity_per_unit' => 0.2, 'unit' => $ingredient->unit]],
         ]);
 
         $responseOmitted->assertRedirect(route('products.index'));

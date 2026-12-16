@@ -37,6 +37,10 @@ class StoreProductRequest extends FormRequest
             'fat' => ['required', 'numeric', 'min:0'],
             'carbohydrates' => ['required', 'numeric', 'min:0'],
             'dietary_fiber' => ['nullable', 'numeric', 'min:0'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.ingredient_id' => ['required', 'integer', 'distinct', 'exists:ingredients,id'],
+            'items.*.quantity_per_unit' => ['required', 'numeric', 'gt:0'],
+            'items.*.unit' => ['required', 'string', 'max:50'],
         ];
     }
 
@@ -58,6 +62,10 @@ class StoreProductRequest extends FormRequest
             'fat' => 'kandungan lemak (gram)',
             'carbohydrates' => 'kandungan karbohidrat (gram)',
             'dietary_fiber' => 'serat pangan (gram)',
+            'items' => 'komposisi bahan baku',
+            'items.*.ingredient_id' => 'bahan baku',
+            'items.*.quantity_per_unit' => 'takaran bahan per porsi',
+            'items.*.unit' => 'satuan bahan',
         ];
     }
 
@@ -80,6 +88,14 @@ class StoreProductRequest extends FormRequest
             'protein.required' => 'Kandungan protein wajib diisi oleh staf produksi.',
             'fat.required' => 'Kandungan lemak wajib diisi oleh staf produksi.',
             'carbohydrates.required' => 'Kandungan karbohidrat wajib diisi oleh staf produksi.',
+            'items.required' => 'Komposisi bahan baku wajib diisi minimal 1 bahan sebelum menyimpan menu baru.',
+            'items.min' => 'Komposisi bahan baku wajib diisi minimal 1 bahan sebelum menyimpan menu baru.',
+            'items.*.ingredient_id.required' => 'Pilih bahan baku pada setiap baris komposisi resep.',
+            'items.*.ingredient_id.distinct' => 'Bahan baku yang sama tidak boleh dipilih lebih dari satu kali dalam satu menu.',
+            'items.*.ingredient_id.exists' => 'Bahan baku yang dipilih tidak ditemukan dalam master bahan baku.',
+            'items.*.quantity_per_unit.required' => 'Takaran bahan per porsi wajib diisi.',
+            'items.*.quantity_per_unit.gt' => 'Takaran bahan per porsi harus lebih besar dari 0.',
+            'items.*.unit.required' => 'Satuan takaran bahan wajib diisi.',
         ];
     }
 }

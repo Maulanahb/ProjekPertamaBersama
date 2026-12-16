@@ -253,11 +253,11 @@ class PurchaseOrderController extends Controller
             'status' => ['required', 'string', Rule::enum(PurchaseOrderStatus::class)],
         ]);
 
-        if ($validated['status'] === PurchaseOrderStatus::Received->value
+        if (in_array($validated['status'], [PurchaseOrderStatus::Received->value, PurchaseOrderStatus::PartiallyReceived->value], true)
             && ! $purchaseOrder->materialReceipts()->confirmed()->exists()) {
             return redirect()
                 ->back()
-                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima/Selesai secara manual sebelum ada Penerimaan Bahan yang sudah dikonfirmasi Gudang.');
+                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima Sebagian atau Diterima secara manual sebelum ada Penerimaan Bahan yang sudah dikonfirmasi Gudang.');
         }
 
         $purchaseOrder->update([

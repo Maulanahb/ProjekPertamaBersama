@@ -33,12 +33,82 @@
                     <x-icon name="plus" class="h-4 w-4" />
                     Catat Penerimaan Bahan
                 </x-button>
+            @elseif ($isGudang)
+                <x-button variant="outline" :href="route('purchase-orders.create')">
+                    <x-icon name="plus" class="h-4 w-4" />
+                    Buat PO Bahan Baku
+                </x-button>
             @endif
         </x-slot>
     </x-page-header>
 
     <div class="space-y-6">
         <x-flash-alert />
+
+        {{-- Daftar PO Aktif (Dipesan / Diterima Sebagian) yang Menunggu Penerimaan --}}
+        @if (($pendingPurchaseOrders ?? collect())->isNotEmpty())
+        <x-card :padding="false" class="overflow-hidden border-primary/20">
+            <div class="flex flex-col gap-1 border-b border-line bg-primary/5 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <h2 class="text-body font-semibold text-ink">Purchase Order Menunggu Penerimaan ({{ $pendingPurchaseOrders->count() }})</h2>
+                    <p class="text-small text-muted">
+                        Daftar PO berstatus <strong>Dipesan</strong> atau <strong>Diterima Sebagian</strong> yang masih memiliki sisa bahan untuk dicatat penerimaannya.
+                    </p>
+                </div>
+                <a href="{{ route('purchase-orders.index') }}" class="text-small font-medium text-primary hover:text-primary-dark">
+                    Lihat Semua PO &rarr;
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-small">
+                    <thead class="bg-slate-50">
+                        <tr>
+                            <th class="px-4 py-2.5 text-left text-label uppercase text-muted xl:px-6">Nomor PO</th>
+                            <th class="px-4 py-2.5 text-left text-label uppercase text-muted">Supplier</th>
+                            <th class="px-4 py-2.5 text-left text-label uppercase text-muted">Status PO</th>
+                            <th class="px-4 py-2.5 text-right text-label uppercase text-muted">Progres Diterima</th>
+                            <th class="px-4 py-2.5 text-right text-label uppercase text-muted xl:px-6">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-line bg-white">
+                        @foreach ($pendingPurchaseOrders as $po)
+                        @php $prog = $po->receiptProgress(); @endphp
+                        <tr class="transition hover:bg-primary/5">
+                            <td class="whitespace-nowrap px-4 py-3 font-semibold text-ink xl:px-6">
+                                <a href="{{ route('purchase-orders.show', $po) }}" class="text-primary hover:underline">{{ $po->order_number }}</a>
+                                <div class="text-xs font-normal text-muted">{{ $po->order_date?->locale('id')->translatedFormat('d M Y') ?? '-' }}</div>
+                            </td>
+                            <td class="px-4 py-3 text-ink">{{ $po->vendor?->name ?? '-' }}</td>
+                            <td class="whitespace-nowrap px-4 py-3">
+                                <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium {{ $po->status?->badgeClass() ?? 'bg-slate-100 text-slate-700' }}">
+                                    {{ $po->status?->label() ?? '-' }}
+                                </span>
+                            </td>
+                            <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                                <span class="font-semibold text-ink">{{ rtrim(rtrim(number_format($prog['total_accepted'], 2, ',', '.'), '0'), ',') }}</span>
+                                <span class="text-muted">/ {{ rtrim(rtrim(number_format($prog['total_ordered'], 2, ',', '.'), '0'), ',') }}</span>
+                                <div class="text-xs text-amber-700">Sisa: {{ rtrim(rtrim(number_format($prog['total_remaining'], 2, ',', '.'), '0'), ',') }}</div>
+                            </td>
+                            <td class="whitespace-nowrap px-4 py-3 text-right xl:px-6">
+                                <div class="inline-flex items-center gap-3">
+                                    @if ($isAdmin)
+                                    <a href="{{ route('material-receipts.create', ['purchase_order_id' => $po->id]) }}"
+                                       class="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-dark">
+                                        Catat Penerimaan
+                                    </a>
+                                    @endif
+                                    <a href="{{ route('purchase-orders.show', $po) }}" class="text-xs font-medium text-primary hover:underline">
+                                        Detail PO
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </x-card>
+        @endif
 
         {{-- Filter & Pencarian + Tab Status --}}
         <x-card class="p-4">

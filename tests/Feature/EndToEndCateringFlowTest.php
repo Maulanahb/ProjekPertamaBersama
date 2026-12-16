@@ -79,6 +79,7 @@ class EndToEndCateringFlowTest extends TestCase
             'protein' => 26,
             'carbohydrates' => 64,
             'fat' => 14,
+            'items' => [['ingredient_id' => $beras->id, 'quantity_per_unit' => 0.2, 'unit' => 'kg']],
         ])->assertRedirect();
         $product = Product::where('name', 'Nasi Box E2E Cukup')->firstOrFail();
 
