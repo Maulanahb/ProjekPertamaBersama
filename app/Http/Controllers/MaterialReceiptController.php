@@ -129,8 +129,26 @@ class MaterialReceiptController extends Controller
             ->paginate(10)
             ->withQueryString();
 
+        $pendingPurchaseOrders = PurchaseOrder::query()
+            ->with(['vendor:id,name', 'details.ingredient:id,name,unit', 'materialReceipts.details'])
+            ->whereIn('status', [
+                PurchaseOrderStatus::Ordered->value,
+                PurchaseOrderStatus::PartiallyReceived->value,
+            ])
+            ->orderByDesc('order_date')
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get()
+            ->filter(function (PurchaseOrder $po): bool {
+                $progress = $po->receiptProgress();
+
+                return ! $progress['is_fully_received'] && $progress['total_remaining'] > 0;
+            })
+            ->values();
+
         return view('material-receipts.index', [
             'receipts' => $receipts,
+            'pendingPurchaseOrders' => $pendingPurchaseOrders,
             'currentSearch' => $request->input('search'),
             'currentDate' => $request->input('date'),
             'currentStatus' => $currentStatus,

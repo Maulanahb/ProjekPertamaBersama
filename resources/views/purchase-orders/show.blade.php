@@ -114,10 +114,16 @@
                     <select id="po-status" name="status" x-model="selectedStatus"
                         class="rounded-input border border-line bg-white px-3 py-2 text-body text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
                         @foreach (\App\Enums\PurchaseOrderStatus::cases() as $st)
+                        @php
+                            $requiresReceipt = in_array($st, [
+                                \App\Enums\PurchaseOrderStatus::PartiallyReceived,
+                                \App\Enums\PurchaseOrderStatus::Received,
+                            ], true) && ! $hasReceipts;
+                        @endphp
                         <option value="{{ $st->value }}"
                             {{ $order->status === $st ? 'selected' : '' }}
-                            {{ $st === \App\Enums\PurchaseOrderStatus::Received && ! $hasReceipts ? 'disabled' : '' }}>
-                            {{ $st->label() }}{{ $st === \App\Enums\PurchaseOrderStatus::Received && ! $hasReceipts ? ' (Lewat Penerimaan Bahan)' : '' }}
+                            {{ $requiresReceipt ? 'disabled' : '' }}>
+                            {{ $st->label() }}{{ $requiresReceipt ? ' (Otomatis dari Penerimaan Bahan)' : '' }}
                         </option>
                         @endforeach
                     </select>
