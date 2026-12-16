@@ -8,7 +8,8 @@ use App\Services\TotpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class TwoFactorChallengeController extends Controller
 {
@@ -17,7 +18,7 @@ class TwoFactorChallengeController extends Controller
     /**
      * Tampilkan halaman tantangan verifikasi 2FA (kode 6 digit atau kode pemulihan).
      */
-    public function create(Request $request): View|RedirectResponse
+    public function create(Request $request): Response|RedirectResponse
     {
         $user = $this->resolvePendingUser($request);
 
@@ -29,7 +30,7 @@ class TwoFactorChallengeController extends Controller
             ]);
         }
 
-        return view('auth.two-factor-challenge', [
+        return Inertia::render('Auth/TwoFactorChallenge', [
             'maskedEmail' => $this->maskEmail($user->email),
         ]);
     }

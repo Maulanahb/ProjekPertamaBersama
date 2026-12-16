@@ -22,19 +22,19 @@ class SitemapController extends Controller
         $urls = [
             [
                 'loc' => url('/'),
-                'lastmod' => $lastModFor('views/welcome.blade.php'),
+                'lastmod' => $lastModFor('js/Pages/Public/Welcome.tsx'),
                 'changefreq' => 'weekly',
                 'priority' => '1.0',
             ],
             [
                 'loc' => route('pages.about-foodflow'),
-                'lastmod' => $lastModFor('views/pages/about-foodflow.blade.php'),
+                'lastmod' => $lastModFor('js/Pages/Public/About.tsx'),
                 'changefreq' => 'monthly',
                 'priority' => '0.9',
             ],
             [
                 'loc' => route('pages.features-foodflow'),
-                'lastmod' => $lastModFor('views/pages/features-foodflow.blade.php'),
+                'lastmod' => $lastModFor('js/Pages/Public/Features.tsx'),
                 'changefreq' => 'monthly',
                 'priority' => '0.9',
             ],

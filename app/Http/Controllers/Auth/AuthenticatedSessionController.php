@@ -9,14 +9,16 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\View\View;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class AuthenticatedSessionController extends Controller
 {
     /**
      * Display the login view.
      */
-    public function create(Request $request): View
+    public function create(Request $request): Response
     {
         $googleAlert = $request->session()->get('google_unauthorized');
         $googleError = null;
@@ -33,9 +35,18 @@ class AuthenticatedSessionController extends Controller
             }
         }
 
-        return view('auth.login', [
-            'googleAlert' => $googleAlert,
-            'googleError' => $googleError,
+        return Inertia::render('Auth/Login', [
+            'canResetPassword' => Route::has('password.request'),
+            'status' => is_string($request->session()->get('status'))
+                ? $request->session()->get('status')
+                : null,
+            'googleAlert' => is_array($googleAlert) ? [
+                'email' => isset($googleAlert['email']) ? (string) $googleAlert['email'] : null,
+                'name' => isset($googleAlert['name']) ? (string) $googleAlert['name'] : null,
+                'message' => (string) ($googleAlert['message'] ?? ''),
+                'has_pending_request' => (bool) ($googleAlert['has_pending_request'] ?? false),
+            ] : null,
+            'googleError' => $googleError !== '' ? $googleError : null,
         ]);
     }
 

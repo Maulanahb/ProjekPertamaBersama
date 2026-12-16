@@ -18,6 +18,8 @@ use App\Models\User;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class Retest12DecFixesTest extends TestCase
@@ -72,9 +74,18 @@ class Retest12DecFixesTest extends TestCase
         $this->actingAs($produksi)
             ->get(route('production-plans.show', $plan))
             ->assertOk()
-            ->assertSee('Resep Belum Lengkap')
-            ->assertSee('Lengkapi resep seluruh menu terlebih dahulu.')
-            ->assertDontSee('Siap Produksi');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Show')
+                ->where('auth.permissions', fn (Collection $permissions): bool => ($permissions['production-plans.manage'] ?? false) === true)
+                ->where('plan.can_submit_mr', true)
+                ->where('plan.missing_recipes.0.product_id', $product->id)
+                ->where('calculation.summary.production_readiness.status', 'missing_recipe')
+            );
+
+        $show = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Show.tsx')));
+        $this->assertStringContainsString('READY_MAP[summary.production_readiness.status]', $show);
+        $this->assertStringContainsString("missing_recipe: ['warn', 'Resep Belum Lengkap']", $show);
+        $this->assertStringContainsString('Lengkapi resep seluruh menu terlebih dahulu.', $show);
 
         $this->actingAs($produksi)
             ->post(route('production-plans.material-requests.store', $plan))
@@ -185,15 +196,20 @@ class Retest12DecFixesTest extends TestCase
             // Total Bulan Ini di ketiga halaman harus sama: target 30, realisasi 10
             $dashboard = $this->actingAs($owner)->get(route('owner.dashboard', ['periode' => 'month']));
             $dashboard->assertOk()
-                ->assertSee('Pencapaian 33% dari target 30 porsi');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('Dashboards/Owner')
+                    ->where('metrics.0.caption', 'Pencapaian 33% dari target 30 porsi')
+                );
 
             $monitoring = $this->actingAs($owner)->get(route('owner.production-monitoring.index', ['period' => 'this_month']));
             $monitoring->assertOk()
-                ->assertViewHas('totalPlannedPortions', 30)
-                ->assertViewHas('scheduledActualPortions', 10)
-                ->assertViewHas('scheduledBatchCount', 1)
-                ->assertViewHas('inProgressBatchCount', 0)
-                ->assertSee('1 Dijadwalkan · 0 Dimasak');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('Owner/ProductionMonitoring')
+                    ->where('totalPlannedPortions', 30)
+                    ->where('scheduledActualPortions', 10)
+                    ->where('scheduledBatchCount', 1)
+                    ->where('inProgressBatchCount', 0)
+                );
 
             $report = $this->actingAs($owner)->get(route('owner.reports.production', [
                 'from_date' => '2026-12-01',
@@ -223,8 +239,14 @@ class Retest12DecFixesTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.dashboard'))
             ->assertOk()
-            ->assertSee('1 / 2')
-            ->assertDontSee('2 / 2');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Admin')
+                ->where('divisions', function ($divisions): bool {
+                    $adminDiv = collect($divisions)->firstWhere('title', 'Admin');
+
+                    return ($adminDiv['bar']['text'] ?? null) === '1 / 2';
+                })
+            );
     }
 
     public function test_purchase_order_preserves_created_at_time_component(): void
@@ -255,23 +277,36 @@ class Retest12DecFixesTest extends TestCase
 
         $this->get(route('pages.features-foodflow'))
             ->assertOk()
-            ->assertDontSee('laporan keuangan')
-            ->assertSee('laporan produksi, persediaan, supplier, dan gizi');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Public/Features'))
+            ->assertDontSee('laporan keuangan');
+
+        $featuresSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Public/Features.tsx')));
+        $this->assertStringNotContainsString('laporan keuangan', (string) $featuresSource);
+        $this->assertStringContainsString('laporan produksi, persediaan, supplier, dan gizi', (string) $featuresSource);
 
         $this->get('/')
             ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Public/Welcome')
+                ->where('hero.mobile', fn ($src): bool => is_string($src) && str_contains($src, 'images/hero/katering-mobile.webp'))
+                ->where('hero.image', fn ($src): bool => is_string($src) && str_contains($src, 'images/hero/katering.webp'))
+            )
             ->assertSee('images/hero/katering-mobile.webp', false)
             ->assertSee('images/hero/katering.webp', false);
 
         $this->get(route('password.request'))
             ->assertOk()
-            ->assertSee('novalidate', false)
-            ->assertSee('Alamat email wajib diisi.');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Auth/ForgotPassword'));
+        $forgotSource = (string) file_get_contents(resource_path('js/Pages/Auth/ForgotPassword.tsx'));
+        $this->assertStringContainsString('noValidate', $forgotSource);
+        $this->assertStringContainsString('Alamat email wajib diisi.', $forgotSource);
 
         $this->get(route('account-request.create'))
             ->assertOk()
-            ->assertSee('novalidate', false)
-            ->assertSee('Nama lengkap wajib diisi.');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Auth/AccountRequest'));
+        $accountRequestSource = (string) file_get_contents(resource_path('js/Pages/Auth/AccountRequest.tsx'));
+        $this->assertStringContainsString('noValidate', $accountRequestSource);
+        $this->assertStringContainsString('Nama lengkap wajib diisi.', $accountRequestSource);
 
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $produksi = User::factory()->create(['role' => UserRole::Produksi]);
@@ -279,13 +314,21 @@ class Retest12DecFixesTest extends TestCase
         $this->actingAs($gudang)
             ->get(route('stock-adjustments.create'))
             ->assertOk()
-            ->assertSee("Intl.NumberFormat('id-ID'", false)
-            ->assertSee('minimumFractionDigits: 2', false);
+            ->assertInertia(fn (Assert $page): Assert => $page->component('StockCards/Adjustment'));
+
+        $adjSource = (string) file_get_contents(resource_path('js/Pages/StockCards/Adjustment.tsx'));
+        $this->assertStringContainsString("Intl.NumberFormat('id-ID'", $adjSource);
+        $this->assertStringContainsString('minimumFractionDigits: 2', $adjSource);
 
         $this->actingAs($produksi)
             ->get(route('products.create'))
             ->assertOk()
-            ->assertSee('lg:grid-cols-3', false);
+            ->assertInertia(fn (Assert $page) => $page->component('Products/Create'));
+
+        $this->assertStringContainsString(
+            'lg:grid-cols-3',
+            (string) file_get_contents(resource_path('js/Pages/Products/Create.tsx'))
+        );
     }
 
     public function test_material_request_search_handles_mr_code_format_and_searches_all_statuses_without_500(): void
@@ -311,16 +354,18 @@ class Retest12DecFixesTest extends TestCase
 
         $formattedCode = 'MR-'.str_pad((string) $mr->id, 4, '0', STR_PAD_LEFT);
 
-        $this->actingAs($gudang)
-            ->get(route('material-requests.index', ['search' => $formattedCode]))
-            ->assertOk()
-            ->assertSee('#'.$formattedCode)
-            ->assertSee('PLN-20261212-0914');
-
-        $this->actingAs($gudang)
-            ->get(route('material-requests.index', ['search' => '#'.$formattedCode]))
-            ->assertOk()
-            ->assertSee('#'.$formattedCode);
+        foreach ([$formattedCode, '#'.$formattedCode] as $search) {
+            $this->actingAs($gudang)
+                ->get(route('material-requests.index', ['search' => $search]))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('MaterialRequests/Index')
+                    ->where('filters.search', $search)
+                    ->where('filters.status', 'all')
+                    ->where('materialRequests.data.0.code', '#'.$formattedCode)
+                    ->where('materialRequests.data.0.plan_number', 'PLN-20261212-0914')
+                );
+        }
     }
 
     public function test_production_realization_search_finds_completed_plans_without_switching_tab(): void
@@ -338,7 +383,12 @@ class Retest12DecFixesTest extends TestCase
         $this->actingAs($produksi)
             ->get(route('productions.index', ['search' => 'PLN-20261212-DONE']))
             ->assertOk()
-            ->assertSee('PLN-20261212-DONE');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Productions/Index')
+                ->where('filters.status', 'all')
+                ->where('plans.data.0.plan_number', 'PLN-20261212-DONE')
+                ->where('plans.data.0.status', 'completed')
+            );
     }
 
     public function test_legacy_products_export_url_redirects_and_opname_preselects_requested_ingredient(): void
@@ -360,16 +410,24 @@ class Retest12DecFixesTest extends TestCase
         $this->actingAs($gudang)
             ->get(route('stock-adjustments.create', ['ingredient_id' => $targetIng->id]))
             ->assertOk()
-            ->assertViewHas('selectedIngredientId', $targetIng->id)
-            ->assertSee("selectedId: '{$targetIng->id}'", false);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('StockCards/Adjustment')
+                ->where('selectedIngredientId', $targetIng->id)
+            );
 
         // Dropdown filter bahan memuat 'Umum' dan menyaring bahan dengan category null/kosong
         $this->actingAs($admin)
             ->get(route('ingredients.index', ['category' => 'Umum']))
             ->assertOk()
-            ->assertSee('Z Beras Uji')
-            ->assertDontSee($firstIng->name)
-            ->assertViewHas('categories', fn ($cats) => $cats->contains('Umum'));
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Index')
+                ->where('ingredients.data', function ($items) use ($firstIng): bool {
+                    $names = collect($items)->pluck('name');
+
+                    return $names->contains('Z Beras Uji') && ! $names->contains($firstIng->name);
+                })
+                ->where('categories', fn ($cats): bool => collect($cats)->contains('Umum'))
+            );
     }
 
     public function test_sitemap_urls_all_return_200_and_team_images_use_webp_with_spaced_footer_build(): void

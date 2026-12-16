@@ -9,25 +9,35 @@ use App\Http\Requests\Auth\StoreAccountRequest;
 use App\Models\AccountRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class AccountRequestController extends Controller
 {
     /**
      * Tampilkan formulir pengajuan akun staf operasional untuk ditinjau Admin.
      */
-    public function create(Request $request): View
+    public function create(Request $request): Response
     {
         $prefilledName = trim((string) $request->query('name', ''));
         $prefilledEmail = trim((string) $request->query('email', ''));
 
-        return view('auth.account-request', [
+        return Inertia::render('Auth/AccountRequest', [
             'prefilledName' => $prefilledName,
             'prefilledEmail' => $prefilledEmail,
-            'roles' => [
-                UserRole::Gudang,
-                UserRole::Produksi,
-            ],
+            'roles' => array_map(
+                static fn (UserRole $role): array => [
+                    'value' => $role->value,
+                    'label' => $role->label(),
+                ],
+                [
+                    UserRole::Gudang,
+                    UserRole::Produksi,
+                ],
+            ),
+            'status' => is_string($request->session()->get('status'))
+                ? $request->session()->get('status')
+                : null,
         ]);
     }
 

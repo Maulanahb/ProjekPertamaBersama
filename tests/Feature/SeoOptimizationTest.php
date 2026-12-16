@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class SeoOptimizationTest extends TestCase
@@ -17,7 +18,7 @@ class SeoOptimizationTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('<meta name="google-site-verification" content="pbHcyAnf2ZglfrQf3c-HPQQpUFMXh2u5Nd-JP-VQgIE">', false);
-        $response->assertSee('<title>FoodFlow —', false);
+        $response->assertSee('<title inertia>FoodFlow —', false);
         $response->assertSee('<meta name="description"', false);
         $response->assertSee('<meta name="keywords"', false);
         $response->assertSee('<meta name="robots" content="index, follow">', false);
@@ -62,15 +63,29 @@ class SeoOptimizationTest extends TestCase
         $html = (string) $response->getContent();
 
         $response->assertOk();
-        $response->assertSee('<header', false);
-        $response->assertSee('<main id="konten-utama">', false);
-        $response->assertSee('<h1', false);
-        $response->assertSee('<footer', false);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Public/Welcome')
+            ->has('menu', 5)
+        );
         $response->assertDontSee('href="#"', false);
         $response->assertDontSee('text-white/40', false);
-        $response->assertSee('width="240"', false);
-        $response->assertSee('height="115"', false);
-        $response->assertSee('loading="lazy"', false);
+
+        $publicSources = preg_replace(
+            '/\s+/',
+            ' ',
+            (string) file_get_contents(resource_path('js/Pages/Public/Welcome.tsx'))
+            .' '.(string) file_get_contents(resource_path('js/Layouts/PublicLayout.tsx'))
+        );
+
+        $this->assertStringContainsString('<header', (string) $publicSources);
+        $this->assertStringContainsString('<main id="konten-utama"', (string) $publicSources);
+        $this->assertStringContainsString('<h1', (string) $publicSources);
+        $this->assertStringContainsString('<footer', (string) $publicSources);
+        $this->assertStringNotContainsString('href="#"', (string) $publicSources);
+        $this->assertStringNotContainsString('text-white/40', (string) $publicSources);
+        $this->assertStringContainsString('width="240"', (string) $publicSources);
+        $this->assertStringContainsString('height="115"', (string) $publicSources);
+        $this->assertStringContainsString('loading="lazy"', (string) $publicSources);
 
         preg_match('/<meta name="description" content="([^"]+)"/', $html, $descMatch);
         $this->assertNotEmpty($descMatch[1] ?? '');
@@ -80,19 +95,25 @@ class SeoOptimizationTest extends TestCase
     public function test_login_page_prevents_search_engine_indexing_and_passes_accessibility_checks(): void
     {
         $response = $this->get('/login');
-        $html = (string) $response->getContent();
 
         $response->assertOk();
+        $response->assertInertia(fn (Assert $page): Assert => $page->component('Auth/Login'));
         $response->assertSee('<meta name="robots" content="noindex, nofollow">', false);
-        $response->assertDontSee('<h2', false);
-        $response->assertSee('flex h-11 w-11 -translate-y-1/2', false);
-        $response->assertSee(route('account-request.create'), false);
-        $this->assertStringContainsString('<h1', $html);
+
+        $loginSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/Login.tsx')));
+        $guestLayoutSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Layouts/GuestLayout.tsx')));
+        $this->assertStringNotContainsString('<h2', (string) $loginSource);
+        $this->assertStringContainsString('flex h-11 w-11 -translate-y-1/2', (string) $loginSource);
+        $this->assertStringContainsString('routeName="account-request.create"', (string) $guestLayoutSource);
+        $this->assertStringContainsString('<h1', (string) $loginSource);
 
         $forgot = $this->get('/forgot-password');
         $forgot->assertOk();
+        $forgot->assertInertia(fn (Assert $page): Assert => $page->component('Auth/ForgotPassword'));
         $forgot->assertSee('<meta name="robots" content="noindex, nofollow">', false);
-        $forgot->assertDontSee('text-tiny', false);
+
+        $forgotSource = (string) file_get_contents(resource_path('js/Pages/Auth/ForgotPassword.tsx'));
+        $this->assertStringNotContainsString('text-tiny', $forgotSource);
     }
 
     public function test_sitemap_xml_endpoint_returns_valid_xml_document(): void
@@ -148,13 +169,30 @@ class SeoOptimizationTest extends TestCase
 
         $calendar = $this->actingAs($admin)->get(route('production-plans.calendar'));
         $calendar->assertOk();
-        $appName = config('app.name', 'FoodFlow');
-        $calendar->assertSee("<title>Kalender Jadwal Masak Dapur — {$appName}</title>", false);
+        $calendar->assertInertia(fn (Assert $page): Assert => $page
+            ->component('ProductionPlans/Calendar')
+            ->where('selectedMonth', now()->month)
+            ->where('selectedYear', now()->year)
+            ->has('prevMonth')
+            ->has('nextMonth')
+        );
+        $calendar->assertSee('<title inertia>'.e(config('app.name', 'FoodFlow')).'</title>', false);
         $calendar->assertDontSee('<h2 id="confirm-title"', false);
         $calendar->assertDontSee('<h2 id="logout-title"', false);
-        $calendar->assertSee('aria-label="Bulan sebelumnya"', false);
-        $calendar->assertSee('aria-label="Bulan berikutnya"', false);
-        $calendar->assertSee('<polyline points="15 18 9 12 15 6"/>', false);
+
+        $source = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Calendar.tsx')));
+        $layout = (string) file_get_contents(resource_path('js/Layouts/ErpLayout.tsx'));
+        $inertia = (string) file_get_contents(resource_path('js/inertia.tsx'));
+
+        $this->assertStringContainsString('<ErpLayout title="Kalender Jadwal Masak Dapur">', $source);
+        $this->assertStringContainsString('<Head title={title} />', $layout);
+        $this->assertStringContainsString('${title} — ${appName}', $inertia);
+        $this->assertStringNotContainsString('<h2 id="confirm-title"', $source.$layout);
+        $this->assertStringNotContainsString('<h2 id="logout-title"', $source.$layout);
+        $this->assertStringContainsString('aria-label="Bulan sebelumnya"', $source);
+        $this->assertStringContainsString('aria-label="Bulan berikutnya"', $source);
+        $this->assertStringContainsString('<Icon name="chevron-left"', $source);
+        $this->assertStringContainsString('<Icon name="chevron-right"', $source);
     }
 
     public function test_owner_print_reports_include_main_landmark_noindex_and_labelled_signer_inputs(): void
@@ -174,13 +212,17 @@ class SeoOptimizationTest extends TestCase
     {
         $landing = $this->get('/');
         $landing->assertOk();
+        $landing->assertInertia(fn (Assert $page): Assert => $page->component('Public/Welcome'));
         $landing->assertSee('rel="preconnect" href="https://fonts.gstatic.com" crossorigin', false);
         $landing->assertSee('rel="stylesheet" href="https://fonts.googleapis.com/css2?', false);
         $landing->assertDontSee('onload="this.onload=null', false);
-        $landing->assertSee('aria-labelledby="hero-judul"', false);
+
+        $welcomeSource = (string) file_get_contents(resource_path('js/Pages/Public/Welcome.tsx'));
+        $this->assertStringContainsString('aria-labelledby="hero-judul"', $welcomeSource);
 
         $login = $this->get('/login');
         $login->assertOk();
+        $login->assertInertia(fn (Assert $page): Assert => $page->component('Auth/Login'));
         $login->assertSee('rel="stylesheet" href="https://fonts.googleapis.com/css2?', false);
         $login->assertSee('rel="preconnect" href="https://fonts.gstatic.com" crossorigin', false);
         $login->assertDontSee('onload="this.onload=null', false);
@@ -189,31 +231,45 @@ class SeoOptimizationTest extends TestCase
         $this->actingAs($admin)->get('/dashboard')->assertRedirect(route('admin.dashboard'));
 
         $dashboard = $this->actingAs($admin)->get(route('admin.dashboard'));
-        $dashboard->assertOk();
+        $dashboard->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Dashboards/Admin'));
         $dashboard->assertSee('rel="stylesheet" href="https://fonts.googleapis.com/css2?', false);
         $dashboard->assertDontSee('onload="this.onload=null', false);
-        $dashboard->assertSee('role="progressbar" aria-label="', false);
+
+        $adminTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/Admin.tsx')));
+        $this->assertStringContainsString('role="progressbar"', (string) $adminTsx);
+        $this->assertStringContainsString('aria-label={label}', (string) $adminTsx);
     }
 
     public function test_landing_page_logos_and_crud_page_titles_are_valid(): void
     {
         $landing = $this->get('/');
         $landing->assertOk();
-        $landing->assertSee('images/Mitra.png', false);
+        $landing->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Public/Welcome')
+            ->where('mitra.logo', fn ($logo): bool => is_string($logo) && str_contains($logo, 'images/Mitra.png'))
+        );
         $landing->assertDontSee('images/mitra.png', false);
         $landing->assertDontSee('images/logo.png', false);
 
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $createIngredient = $this->actingAs($admin)->get(route('ingredients.create'));
         $createIngredient->assertOk();
-        $createIngredient->assertSee('<title>Tambah Bahan Baku', false);
-        $createIngredient->assertDontSee('<title>FoodFlow</title>', false);
+        $createIngredient->assertInertia(fn (Assert $page) => $page->component('Ingredients/Create'));
+        $this->assertStringContainsString(
+            '<ErpLayout title="Tambah Bahan Baku">',
+            (string) file_get_contents(resource_path('js/Pages/Ingredients/Create.tsx'))
+        );
     }
 
     public function test_public_about_and_features_pages_render_seo_metadata_faq_schema_and_are_in_sitemap(): void
     {
         $about = $this->get(route('pages.about-foodflow'));
         $about->assertOk();
+        $about->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Public/About')
+            ->has('faqs', 4)
+        );
         $about->assertSee('<meta name="robots" content="index, follow">', false);
         $about->assertSee('Tentang FoodFlow');
         $about->assertSee('FAQPage', false);
@@ -225,9 +281,15 @@ class SeoOptimizationTest extends TestCase
 
         $features = $this->get(route('pages.features-foodflow'));
         $features->assertOk();
+        $features->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Public/Features')
+            ->has('modules', 8)
+        );
         $features->assertSee('<meta name="robots" content="index, follow">', false);
-        $features->assertSee('Fitur Lengkap FoodFlow ERP');
         $features->assertSee('SoftwareApplication', false);
+
+        $featuresSource = (string) file_get_contents(resource_path('js/Pages/Public/Features.tsx'));
+        $this->assertStringContainsString('Fitur Lengkap FoodFlow ERP', $featuresSource);
 
         preg_match('/<meta name="description" content="([^"]+)"/', (string) $features->getContent(), $featDesc);
         $this->assertNotEmpty($featDesc[1] ?? '');
@@ -254,9 +316,21 @@ class SeoOptimizationTest extends TestCase
             $this->assertFileDoesNotExist(public_path('images/menu/'.$legacyPng));
         }
 
-        // Parse seluruh <img src="..."> pada HTML homepage dan ukur total byte file nyatanya (< 1 MB)
-        preg_match_all('/<img\b[^>]*\bsrc="([^"]+)"/i', $html, $matches);
-        $rawSrcs = array_unique($matches[1] ?? []);
+        // Kumpulkan seluruh URL gambar dari props Inertia homepage dan ukur total byte file nyatanya (< 1 MB)
+        $props = $landing->inertiaProps();
+        $rawSrcs = array_values(array_unique(array_filter(array_merge(
+            [
+                $props['app']['logoUrl'] ?? null,
+                $props['mitra']['logo'] ?? null,
+                $props['hero']['image'] ?? null,
+                $props['hero']['mobile'] ?? null,
+                $props['hero']['thumbnail'] ?? null,
+                $props['menuBackground'] ?? null,
+                $props['teamImage'] ?? null,
+            ],
+            array_column($props['menu'] ?? [], 'img'),
+            array_column($props['roles'] ?? [], 'photo')
+        ))));
         $this->assertNotEmpty($rawSrcs);
 
         $totalImageBytes = 0;
@@ -264,7 +338,7 @@ class SeoOptimizationTest extends TestCase
         $checkedFiles = [];
 
         foreach ($rawSrcs as $src) {
-            $path = (string) parse_url($src, PHP_URL_PATH);
+            $path = (string) parse_url((string) $src, PHP_URL_PATH);
             $relative = ltrim($path, '/');
             if ($relative === '' || isset($checkedFiles[$relative])) {
                 continue;
@@ -295,7 +369,13 @@ class SeoOptimizationTest extends TestCase
         $this->assertStringNotContainsString('Alex+Brush', $html);
         $this->assertStringNotContainsString('Cormorant+Garamond', $html);
 
-        $landing->assertSee('min-h-[44px] min-w-[44px]', false);
-        $landing->assertSee('h-11 w-11 items-center justify-center', false);
+        $publicSources = preg_replace(
+            '/\s+/',
+            ' ',
+            (string) file_get_contents(resource_path('js/Pages/Public/Welcome.tsx'))
+            .' '.(string) file_get_contents(resource_path('js/Layouts/PublicLayout.tsx'))
+        );
+        $this->assertStringContainsString('min-h-[44px] min-w-[44px]', (string) $publicSources);
+        $this->assertStringContainsString('h-11 w-11 items-center justify-center', (string) $publicSources);
     }
 }

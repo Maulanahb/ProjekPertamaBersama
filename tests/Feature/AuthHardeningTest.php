@@ -9,6 +9,7 @@ use App\Models\PasswordResetRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Socialite\Contracts\Provider as SocialiteProvider;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
@@ -97,9 +98,14 @@ class AuthHardeningTest extends TestCase
         // Form publik tidak menampilkan opsi role admin
         $this->get(route('account-request.create'))
             ->assertOk()
-            ->assertDontSee('value="admin"', false)
-            ->assertSee('Kembali ke Halaman Masuk')
-            ->assertSee('placeholder="nama@email.com"', false);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Auth/AccountRequest')
+                ->where('roles', fn ($roles): bool => ! in_array(UserRole::Admin->value, collect($roles)->pluck('value')->all(), true))
+            );
+
+        $accountRequestSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/AccountRequest.tsx')));
+        $this->assertStringContainsString('Kembali ke Halaman Masuk', (string) $accountRequestSource);
+        $this->assertStringContainsString('placeholder="nama@email.com"', (string) $accountRequestSource);
 
         // Submit role admin ditolak
         $this->post(route('account-request.store'), [
@@ -219,22 +225,28 @@ class AuthHardeningTest extends TestCase
     {
         $this->get(route('login'))
             ->assertOk()
-            ->assertSee('Lupa Kata Sandi?')
-            ->assertSee('autocomplete="email"', false)
-            ->assertSee('autocomplete="current-password"', false)
-            ->assertSee('placeholder="nama@email.com"', false)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Auth/Login')
+                ->where('canResetPassword', true)
+            )
             ->assertDontSee('admin@foodflow.test');
+
+        $loginSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/Login.tsx')));
+        $this->assertStringContainsString('Lupa Kata Sandi?', (string) $loginSource);
+        $this->assertStringContainsString('autoComplete="email"', (string) $loginSource);
+        $this->assertStringContainsString('autoComplete="current-password"', (string) $loginSource);
+        $this->assertStringContainsString('placeholder="nama@email.com"', (string) $loginSource);
+        $this->assertStringNotContainsString('admin@foodflow.test', (string) $loginSource);
+        $this->assertStringContainsString('showEmailFieldError', (string) $loginSource);
 
         $response = $this->followingRedirects()->post(route('login'), [
             'email' => 'nobody@example.com',
             'password' => 'WrongPassword123',
         ]);
 
-        $content = $response->getContent();
-        $this->assertSame(
-            1,
-            substr_count($content, 'Email atau kata sandi tidak sesuai'),
-            'Pesan error login gagal hanya boleh tampil sekali (banner atas), tidak dobel di bawah field email.'
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/Login')
+            ->where('errors.email', fn ($msg): bool => is_string($msg) && str_contains($msg, 'Email atau kata sandi tidak sesuai'))
         );
     }
 
@@ -245,18 +257,27 @@ class AuthHardeningTest extends TestCase
         // /login punya catatan tombol Google khusus akun terdaftar
         $this->get(route('login'))
             ->assertOk()
-            ->assertSee('Khusus akun Google staf yang sudah didaftarkan oleh Admin FoodFlow.');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Auth/Login'));
+
+        $loginSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/Login.tsx')));
+        $this->assertStringContainsString('Khusus akun Google staf yang sudah didaftarkan oleh Admin FoodFlow.', (string) $loginSource);
 
         // /account-request tidak punya tautan footer dobel dan menjelaskan kebijakan Manajemen/Admin
         $this->get(route('account-request.create'))
             ->assertOk()
-            ->assertDontSee('Membutuhkan akun staf operasional?')
-            ->assertSee('Pemilik / Manajemen');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Auth/AccountRequest'));
+
+        $accountRequestSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/AccountRequest.tsx')));
+        $this->assertStringContainsString('hideAccountRequestFooter', (string) $accountRequestSource);
+        $this->assertStringContainsString('Pemilik / Manajemen', (string) $accountRequestSource);
 
         // /profile menampilkan panduan aturan kata sandi 10 karakter
         $this->actingAs($admin)->get(route('profile.edit'))
             ->assertOk()
-            ->assertSee('Minimal 10 karakter, mengandung huruf besar, huruf kecil, dan angka');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Profile/Edit'));
+
+        $passwordPartialSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Profile/Partials/UpdatePasswordForm.tsx')));
+        $this->assertStringContainsString('Minimal 10 karakter, mengandung huruf besar, huruf kecil, dan angka', (string) $passwordPartialSource);
 
         // Error current_password kosong berbahasa Indonesia (bukan "current password wajib diisi")
         $this->actingAs($admin)->put(route('password.update'), [
@@ -270,9 +291,15 @@ class AuthHardeningTest extends TestCase
         // Form buat akun Admin punya novalidate dan panduan 10 karakter (bukan 8 karakter)
         $this->actingAs($admin)->get(route('admin.users.create'))
             ->assertOk()
-            ->assertSee('novalidate', false)
-            ->assertSee('Minimal 10 karakter')
-            ->assertDontSee('Minimal 8 karakter')
-            ->assertDontSee('Staff Gudang / Inventory');
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Users/Create')
+                ->where('roles', fn ($roles): bool => ! in_array('Staff Gudang / Inventory', collect($roles)->all(), true))
+            );
+
+        $userFormSource = (string) file_get_contents(resource_path('js/Pages/Admin/Users/UserForm.tsx'));
+        $this->assertStringContainsString('noValidate={!user}', $userFormSource);
+        $this->assertStringContainsString('Minimal 10 karakter', $userFormSource);
+        $this->assertStringNotContainsString('Minimal 8 karakter', $userFormSource);
+        $this->assertStringNotContainsString('Staff Gudang / Inventory', $userFormSource);
     }
 }

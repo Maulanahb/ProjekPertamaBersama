@@ -20,6 +20,7 @@ use App\Http\Controllers\ProductionPlanController;
 use App\Http\Controllers\ProductionRealizationController;
 use App\Http\Controllers\ProductRecipeController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicPageController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\StockCardController;
@@ -27,9 +28,9 @@ use App\Http\Controllers\SupplierController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('welcome');
-Route::view('/tentang-foodflow', 'pages.about-foodflow')->name('pages.about-foodflow');
-Route::view('/fitur-foodflow', 'pages.features-foodflow')->name('pages.features-foodflow');
+Route::get('/', [PublicPageController::class, 'welcome'])->name('welcome');
+Route::get('/tentang-foodflow', [PublicPageController::class, 'about'])->name('pages.about-foodflow');
+Route::get('/fitur-foodflow', [PublicPageController::class, 'features'])->name('pages.features-foodflow');
 Route::redirect('/tentang', '/tentang-foodflow', 301);
 Route::redirect('/fitur', '/fitur-foodflow', 301);
 Route::redirect('/fitur-erp-katering', '/fitur-foodflow', 301);
@@ -44,7 +45,7 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
 
 // 1. Admin / Staff Operasional
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
-    Route::view('/dashboard', 'dashboard.admin')->name('dashboard');
+    Route::get('/dashboard', [DashboardController::class, 'admin'])->name('dashboard');
 
     // Manajemen Pengguna (UC-03)
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
@@ -85,7 +86,7 @@ Route::middleware(['auth', 'role:produksi'])
 
 // 4. Owner / Manager
 Route::middleware(['auth', 'role:owner'])->prefix('owner')->name('owner.')->group(function () {
-    Route::view('/dashboard', 'dashboard.owner')->name('dashboard');
+    Route::get('/dashboard', [DashboardController::class, 'owner'])->name('dashboard');
 });
 
 // Dashboard Monitoring Live Capaian Produksi & Pusat Cetak Laporan (URUTAN 17 & 18, FR-37, FR-40: Owner & Admin)

@@ -10,7 +10,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class PasswordResetLinkController extends Controller
 {
@@ -18,9 +19,13 @@ class PasswordResetLinkController extends Controller
      * Tampilkan halaman formulir pengajuan lupa password.
      * Sesuai UC-02: Lupa Password Langkah 1 & 2.
      */
-    public function create(): View
+    public function create(Request $request): Response
     {
-        return view('auth.forgot-password');
+        return Inertia::render('Auth/ForgotPassword', [
+            'status' => is_string($request->session()->get('status'))
+                ? $request->session()->get('status')
+                : null,
+        ]);
     }
 
     /**

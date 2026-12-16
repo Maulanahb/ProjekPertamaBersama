@@ -8,8 +8,10 @@ use App\Enums\UserStatus;
 use App\Models\AccountRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class AccountRequestTest extends TestCase
@@ -21,9 +23,15 @@ class AccountRequestTest extends TestCase
         $response = $this->get(route('account-request.create', ['email' => 'stafbaru@gmail.com']));
 
         $response->assertOk();
-        $response->assertSee('Ajukan Akun Staf');
-        $response->assertSee('stafbaru@gmail.com');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/AccountRequest')
+            ->where('prefilledEmail', 'stafbaru@gmail.com')
+            ->has('roles', 2)
+        );
         $response->assertSee('<meta name="robots" content="noindex, nofollow">', false);
+
+        $source = (string) file_get_contents(resource_path('js/Pages/Auth/AccountRequest.tsx'));
+        $this->assertStringContainsString('Ajukan Akun Staf', $source);
     }
 
     public function test_guest_can_submit_operational_staff_account_request(): void
@@ -93,9 +101,12 @@ class AccountRequestTest extends TestCase
         $response = $this->actingAs($admin)->get(route('admin.account-requests.index'));
 
         $response->assertOk();
-        $response->assertSee('Permintaan Akun Staf Operasional');
-        $response->assertSee('Budi Pemohon Akun');
-        $response->assertSee('budi.akun@foodflow.test');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/AccountRequests/Index')
+            ->where('requests.data.0.name', 'Budi Pemohon Akun')
+            ->where('requests.data.0.email', 'budi.akun@foodflow.test')
+            ->where('requests.data.0.is_pending', true)
+        );
     }
 
     public function test_non_admin_cannot_access_admin_account_requests(): void
@@ -205,8 +216,12 @@ class AccountRequestTest extends TestCase
         DB::disableQueryLog();
 
         $response->assertOk();
-        $response->assertViewHas('pendingCount', 5);
-        $this->assertSame(8, $response->viewData('requests')->total());
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/AccountRequests/Index')
+            ->where('pendingCount', 5)
+            ->where('requests.total', 8)
+            ->where('requests.data', fn (Collection $requests): bool => $requests->whereNotNull('processor_name')->count() === 3)
+        );
         $this->assertLessThanOrEqual(3, count($queries));
     }
 
@@ -230,17 +245,23 @@ class AccountRequestTest extends TestCase
             'status' => AccountRequestStatus::Diajukan->value,
         ]));
         $filteredStatus->assertOk();
-        $filteredStatus->assertSee('Rani Dapur');
-        $filteredStatus->assertDontSee('Budi Gudang');
-        $filteredStatus->assertViewHas('pendingCount', 1);
+        $filteredStatus->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/AccountRequests/Index')
+            ->has('requests.data', 1)
+            ->where('requests.data.0.name', 'Rani Dapur')
+            ->where('pendingCount', 1)
+        );
 
         $filteredSearch = $this->actingAs($admin)->get(route('admin.account-requests.index', [
             'search' => 'budi.gudang',
         ]));
         $filteredSearch->assertOk();
-        $filteredSearch->assertSee('Budi Gudang');
-        $filteredSearch->assertDontSee('Rani Dapur');
-        $filteredSearch->assertViewHas('pendingCount', 1);
+        $filteredSearch->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/AccountRequests/Index')
+            ->has('requests.data', 1)
+            ->where('requests.data.0.name', 'Budi Gudang')
+            ->where('pendingCount', 1)
+        );
     }
 
     public function test_account_request_screen_prefills_name_and_email(): void
@@ -251,8 +272,11 @@ class AccountRequestTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertSee('Rina Google');
-        $response->assertSee('rina.google@gmail.com');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/AccountRequest')
+            ->where('prefilledName', 'Rina Google')
+            ->where('prefilledEmail', 'rina.google@gmail.com')
+        );
     }
 
     public function test_admin_can_approve_account_request_in_google_only_mode_without_manual_password(): void

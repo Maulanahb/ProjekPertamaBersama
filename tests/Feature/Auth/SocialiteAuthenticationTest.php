@@ -6,6 +6,7 @@ use App\Enums\AccountRequestStatus;
 use App\Models\AccountRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Two\User as SocialiteUser;
@@ -107,11 +108,17 @@ class SocialiteAuthenticationTest extends TestCase
         $this->assertGuest();
 
         $loginPage = $this->followRedirects($response);
-        $loginPage->assertSee('Akses Google Ditolak');
-        $loginPage->assertSee('Akun Google Belum Dibuat');
-        $loginPage->assertSee('stranger@gmail.com');
-        $loginPage->assertSee('Ajukan Akun Staf untuk email ini');
-        $loginPage->assertSee('Ya, Ajukan Akun Sekarang');
+        $loginPage->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/Login')
+            ->where('googleAlert.email', 'stranger@gmail.com')
+            ->where('googleAlert.has_pending_request', false)
+        );
+
+        $loginSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/Login.tsx')));
+        $this->assertStringContainsString('Akses Google Ditolak', (string) $loginSource);
+        $this->assertStringContainsString('Akun Google Belum Dibuat', (string) $loginSource);
+        $this->assertStringContainsString('Ajukan Akun Staf untuk email ini', (string) $loginSource);
+        $this->assertStringContainsString('Ya, Ajukan Akun Sekarang', (string) $loginSource);
     }
 
     public function test_google_unregistered_notice_still_displays_even_if_session_cookie_is_lost(): void
@@ -134,9 +141,11 @@ class SocialiteAuthenticationTest extends TestCase
 
         $loginPage = $this->get($redirectLocation);
         $loginPage->assertOk();
-        $loginPage->assertSee('Akun Google Belum Dibuat');
-        $loginPage->assertSee('tanpasesi@gmail.com');
-        $loginPage->assertSee('Ya, Ajukan Akun Sekarang');
+        $loginPage->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/Login')
+            ->where('googleAlert.email', 'tanpasesi@gmail.com')
+            ->where('googleAlert.has_pending_request', false)
+        );
     }
 
     public function test_google_callback_returns_uniform_unregistered_notice_even_when_account_request_exists(): void
@@ -163,9 +172,11 @@ class SocialiteAuthenticationTest extends TestCase
         $this->assertFalse((bool) session('google_unauthorized.has_pending_request'));
 
         $loginPage = $this->followRedirects($response);
-        $loginPage->assertSee('Akun Google Belum Dibuat');
-        $loginPage->assertSee('menunggu@gmail.com');
-        $loginPage->assertDontSee('Pengajuan Akun Sedang Diproses');
+        $loginPage->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/Login')
+            ->where('googleAlert.email', 'menunggu@gmail.com')
+            ->where('googleAlert.has_pending_request', false)
+        );
     }
 
     public function test_google_callback_rejects_inactive_user(): void
@@ -205,7 +216,10 @@ class SocialiteAuthenticationTest extends TestCase
         $this->flushSession();
         $loginPage = $this->get((string) $response->headers->get('Location'));
         $loginPage->assertOk();
-        $loginPage->assertSee('dibatalkan oleh pengguna');
+        $loginPage->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/Login')
+            ->where('googleError', fn ($msg): bool => is_string($msg) && str_contains($msg, 'dibatalkan oleh pengguna'))
+        );
     }
 
     public function test_session_same_site_is_never_strict_to_preserve_google_oauth_callbacks(): void

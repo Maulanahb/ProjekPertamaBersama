@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\TotpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Socialite\Contracts\Provider as SocialiteProvider;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\User as SocialiteUser;
@@ -27,15 +28,28 @@ class TwoFactorAuthenticationTest extends TestCase
 
         $this->actingAs($admin)->get(route('profile.edit'))
             ->assertOk()
-            ->assertSee('Autentikasi Dua Faktor (2FA)');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Profile/Edit')
+                ->where('twoFactor.canUse', true)
+            );
 
         $this->actingAs($owner)->get(route('profile.edit'))
             ->assertOk()
-            ->assertSee('Autentikasi Dua Faktor (2FA)');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Profile/Edit')
+                ->where('twoFactor.canUse', true)
+            );
 
         $this->actingAs($gudang)->get(route('profile.edit'))
             ->assertOk()
-            ->assertDontSee('Autentikasi Dua Faktor (2FA)');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Profile/Edit')
+                ->where('twoFactor.canUse', false)
+                ->where('twoFactor.formattedSecret', null)
+            );
+
+        $twoFactorSource = (string) file_get_contents(resource_path('js/Pages/Profile/Partials/TwoFactorForm.tsx'));
+        $this->assertStringContainsString('Autentikasi Dua Faktor (2FA)', $twoFactorSource);
 
         $this->actingAs($gudang)->post(route('profile.two-factor.enable'))->assertForbidden();
         $this->actingAs($produksi)->post(route('profile.two-factor.enable'))->assertForbidden();
@@ -92,7 +106,13 @@ class TwoFactorAuthenticationTest extends TestCase
 
         $this->get(route('two-factor.challenge'))
             ->assertOk()
-            ->assertSee('Masukkan Kode Autentikasi');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Auth/TwoFactorChallenge')
+                ->has('maskedEmail')
+            );
+
+        $challengeSource = (string) file_get_contents(resource_path('js/Pages/Auth/TwoFactorChallenge.tsx'));
+        $this->assertStringContainsString('Masukkan Kode Autentikasi', $challengeSource);
 
         // 5. Kode TOTP salah ditolak
         $this->post(route('two-factor.verify'), ['code' => '999999'])

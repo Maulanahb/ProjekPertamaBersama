@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProfileTest extends TestCase
@@ -19,6 +20,10 @@ class ProfileTest extends TestCase
             ->get('/profile');
 
         $response->assertOk();
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Profile/Edit')
+            ->where('profileUser.email', $user->email)
+        );
     }
 
     public function test_profile_information_can_be_updated(): void

@@ -497,7 +497,10 @@ class PriorityBugsFixTest extends TestCase
         $home->assertOk();
         $home->assertDontSee('wa.me/62341');
         $home->assertDontSee('Kasir, gudang, chef');
-        $home->assertSee('Admin, Gudang, Produksi, dan Owner');
+
+        $welcomeSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Public/Welcome.tsx')));
+        $this->assertStringNotContainsString('Kasir, gudang, chef', (string) $welcomeSource);
+        $this->assertStringContainsString('Admin, Gudang, Produksi, dan Owner', (string) $welcomeSource);
 
         $this->get('/tentang-foodflow')->assertOk();
         $this->get('/fitur-foodflow')->assertOk();

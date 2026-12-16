@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -15,7 +16,14 @@ class AuthenticationTest extends TestCase
         $response = $this->get('/login');
 
         $response->assertStatus(200);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Auth/Login')
+            ->where('canResetPassword', true)
+        );
         $response->assertDontSee('Ingat sesi saya');
+
+        $loginSource = (string) file_get_contents(resource_path('js/Pages/Auth/Login.tsx'));
+        $this->assertStringNotContainsString('Ingat sesi saya', $loginSource);
     }
 
     public function test_session_is_configured_to_expire_on_close(): void
