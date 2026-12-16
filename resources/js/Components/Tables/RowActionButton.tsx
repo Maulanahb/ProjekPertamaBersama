@@ -1,0 +1,81 @@
+import AppLink from '@/Components/Navigation/AppLink';
+import Icon from '@/Components/Ui/Icon';
+import { cn } from '@/lib/utils';
+
+export type RowActionTone =
+    | 'neutral'
+    | 'primary'
+    | 'success'
+    | 'danger'
+    | 'warning';
+
+export interface RowActionButtonProps {
+    icon: string;
+    label: string;
+    tone?: RowActionTone;
+    href?: string;
+    routeName?: string | null;
+    onClick?: () => void;
+    className?: string;
+}
+
+const TONE_CLASSES: Record<RowActionTone, string> = {
+    neutral:
+        'border-line bg-white text-slate-600 hover:border-primary/40 hover:bg-primary/5 hover:text-primary',
+    primary:
+        'border-primary/20 bg-primary/5 text-primary hover:border-primary/40 hover:bg-primary/15',
+    success:
+        'border-success-text/20 bg-success-bg/60 text-success-text hover:bg-success-bg',
+    danger: 'border-danger-text/20 bg-danger-bg/60 text-danger-text hover:bg-danger-bg',
+    warning:
+        'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100',
+};
+
+export default function RowActionButton({
+    icon,
+    label,
+    tone = 'neutral',
+    href,
+    routeName,
+    onClick,
+    className,
+}: RowActionButtonProps) {
+    const classes = cn(
+        'inline-flex h-8 w-8 items-center justify-center rounded-lg border shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+        TONE_CLASSES[tone],
+        className,
+    );
+
+    const content = (
+        <>
+            <Icon name={icon} className="h-4 w-4" />
+            <span className="sr-only">{label}</span>
+        </>
+    );
+
+    if (href) {
+        return (
+            <AppLink
+                href={href}
+                routeName={routeName}
+                title={label}
+                aria-label={label}
+                className={classes}
+            >
+                {content}
+            </AppLink>
+        );
+    }
+
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            title={label}
+            aria-label={label}
+            className={classes}
+        >
+            {content}
+        </button>
+    );
+}

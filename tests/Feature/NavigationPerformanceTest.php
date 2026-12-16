@@ -9,6 +9,7 @@ use App\Models\PasswordResetRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class NavigationPerformanceTest extends TestCase
@@ -70,12 +71,18 @@ class NavigationPerformanceTest extends TestCase
         $admin = $this->createUser(UserRole::Admin);
 
         $response = $this->actingAs($admin)->get(route('admin.dashboard'));
-        $response->assertOk();
-        $response->assertSee('type="speculationrules"', false);
-        $response->assertSee('"eagerness": "conservative"', false);
-        $response->assertSee('"/logout"', false);
-        $response->assertSee('"/export/*"', false);
-        $response->assertSee('id="ff-nav-progress"', false);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Dashboards/Admin'));
+
+        // Inertia SPA menggunakan progress bar bawaan dan AppLink bypass penuh untuk ekspor & logout
+        $inertiaEntry = (string) file_get_contents(resource_path('js/inertia.tsx'));
+        $this->assertStringContainsString('progress:', $inertiaEntry);
+        $this->assertStringContainsString('#2563EB', $inertiaEntry);
+
+        $navigationHelper = (string) file_get_contents(resource_path('js/lib/navigation.ts'));
+        $this->assertStringContainsString("'/logout'", $navigationHelper);
+        $this->assertStringContainsString("'/export/'", $navigationHelper);
+        $this->assertStringContainsString("url.pathname.includes('/export')", $navigationHelper);
     }
 
     public function test_google_linked_account_cannot_create_password_reset_request(): void
@@ -144,9 +151,23 @@ class NavigationPerformanceTest extends TestCase
         ]);
 
         $response = $this->actingAs($admin)->get(route('admin.dashboard'));
-        $response->assertOk();
-        $response->assertSee('"/*/export/*"', false);
-        $response->assertSee('Permintaan reset password');
-        $response->assertSeeInOrder(['Reset password menunggu', '2']);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Admin')
+                ->where('actions', function ($actions): bool {
+                    $reset = collect($actions)->firstWhere('label', 'Permintaan reset password');
+
+                    return $reset !== null && (int) $reset['count'] === 2;
+                })
+                ->where('divisions', function ($divisions): bool {
+                    $adminDiv = collect($divisions)->firstWhere('title', 'Admin');
+                    $rows = collect($adminDiv['rows'] ?? []);
+
+                    return $rows->contains(fn ($row): bool => ($row[0] ?? null) === 'Reset password menunggu' && ($row[1] ?? null) === '2');
+                })
+            );
+
+        $navigationHelper = (string) file_get_contents(resource_path('js/lib/navigation.ts'));
+        $this->assertStringContainsString("url.pathname.includes('/export')", $navigationHelper);
     }
 }

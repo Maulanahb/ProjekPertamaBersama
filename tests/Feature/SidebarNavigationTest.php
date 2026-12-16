@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class SidebarNavigationTest extends TestCase
@@ -17,11 +18,23 @@ class SidebarNavigationTest extends TestCase
 
         $response = $this->actingAs($admin)->get(route($admin->getDashboardRoute()));
 
-        $response->assertOk();
-        // Role Admin memiliki 13 menu (>= 6) sehingga grup non-utama memiliki button dropdown toggle
-        $response->assertSee('data-sidebar-toggle="true"', false);
-        $response->assertSee('Master Data');
-        $response->assertSee('Pengadaan');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Admin')
+                ->where('navigation.isDropdownRole', true)
+                ->where('navigation.groups', function ($groups): bool {
+                    $collection = collect($groups);
+                    $titles = $collection->pluck('title')->all();
+                    $hasDropdown = $collection->contains(fn ($g): bool => ($g['isDropdown'] ?? false) === true);
+
+                    return $hasDropdown
+                        && in_array('Master Data', $titles, true)
+                        && in_array('Pengadaan', $titles, true);
+                })
+            );
+
+        $erpLayoutTsx = (string) file_get_contents(resource_path('js/Layouts/ErpLayout.tsx'));
+        $this->assertStringContainsString('data-sidebar-toggle="true"', $erpLayoutTsx);
     }
 
     public function test_produksi_sidebar_has_no_dropdown_when_items_less_than_six(): void
@@ -30,13 +43,23 @@ class SidebarNavigationTest extends TestCase
 
         $response = $this->actingAs($produksi)->get(route($produksi->getDashboardRoute()));
 
-        $response->assertOk();
-        // Role Produksi memiliki 5 menu (< 6) sehingga TIDAK ada accordion dropdown button
-        $response->assertDontSee('data-sidebar-toggle="true"', false);
-        $response->assertSee('Dapur');
-        $response->assertSee('Rencana Produksi');
-        $response->assertSee('Realisasi Masak');
-        $response->assertSee('Menu & Nilai Gizi');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Produksi')
+                ->where('navigation.isDropdownRole', false)
+                ->where('navigation.groups', function ($groups): bool {
+                    $collection = collect($groups);
+                    $hasDropdown = $collection->contains(fn ($g): bool => ($g['isDropdown'] ?? false) === true);
+                    $titles = $collection->pluck('title')->all();
+                    $labels = $collection->flatMap(fn ($g) => collect($g['items'] ?? [])->pluck('label'))->all();
+
+                    return ! $hasDropdown
+                        && in_array('Dapur', $titles, true)
+                        && in_array('Rencana Produksi', $labels, true)
+                        && in_array('Realisasi Masak', $labels, true)
+                        && in_array('Menu & Nilai Gizi', $labels, true);
+                })
+            );
     }
 
     public function test_owner_sidebar_has_no_dropdown_when_items_less_than_six(): void

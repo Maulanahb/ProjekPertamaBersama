@@ -1,0 +1,72 @@
+export type UserRole = 'admin' | 'gudang' | 'produksi' | 'owner';
+
+export interface AuthUser {
+    id: number;
+    name: string;
+    email: string;
+    role: UserRole;
+    roleLabel: string;
+    initial: string;
+    initials: string;
+}
+
+export interface AuthProp {
+    user: AuthUser | null;
+    permissions: Record<string, boolean>;
+}
+
+export interface AppMetadata {
+    name: string;
+    locale: string;
+    timezone: string;
+    operationalDate: string;
+    operationalDateShort: string;
+    dashboardRoute: string | null;
+    logoUrl: string | null;
+}
+
+export interface NavigationItem {
+    label: string;
+    icon: string;
+    routeName: string | null;
+    href: string | null;
+    active: boolean;
+    available: boolean;
+    isInertia: boolean;
+}
+
+export interface NavigationGroup {
+    title: string;
+    isDropdown: boolean;
+    active: boolean;
+    items: NavigationItem[];
+}
+
+export interface NavigationProp {
+    isDropdownRole: boolean;
+    groups: NavigationGroup[];
+}
+
+export interface FlashMessages {
+    success: string | null;
+    warning: string | null;
+    error: string | null;
+    info: string | null;
+    status: string | null;
+}
+
+export interface FoodFlowSharedProps {
+    auth: AuthProp;
+    app: AppMetadata;
+    navigation: NavigationProp;
+    flash: FlashMessages;
+    migratedRoutes: string[];
+    errors: Record<string, string>;
+    [key: string]: unknown;
+}
+
+declare module '@inertiajs/core' {
+    export interface InertiaConfig {
+        sharedPageProps: FoodFlowSharedProps;
+    }
+}
