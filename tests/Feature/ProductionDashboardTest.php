@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductionDashboardTest extends TestCase
@@ -48,14 +49,23 @@ class ProductionDashboardTest extends TestCase
 
         $response = $this->actingAs($user)->get(route('produksi.dashboard'));
 
-        $response->assertOk();
-        // 5 rencana terbaru harus tampil
-        foreach ($recentPlans as $plan) {
-            $response->assertSee($plan->plan_number);
-        }
+        $expectedRecent = array_reverse(array_map(
+            static fn (ProductionPlan $plan): string => $plan->plan_number,
+            $recentPlans
+        ));
 
-        // Rencana lama (yang tidak masuk 5 terbaru) tidak boleh tampil di tabel limit
-        $response->assertDontSee($oldestPlan->plan_number);
-        $response->assertDontSee($secondOldest->plan_number);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Dashboards/Produksi')
+                ->has('activePlans', 5)
+                ->where('activePlans', function ($plans) use ($expectedRecent, $oldestPlan, $secondOldest): bool {
+                    $numbers = collect($plans)->pluck('plan_number')->all();
+
+                    return $numbers === $expectedRecent
+                        && ! in_array($oldestPlan->plan_number, $numbers, true)
+                        && ! in_array($secondOldest->plan_number, $numbers, true);
+                })
+                ->has('weeklyChart', 7)
+            );
     }
 }

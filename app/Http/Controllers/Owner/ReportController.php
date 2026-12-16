@@ -18,13 +18,15 @@ use App\Services\OwnerProductionMetricsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class ReportController extends Controller
 {
     /**
      * Monitoring Evaluasi Kepatuhan Profil Gizi Menu Hidangan (UC-11, FR-39).
      */
-    public function nutrition(Request $request): View
+    public function nutrition(Request $request): InertiaResponse
     {
         $agg = Product::query()
             ->active()
@@ -37,14 +39,28 @@ class ReportController extends Controller
         $averageCarbs = round((float) ($agg->avg_carbs ?? 0), 1);
         $averageFiber = round((float) ($agg->avg_fiber ?? 0), 1);
 
+        $formatNutrient = static fn (?string $value): string => number_format((float) $value, 1, ',', '.');
         $products = Product::query()
             ->active()
+            ->select(['id', 'name', 'description', 'calories', 'protein', 'fat', 'carbohydrates', 'dietary_fiber'])
             ->withCount('recipeItems')
             ->orderBy('name')
             ->paginate(10)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(static fn (Product $product): array => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'description' => $product->description,
+                'calories' => $formatNutrient($product->calories),
+                'protein' => $formatNutrient($product->protein),
+                'fat' => $formatNutrient($product->fat),
+                'carbohydrates' => $formatNutrient($product->carbohydrates),
+                'dietary_fiber' => $formatNutrient($product->dietary_fiber),
+                'recipe_items_count' => (int) $product->recipe_items_count,
+            ]);
 
-        return view('owner.nutrition.index', [
+        return Inertia::render('Owner/NutritionMonitoring', [
+            'title' => 'Monitoring & Evaluasi Kepatuhan Gizi Menu',
             'products' => $products,
             'avgCalories' => $averageCalories,
             'avgProtein' => $averageProtein,
@@ -57,11 +73,132 @@ class ReportController extends Controller
     /**
      * Halaman Hub Pusat Cetak Laporan Resmi Eksekutif Owner (UC-12, FR-40).
      */
-    public function index(): View
+    public function index(Request $request): InertiaResponse
     {
-        return view('owner.reports.index', [
-            'currentMonth' => Carbon::now()->format('Y-m'),
-            'today' => Carbon::now()->format('Y-m-d'),
+        $role = $request->user()->role->value;
+        $now = Carbon::now();
+        $pageTitle = match ($role) {
+            'owner' => 'Pusat Cetak Laporan Eksekutif',
+            'admin' => 'Pusat Cetak Laporan Operasional Admin',
+            'gudang' => 'Pusat Cetak Laporan Gudang & Persediaan',
+            'produksi' => 'Pusat Cetak Laporan Produksi & Dapur',
+            default => 'Pusat Cetak Laporan',
+        };
+
+        $pageEyebrow = match ($role) {
+            'owner' => 'Laporan Manajemen',
+            'admin' => 'Laporan Operasional',
+            'gudang' => 'Laporan Gudang',
+            'produksi' => 'Laporan Produksi',
+            default => 'Laporan',
+        };
+
+        /** @var list<array{icon: string, title: string, description: string, routeName: string, button: string}> $management */
+        $management = [
+            [
+                'icon' => 'bar',
+                'title' => 'Laporan Rekapitulasi Produksi',
+                'description' => 'Merekap target rencana porsi masakan dapur vs realisasi matang aktual, persentase ketercapaian efisiensi, dan daftar batch produksi.',
+                'routeName' => 'owner.reports.production',
+                'button' => 'Buka & Cetak Laporan Produksi (PDF)',
+            ],
+            [
+                'icon' => 'cart',
+                'title' => 'Laporan Pesanan Katering',
+                'description' => 'Merekap seluruh pesanan katering pelanggan, tanggal diterima/acara, total porsi, nilai pesanan, dan status pelaksanaan.',
+                'routeName' => 'reports.orders',
+                'button' => 'Buka & Cetak Laporan Pesanan (PDF)',
+            ],
+            [
+                'icon' => 'package',
+                'title' => 'Laporan Mutasi Persediaan Bahan Gudang',
+                'description' => 'Merekapitulasi seluruh mutasi barang masuk (IN), mutasi pengeluaran ke dapur (OUT), koreksi fisik, serta stok sisa per bahan baku.',
+                'routeName' => 'owner.reports.inventory',
+                'button' => 'Buka & Cetak Laporan Persediaan (PDF)',
+            ],
+        ];
+
+        $reports = match ($role) {
+            'gudang' => [
+                [
+                    'icon' => 'package',
+                    'title' => 'Laporan Mutasi & Persediaan Stok',
+                    'description' => 'Rekapitulasi stok masuk (IN), pengeluaran ke dapur (OUT), penyesuaian fisik, dan saldo akhir per bahan baku.',
+                    'routeName' => 'reports.inventory',
+                    'button' => 'Buka & Cetak Laporan Stok (PDF)',
+                ],
+                [
+                    'icon' => 'bar',
+                    'title' => 'Laporan Kartu Stok Detail',
+                    'description' => 'Rincian kronologis setiap mutasi masuk, keluar, pengembalian sisa bahan, dan penyesuaian fisik.',
+                    'routeName' => 'reports.stock-cards',
+                    'button' => 'Buka & Cetak Kartu Stok (PDF)',
+                ],
+                [
+                    'icon' => 'inbox',
+                    'title' => 'Laporan Penerimaan Bahan Baku',
+                    'description' => 'Rekap penerimaan bahan dari PO maupun langsung, jumlah kondisi baik/rusak, dan status konfirmasi Gudang.',
+                    'routeName' => 'reports.material-receipts',
+                    'button' => 'Buka & Cetak Penerimaan (PDF)',
+                ],
+                [
+                    'icon' => 'file',
+                    'title' => 'Laporan Purchase Order (PO)',
+                    'description' => 'Rekap seluruh Purchase Order pengadaan bahan ke mitra supplier beserta status pemenuhan dan nilai belanja.',
+                    'routeName' => 'reports.purchase-orders',
+                    'button' => 'Buka & Cetak Laporan PO (PDF)',
+                ],
+                [
+                    'icon' => 'check',
+                    'title' => 'Laporan Material Request',
+                    'description' => 'Rekap permintaan bahan baku dari Produksi, status verifikasi, jumlah diminta vs diserahkan, dan sisa pemenuhan.',
+                    'routeName' => 'reports.material-requests',
+                    'button' => 'Buka & Cetak Material Request (PDF)',
+                ],
+            ],
+            'produksi' => [
+                [
+                    'icon' => 'clock',
+                    'title' => 'Laporan Rencana Produksi & BOM',
+                    'description' => 'Rekap jadwal masak, pesanan katering terkait, target porsi terkunci, dan status rencana produksi.',
+                    'routeName' => 'reports.production-plans',
+                    'button' => 'Buka & Cetak Rencana & BOM (PDF)',
+                ],
+                [
+                    'icon' => 'bar',
+                    'title' => 'Laporan Realisasi Masak',
+                    'description' => 'Rekap target rencana porsi vs realisasi matang aktual, persentase ketercapaian, dan batch produksi selesai.',
+                    'routeName' => 'reports.production',
+                    'button' => 'Buka & Cetak Realisasi Masak (PDF)',
+                ],
+                [
+                    'icon' => 'check',
+                    'title' => 'Laporan Material Request Produksi',
+                    'description' => 'Rekap permintaan bahan baku ke Gudang beserta status pemenuhan dan referensi rencana produksi.',
+                    'routeName' => 'reports.material-requests',
+                    'button' => 'Buka & Cetak Material Request (PDF)',
+                ],
+            ],
+            'admin' => $management,
+            'owner' => [
+                ...$management,
+                [
+                    'icon' => 'users',
+                    'title' => 'Laporan Rekapitulasi Mitra Supplier',
+                    'description' => 'Merekapitulasi profil vendor pemasok bahan, akumulasi pesanan pembelian (PO), nominal belanja pengadaan bahan, serta status keaktifan mitra.',
+                    'routeName' => 'owner.reports.suppliers',
+                    'button' => 'Buka & Cetak Laporan Supplier (PDF)',
+                ],
+            ],
+            default => [],
+        };
+
+        return Inertia::render('Reports/Hub', [
+            'title' => $pageTitle,
+            'eyebrow' => $pageEyebrow,
+            'reports' => $reports,
+            'fromDate' => $now->format('Y-m-01'),
+            'toDate' => $now->format('Y-m-t'),
         ]);
     }
 

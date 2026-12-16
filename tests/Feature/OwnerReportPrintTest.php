@@ -13,6 +13,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class OwnerReportPrintTest extends TestCase
@@ -277,6 +278,13 @@ class OwnerReportPrintTest extends TestCase
 
         $hub = $this->actingAs($this->owner)->get(route('owner.reports.index'));
         $hub->assertOk()
-            ->assertSee("\$el.form.target !== '_blank'", false);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Reports/Hub')
+                ->has('reports')
+            );
+
+        $hubTsx = (string) file_get_contents(resource_path('js/Pages/Reports/Hub.tsx'));
+        $this->assertStringContainsString('target="_blank"', $hubTsx);
+        $this->assertStringContainsString('rel="noopener noreferrer"', $hubTsx);
     }
 }

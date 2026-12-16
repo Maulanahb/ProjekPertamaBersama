@@ -15,6 +15,8 @@ use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class LiveTestingCommit3ReturnAndNeedsReviewTest extends TestCase
@@ -122,11 +124,17 @@ class LiveTestingCommit3ReturnAndNeedsReviewTest extends TestCase
         $this->actingAs($this->gudang)
             ->get(route('material-returns.index'))
             ->assertOk()
-            ->assertSee('PLN-RET-0001')
-            ->assertDontSee('Riwayat Ditolak')
-            ->assertDontSee('Riwayat Dikonfirmasi')
-            ->assertDontSee('Konfirmasi Pengembalian')
-            ->assertDontSee('Kirim Penolakan');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialReturns/Index')
+                ->where('returns.data.0.plan_number', 'PLN-RET-0001')
+                ->where('returns.data.0.remaining_quantity', 2)
+            );
+
+        $returns = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/MaterialReturns/Index.tsx')));
+        $this->assertStringNotContainsString('Riwayat Ditolak', $returns);
+        $this->assertStringNotContainsString('Riwayat Dikonfirmasi', $returns);
+        $this->assertStringNotContainsString('Konfirmasi Pengembalian', $returns);
+        $this->assertStringNotContainsString('Kirim Penolakan', $returns);
 
         // Endpoint tulis konfirmasi/tolak pengembalian sudah dihapus (404) dan stok gudang tetap 50
         $this->actingAs($this->gudang)
@@ -164,8 +172,15 @@ class LiveTestingCommit3ReturnAndNeedsReviewTest extends TestCase
         $this->actingAs($this->gudang)
             ->get(route('production-plans.material-usages.show', $this->plan))
             ->assertOk()
-            ->assertSee('Sisa Tercatat (Monitoring)')
-            ->assertDontSee('Konfirmasi Masuk Stok');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/MaterialUsages/Show')
+                ->where('auth.permissions', fn (Collection $permissions): bool => ($permissions['material-usages.manage'] ?? null) === false)
+                ->where('usages.0.remaining_quantity', 3)
+            );
+
+        $show = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/MaterialUsages/Show.tsx')));
+        $this->assertStringContainsString('Sisa Tercatat (Monitoring)', $show);
+        $this->assertStringNotContainsString('Konfirmasi Masuk Stok', $show);
     }
 
     public function test_over_issued_usage_sets_needs_review_and_shows_perlu_ditinjau_across_roles(): void
@@ -194,19 +209,38 @@ class LiveTestingCommit3ReturnAndNeedsReviewTest extends TestCase
         $this->actingAs($this->produksi)
             ->get(route('production-plans.material-usages.show', $this->plan))
             ->assertOk()
-            ->assertSee('Perlu Ditinjau');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/MaterialUsages/Show')
+                ->where('usages.0.id', $usage->id)
+                ->where('usages.0.needs_review', true)
+            );
 
         $this->actingAs($this->produksi)
             ->get(route('productions.index'))
             ->assertOk()
-            ->assertSee('Perlu Ditinjau');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Productions/Index')
+                ->where('plans.data.0.id', $this->plan->id)
+                ->where('plans.data.0.needs_review_count', 1)
+            );
+
+        foreach (['ProductionPlans/MaterialUsages/Show', 'Productions/Index'] as $component) {
+            $source = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path("js/Pages/{$component}.tsx")));
+            $this->assertStringContainsString('Perlu Ditinjau', $source);
+        }
 
         // Admin & Owner melihat label Perlu Ditinjau di Monitoring Produksi
         foreach ([$this->admin, $this->owner] as $monitorUser) {
             $this->actingAs($monitorUser)
                 ->get(route('owner.production-monitoring.index', ['period' => 'all']))
                 ->assertOk()
-                ->assertSee('Perlu Ditinjau');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('Owner/ProductionMonitoring')
+                    ->where('plans.data.0.needs_review', true)
+                );
         }
+
+        $monitoringTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Owner/ProductionMonitoring.tsx')));
+        $this->assertStringContainsString('Perlu Ditinjau', (string) $monitoringTsx);
     }
 }

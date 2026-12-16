@@ -4,13 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Enums\ProductionPlanStatus;
 use App\Models\ProductionPlan;
+use BackedEnum;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class ProductionDashboardController extends Controller
 {
-    public function __invoke(): View
+    public function __invoke(): InertiaResponse
     {
         $today = Carbon::today();
         $todayStr = $today->toDateString();
@@ -67,51 +69,72 @@ class ProductionDashboardController extends Controller
             ->get();
 
         $todayPlans = $weeklyPlans->filter(
-            fn ($plan) => $plan->production_date?->toDateString() === $todayStr
+            fn (ProductionPlan $plan): bool => $plan->production_date?->toDateString() === $todayStr
         );
 
         $todayTarget = (int) $todayPlans->sum(
-            fn ($plan) => $plan->totalPlannedQuantity()
+            fn (ProductionPlan $plan): int => $plan->totalPlannedQuantity()
         );
 
         $todayActual = (int) $todayPlans->sum(
-            fn ($plan) => $plan->totalActualQuantity()
+            fn (ProductionPlan $plan): int => $plan->totalActualQuantity()
         );
 
         $completionRate = $todayTarget > 0
             ? round(($todayActual / $todayTarget) * 100, 1)
-            : 0;
+            : 0.0;
 
         $weeklyChart = collect(range(0, 6))->map(
-            function ($offset) use ($startDate, $weeklyPlans) {
-                $date = $startDate->copy()->addDays($offset);
+            function (int $offset) use ($startDate, $weeklyPlans): array {
+                $date = $startDate->copy()->addDays($offset)->locale('id');
 
                 $plans = $weeklyPlans->filter(
-                    fn ($plan) => $plan->production_date->toDateString()
-                        === $date->toDateString()
+                    fn (ProductionPlan $plan): bool => $plan->production_date?->toDateString() === $date->toDateString()
                 );
 
                 return [
                     'date' => $date->format('d/m'),
                     'label' => $date->translatedFormat('D'),
                     'target' => (int) $plans->sum(
-                        fn ($plan) => $plan->totalPlannedQuantity()
+                        fn (ProductionPlan $plan): int => $plan->totalPlannedQuantity()
                     ),
                     'actual' => (int) $plans->sum(
-                        fn ($plan) => $plan->totalActualQuantity()
+                        fn (ProductionPlan $plan): int => $plan->totalActualQuantity()
                     ),
                 ];
             }
-        );
+        )->values()->all();
 
-        return view('dashboard.produksi', [
-            'today' => $today,
+        $serializedPlans = $activePlans->map(static function (ProductionPlan $plan): array {
+            $statusValue = $plan->status instanceof BackedEnum
+                ? (string) $plan->status->value
+                : (string) $plan->status;
+
+            $menuNames = $plan->details
+                ->map(static fn ($detail): ?string => $detail->product?->name ?? $detail->product_name_snapshot)
+                ->filter()
+                ->join(', ');
+
+            return [
+                'id' => $plan->id,
+                'plan_number' => $plan->plan_number,
+                'production_date' => $plan->production_date?->locale('id')->translatedFormat('d M Y') ?? '-',
+                'details_count' => $plan->details->count(),
+                'menu_summary' => $menuNames !== '' ? $menuNames : 'Belum ada menu',
+                'total_planned' => $plan->totalPlannedQuantity(),
+                'total_actual' => $plan->totalActualQuantity(),
+                'status' => $statusValue,
+            ];
+        })->values()->all();
+
+        return Inertia::render('Dashboards/Produksi', [
+            'todayFormatted' => $today->locale('id')->translatedFormat('d F Y'),
             'activePlanCount' => $activePlanCount,
             'todayTarget' => $todayTarget,
             'todayActual' => $todayActual,
             'pendingMaterials' => $pendingMaterials,
             'completionRate' => $completionRate,
-            'activePlans' => $activePlans,
+            'activePlans' => $serializedPlans,
             'weeklyChart' => $weeklyChart,
         ]);
     }

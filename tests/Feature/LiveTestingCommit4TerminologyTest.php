@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class LiveTestingCommit4TerminologyTest extends TestCase
@@ -53,9 +54,12 @@ class LiveTestingCommit4TerminologyTest extends TestCase
 
         $response = $this->actingAs($admin)->get(route('material-receipts.index'));
 
-        $response->assertOk();
-        $response->assertSee('Pengadaan &amp; Penerimaan', false);
-        $response->assertDontSee('&amp;amp;', false);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('MaterialReceipts/Index'));
+
+        $receiptIndexSource = (string) file_get_contents(resource_path('js/Pages/MaterialReceipts/Index.tsx'));
+        $this->assertStringContainsString('Pengadaan & Penerimaan', $receiptIndexSource);
+        $this->assertStringNotContainsString('&amp;amp;', $receiptIndexSource);
     }
 
     public function test_order_and_customer_forms_use_diterima_and_penerimaan_terminology_without_mbg(): void
@@ -66,20 +70,32 @@ class LiveTestingCommit4TerminologyTest extends TestCase
         $this->actingAs($admin)
             ->get(route('catering-orders.create'))
             ->assertOk()
-            ->assertSee('Tanggal Diterima / Acara')
-            ->assertDontSee('Tanggal Pengiriman / Acara');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('CateringOrders/Create'));
+
+        $orderCreateSource = (string) file_get_contents(resource_path('js/Pages/CateringOrders/Create.tsx'));
+        $this->assertStringContainsString('Tanggal Diterima / Acara', $orderCreateSource);
+        $this->assertStringNotContainsString('Tanggal Pengiriman / Acara', $orderCreateSource);
 
         $this->actingAs($admin)
             ->get(route('customers.create'))
             ->assertOk()
-            ->assertSee('Alamat Penerimaan / Acara Katering')
-            ->assertDontSee('Alamat Pengiriman');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Customers/Create'));
+
+        $customerFormSource = file_get_contents(resource_path('js/Pages/Customers/CustomerForm.tsx'));
+        $this->assertIsString($customerFormSource);
+        $this->assertStringContainsString('Alamat Penerimaan / Acara Katering', $customerFormSource);
+        $this->assertStringNotContainsString('Alamat Pengiriman', $customerFormSource);
 
         $this->actingAs($owner)
             ->get(route('owner.nutrition.index'))
             ->assertOk()
-            ->assertSee('Target Katering')
-            ->assertDontSee('MBG');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Owner/NutritionMonitoring')
+            );
+
+        $nutritionSource = (string) file_get_contents(resource_path('js/Pages/Owner/NutritionMonitoring.tsx'));
+        $this->assertStringContainsString('Target Katering', $nutritionSource);
+        $this->assertStringNotContainsString('MBG', $nutritionSource);
 
         // Cek migration normalisasi MBG -> Katering pada tabel products
         $p = Product::create([

@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Enums\ProductionPlanStatus;
 use App\Enums\UserRole;
+use App\Models\CateringOrder;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\Production;
@@ -13,6 +15,7 @@ use App\Models\ProductionPlanDetail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class OwnerProductionMonitoringTest extends TestCase
@@ -63,17 +66,22 @@ class OwnerProductionMonitoringTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index'));
 
-        $response->assertOk();
-        $response->assertSeeText('Monitoring Capaian Produksi Dapur (Live)');
-        $response->assertSeeText('PEMANTAUAN PRODUKSI');
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Owner/ProductionMonitoring')
+            ->where('auth.user.role', 'owner')
+            ->where('period', 'today')
+            ->has('plans.data', 0)
+        );
     }
 
     public function test_admin_can_access_production_monitoring_dashboard(): void
     {
         $response = $this->actingAs($this->admin)->get(route('owner.production-monitoring.index'));
 
-        $response->assertOk();
-        $response->assertSeeText('Monitoring Capaian Produksi Dapur (Live)');
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Owner/ProductionMonitoring')
+            ->where('auth.user.role', 'admin')
+        );
     }
 
     public function test_gudang_cannot_access_production_monitoring_dashboard(): void
@@ -121,12 +129,18 @@ class OwnerProductionMonitoringTest extends TestCase
 
         $response = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'today']));
 
-        $response->assertOk();
-        $response->assertSeeText('85');
-        $response->assertSeeText('100 Porsi Target');
-        $response->assertSeeText('85%');
-        $response->assertSeeText('Nasi Kotak Ayam Panggang');
-        $response->assertSeeText('PP-'.$today->format('Ymd').'-0001');
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Owner/ProductionMonitoring')
+            ->where('totalActualPortions', 85)
+            ->where('totalPlannedPortions', 100)
+            ->where('overallEfficiencyRate', 85)
+            ->where('plans.data.0.plan_number', $plan->plan_number)
+            ->where('plans.data.0.status', 'in_progress')
+            ->where('plans.data.0.details.0.name', $product->name)
+            ->where('plans.data.0.details.0.actual_quantity', 85)
+            ->where('plans.data.0.details.0.planned_quantity', 100)
+            ->missing('plans.data.0.details.0.recipe_snapshot')
+        );
     }
 
     public function test_monitoring_filters_by_period(): void
@@ -152,22 +166,60 @@ class OwnerProductionMonitoringTest extends TestCase
 
         // When period is today, only planToday is visible
         $responseToday = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'today']));
-        $responseToday->assertOk();
-        $responseToday->assertSeeText($planToday->plan_number);
-        $responseToday->assertDontSeeText($planPast->plan_number);
+        $responseToday->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->has('plans.data', 1)
+            ->where('plans.data.0.plan_number', $planToday->plan_number)
+        );
 
         // When period is all, both are visible
         $responseAll = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'all']));
-        $responseAll->assertOk();
-        $responseAll->assertSeeText($planToday->plan_number);
-        $responseAll->assertSeeText($planPast->plan_number);
+        $responseAll->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('period', 'all')
+            ->has('plans.data', 2)
+            ->where('plans.data.0.plan_number', $planToday->plan_number)
+            ->where('plans.data.1.plan_number', $planPast->plan_number)
+        );
+
+    }
+
+    public function test_search_matches_batch_order_or_customer_without_exposing_order_details(): void
+    {
+        $customer = Customer::factory()->create(['name' => 'Dapur Melati']);
+        $order = CateringOrder::factory()->for($customer)->create(['order_number' => 'ORD-1234']);
+        $this->freezeTime();
+        foreach (['PP-0088' => $order->id, 'PP-0099' => null] as $number => $orderId) {
+            ProductionPlan::create([
+                'plan_number' => $number,
+                'catering_order_id' => $orderId,
+                'plan_date' => today(),
+                'production_date' => today(),
+                'status' => ProductionPlanStatus::Scheduled,
+                'created_by' => $this->produksi->id,
+            ]);
+        }
+
+        foreach (['-0088', 'ORD-1234', 'Melati'] as $search) {
+            $response = $this->actingAs($this->admin)->get(route('owner.production-monitoring.index', [
+                'period' => 'this_week', 'status' => 'scheduled', 'search' => "  {$search}  ",
+            ]));
+            $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+                ->where('currentSearch', $search)
+                ->where('currentStatus', 'scheduled')
+                ->where('period', 'this_week')
+                ->has('plans.data', 1)
+                ->where('plans.data.0.plan_number', 'PP-0088')
+                ->where('plans.data.0.order_number', $order->order_number)
+                ->where('plans.data.0.customer_name', $customer->name)
+                ->missing('plans.data.0.catering_order')
+            );
+        }
     }
 
     public function test_monitoring_filters_by_status(): void
     {
         $today = Carbon::today();
 
-        $planScheduled = ProductionPlan::create([
+        ProductionPlan::create([
             'plan_number' => 'PP-'.$today->format('Ymd').'-0101',
             'plan_date' => $today,
             'production_date' => $today,
@@ -188,9 +240,12 @@ class OwnerProductionMonitoringTest extends TestCase
             'status' => 'completed',
         ]));
 
-        $response->assertOk();
-        $response->assertSeeText($planCompleted->plan_number);
-        $response->assertDontSeeText($planScheduled->plan_number);
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('currentStatus', 'completed')
+            ->has('plans.data', 1)
+            ->where('plans.data.0.plan_number', $planCompleted->plan_number)
+            ->where('scheduledBatchCount', 1)
+        );
     }
 
     public function test_monitoring_displays_material_usage_efficiency_variance(): void
@@ -214,16 +269,21 @@ class OwnerProductionMonitoringTest extends TestCase
             'planned_quantity' => 10.0,
             'actual_quantity' => 9.5,
             'difference_quantity' => -0.5,
+            'needs_review' => true,
             'unit' => 'kg',
             'recorded_by' => $this->produksi->id,
         ]);
 
         $response = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'today']));
 
-        $response->assertOk();
-        $response->assertSeeText('0.50');
-        $response->assertSeeText('Unit Lebih Hemat');
-        $response->assertSeeText('Hemat 0.50 Unit');
+        $response->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('materialVariance', -0.5)
+            ->where('totalPlannedMaterial', 10)
+            ->where('totalActualMaterial', 9.5)
+            ->where('plans.data.0.material_variance', -0.5)
+            ->where('plans.data.0.usages_count', 1)
+            ->where('plans.data.0.needs_review', true)
+        );
     }
 
     public function test_active_batch_count_respects_selected_period_filter(): void
@@ -248,13 +308,13 @@ class OwnerProductionMonitoringTest extends TestCase
         ]);
 
         $responseToday = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'today']));
-        $responseToday->assertOk();
-        $responseToday->assertViewHas('activeBatchCount', 0);
-        $responseToday->assertViewHas('completedBatchCount', 1);
+        $responseToday->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('activeBatchCount', 0)
+            ->where('completedBatchCount', 1)
+        );
 
         $responseAll = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'all']));
-        $responseAll->assertOk();
-        $responseAll->assertViewHas('activeBatchCount', 1);
+        $responseAll->assertOk()->assertInertia(fn (Assert $page): Assert => $page->where('activeBatchCount', 1));
     }
 
     public function test_owner_dashboard_and_monitoring_today_include_plans_realized_today_for_future_schedule(): void
@@ -315,17 +375,17 @@ class OwnerProductionMonitoringTest extends TestCase
             ->assertSee('Pencapaian 50% dari target 20 porsi (+15 porsi realisasi awal)');
 
         $monitoring = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'today']));
-        $monitoring->assertOk()
-            ->assertSeeText($todayPlan->plan_number)
-            ->assertSeeText($futurePlan->plan_number)
-            ->assertViewHas('totalPlannedPortions', 20)
-            ->assertViewHas('scheduledActualPortions', 10)
-            ->assertViewHas('totalActualPortions', 25)
-            ->assertViewHas('earlyRealizedPortions', 15)
-            ->assertViewHas('overallEfficiencyRate', 50.0)
-            ->assertViewHas('activeBatchCount', 1)
-            ->assertViewHas('completedBatchCount', 1)
-            ->assertSeeText('Total dimasak periode ini: 25 porsi (+15 realisasi awal jadwal lain).');
+        $monitoring->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('plans.data.0.plan_number', $futurePlan->plan_number)
+            ->where('plans.data.1.plan_number', $todayPlan->plan_number)
+            ->where('totalPlannedPortions', 20)
+            ->where('scheduledActualPortions', 10)
+            ->where('totalActualPortions', 25)
+            ->where('earlyRealizedPortions', 15)
+            ->where('overallEfficiencyRate', 50)
+            ->where('activeBatchCount', 1)
+            ->where('completedBatchCount', 1)
+        );
     }
 
     public function test_today_headline_matches_scheduled_progress_when_plan_was_realized_earlier(): void
@@ -360,11 +420,10 @@ class OwnerProductionMonitoringTest extends TestCase
         ]);
 
         $monitoring = $this->actingAs($this->owner)->get(route('owner.production-monitoring.index', ['period' => 'today']));
-        $monitoring->assertOk()
-            ->assertViewHas('scheduledActualPortions', 10)
-            ->assertViewHas('totalPlannedPortions', 10)
-            ->assertViewHas('overallEfficiencyRate', 100.0)
-            ->assertSeeText('10 / 10 Porsi Target')
-            ->assertSeeText('100%');
+        $monitoring->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+            ->where('scheduledActualPortions', 10)
+            ->where('totalPlannedPortions', 10)
+            ->where('overallEfficiencyRate', 100)
+        );
     }
 }

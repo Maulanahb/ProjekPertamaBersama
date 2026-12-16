@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Owner;
 use App\Http\Controllers\Controller;
 use App\Models\ProductionMaterialUsage;
 use App\Models\ProductionPlan;
+use App\Models\ProductionPlanDetail;
 use App\Services\OwnerProductionMetricsService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class ProductionMonitoringController extends Controller
 {
@@ -20,7 +23,7 @@ class ProductionMonitoringController extends Controller
     /**
      * Menampilkan dashboard monitoring live capaian produksi dapur untuk Owner dan Admin (FR-37, UC-10).
      */
-    public function index(Request $request): View
+    public function index(Request $request): Response
     {
         $user = $request->user();
         if (! $user->isOwner() && ! $user->isAdmin()) {
@@ -58,10 +61,10 @@ class ProductionMonitoringController extends Controller
             ->with([
                 'cateringOrder:id,order_number,customer_id',
                 'cateringOrder.customer:id,name',
-                'creator:id,name',
+                'details:id,production_plan_id,product_id,planned_quantity',
                 'details.product:id,name',
                 'details.production',
-                'materialUsages.ingredient:id,name,unit',
+                'materialUsages:id,production_plan_id,difference_quantity,needs_review',
             ])
             ->orderByDesc('production_date')
             ->orderByDesc('id');
@@ -74,20 +77,41 @@ class ProductionMonitoringController extends Controller
 
         if ($search !== '') {
             $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $plansQuery->where(function ($q) use ($search, $like) {
+            $plansQuery->where(function (Builder $q) use ($search, $like): void {
                 $q->where('plan_number', $like, "%{$search}%")
-                    ->orWhereHas('cateringOrder', function ($orderQ) use ($search, $like) {
+                    ->orWhereHas('cateringOrder', function (Builder $orderQ) use ($search, $like): void {
                         $orderQ->where('order_number', $like, "%{$search}%")
-                            ->orWhereHas('customer', function ($custQ) use ($search, $like) {
+                            ->orWhereHas('customer', function (Builder $custQ) use ($search, $like): void {
                                 $custQ->where('name', $like, "%{$search}%");
                             });
                     });
             });
         }
 
-        $plans = $plansQuery->paginate(10)->withQueryString();
+        $plans = $plansQuery->paginate(10)->withQueryString()->through(
+            static fn (ProductionPlan $plan): array => [
+                'id' => $plan->id,
+                'plan_number' => $plan->plan_number,
+                'order_number' => $plan->cateringOrder?->order_number,
+                'customer_name' => $plan->cateringOrder?->customer?->name,
+                'production_date_formatted' => $plan->production_date?->translatedFormat('d F Y'),
+                'plan_date_formatted' => $plan->plan_date?->format('d/m/Y'),
+                'status' => $plan->status->value,
+                'planned_portions' => $plan->totalPlannedQuantity(),
+                'actual_portions' => $plan->totalActualQuantity(),
+                'usages_count' => $plan->materialUsages->count(),
+                'material_variance' => (float) $plan->materialUsages->sum('difference_quantity'),
+                'needs_review' => $plan->materialUsages->contains('needs_review', true),
+                'details' => $plan->details->map(static fn (ProductionPlanDetail $detail): array => [
+                    'id' => $detail->id,
+                    'name' => $detail->product?->name ?? 'Menu',
+                    'planned_quantity' => (int) $detail->planned_quantity,
+                    'actual_quantity' => (int) ($detail->production?->actual_quantity ?? 0),
+                ])->values()->all(),
+            ]
+        );
 
-        return view('owner.production-monitoring.index', [
+        return Inertia::render('Owner/ProductionMonitoring', [
             'plans' => $plans,
             'period' => $period,
             'currentStatus' => $status,

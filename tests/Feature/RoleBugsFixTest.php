@@ -12,6 +12,7 @@ use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class RoleBugsFixTest extends TestCase
@@ -63,9 +64,14 @@ class RoleBugsFixTest extends TestCase
         ]);
 
         $dashboard = $this->actingAs($owner)->get(route('owner.dashboard'));
-        $dashboard->assertOk();
-        $dashboard->assertSee('x-ref="logoutForm"', false);
-        $dashboard->assertDontSee('res.status === 419', false);
+        $dashboard->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Dashboards/Owner'));
+
+        $logoutDialogSource = (string) file_get_contents(resource_path('js/Components/Feedback/LogoutDialog.tsx'));
+        $navigationSource = (string) file_get_contents(resource_path('js/lib/navigation.ts'));
+        $this->assertStringContainsString('performSafeLogout', $logoutDialogSource);
+        $this->assertStringContainsString("form.method = 'POST'", $navigationSource);
+        $this->assertStringNotContainsString('res.status === 419', $navigationSource);
 
         $logoutResponse = $this
             ->actingAs($owner)
@@ -124,9 +130,12 @@ class RoleBugsFixTest extends TestCase
 
         $response = $this->actingAs($admin)->get(route('material-receipts.create'));
 
-        $response->assertOk();
-        $response->assertSee('-- Pilih Bahan Baku --');
-        $response->assertSee("ingredient_id: ''", false);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('MaterialReceipts/Create'));
+
+        $formSource = (string) file_get_contents(resource_path('js/Pages/MaterialReceipts/ReceiptForm.tsx'));
+        $this->assertStringContainsString('-- Pilih Bahan Baku --', $formSource);
+        $this->assertStringContainsString("ingredient_id: ''", $formSource);
     }
 
     public function test_product_show_and_recipe_display_warning_when_hpp_exceeds_selling_price(): void
@@ -151,13 +160,27 @@ class RoleBugsFixTest extends TestCase
         ]);
 
         $showResponse = $this->actingAs($admin)->get(route('products.show', $product));
-        $showResponse->assertOk();
-        $showResponse->assertSee('Peringatan: Estimasi HPP bahan melebihi harga jual');
+        $showResponse->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Show')
+                ->where('hppBreakdown.hpp', fn ($v): bool => (float) $v === 30000.0)
+                ->where('hppBreakdown.margin', fn ($v): bool => (float) $v === -10000.0)
+                ->where('hppBreakdown.has_selling_price', true)
+            );
+
+        $showSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Products/Show.tsx')));
+        $this->assertStringContainsString('Peringatan: Estimasi HPP bahan melebihi harga jual', (string) $showSource);
 
         $produksi = User::factory()->create(['role' => UserRole::Produksi]);
         $recipeResponse = $this->actingAs($produksi)->get(route('products.recipe.edit', $product));
-        $recipeResponse->assertOk();
-        $recipeResponse->assertSee('sellingPrice > 0 && totalHpp() > sellingPrice', false);
+        $recipeResponse->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Recipe')
+                ->where('product.selling_price', fn ($v): bool => (float) $v === 20000.0)
+            );
+
+        $recipeSource = (string) file_get_contents(resource_path('js/Pages/Products/Recipe.tsx'));
+        $this->assertStringContainsString('sellingPrice > 0 && totalHpp > sellingPrice', $recipeSource);
     }
 
     public function test_supplier_print_report_uses_mitra_address_not_malang(): void
@@ -177,8 +200,11 @@ class RoleBugsFixTest extends TestCase
 
         $response = $this->actingAs($admin)->get(route('catering-orders.create'));
 
-        $response->assertOk();
-        $response->assertSee('item.product_id ? (parseInt(item.quantity, 10) || 0) : 0', false);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('CateringOrders/Create'));
+
+        $source = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/CateringOrders/Create.tsx')));
+        $this->assertStringContainsString('item.product_id ? parseInt(item.quantity, 10) || 0 : 0', (string) $source);
     }
 
     public function test_completed_production_plan_is_locked_and_cannot_be_reverted_to_draft(): void
@@ -251,10 +277,13 @@ class RoleBugsFixTest extends TestCase
         ]);
 
         $response = $this->actingAs($admin)->get(route('catering-orders.index', ['search' => 'Alpha']));
-        $response->assertOk();
-        $response->assertViewHas('statusCounts', function (array $counts): bool {
-            return $counts['all'] === 1 && $counts['confirmed'] === 1 && $counts['pending'] === 0;
-        });
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Index')
+                ->where('statusCounts.all', 1)
+                ->where('statusCounts.confirmed', 1)
+                ->where('statusCounts.pending', 0)
+            );
     }
 
     public function test_production_and_inventory_print_reports_display_mitra_address(): void
@@ -293,9 +322,14 @@ class RoleBugsFixTest extends TestCase
 
         $produksi = User::factory()->create(['role' => UserRole::Produksi]);
         $response = $this->actingAs($produksi)->get(route('products.edit', $product));
-        $response->assertOk();
-        $response->assertSee('Estimasi HPP bahan saat ini:');
-        $response->assertSee('isBelowHpp()', false);
-        $response->assertSee('estimatedHpp: 40000', false);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Products/Edit')
+                ->where('hppBreakdown.hpp', fn ($v): bool => (float) $v === 40000.0)
+            );
+
+        $editSource = (string) file_get_contents(resource_path('js/Pages/Products/Edit.tsx'));
+        $this->assertStringContainsString('Estimasi HPP bahan saat ini:', $editSource);
+        $this->assertStringContainsString('isBelowHpp', $editSource);
     }
 }

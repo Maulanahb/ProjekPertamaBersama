@@ -13,6 +13,7 @@ use App\Models\PasswordResetRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class UatBagianAFixesTest extends TestCase
@@ -45,9 +46,14 @@ class UatBagianAFixesTest extends TestCase
         // Halaman detail menyembunyikan tombol edit & batal
         $this->actingAs($admin)->get(route('catering-orders.show', $deliveredOrder))
             ->assertOk()
-            ->assertDontSee('id="btn-edit-order"', false)
-            ->assertDontSee('id="btn-cancel-order"', false)
-            ->assertSee('Pesanan selesai (terkunci)');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.status', 'delivered')
+            );
+        $this->assertStringContainsString(
+            'Pesanan selesai (terkunci)',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'))
+        );
 
         // Akses halaman edit ditolak (redirect ke show dengan error)
         $this->actingAs($admin)->get(route('catering-orders.edit', $deliveredOrder))
@@ -64,8 +70,10 @@ class UatBagianAFixesTest extends TestCase
         // Daftar pesanan tidak lagi memakai onchange auto-submit di input tanggal
         $this->actingAs($admin)->get(route('catering-orders.index'))
             ->assertOk()
-            ->assertDontSee('onchange="this.form.submit()"', false)
-            ->assertSee('Terapkan');
+            ->assertInertia(fn (Assert $page): Assert => $page->component('CateringOrders/Index'));
+        $indexSource = (string) file_get_contents(resource_path('js/Pages/CateringOrders/Index.tsx'));
+        $this->assertStringNotContainsString('this.form.submit()', $indexSource);
+        $this->assertStringContainsString('Terapkan', $indexSource);
     }
 
     public function test_a08_and_a09_ingredient_edit_locks_current_stock_and_provides_csv_template(): void
@@ -82,8 +90,14 @@ class UatBagianAFixesTest extends TestCase
         // Form edit tidak punya input editable current_stock
         $this->actingAs($admin)->get(route('ingredients.edit', $ingredient))
             ->assertOk()
-            ->assertSee('Saldo Stok Saat Ini (Read-Only)')
-            ->assertDontSee('name="current_stock"', false);
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Edit')
+                ->where('ingredient.id', $ingredient->id)
+            );
+
+        $ingredientFormSource = (string) file_get_contents(resource_path('js/Pages/Ingredients/IngredientForm.tsx'));
+        $this->assertStringContainsString('Saldo Stok Saat Ini (Read-Only)', $ingredientFormSource);
+        $this->assertStringContainsString('id="current_stock_display"', $ingredientFormSource);
 
         // Submit PUT mencoba ubah current_stock ke 21 -> diabaikan, stok tetap 20
         $this->actingAs($admin)->put(route('ingredients.update', $ingredient), [
@@ -133,10 +147,19 @@ class UatBagianAFixesTest extends TestCase
         ]);
 
         $response = $this->actingAs($admin)->get(route('stock-cards.index', ['ingredient_id' => $ingredient->id]));
-        $response->assertOk();
-        $response->assertSee('Saldo Berjalan');
-        $response->assertSee('30,00 kg');
-        $response->assertSee('29,00 kg');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('StockCards/Index')
+                ->where('transactions.data', function ($items): bool {
+                    $balances = collect($items)->pluck('balance_after')->map(fn ($v): float => (float) $v)->all();
+
+                    return in_array(30.0, $balances, true) && in_array(29.0, $balances, true);
+                })
+            );
+        $this->assertStringContainsString(
+            'Saldo Berjalan',
+            (string) file_get_contents(resource_path('js/Pages/StockCards/Index.tsx'))
+        );
     }
 
     public function test_a19_password_reset_page_displays_validation_errors_and_random_generator(): void
@@ -162,10 +185,16 @@ class UatBagianAFixesTest extends TestCase
             ]);
 
         $response->assertOk();
-        $response->assertSee('Permintaan reset kata sandi tidak dapat diproses:');
-        $response->assertSee('Kata sandi baru minimal harus terdiri dari 10 karakter.');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/PasswordResets/Index')
+            ->where('errors.password', 'Kata sandi baru minimal harus terdiri dari 10 karakter.')
+        );
         $response->assertDontSee('The password field must be at least 10 characters.');
-        $response->assertSee('Otomatis Sistem');
+
+        $requestListSource = (string) file_get_contents(resource_path('js/Pages/Admin/AccountRequests/Index.tsx'));
+        $resetIndexSource = (string) file_get_contents(resource_path('js/Pages/Admin/PasswordResets/Index.tsx'));
+        $this->assertStringContainsString('Permintaan reset kata sandi tidak dapat diproses:', $requestListSource);
+        $this->assertStringContainsString('Otomatis Sistem', $resetIndexSource);
 
         // Mode otomatis di server: Admin tidak perlu mengetik kata sandi manual
         $autoResponse = $this->actingAs($admin)
@@ -192,16 +221,31 @@ class UatBagianAFixesTest extends TestCase
         // Admin tidak melihat tautan Evaluasi Gizi di Monitoring & Laporan
         $this->actingAs($admin)->get(route('owner.production-monitoring.index'))
             ->assertOk()
-            ->assertDontSee(route('owner.nutrition.index'));
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Owner/ProductionMonitoring')
+                ->where('auth.user.role', 'admin')
+            );
 
         $this->actingAs($admin)->get(route('owner.reports.index'))
             ->assertOk()
-            ->assertDontSee(route('owner.nutrition.index'));
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Reports/Hub')
+                ->where('auth.user.role', 'admin')
+            );
 
-        // Owner tetap melihat tautan Evaluasi Gizi
+        // Owner tetap melihat tautan Evaluasi Gizi (bersyarat auth.user?.role === 'owner' di TSX)
         $this->actingAs($owner)->get(route('owner.reports.index'))
             ->assertOk()
-            ->assertSee(route('owner.nutrition.index'));
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Reports/Hub')
+                ->where('auth.user.role', 'owner')
+            );
+
+        foreach (['Owner/ProductionMonitoring.tsx', 'Reports/Hub.tsx'] as $tsx) {
+            $source = (string) file_get_contents(resource_path("js/Pages/{$tsx}"));
+            $this->assertStringContainsString("auth.user?.role === 'owner'", $source);
+            $this->assertStringContainsString("route('owner.nutrition.index')", $source);
+        }
 
         // Sitemap & redirect /tentang -> /tentang-foodflow, /fitur -> /fitur-foodflow
         $this->get('/sitemap.xml')
@@ -242,10 +286,16 @@ class UatBagianAFixesTest extends TestCase
             'created_by' => $admin->id,
         ]);
 
-        // Mutasi Terbaru harus tampil sebelum Mutasi Lama, dengan saldo berjalan tetap akurat (kolom Saldo Berjalan sebelum Catatan)
+        // Mutasi Terbaru harus tampil sebelum Mutasi Lama, dengan saldo berjalan tetap akurat
         $this->actingAs($admin)->get(route('stock-cards.index', ['ingredient_id' => $ingredient->id]))
             ->assertOk()
-            ->assertSeeInOrder(['29,00 kg', 'Mutasi Terbaru', '30,00 kg', 'Mutasi Lama']);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('StockCards/Index')
+                ->where('transactions.data.0.notes', 'Mutasi Terbaru')
+                ->where('transactions.data.0.balance_after', fn ($v): bool => (float) $v === 29.0)
+                ->where('transactions.data.1.notes', 'Mutasi Lama')
+                ->where('transactions.data.1.balance_after', fn ($v): bool => (float) $v === 30.0)
+            );
 
         // User Google Terhubung tidak menampilkan tombol Reset Password di Kelola Staf & menampilkan metode login di antrean reset
         $googleStaff = User::factory()->create([
@@ -258,8 +308,14 @@ class UatBagianAFixesTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.users.index', ['search' => 'staf.google@gmail.com']))
             ->assertOk()
-            ->assertSee('Google SSO')
-            ->assertDontSee(route('admin.users.reset-password', $googleStaff));
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Users/Index')
+                ->where('users.data.0.google_sso.code', 'connected')
+            );
+
+        $usersIndexSource = (string) file_get_contents(resource_path('js/Pages/Admin/Users/Index.tsx'));
+        $this->assertStringContainsString("user.google_sso.code === 'connected'", $usersIndexSource);
+        $this->assertStringContainsString('Google SSO', $usersIndexSource);
 
         PasswordResetRequest::create([
             'user_id' => $googleStaff->id,
@@ -269,9 +325,16 @@ class UatBagianAFixesTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.password-resets.index'))
             ->assertOk()
-            ->assertSee('Google Terhubung')
-            ->assertSee('Masuk via Google')
-            ->assertSee('Otomatis Sistem');
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/PasswordResets/Index')
+                ->where('requests.data.0.google_connected', true)
+            );
+
+        $requestListSource = (string) file_get_contents(resource_path('js/Pages/Admin/AccountRequests/Index.tsx'));
+        $resetIndexSource = (string) file_get_contents(resource_path('js/Pages/Admin/PasswordResets/Index.tsx'));
+        $this->assertStringContainsString('Google Terhubung', $requestListSource);
+        $this->assertStringContainsString('Masuk via Google', $resetIndexSource);
+        $this->assertStringContainsString('Otomatis Sistem', $resetIndexSource);
     }
 
     public function test_a09_export_pdf_downloads_real_pdf_file_via_dompdf(): void
@@ -318,7 +381,11 @@ class UatBagianAFixesTest extends TestCase
 
         $this->actingAs($admin)->get(route('stock-cards.index', ['ingredient_id' => $ingredient->id]))
             ->assertOk()
-            ->assertSee('Saldo Awal pendaftaran master bahan baku.')
-            ->assertSee('7,00 kg');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('StockCards/Index')
+                ->where('transactions.data.0.notes', 'Saldo Awal pendaftaran master bahan baku.')
+                ->where('transactions.data.0.quantity', fn ($v): bool => (float) $v === 7.0)
+                ->where('transactions.data.0.unit', 'kg')
+            );
     }
 }
