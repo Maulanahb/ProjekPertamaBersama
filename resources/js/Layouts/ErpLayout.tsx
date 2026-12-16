@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import LogoutDialog from '@/Components/Feedback/LogoutDialog';
 import AppLink from '@/Components/Navigation/AppLink';
+import CommandPalette from '@/Components/Navigation/CommandPalette';
 import Icon from '@/Components/Ui/Icon';
 import type { NavigationGroup } from '@/types/inertia';
 
@@ -12,11 +13,17 @@ export interface ErpLayoutProps {
     children: ReactNode;
 }
 
+function formatBadgeCount(count: number): string {
+    return count > 99 ? '99+' : String(count);
+}
+
 function SidebarGroup({
     group,
+    badges,
     onNavigate,
 }: {
     group: NavigationGroup;
+    badges: Record<string, number>;
     onNavigate: () => void;
 }) {
     const [open, setOpen] = useState(group.active);
@@ -27,49 +34,76 @@ function SidebarGroup({
         }
     }, [group.active]);
 
+    const groupBadgeTotal = group.items.reduce(
+        (sum, item) =>
+            sum + (item.routeName ? (badges[item.routeName] ?? 0) : 0),
+        0,
+    );
+
     const renderItems = () => (
         <ul className={group.isDropdown ? 'mt-1 space-y-0.5' : 'space-y-0.5'}>
-            {group.items.map((item) => (
-                <li key={`${group.title}-${item.label}`}>
-                    {item.available && item.href ? (
-                        <AppLink
-                            href={item.href}
-                            routeName={item.routeName}
-                            onClick={onNavigate}
-                            aria-current={item.active ? 'page' : undefined}
-                            className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition lg:min-h-0 ${
-                                item.active
-                                    ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
-                                    : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                            }`}
-                        >
-                            <Icon
-                                name={item.icon}
-                                className={`h-4 w-4 shrink-0 ${
+            {group.items.map((item) => {
+                const badgeCount = item.routeName
+                    ? (badges[item.routeName] ?? 0)
+                    : 0;
+
+                return (
+                    <li key={`${group.title}-${item.label}`}>
+                        {item.available && item.href ? (
+                            <AppLink
+                                href={item.href}
+                                routeName={item.routeName}
+                                prefetch="hover"
+                                cacheFor="15s"
+                                onClick={onNavigate}
+                                aria-current={item.active ? 'page' : undefined}
+                                className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition lg:min-h-0 ${
                                     item.active
-                                        ? 'text-white'
-                                        : 'text-slate-400'
+                                        ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
+                                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                                 }`}
-                            />
-                            <span className="truncate">{item.label}</span>
-                        </AppLink>
-                    ) : (
-                        <div
-                            className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-slate-800/60 bg-slate-900/60 px-3 py-2 text-sm text-slate-500"
-                            title="Fitur ini belum tersedia"
-                        >
-                            <Icon
-                                name={item.icon}
-                                className="h-4 w-4 shrink-0 text-slate-600"
-                            />
-                            <span className="truncate">{item.label}</span>
-                            <span className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
-                                Segera
-                            </span>
-                        </div>
-                    )}
-                </li>
-            ))}
+                            >
+                                <Icon
+                                    name={item.icon}
+                                    className={`h-4 w-4 shrink-0 ${
+                                        item.active
+                                            ? 'text-white'
+                                            : 'text-slate-400'
+                                    }`}
+                                />
+                                <span className="truncate">{item.label}</span>
+                                {badgeCount > 0 && (
+                                    <span
+                                        data-nav-badge={item.routeName ?? ''}
+                                        aria-label={`${badgeCount} menunggu tindakan`}
+                                        className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                                            item.active
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30'
+                                        }`}
+                                    >
+                                        {formatBadgeCount(badgeCount)}
+                                    </span>
+                                )}
+                            </AppLink>
+                        ) : (
+                            <div
+                                className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-slate-800/60 bg-slate-900/60 px-3 py-2 text-sm text-slate-500"
+                                title="Fitur ini belum tersedia"
+                            >
+                                <Icon
+                                    name={item.icon}
+                                    className="h-4 w-4 shrink-0 text-slate-600"
+                                />
+                                <span className="truncate">{item.label}</span>
+                                <span className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                                    Segera
+                                </span>
+                            </div>
+                        )}
+                    </li>
+                );
+            })}
         </ul>
     );
 
@@ -81,15 +115,25 @@ function SidebarGroup({
                     onClick={() => setOpen((prev) => !prev)}
                     aria-expanded={open}
                     data-sidebar-toggle="true"
-                    className="flex min-h-[40px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200"
+                    className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200"
                 >
                     <span className="truncate">{group.title}</span>
-                    <span
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition-transform ${
-                            open ? 'rotate-180 text-blue-400' : ''
-                        }`}
-                    >
-                        <Icon name="chevron" className="h-3.5 w-3.5" />
+                    <span className="flex shrink-0 items-center gap-1.5">
+                        {!open && groupBadgeTotal > 0 && (
+                            <span
+                                aria-label={`${groupBadgeTotal} item menunggu di ${group.title}`}
+                                className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-300 ring-1 ring-amber-400/30 tabular-nums"
+                            >
+                                {formatBadgeCount(groupBadgeTotal)}
+                            </span>
+                        )}
+                        <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition-transform ${
+                                open ? 'rotate-180 text-blue-400' : ''
+                            }`}
+                        >
+                            <Icon name="chevron" className="h-3.5 w-3.5" />
+                        </span>
                     </span>
                 </button>
                 {open && renderItems()}
@@ -108,11 +152,13 @@ function SidebarGroup({
 }
 
 export default function ErpLayout({ title, children }: ErpLayoutProps) {
-    const { auth, app, navigation, flash } = usePage().props;
+    const { auth, app, navigation, navBadges, flash } = usePage().props;
     const user = auth.user;
+    const badges = navBadges ?? {};
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [logoutOpen, setLogoutOpen] = useState(false);
+    const [paletteOpen, setPaletteOpen] = useState(false);
 
     useEffect(() => {
         const successMessage = flash.success ?? flash.status;
@@ -142,15 +188,24 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
     }, [sidebarOpen]);
 
     useEffect(() => {
-        const handleEscape = (event: KeyboardEvent) => {
+        const handleKeydown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 setSidebarOpen(false);
+                return;
+            }
+            if (
+                user &&
+                (event.ctrlKey || event.metaKey) &&
+                event.key.toLowerCase() === 'k'
+            ) {
+                event.preventDefault();
+                setPaletteOpen((prev) => !prev);
             }
         };
 
-        window.addEventListener('keydown', handleEscape);
-        return () => window.removeEventListener('keydown', handleEscape);
-    }, []);
+        window.addEventListener('keydown', handleKeydown);
+        return () => window.removeEventListener('keydown', handleKeydown);
+    }, [user]);
 
     return (
         <>
@@ -169,6 +224,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         <AppLink
                             href={route('dashboard')}
                             routeName="dashboard"
+                            prefetch="hover"
+                            cacheFor="15s"
                             className="group flex items-center gap-3"
                         >
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/30 bg-white/95 p-1 shadow-sm transition group-hover:bg-white">
@@ -210,6 +267,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                             <SidebarGroup
                                 key={group.title}
                                 group={group}
+                                badges={badges}
                                 onNavigate={() => setSidebarOpen(false)}
                             />
                         ))}
@@ -313,9 +371,29 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                         {user && (
                             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setPaletteOpen(true)}
+                                    aria-label="Buka pencarian cepat (Ctrl+K)"
+                                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-slate-50/80 px-2.5 text-xs font-medium text-muted transition hover:border-primary/40 hover:bg-white hover:text-ink sm:px-3"
+                                >
+                                    <Icon
+                                        name="search"
+                                        className="h-4 w-4 shrink-0 text-slate-400"
+                                    />
+                                    <span className="hidden md:inline">
+                                        Cari cepat...
+                                    </span>
+                                    <kbd className="hidden rounded border border-line bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 sm:inline-block">
+                                        Ctrl K
+                                    </kbd>
+                                </button>
+
                                 <AppLink
                                     href={route('profile.edit')}
                                     routeName="profile.edit"
+                                    prefetch="hover"
+                                    cacheFor="15s"
                                     title="Buka Pengaturan Akun & Profil"
                                     className="group flex items-center gap-3"
                                 >
@@ -342,11 +420,17 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
             </div>
 
             {user && (
-                <LogoutDialog
-                    open={logoutOpen}
-                    user={user}
-                    onClose={() => setLogoutOpen(false)}
-                />
+                <>
+                    <CommandPalette
+                        open={paletteOpen}
+                        onOpenChange={setPaletteOpen}
+                    />
+                    <LogoutDialog
+                        open={logoutOpen}
+                        user={user}
+                        onClose={() => setLogoutOpen(false)}
+                    />
+                </>
             )}
 
             <Toaster

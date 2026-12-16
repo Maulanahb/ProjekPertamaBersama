@@ -2,9 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\AccountRequestStatus;
+use App\Enums\MaterialReceiptStatus;
+use App\Enums\PasswordResetStatus;
 use App\Models\User;
 use BackedEnum;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -94,6 +98,88 @@ class NavigationMenuService
             'isDropdownRole' => $isDropdownRole,
             'groups' => $groups,
         ];
+    }
+
+    /**
+     * Hitung ringkasan badge pending untuk sidebar tiap role dalam satu query konsolidasi.
+     * Dimuat via Inertia::defer() agar tidak menambah beban query render awal halaman.
+     *
+     * @return array<string, int>
+     */
+    public function pendingBadgesForUser(?User $user): array
+    {
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        $role = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
+
+        if ($role === 'owner') {
+            return [];
+        }
+
+        $receiptPendingVals = MaterialReceiptStatus::pendingValues();
+        $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
+        $requestPendingVals = [
+            'pending',
+            'approved_waiting_delivery',
+            'partially_fulfilled',
+            'submitted',
+            'requested',
+            'menunggu',
+        ];
+        $requestPendingIn = implode(',', array_fill(0, count($requestPendingVals), '?'));
+
+        if ($role === 'admin') {
+            $row = DB::selectOne(
+                "SELECT
+                    (SELECT COUNT(*) FROM account_requests WHERE status = ?) AS account_requests,
+                    (SELECT COUNT(*) FROM password_reset_requests WHERE status = ?) AS password_resets,
+                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients",
+                array_merge(
+                    [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
+                    $receiptPendingVals,
+                    [true],
+                ),
+            );
+
+            return array_filter([
+                'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
+                'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
+                'material-receipts.index' => (int) ($row->material_receipts ?? 0),
+                'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+            ], static fn (int $count): bool => $count > 0);
+        }
+
+        if ($role === 'gudang') {
+            $row = DB::selectOne(
+                "SELECT
+                    (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ({$requestPendingIn})) AS material_requests,
+                    (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients",
+                array_merge($requestPendingVals, $receiptPendingVals, [true]),
+            );
+
+            return array_filter([
+                'material-requests.index' => (int) ($row->material_requests ?? 0),
+                'material-receipts.index' => (int) ($row->material_receipts ?? 0),
+                'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+            ], static fn (int $count): bool => $count > 0);
+        }
+
+        if ($role === 'produksi') {
+            $row = DB::selectOne(
+                "SELECT (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ({$requestPendingIn})) AS material_requests",
+                $requestPendingVals,
+            );
+
+            return array_filter([
+                'material-requests.index' => (int) ($row->material_requests ?? 0),
+            ], static fn (int $count): bool => $count > 0);
+        }
+
+        return [];
     }
 
     /**

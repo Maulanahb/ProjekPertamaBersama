@@ -1,3 +1,4 @@
+import type { CacheForOption, LinkPrefetchOption } from '@inertiajs/core';
 import { Link, usePage } from '@inertiajs/react';
 import type { AriaAttributes, MouseEvent, ReactNode } from 'react';
 import { shouldUseInertiaNavigation } from '@/lib/navigation';
@@ -9,6 +10,8 @@ export interface AppLinkProps extends AriaAttributes {
     preserveScroll?: boolean;
     preserveState?: boolean;
     replace?: boolean;
+    prefetch?: boolean | LinkPrefetchOption | LinkPrefetchOption[];
+    cacheFor?: CacheForOption | CacheForOption[];
     className?: string;
     title?: string;
     target?: string;
@@ -25,6 +28,8 @@ export default function AppLink({
     preserveScroll = false,
     preserveState = false,
     replace = false,
+    prefetch,
+    cacheFor,
     className,
     title,
     target,
@@ -52,6 +57,8 @@ export default function AppLink({
                 preserveScroll={preserveScroll}
                 preserveState={preserveState}
                 replace={replace}
+                prefetch={prefetch}
+                cacheFor={cacheFor}
                 className={className}
                 title={title}
                 onClick={onClick}

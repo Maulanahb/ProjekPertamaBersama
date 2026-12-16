@@ -2,7 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AccountRequestStatus;
+use App\Enums\MaterialReceiptStatus;
+use App\Enums\PasswordResetStatus;
 use App\Enums\UserRole;
+use App\Models\AccountRequest;
+use App\Models\Ingredient;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialRequest;
+use App\Models\PasswordResetRequest;
+use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -89,5 +98,90 @@ class SidebarNavigationTest extends TestCase
         $response->assertSee('Kartu Stok');
         $response->assertSee('Monitoring Sisa Bahan');
         $response->assertSee('Cetak Laporan');
+    }
+
+    public function test_deferred_nav_badges_return_pending_counts_per_role_without_breaking_initial_payload(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $produksi = User::factory()->produksi()->create();
+        $owner = User::factory()->owner()->create();
+        $supplier = Supplier::factory()->create();
+
+        AccountRequest::factory()->create(['status' => AccountRequestStatus::Diajukan]);
+        PasswordResetRequest::create([
+            'user_id' => $gudang->id,
+            'email' => $gudang->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+        MaterialReceipt::create([
+            'receipt_number' => 'RC-BADGE-01',
+            'received_by' => $admin->id,
+            'supplier_id' => $supplier->id,
+            'receipt_date' => now()->toDateString(),
+            'status' => MaterialReceiptStatus::PendingConfirmation->value,
+        ]);
+        MaterialRequest::factory()->create([
+            'requested_by' => $produksi->id,
+            'status' => 'pending',
+        ]);
+        Ingredient::factory()->lowStock(10)->create();
+
+        $this->actingAs($admin)
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->missing('navBadges')
+                ->loadDeferredProps('nav-badges', fn (Assert $reload): Assert => $reload
+                    ->where('navBadges', fn ($badges): bool => (int) ($badges['admin.account-requests.index'] ?? 0) === 1
+                        && (int) ($badges['admin.password-resets.index'] ?? 0) === 1
+                        && (int) ($badges['material-receipts.index'] ?? 0) === 1
+                        && (int) ($badges['ingredients.index'] ?? 0) === 1)
+                )
+            );
+
+        $this->actingAs($gudang)
+            ->get(route('gudang.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->missing('navBadges')
+                ->loadDeferredProps('nav-badges', fn (Assert $reload): Assert => $reload
+                    ->where('navBadges', fn ($badges): bool => (int) ($badges['material-requests.index'] ?? 0) === 1
+                        && (int) ($badges['material-receipts.index'] ?? 0) === 1
+                        && (int) ($badges['ingredients.index'] ?? 0) === 1)
+                )
+            );
+
+        $this->actingAs($produksi)
+            ->get(route('produksi.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->missing('navBadges')
+                ->loadDeferredProps('nav-badges', fn (Assert $reload): Assert => $reload
+                    ->where('navBadges', fn ($badges): bool => (int) ($badges['material-requests.index'] ?? 0) === 1)
+                )
+            );
+
+        $this->actingAs($owner)
+            ->get(route('owner.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->missing('navBadges')
+                ->loadDeferredProps('nav-badges', fn (Assert $reload): Assert => $reload
+                    ->where('navBadges', [])
+                )
+            );
+    }
+
+    public function test_erp_layout_wires_hover_prefetch_and_command_palette(): void
+    {
+        $erpLayout = (string) file_get_contents(resource_path('js/Layouts/ErpLayout.tsx'));
+        $palette = (string) file_get_contents(resource_path('js/Components/Navigation/CommandPalette.tsx'));
+
+        $this->assertStringContainsString('prefetch="hover"', $erpLayout);
+        $this->assertStringContainsString('CommandPalette', $erpLayout);
+        $this->assertStringContainsString('Buka pencarian cepat (Ctrl+K)', $erpLayout);
+        $this->assertStringContainsString("route('lookup.ingredients'", $palette);
+        $this->assertStringContainsString("route('lookup.products'", $palette);
     }
 }

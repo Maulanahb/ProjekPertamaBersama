@@ -59,6 +59,7 @@ export interface FoodFlowSharedProps {
     auth: AuthProp;
     app: AppMetadata;
     navigation: NavigationProp;
+    navBadges?: Record<string, number>;
     flash: FlashMessages;
     migratedRoutes: string[];
     errors: Record<string, string>;

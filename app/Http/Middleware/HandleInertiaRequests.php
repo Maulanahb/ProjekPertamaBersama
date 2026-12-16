@@ -58,6 +58,10 @@ class HandleInertiaRequests extends Middleware
             'auth' => fn (): array => $this->resolveAuth($request->user()),
             'app' => fn (): array => $this->resolveAppMetadata($request->user()),
             'navigation' => fn (): array => $this->navigationMenuService->forUser($request->user(), $request),
+            'navBadges' => Inertia::defer(
+                fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                'nav-badges',
+            ),
             'flash' => fn (): array => $this->resolveFlash($request),
             'migratedRoutes' => fn (): array => array_values((array) config('inertia_migration.migrated_routes', [])),
         ];
