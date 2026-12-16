@@ -46,7 +46,9 @@ class Commit6CapacityAndNumericValidationTest extends TestCase
         $customer = Customer::factory()->create(['name' => 'PT Kapasitas Fiktif', 'is_active' => true]);
         $product = Product::factory()->create(['name' => 'Paket Kapasitas', 'selling_price' => 25000, 'is_active' => true]);
 
-        $targetDate = '2026-12-15';
+        $targetCarbon = now()->addDays(2);
+        $targetDate = $targetCarbon->toDateString();
+        $targetDateLabel = $targetCarbon->copy()->locale('id')->translatedFormat('d F Y');
         $today = now()->toDateString();
 
         // 1. Pesanan 5.000 porsi pada kapasitas 500 -> Draft tersimpan dengan warning, tetapi Konfirmasi ditolak!
@@ -68,7 +70,7 @@ class Commit6CapacityAndNumericValidationTest extends TestCase
         $this->actingAs($this->admin)
             ->patch(route('catering-orders.update-status', $giantOrder), ['status' => 'confirmed'])
             ->assertSessionHasErrors([
-                'capacity' => 'Kapasitas produksi 15 Desember 2026 penuh. Terpakai 0 dari 500 porsi, pesanan ini membutuhkan 5.000 porsi.',
+                'capacity' => "Kapasitas produksi {$targetDateLabel} penuh. Terpakai 0 dari 500 porsi, pesanan ini membutuhkan 5.000 porsi.",
             ]);
         $this->assertSame('pending', $giantOrder->fresh()->status);
 
@@ -116,7 +118,7 @@ class Commit6CapacityAndNumericValidationTest extends TestCase
         $this->actingAs($this->admin)
             ->patch(route('catering-orders.update-status', $order100), ['status' => 'confirmed'])
             ->assertSessionHasErrors([
-                'capacity' => 'Kapasitas produksi 15 Desember 2026 penuh. Terpakai 480 dari 500 porsi, pesanan ini membutuhkan 100 porsi.',
+                'capacity' => "Kapasitas produksi {$targetDateLabel} penuh. Terpakai 480 dari 500 porsi, pesanan ini membutuhkan 100 porsi.",
             ]);
         $this->assertSame('pending', $order100->fresh()->status);
 

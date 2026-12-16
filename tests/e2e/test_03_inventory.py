@@ -1,4 +1,3 @@
-import re
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -28,6 +27,7 @@ def test_lab3_soal1_sleep_3_detik(page: Page, app_base_url: str, login_as):
     assert page.locator("table tbody tr").count() > 0
 
 
+@pytest.mark.xfail(strict=False, reason="Demo flaky sleep terlalu singkat pada Lab 3")
 def test_lab3_soal2_sleep_0_2_detik(page: Page, app_base_url: str, login_as):
     """
     [LAB 3 - SOAL 2]
@@ -51,6 +51,7 @@ def test_lab3_soal3_auto_waiting_expect(page: Page, app_base_url: str, login_as)
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/ingredients", wait_until="domcontentloaded")
     # Auto-waiting cerdas tanpa sleep
+    expect(page.get_by_role("heading", level=1, name="Master Data Bahan Baku")).to_be_visible()
     expect(page.locator("table tbody tr").first).to_be_visible()
 
 
@@ -62,6 +63,7 @@ def test_lab3_soal4_kestabilan_10x_run(page: Page, app_base_url: str, login_as):
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/ingredients", wait_until="domcontentloaded")
+    expect(page.get_by_role("heading", level=1, name="Master Data Bahan Baku")).to_be_visible()
     expect(page.locator("table tbody tr").first).to_be_visible()
 
 
@@ -123,7 +125,7 @@ def test_lab8_soal4_alur_negatif_lapisan_layar(page: Page, app_base_url: str, lo
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    heading = page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")
+    heading = page.get_by_role("heading", level=1, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")
     expect(heading).to_be_visible()
 
 
@@ -135,7 +137,7 @@ def test_lab8_soal4_alur_negatif_lapisan_data(page: Page, app_base_url: str, log
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    heading = page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")
+    heading = page.get_by_role("heading", level=1, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")
     expect(heading).to_be_visible()
     
     # Reload halaman untuk cek persistensi data

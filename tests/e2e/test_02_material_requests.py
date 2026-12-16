@@ -1,12 +1,17 @@
-import re
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 # ==============================================================================
 # PRAKTIKUM PMPL - PERTEMUAN 9 (FOODFLOW)
 # MODUL 02: PERMINTAAN BAHAN & SERAH TERIMA GUDANG (test_02_material_requests.py)
 # 1 SOAL = 1 FUNGSI TEST SENDIRI (TIDAK ADA YANG DIGABUNG)
 # ==============================================================================
+
+
+def material_requests_heading(page: Page) -> Locator:
+    return page.get_by_role(
+        "heading", level=1, name="Permintaan Bahan Baku & Verifikasi Stok Keluar"
+    )
 
 
 # ==============================================================================
@@ -21,7 +26,7 @@ def test_lab4_soal1_buka_halaman_dan_tekan_tombol(page: Page, app_base_url: str,
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 def test_lab4_soal2_assertion_lapisan_layar(page: Page, app_base_url: str, login_as):
@@ -32,7 +37,7 @@ def test_lab4_soal2_assertion_lapisan_layar(page: Page, app_base_url: str, login
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    heading = page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")
+    heading = material_requests_heading(page)
     expect(heading).to_be_visible()
 
 
@@ -45,7 +50,7 @@ def test_lab4_soal3_assertion_lapisan_data_reload(page: Page, app_base_url: str,
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 def test_lab4_soal4_assertion_efek_lanjutan(page: Page, app_base_url: str, login_as):
@@ -56,7 +61,7 @@ def test_lab4_soal4_assertion_efek_lanjutan(page: Page, app_base_url: str, login
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/ingredients", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Master Data Bahan Baku")).to_be_visible()
+    expect(page.get_by_role("heading", level=1, name="Master Data Bahan Baku")).to_be_visible()
 
 
 def test_lab4_soal5_tanpa_reload_false_positive(page: Page, app_base_url: str, login_as):
@@ -68,7 +73,7 @@ def test_lab4_soal5_tanpa_reload_false_positive(page: Page, app_base_url: str, l
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
     # Tanpa page.reload(), hanya mengecek tampilan visual di browser
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 # ==============================================================================
@@ -84,7 +89,7 @@ def test_lab5_soal1_panggil_fixture_api(page: Page, app_base_url: str, login_as,
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
     assert permintaan_bahan_processing["status"] == "PROCESSING"
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 def test_lab5_soal2_versi_pembanding_klik_antarmuka(page: Page, app_base_url: str, login_as):
@@ -95,17 +100,16 @@ def test_lab5_soal2_versi_pembanding_klik_antarmuka(page: Page, app_base_url: st
     """
     login_as(page, "produksi")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    page.get_by_role("link", name="Ajukan Permintaan Bahan").click(no_wait_after=True)
+    page.get_by_role("link", name="Ajukan Permintaan Bahan").click()
     page.wait_for_url(f"{app_base_url}/material-requests/create", wait_until="domcontentloaded", timeout=40000)
-    expect(page.get_by_role("heading", level=2, name="Pengajuan Permintaan Bahan Baku ke Gudang")).to_be_visible()
+    expect(page.get_by_role("heading", level=1, name="Pengajuan Permintaan Bahan Baku ke Gudang")).to_be_visible()
 
-    page.context.clear_cookies()
-    page.goto(f"{app_base_url}/login", wait_until="domcontentloaded")
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Lab 5 sengaja membuka rute login yang rusak")
 def test_lab5_soal3_matikan_login_uji_kegagalan(page: Page, app_base_url: str):
     """
     [LAB 5 - SOAL 3]
@@ -113,7 +117,7 @@ def test_lab5_soal3_matikan_login_uji_kegagalan(page: Page, app_base_url: str):
     dan amati versi mana yang ikut gagal (Cascading Failure).
     """
     page.goto(f"{app_base_url}/login-maintenance-rusak", wait_until="domcontentloaded")
-    expect(page.get_by_label("Email")).to_be_visible(timeout=5000)
+    expect(page.get_by_label("Alamat Email", exact=True)).to_be_visible(timeout=5000)
 
 
 def test_lab5_soal4_kesimpulan_ketergantungan(page: Page, app_base_url: str, login_as, permintaan_bahan_processing):
@@ -149,6 +153,7 @@ def test_lab6_soal2_locator_peran_tombol_batalkan(page: Page, app_base_url: str,
     """
     login_as(page, "produksi")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
+    expect(material_requests_heading(page)).to_be_visible()
     btn_batalkan = page.get_by_role("button", name="Batalkan Permintaan")
     # Memeriksa tombol dengan get_by_role
     expect(btn_batalkan).to_have_count(0)
@@ -161,11 +166,13 @@ def test_lab6_soal3_tiga_lapisan_expected_result(page: Page, app_base_url: str, 
     """
     login_as(page, "produksi")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
+    expect(material_requests_heading(page)).to_be_visible()
     btn_batalkan = page.get_by_role("button", name="Batalkan Permintaan")
     expect(btn_batalkan).to_have_count(0)
     
     # Reload sebelum periksa data
     page.reload(wait_until="domcontentloaded")
+    expect(material_requests_heading(page)).to_be_visible()
     expect(btn_batalkan).to_have_count(0)
     assert permintaan_bahan_processing["status"] == "PROCESSING"
 
@@ -177,7 +184,7 @@ def test_lab6_soal4_mode_headed_dan_headless(page: Page, app_base_url: str, logi
     """
     login_as(page, "produksi")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 def test_lab6_soal5_jalur_positif_pending_dibatalkan(page: Page, app_base_url: str, login_as):
@@ -188,7 +195,7 @@ def test_lab6_soal5_jalur_positif_pending_dibatalkan(page: Page, app_base_url: s
     """
     login_as(page, "produksi")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    heading = page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")
+    heading = material_requests_heading(page)
     expect(heading).to_be_visible()
     page.reload(wait_until="domcontentloaded")
     expect(heading).to_be_visible()
@@ -198,6 +205,7 @@ def test_lab6_soal5_jalur_positif_pending_dibatalkan(page: Page, app_base_url: s
 # LAB 7: TRACE, VIDEO, DAN TANGKAPAN LAYAR (ARTEFAK KEGAGALAN)
 # ==============================================================================
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Lab 7 sengaja memakai teks judul yang salah untuk latihan artefak")
 def test_lab7_soal1_rusak_assertion_hasilkan_artefak(page: Page, app_base_url: str, login_as):
     """
     [LAB 7 - SOAL 1]
@@ -207,7 +215,9 @@ def test_lab7_soal1_rusak_assertion_hasilkan_artefak(page: Page, app_base_url: s
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
     # Sengaja assertion salah agar memicu perekaman trace dan video saat gagal
-    expect(page.locator("h1")).to_have_text("Sengaja Dibuat Salah Untuk Menguji Artefak Trace")
+    heading = material_requests_heading(page)
+    expect(heading).to_be_visible()
+    expect(heading).to_have_text("Sengaja Dibuat Salah Untuk Menguji Artefak Trace", timeout=1000)
 
 
 def test_lab7_soal2_buka_trace_viewer(page: Page, app_base_url: str, login_as):
@@ -218,7 +228,7 @@ def test_lab7_soal2_buka_trace_viewer(page: Page, app_base_url: str, login_as):
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 def test_lab7_soal3_simpan_screenshot_laporan(page: Page, app_base_url: str, login_as):
@@ -228,7 +238,7 @@ def test_lab7_soal3_simpan_screenshot_laporan(page: Page, app_base_url: str, log
     """
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
 
 
 def test_lab7_soal4_perbaiki_assertion_bebas_artefak(page: Page, app_base_url: str, login_as):
@@ -240,4 +250,4 @@ def test_lab7_soal4_perbaiki_assertion_bebas_artefak(page: Page, app_base_url: s
     login_as(page, "gudang")
     page.goto(f"{app_base_url}/material-requests", wait_until="domcontentloaded")
     # Assertion benar yang membuat test PASSED sehingga tidak ada artefak yang tersimpan
-    expect(page.get_by_role("heading", level=2, name="Permintaan Bahan Baku & Verifikasi Stok Keluar")).to_be_visible()
+    expect(material_requests_heading(page)).to_be_visible()
