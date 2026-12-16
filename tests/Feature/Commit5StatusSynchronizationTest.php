@@ -16,6 +16,7 @@ use App\Models\ProductionPlan;
 use App\Models\ProductionPlanDetail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class Commit5StatusSynchronizationTest extends TestCase
@@ -57,8 +58,15 @@ class Commit5StatusSynchronizationTest extends TestCase
         // 1. Belum ada Rencana Produksi -> ditolak di UI & backend
         $this->actingAs($this->admin)->get(route('catering-orders.show', $order))
             ->assertOk()
-            ->assertSee('Bahan Belum Siap')
-            ->assertSee('Rencana produksi untuk pesanan ini belum dibuat');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('materialReadiness.ready', false)
+                ->where('materialReadiness.reason', fn ($r): bool => str_contains((string) $r, 'Rencana produksi untuk pesanan ini belum dibuat'))
+            );
+        $this->assertStringContainsString(
+            'Bahan Belum',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'))
+        );
 
         $this->actingAs($this->admin)
             ->patch(route('catering-orders.update-status', $order), ['status' => 'processing'])

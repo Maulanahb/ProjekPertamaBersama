@@ -5,8 +5,12 @@ namespace App\Http\Controllers;
 use App\Enums\MaterialRequestStatus;
 use App\Enums\ProductionPlanStatus;
 use App\Models\Ingredient;
+use App\Models\IngredientStockTransaction;
 use App\Models\MaterialRequest;
+use App\Models\MaterialRequestDetail;
 use App\Models\ProductionPlan;
+use App\Models\ProductionPlanDetail;
+use App\Models\PurchaseOrder;
 use App\Services\MaterialRequestFulfillmentService;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\RedirectResponse;
@@ -15,14 +19,15 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class MaterialRequestController extends Controller
 {
     /**
      * Menampilkan daftar permintaan bahan baku (default: pending).
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $hasSearch = $request->filled('search');
         $statusFilter = $request->has('status')
@@ -33,9 +38,6 @@ class MaterialRequestController extends Controller
             ->with([
                 'productionPlan:id,plan_number',
                 'requestedBy:id,name,role',
-                'approvedBy:id,name',
-                'verifiedBy:id,name',
-                'rejectedBy:id,name',
             ])
             ->withCount('details');
 
@@ -84,12 +86,22 @@ class MaterialRequestController extends Controller
             });
         }
 
-        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $sort = strtolower($request->string('sort')->trim()->toString());
+        $column = in_array($sort, ['id', 'request_date', 'details_count', 'status'], true) ? $sort : 'request_date';
+        $direction = in_array($sort, ['asc', 'desc'], true)
+            ? $sort
+            : ($request->string('dir')->lower()->toString() === 'asc' ? 'asc' : 'desc');
 
-        $materialRequests = $query->orderBy('request_date', $sortDirection)
-            ->orderBy('id', $sortDirection)
-            ->paginate(15)
-            ->withQueryString();
+        $query->orderBy($column, $direction);
+        if ($column !== 'id') {
+            $query->orderBy('id', $direction);
+        }
+
+        $materialRequests = $query->paginate(15)->withQueryString()
+            ->through(fn (MaterialRequest $item): array => [
+                ...$this->serializeSummary($item),
+                'details_count' => (int) $item->details_count,
+            ]);
 
         $rawCounts = MaterialRequest::query()
             ->selectRaw('status, COUNT(*) as total')
@@ -113,23 +125,27 @@ class MaterialRequestController extends Controller
             };
         }
 
-        return view('material-requests.index', [
+        return Inertia::render('MaterialRequests/Index', [
             'materialRequests' => $materialRequests,
-            'currentStatus' => $statusFilter,
+            'filters' => [
+                'status' => $statusFilter,
+                'explicit_status' => $request->has('status'),
+                'search' => (string) $request->input('search', ''),
+                'sort' => $column,
+                'dir' => $direction,
+            ],
             'pendingCount' => $pendingCount,
             'approvedWaitingCount' => $approvedWaitingCount,
             'partiallyFulfilledCount' => $partiallyFulfilledCount,
             'fulfilledCount' => $fulfilledCount,
             'rejectedCount' => $rejectedCount,
-            'currentSearch' => $request->input('search'),
-            'currentSort' => $sortDirection,
         ]);
     }
 
     /**
      * Menampilkan formulir pembuatan permintaan bahan dari dapur (khusus Produksi & Admin).
      */
-    public function create(): View
+    public function create(): InertiaResponse
     {
         $user = auth()->user();
         if (! $user->isProduksi() && ! $user->isAdmin()) {
@@ -138,15 +154,36 @@ class MaterialRequestController extends Controller
 
         $productionPlans = ProductionPlan::query()
             ->whereIn('status', [ProductionPlanStatus::Scheduled, ProductionPlanStatus::InProgress, 'scheduled', 'in_progress', 'draft'])
-            ->with(['details.product'])
+            ->with(['details.product', 'materialRequests:id,production_plan_id,status'])
             ->orderByDesc('production_date')
             ->get();
 
-        $ingredients = Ingredient::active()->orderBy('name')->get();
+        return Inertia::render('MaterialRequests/Create', [
+            'today' => Carbon::today()->toDateString(),
+            'productionPlans' => $productionPlans->map(static function (ProductionPlan $plan): array {
+                $pending = $plan->materialRequests->firstWhere('status', 'pending')
+                    ?? $plan->materialRequests->firstWhere('status', 'Pending');
+                $approved = $plan->materialRequests->firstWhere('status', 'approved')
+                    ?? $plan->materialRequests->firstWhere('status', 'Approved');
 
-        return view('material-requests.create', [
-            'productionPlans' => $productionPlans,
-            'ingredients' => $ingredients,
+                return [
+                    'id' => $plan->id,
+                    'plan_number' => $plan->plan_number,
+                    'production_date' => $plan->production_date?->format('d/m/Y'),
+                    'pending_id' => $pending?->id,
+                    'approved_id' => $approved?->id,
+                    'details' => $plan->details->map(static fn (ProductionPlanDetail $detail): array => [
+                        'product_name' => $detail->product?->name ?? $detail->resolvedProductName(),
+                        'planned_quantity' => $detail->planned_quantity,
+                    ]),
+                ];
+            }),
+            'ingredients' => Ingredient::active()->orderBy('name')->get(['id', 'name', 'unit'])
+                ->map(static fn (Ingredient $ingredient): array => [
+                    'id' => $ingredient->id,
+                    'name' => $ingredient->name,
+                    'unit' => $ingredient->unit,
+                ]),
         ]);
     }
 
@@ -305,23 +342,91 @@ class MaterialRequestController extends Controller
     /**
      * Menampilkan detail permintaan bahan baku dan form verifikasi / stock-out awal & susulan.
      */
-    public function show(MaterialRequest $materialRequest): View
+    public function show(Request $request, MaterialRequest $materialRequest): InertiaResponse
     {
         $materialRequest->load([
-            'productionPlan.cateringOrder.customer',
+            'productionPlan:id,plan_number,status',
             'requestedBy',
             'approvedBy',
             'verifiedBy',
             'rejectedBy',
             'details.ingredient',
-            'purchaseOrders.vendor',
+            'purchaseOrders',
             'stockTransactions.ingredient',
             'stockTransactions.creator',
         ]);
 
-        return view('material-requests.show', [
-            'materialRequest' => $materialRequest,
+        $canProcess = $request->user()->isGudang() || $request->user()->isAdmin();
+        $canIssue = $canProcess && $materialRequest->canBeIssued();
+        $details = $materialRequest->details->map(static fn (MaterialRequestDetail $detail): array => [
+            'id' => $detail->id,
+            'ingredient_name' => $detail->ingredient?->name ?? 'Bahan #'.$detail->ingredient_id,
+            'unit' => $detail->unit,
+            'requested_quantity' => (float) $detail->requested_quantity,
+            'issued_quantity' => (float) $detail->issued_quantity,
+            'remaining_quantity' => $detail->remainingQuantity(),
+            'current_stock' => $canIssue ? (float) ($detail->ingredient?->current_stock ?? 0) : null,
         ]);
+
+        return Inertia::render('MaterialRequests/Show', [
+            'materialRequest' => [
+                ...$this->serializeSummary($materialRequest),
+                'subtitle' => match ($materialRequest->resolvedStatus()) {
+                    MaterialRequestStatus::Pending => 'Status: Menunggu Verifikasi — Permintaan bahan sedang menunggu pemeriksaan stok oleh Gudang.',
+                    MaterialRequestStatus::ApprovedWaitingDelivery => 'Status: Disetujui Menunggu Diterima — Permintaan disetujui, menunggu penyerahan dan penerimaan bahan oleh Produksi.',
+                    MaterialRequestStatus::PartiallyFulfilled => 'Status: Terpenuhi Sebagian — Sebagian bahan sudah diserahkan; sisa kekurangan masih menunggu pemenuhan.',
+                    MaterialRequestStatus::Fulfilled => 'Status: Terpenuhi — Seluruh bahan baku yang diminta telah diserahkan dan diterima Produksi.',
+                    MaterialRequestStatus::Rejected => 'Status: Ditolak — Permintaan bahan ditolak oleh Gudang.',
+                },
+                'plan_status_label' => $materialRequest->productionPlan?->status?->label(),
+                'notes' => $materialRequest->notes,
+                'approved_by' => $materialRequest->approvedBy?->name,
+                'approved_at' => $materialRequest->approved_at?->locale('id')->translatedFormat('d M Y, H:i'),
+                'verified_by' => $materialRequest->verifiedBy?->name,
+                'verified_role' => $materialRequest->verifiedBy?->role?->label(),
+                'rejected_by' => $materialRequest->rejectedBy?->name,
+                'rejected_role' => $materialRequest->rejectedBy?->role?->label(),
+                'rejected_at' => $materialRequest->rejected_at?->locale('id')->translatedFormat('d M Y, H:i'),
+                'can_issue' => $canIssue,
+                'can_approve' => $canProcess && $materialRequest->canBeApprovedWithoutDelivery(),
+                'can_reject' => $canProcess && $materialRequest->canBeRejected(),
+                'has_shortage' => $canIssue && $details->contains(static fn (array $detail): bool => $detail['remaining_quantity'] > 0.0001 && $detail['current_stock'] < $detail['remaining_quantity']),
+                'details' => $details,
+                'purchase_orders' => $materialRequest->purchaseOrders->map(static fn (PurchaseOrder $order): array => [
+                    'id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'status_label' => $order->status?->label() ?? '-',
+                ]),
+                'stock_transactions' => $materialRequest->stockTransactions->map(static fn (IngredientStockTransaction $transaction): array => [
+                    'id' => $transaction->id,
+                    'ingredient_name' => $transaction->ingredient?->name,
+                    'unit' => $transaction->ingredient?->unit,
+                    'quantity' => (float) $transaction->quantity,
+                    'creator' => $transaction->creator?->name,
+                    'created_at' => $transaction->created_at?->locale('id')->translatedFormat('d M Y, H:i'),
+                    'notes' => $transaction->notes,
+                ]),
+            ],
+        ]);
+    }
+
+    /**
+     * @return array{id: int, code: string, request_date: ?string, plan_id: ?int, plan_number: ?string, requested_by: ?string, requested_role: ?string, status: string, status_label: string, rejection_reason: ?string}
+     */
+    private function serializeSummary(MaterialRequest $item): array
+    {
+        return [
+            'id' => $item->id,
+            'code' => '#MR-'.str_pad((string) $item->id, 4, '0', STR_PAD_LEFT),
+            'request_date' => $item->request_date?->format('d/m/Y'),
+            'plan_id' => $item->productionPlan?->id,
+            'plan_number' => $item->productionPlan?->plan_number,
+            'requested_by' => $item->requestedBy?->name,
+            'requested_role' => $item->requestedBy?->role?->label(),
+            'status' => $item->resolvedStatus()->value,
+            'status_label' => $item->statusLabel(),
+            'rejection_reason' => $item->isRejected() ? $item->rejection_reason : null,
+        ];
     }
 
     /**

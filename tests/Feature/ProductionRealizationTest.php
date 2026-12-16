@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductionRealizationTest extends TestCase
@@ -105,15 +106,22 @@ class ProductionRealizationTest extends TestCase
         $this->actingAs($this->produksi)
             ->get(route('productions.index'))
             ->assertOk()
-            ->assertSee('Pencatatan Realisasi Masak Dapur')
-            ->assertSee($this->inProgressPlan->plan_number);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Productions/Index')
+                ->where('filters.status', 'in_progress')
+                ->where('plans.data.0.plan_number', $this->inProgressPlan->plan_number)
+                ->where('plans.data.0.total_planned', 80)
+            );
 
         $this->actingAs($this->produksi)
             ->get(route('production-plans.realization.create', $this->inProgressPlan))
             ->assertOk()
-            ->assertSee($this->inProgressPlan->plan_number)
-            ->assertSee('Nasi Ayam Bakar Madu')
-            ->assertSee('Capcay Kuah Kental Jamur');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Productions/Create')
+                ->where('plan.plan_number', $this->inProgressPlan->plan_number)
+                ->where('plan.details.0.product_name', 'Nasi Ayam Bakar Madu')
+                ->where('plan.details.1.product_name', 'Capcay Kuah Kental Jamur')
+            );
     }
 
     /**
@@ -124,7 +132,12 @@ class ProductionRealizationTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('productions.index'))
             ->assertOk()
-            ->assertSee($this->inProgressPlan->plan_number);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Productions/Index')
+                ->where('filters.status', 'in_progress')
+                ->where('plans.data.0.plan_number', $this->inProgressPlan->plan_number)
+                ->where('plans.data.0.total_planned', 80)
+            );
 
         $this->actingAs($this->admin)
             ->get(route('production-plans.realization.create', $this->inProgressPlan))
@@ -172,8 +185,11 @@ class ProductionRealizationTest extends TestCase
             ->get(route('production-plans.realization.create', $this->inProgressPlan));
 
         $response->assertOk();
-        $response->assertSee('50'); // planned quantity detail 1
-        $response->assertSee('30'); // planned quantity detail 2
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Productions/Create')
+            ->where('plan.details.0.planned_quantity', 50)
+            ->where('plan.details.1.planned_quantity', 30)
+        );
     }
 
     /**

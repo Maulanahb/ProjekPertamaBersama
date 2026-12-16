@@ -11,6 +11,8 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class MaterialRequestAndArchivedUsersTest extends TestCase
@@ -42,7 +44,12 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
         // Form create menawarkan opsi "Tanpa Rencana Produksi (Permintaan Mandiri)"
         $createPage = $this->actingAs($produksi)->get(route('material-requests.create'));
         $createPage->assertOk();
-        $createPage->assertSee('Tanpa Rencana Produksi (Permintaan Mandiri)');
+        $createPage->assertInertia(fn (Assert $page): Assert => $page
+            ->component('MaterialRequests/Create')
+            ->has('productionPlans', 0)
+        );
+        $create = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/MaterialRequests/Create.tsx')));
+        $this->assertStringContainsString('Tanpa Rencana Produksi (Permintaan Mandiri)', $create);
 
         // Submit tanpa production_plan_id -> berhasil (permintaan mandiri, bukan 500)
         $response = $this->actingAs($produksi)
@@ -194,11 +201,24 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
 
         $this->actingAs($gudang)->get(route('material-requests.index'))
             ->assertOk()
-            ->assertSee('Permintaan Mandiri (Tanpa Rencana)');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Index')
+                ->where('materialRequests.data.0.id', $legacyMr->id)
+                ->where('materialRequests.data.0.plan_id', null)
+            );
 
         $this->actingAs($gudang)->get(route('material-requests.show', $legacyMr))
             ->assertOk()
-            ->assertSee('Permintaan Mandiri (Tanpa Rencana)');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Show')
+                ->where('materialRequest.id', $legacyMr->id)
+                ->where('materialRequest.plan_id', null)
+            );
+
+        foreach (['Index', 'Show'] as $component) {
+            $source = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path("js/Pages/MaterialRequests/{$component}.tsx")));
+            $this->assertStringContainsString('Permintaan Mandiri (Tanpa Rencana)', $source);
+        }
 
         $this->actingAs($gudang)->post(route('material-requests.verify', $legacyMr), [
             'items' => [
@@ -227,35 +247,33 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
         // Default tab is Aktif: shows active users ONLY, excludes inactive & archived
         $defaultResp = $this->actingAs($admin)->get(route('admin.users.index'));
         $defaultResp->assertOk();
-        $defaultResp->assertSee('Aktif (2)');
-        $defaultResp->assertSee('Nonaktif (1)');
-        $defaultResp->assertSee('Terarsip (2)');
-        $defaultResp->assertSee('Semua (5)');
-        $defaultResp->assertSee('Staf Aktif Satu');
-        $defaultResp->assertDontSee('Staf Nonaktif Satu');
-        $defaultResp->assertDontSee('Akun Terarsip #5');
-        $defaultResp->assertDontSee('Staf SoftDelete');
+        $defaultResp->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Index')
+            ->where('activeTab', 'aktif')
+            ->where('tabCounts', ['aktif' => 2, 'tidak_aktif' => 1, 'archived' => 2, 'all' => 5])
+            ->has('users.data', 2)
+            ->where('users.data', fn (Collection $users): bool => $users->pluck('id')->sort()->values()->all() === [$admin->id, $activeStaff->id])
+        );
 
         // Search on Aktif/Nonaktif does NOT return archived users
         $this->actingAs($admin)->get(route('admin.users.index', ['status' => 'aktif', 'search' => 'Terarsip']))
             ->assertOk()
-            ->assertDontSee('Akun Terarsip #5');
+            ->assertInertia(fn (Assert $page): Assert => $page->has('users.data', 0));
         $this->actingAs($admin)->get(route('admin.users.index', ['status' => 'tidak_aktif', 'search' => 'Terarsip']))
             ->assertOk()
-            ->assertDontSee('Akun Terarsip #5');
+            ->assertInertia(fn (Assert $page): Assert => $page->has('users.data', 0));
 
         // Tab Terarsip shows BOTH archived accounts with badges and ONLY Pulihkan action (no Edit/Reset/Aktifkan)
         $archivedResp = $this->actingAs($admin)->get(route('admin.users.index', ['status' => 'archived']));
         $archivedResp->assertOk();
-        $archivedResp->assertSee('Akun Terarsip #5');
-        $archivedResp->assertSee('Staf SoftDelete');
-        $archivedResp->assertSee('Terarsip');
-        $archivedResp->assertSee('Email arsip (.invalid)');
-        $archivedResp->assertSee('Peran tidak aktif selama terarsip');
-        $archivedResp->assertSee('Pulihkan');
-        $archivedResp->assertDontSee(route('admin.users.edit', $archivedInvalid));
-        $archivedResp->assertDontSee(route('admin.users.edit', $softDeleted));
-        $archivedResp->assertDontSee(route('admin.users.toggle-status', $archivedInvalid));
+        $archivedResp->assertInertia(fn (Assert $page): Assert => $page
+            ->component('Admin/Users/Index')
+            ->where('activeTab', 'archived')
+            ->has('users.data', 2)
+            ->where('users.data', fn (Collection $users): bool => $users->every('is_archived', true)
+                && $users->firstWhere('name', 'Akun Terarsip #5')['has_invalid_email'] === true
+                && $users->firstWhere('name', 'Staf SoftDelete')['has_invalid_email'] === false)
+        );
     }
 
     public function test_05_backend_rejects_direct_edit_reset_or_activate_on_archived_users(): void
@@ -363,23 +381,25 @@ class MaterialRequestAndArchivedUsersTest extends TestCase
             'google_id' => null,
         ]);
 
-        // Connected: both index and edit show "Google Terhubung"
-        $this->actingAs($admin)->get(route('admin.users.index', ['search' => 'Staf Google Terhubung']))
-            ->assertOk()->assertSee('Google Terhubung');
-        $this->actingAs($admin)->get(route('admin.users.edit', $connected))
-            ->assertOk()->assertSee('Google Terhubung');
-
-        // Ready (active + no google_id): both index and edit show "Siap Google SSO"
-        $this->actingAs($admin)->get(route('admin.users.index', ['search' => 'Staf Siap Google']))
-            ->assertOk()->assertSee('Siap Google SSO');
-        $this->actingAs($admin)->get(route('admin.users.edit', $ready))
-            ->assertOk()->assertSee('Siap Google SSO');
-
-        // Inactive + no google_id: both index and edit show "Belum Tertaut"
-        $this->actingAs($admin)->get(route('admin.users.index', ['status' => 'tidak_aktif', 'search' => 'Staf Nonaktif Belum Tertaut']))
-            ->assertOk()->assertSee('Belum Tertaut')->assertDontSee('Siap Google SSO');
-        $this->actingAs($admin)->get(route('admin.users.edit', $inactive))
-            ->assertOk()->assertSee('Belum Tertaut');
+        foreach ([
+            [$connected, 'Google Terhubung'],
+            [$ready, 'Siap Google SSO'],
+            [$inactive, 'Belum Tertaut'],
+        ] as [$user, $label]) {
+            $this->actingAs($admin)->get(route('admin.users.index', [
+                'status' => $user->status->value,
+                'search' => $user->name,
+            ]))->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Admin/Users/Index')
+                ->has('users.data', 1)
+                ->where('users.data.0.google_sso.label', $label)
+            );
+            $this->actingAs($admin)->get(route('admin.users.edit', $user))
+                ->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Admin/Users/Edit')
+                ->where('user.google_sso.label', $label)
+                );
+        }
     }
 
     public function test_08_robots_txt_has_no_demo_rules_and_sitemap_has_only_three_canonical_200_urls(): void

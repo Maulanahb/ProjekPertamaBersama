@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class KitchenWorksheetSignatureTest extends TestCase
@@ -30,15 +31,20 @@ class KitchenWorksheetSignatureTest extends TestCase
 
         $response = $this->actingAs($user)->get(route('production-plans.ingredients', $plan));
 
-        $response->assertOk();
-        // Kolom tanda tangan manual
-        $response->assertSee('Disiapkan Oleh (Staff Gudang):');
-        $response->assertSee('Diterima Oleh (Tim Dapur):');
-        $response->assertSee('Disetujui (Kepala Produksi / Ahli Gizi):');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Ingredients')
+                ->where('defaultSignatures.timDapur', 'Budi Staf Dapur')
+                ->has('defaultSignatures.staffGudang')
+                ->has('defaultSignatures.kepalaProduksi')
+            );
 
-        // Input text untuk nama manual
-        $response->assertSee('placeholder="Nama Staff Gudang"', false);
-        $response->assertSee('placeholder="Nama Tim Dapur"', false);
-        $response->assertSee('placeholder="Nama Kepala Produksi"', false);
+        $ingredientsTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Ingredients.tsx')));
+        $this->assertStringContainsString('Disiapkan Oleh (Staff Gudang):', (string) $ingredientsTsx);
+        $this->assertStringContainsString('Diterima Oleh (Tim Dapur):', (string) $ingredientsTsx);
+        $this->assertStringContainsString('Disetujui (Kepala Produksi / Ahli Gizi):', (string) $ingredientsTsx);
+        $this->assertStringContainsString('placeholder="Nama Staff Gudang"', (string) $ingredientsTsx);
+        $this->assertStringContainsString('placeholder="Nama Tim Dapur"', (string) $ingredientsTsx);
+        $this->assertStringContainsString('placeholder="Nama Kepala Produksi"', (string) $ingredientsTsx);
     }
 }

@@ -13,6 +13,8 @@ use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class LiveTestingCommit1PlanOrderLockTest extends TestCase
@@ -102,11 +104,16 @@ class LiveTestingCommit1PlanOrderLockTest extends TestCase
         $response = $this->actingAs($this->produksi)->get(route('production-plans.create'));
 
         $response->assertOk();
-        $response->assertSee($order->order_number);
-        $response->assertDontSee('Hubungkan ke Pesanan Catering (Opsional)');
-        $response->assertDontSee('Input manual menu');
-        $response->assertDontSee('Tambah Menu Lain');
-        $response->assertSee('Menu &amp; Porsi Terkunci', false);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('ProductionPlans/Create')
+            ->where('availableOrders.0.order_number', $order->order_number)
+        );
+
+        $form = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Create.tsx')));
+        $this->assertStringNotContainsString('Hubungkan ke Pesanan Catering (Opsional)', $form);
+        $this->assertStringNotContainsString('Input manual menu', $form);
+        $this->assertStringNotContainsString('Tambah Menu Lain', $form);
+        $this->assertStringContainsString('Menu &amp; Porsi Terkunci', $form);
     }
 
     public function test_plan_without_catering_order_is_rejected(): void
@@ -216,8 +223,16 @@ class LiveTestingCommit1PlanOrderLockTest extends TestCase
             'year' => Carbon::parse($deliveryDate)->year,
         ]));
         $calBefore->assertOk();
-        $calBefore->assertSee($order->order_number);
-        $calBefore->assertSee('Buat Rencana');
+        $calBefore->assertInertia(fn (Assert $page): Assert => $page
+            ->component('ProductionPlans/Calendar')
+            ->where('auth.permissions', fn (Collection $permissions): bool => ($permissions['production-plans.manage'] ?? false) === true)
+            ->where('monthOrders.0.order_number', $order->order_number)
+            ->where('monthOrders.0.active_plan_id', null)
+            ->where('calendarDays', fn (Collection $days): bool => $days->pluck('unplanned_orders')->collapse()->contains('id', $order->id))
+        );
+
+        $calendar = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Calendar.tsx')));
+        $this->assertStringContainsString('> Buat Rencana </AppLink>', $calendar);
 
         // Simpan rencana dari order
         $this->actingAs($this->produksi)
@@ -240,7 +255,10 @@ class LiveTestingCommit1PlanOrderLockTest extends TestCase
         $this->actingAs($this->produksi)
             ->get(route('production-plans.show', $plan))
             ->assertOk()
-            ->assertSee('10 kg');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Show')
+                ->where('calculation.items.0.formatted_required', '10 kg')
+            );
 
         // Setelah punya rencana, kalender menampilkan Lihat Rencana (bukan Buat Rencana lagi untuk order ini)
         $calAfter = $this->actingAs($this->produksi)->get(route('production-plans.calendar', [
@@ -248,8 +266,14 @@ class LiveTestingCommit1PlanOrderLockTest extends TestCase
             'year' => Carbon::parse($deliveryDate)->year,
         ]));
         $calAfter->assertOk();
-        $calAfter->assertSee('Lihat Rencana');
-        $calAfter->assertDontSee(route('production-plans.create', ['catering_order_id' => $order->id]));
+        $calAfter->assertInertia(fn (Assert $page): Assert => $page
+            ->component('ProductionPlans/Calendar')
+            ->where('monthOrders.0.order_number', $order->order_number)
+            ->where('monthOrders.0.active_plan_id', $plan->id)
+            ->where('calendarDays', fn (Collection $days): bool => $days->pluck('unplanned_orders')->collapse()->doesntContain('id', $order->id))
+        );
+        $this->assertStringContainsString('ord.active_plan_id ? (', $calendar);
+        $this->assertStringContainsString('Lihat Rencana </AppLink> ) : canManage ? (', $calendar);
 
         // Rencana yang sudah punya order tidak bisa diubah menu/porsinya lewat PUT
         $this->actingAs($this->produksi)

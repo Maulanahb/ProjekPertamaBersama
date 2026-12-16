@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class MaterialRequestVerifyTest extends TestCase
@@ -97,23 +98,43 @@ class MaterialRequestVerifyTest extends TestCase
         $this->actingAs($this->gudang)
             ->get(route('material-requests.index'))
             ->assertOk()
-            ->assertSee($this->productionPlan->plan_number);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Index')
+                ->where('filters.status', 'pending')
+                ->where('materialRequests.data.0.plan_number', $this->productionPlan->plan_number)
+            );
 
         $this->actingAs($this->gudang)
             ->get(route('material-requests.show', $materialRequest))
             ->assertOk()
-            ->assertSee('Beras Organik');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Show')
+                ->where('materialRequest.details.0.ingredient_name', 'Beras Organik')
+                ->where('materialRequest.details.0.current_stock', 50)
+                ->where('materialRequest.can_issue', true)
+                ->where('materialRequest.can_reject', true)
+            );
 
         // Admin
         $this->actingAs($this->admin)
             ->get(route('material-requests.index'))
             ->assertOk()
-            ->assertSee($this->productionPlan->plan_number);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Index')
+                ->where('filters.status', 'pending')
+                ->where('materialRequests.data.0.plan_number', $this->productionPlan->plan_number)
+            );
 
         $this->actingAs($this->admin)
             ->get(route('material-requests.show', $materialRequest))
             ->assertOk()
-            ->assertSee('Beras Organik');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Show')
+                ->where('materialRequest.details.0.ingredient_name', 'Beras Organik')
+                ->where('materialRequest.details.0.current_stock', 50)
+                ->where('materialRequest.can_issue', true)
+                ->where('materialRequest.can_reject', true)
+            );
     }
 
     public function test_all_authenticated_roles_can_view_index_and_show(): void
@@ -131,7 +152,13 @@ class MaterialRequestVerifyTest extends TestCase
 
             $this->actingAs($user)
                 ->get(route('material-requests.show', $materialRequest))
-                ->assertOk();
+                ->assertOk()
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('MaterialRequests/Show')
+                    ->where('materialRequest.can_issue', $user->isAdmin() || $user->isGudang())
+                    ->where('materialRequest.can_approve', $user->isAdmin() || $user->isGudang())
+                    ->where('materialRequest.can_reject', $user->isAdmin() || $user->isGudang())
+                );
         }
     }
 
@@ -148,6 +175,14 @@ class MaterialRequestVerifyTest extends TestCase
             'product_id' => $product->id,
             'planned_quantity' => 50,
         ]);
+
+        $this->actingAs($this->produksi)->get(route('material-requests.create'))
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Create')
+                ->where('productionPlans.0.details.0.product_name', $product->name)
+                ->where('productionPlans.0.details.0.planned_quantity', 50)
+                ->where('ingredients.0.id', $this->ingredient1->id)
+            );
 
         $response = $this->actingAs($this->produksi)
             ->post(route('production-plans.material-requests.store', $this->productionPlan));
@@ -174,7 +209,11 @@ class MaterialRequestVerifyTest extends TestCase
         $this->actingAs($this->gudang)
             ->get(route('material-requests.index'))
             ->assertOk()
-            ->assertSee($this->productionPlan->plan_number);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Index')
+                ->where('filters.status', 'pending')
+                ->where('materialRequests.data.0.plan_number', $this->productionPlan->plan_number)
+            );
     }
 
     public function test_gudang_can_verify_pending_material_request_and_deduct_stock(): void
@@ -223,6 +262,16 @@ class MaterialRequestVerifyTest extends TestCase
         $materialRequest->refresh();
         $this->assertEquals('partially_fulfilled', $materialRequest->status);
         $this->assertEquals($this->gudang->id, $materialRequest->verified_by);
+
+        $this->get(route('material-requests.show', $materialRequest))
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialRequests/Show')
+                ->where('materialRequest.status', 'partially_fulfilled')
+                ->where('materialRequest.can_issue', true)
+                ->where('materialRequest.can_reject', false)
+                ->where('materialRequest.details.1.remaining_quantity', 1.5)
+                ->has('materialRequest.stock_transactions', 2)
+            );
 
         // 2. Verifikasi issued_quantity tersimpan pada detail
         $detail1->refresh();

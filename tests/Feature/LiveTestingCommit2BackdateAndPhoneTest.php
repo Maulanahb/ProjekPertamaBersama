@@ -10,6 +10,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class LiveTestingCommit2BackdateAndPhoneTest extends TestCase
@@ -94,8 +95,14 @@ class LiveTestingCommit2BackdateAndPhoneTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('catering-orders.show', $order))
             ->assertOk()
-            ->assertSee('Alasan Pencatatan Mundur')
-            ->assertSee($reason);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.backdate_reason', $reason)
+            );
+        $this->assertStringContainsString(
+            'Alasan Pencatatan Mundur',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'))
+        );
     }
 
     public function test_customer_and_supplier_reject_invalid_phone_numbers_like_abc_exclamation(): void

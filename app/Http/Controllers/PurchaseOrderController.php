@@ -17,14 +17,15 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class PurchaseOrderController extends Controller
 {
     /**
      * Menampilkan daftar seluruh purchase order pengadaan bahan baku.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $query = PurchaseOrder::query()
             ->with(['vendor', 'creator'])
@@ -33,9 +34,9 @@ class PurchaseOrderController extends Controller
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
             $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $query->where(function ($q) use ($search, $like) {
+            $query->where(function ($q) use ($search, $like): void {
                 $q->where('order_number', $like, "%{$search}%")
-                    ->orWhereHas('vendor', function ($vendorQuery) use ($search, $like) {
+                    ->orWhereHas('vendor', function ($vendorQuery) use ($search, $like): void {
                         $vendorQuery->where('name', $like, "%{$search}%");
                     });
             });
@@ -49,49 +50,91 @@ class PurchaseOrderController extends Controller
             $query->orderDate($request->input('order_date'));
         }
 
-        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $rawSort = strtolower(trim((string) $request->input('sort', '')));
+        $allowedSorts = ['order_number', 'order_date', 'expected_date', 'total_amount', 'status', 'created_at'];
 
-        $orders = $query->orderBy('order_date', $sortDirection)
-            ->orderBy('id', $sortDirection)
+        if (in_array($rawSort, ['asc', 'desc'], true)) {
+            $sortColumn = 'order_date';
+            $sortDir = $rawSort;
+        } elseif (in_array($rawSort, $allowedSorts, true)) {
+            $sortColumn = $rawSort;
+            $sortDir = strtolower((string) $request->input('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        } else {
+            $sortColumn = 'order_date';
+            $sortDir = strtolower((string) $request->input('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        }
+
+        $orders = $query->orderBy($sortColumn, $sortDir)
+            ->orderBy('id', $sortDir)
             ->paginate(10)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(fn (PurchaseOrder $order): array => $this->serializePurchaseOrderSummary($order));
 
-        return view('purchase-orders.index', [
+        return Inertia::render('PurchaseOrders/Index', [
             'orders' => $orders,
-            'statuses' => PurchaseOrderStatus::cases(),
-            'currentSearch' => $request->input('search'),
-            'currentStatus' => $request->input('status'),
-            'currentDate' => $request->input('order_date'),
-            'currentSort' => $sortDirection,
+            'statuses' => $this->serializedStatuses(),
+            'filters' => [
+                'search' => (string) $request->input('search', ''),
+                'status' => (string) $request->input('status', ''),
+                'order_date' => (string) $request->input('order_date', ''),
+                'sort' => $sortColumn,
+                'dir' => $sortDir,
+            ],
         ]);
     }
 
     /**
      * Menampilkan formulir pembuatan purchase order baru.
      */
-    public function create(Request $request): View
+    public function create(Request $request): InertiaResponse
     {
         $vendors = Supplier::query()
             ->active()
             ->orderBy('name')
-            ->get();
+            ->get(['id', 'name'])
+            ->map(static fn (Supplier $vendor): array => [
+                'id' => (int) $vendor->getKey(),
+                'name' => $vendor->name,
+            ])
+            ->values()
+            ->all();
 
-        $ingredients = Ingredient::query()
+        $ingredientModels = Ingredient::query()
             ->active()
             ->orderBy('name')
             ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock', 'standard_price']);
+
+        $ingredients = $ingredientModels
+            ->map(static fn (Ingredient $ingredient): array => [
+                'id' => (int) $ingredient->getKey(),
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'current_stock' => (float) ($ingredient->current_stock ?? 0),
+                'minimum_stock' => (float) ($ingredient->minimum_stock ?? 0),
+                'standard_price' => (float) ($ingredient->standard_price ?? 0),
+                'stock_deficit' => (float) $ingredient->getStockDeficit(),
+                'allows_decimal' => $ingredient->allowsDecimalQuantity(),
+            ])
+            ->values()
+            ->all();
 
         $selectedIngredientId = $request->integer('ingredient_id') ?: null;
         $sourceMaterialRequest = null;
         $prefilledItems = [];
 
         if ($request->filled('material_request_id')) {
-            $sourceMaterialRequest = MaterialRequest::query()
+            $mrModel = MaterialRequest::query()
                 ->with(['details.ingredient', 'productionPlan'])
                 ->find($request->integer('material_request_id'));
 
-            if ($sourceMaterialRequest) {
-                foreach ($sourceMaterialRequest->details as $detail) {
+            if ($mrModel) {
+                $sourceMaterialRequest = [
+                    'id' => (int) $mrModel->getKey(),
+                    'code' => '#MR-'.str_pad((string) $mrModel->getKey(), 4, '0', STR_PAD_LEFT),
+                    'plan_number' => $mrModel->productionPlan?->plan_number,
+                ];
+
+                foreach ($mrModel->details as $detail) {
                     $remaining = $detail->remainingQuantity();
                     $ingredient = $detail->ingredient;
                     if (! $ingredient || ! $ingredient->is_active || $remaining <= 0.0001) {
@@ -108,19 +151,30 @@ class PurchaseOrderController extends Controller
                     }
 
                     $prefilledItems[] = [
-                        'ingredient_id' => $ingredient->id,
-                        'quantity' => $qty,
+                        'ingredient_id' => (string) $ingredient->id,
+                        'quantity' => (string) $qty,
                         'unit' => $ingredient->unit,
-                        'price' => (float) ($ingredient->standard_price ?? 0) > 0 ? (float) $ingredient->standard_price : '',
+                        'price' => (float) ($ingredient->standard_price ?? 0) > 0 ? (string) ((float) $ingredient->standard_price) : '',
                     ];
                 }
+            }
+        } elseif ($selectedIngredientId !== null) {
+            $preselected = $ingredientModels->firstWhere('id', $selectedIngredientId);
+            if ($preselected) {
+                $deficit = (float) $preselected->getStockDeficit();
+                $prefilledItems[] = [
+                    'ingredient_id' => (string) $preselected->id,
+                    'quantity' => (string) ($deficit > 0 ? $deficit : 1),
+                    'unit' => $preselected->unit,
+                    'price' => (float) ($preselected->standard_price ?? 0) > 0 ? (string) ((float) $preselected->standard_price) : '',
+                ];
             }
         }
 
         $suggestedOrderNumber = PurchaseOrder::generateOrderNumber();
         $today = Carbon::today()->format('Y-m-d');
 
-        return view('purchase-orders.create', [
+        return Inertia::render('PurchaseOrders/Create', [
             'vendors' => $vendors,
             'ingredients' => $ingredients,
             'selectedIngredientId' => $selectedIngredientId,
@@ -223,7 +277,7 @@ class PurchaseOrderController extends Controller
     /**
      * Menampilkan detail purchase order beserta rincian bahan baku.
      */
-    public function show(PurchaseOrder $purchaseOrder): View
+    public function show(PurchaseOrder $purchaseOrder): InertiaResponse
     {
         $purchaseOrder->load([
             'vendor',
@@ -231,10 +285,81 @@ class PurchaseOrderController extends Controller
             'materialRequest.productionPlan',
             'details.ingredient',
             'materialReceipts.receiver',
+            'materialReceipts.confirmer',
+            'materialReceipts.creator',
         ]);
 
-        return view('purchase-orders.show', [
-            'order' => $purchaseOrder,
+        $receiptProgress = $purchaseOrder->receiptProgress();
+        $hasReceipts = $purchaseOrder->materialReceipts->isNotEmpty();
+        $canReceivePo = in_array($purchaseOrder->status, [
+            PurchaseOrderStatus::Draft,
+            PurchaseOrderStatus::Ordered,
+            PurchaseOrderStatus::PartiallyReceived,
+        ], true);
+        $isLocked = in_array($purchaseOrder->status, [
+            PurchaseOrderStatus::Received,
+            PurchaseOrderStatus::Cancelled,
+        ], true);
+
+        $details = $purchaseOrder->details->map(static function ($detail) use ($receiptProgress): array {
+            $prog = $receiptProgress['items'][$detail->ingredient_id] ?? [
+                'accepted' => 0.0,
+                'rejected' => 0.0,
+                'remaining' => (float) $detail->quantity,
+            ];
+
+            return [
+                'id' => (int) $detail->getKey(),
+                'ingredient_id' => (int) $detail->ingredient_id,
+                'ingredient_name' => $detail->ingredient?->name ?? '-',
+                'quantity' => (float) $detail->quantity,
+                'unit' => $detail->unit,
+                'price' => (float) $detail->price,
+                'subtotal' => (float) $detail->subtotal,
+                'accepted' => (float) ($prog['accepted'] ?? 0),
+                'rejected' => (float) ($prog['rejected'] ?? 0),
+                'remaining' => (float) ($prog['remaining'] ?? 0),
+            ];
+        })->values()->all();
+
+        $materialReceipts = $purchaseOrder->materialReceipts->map(static function ($receipt): array {
+            $rcStatus = $receipt->resolvedStatus();
+
+            return [
+                'id' => (int) $receipt->getKey(),
+                'receipt_number' => $receipt->receipt_number,
+                'receipt_date_formatted' => $receipt->receipt_date?->locale('id')->translatedFormat('d M Y'),
+                'officer_name' => $receipt->confirmer?->name ?? $receipt->creator?->name ?? $receipt->receiver?->name ?? '-',
+                'status_label' => $rcStatus->shortLabel(),
+                'status_variant' => $rcStatus->badgeVariant(),
+            ];
+        })->values()->all();
+
+        return Inertia::render('PurchaseOrders/Show', [
+            'order' => [
+                'id' => (int) $purchaseOrder->getKey(),
+                'order_number' => $purchaseOrder->order_number,
+                'status' => $purchaseOrder->status?->value ?? '',
+                'status_label' => $purchaseOrder->status?->label() ?? '-',
+                'order_date_formatted' => $purchaseOrder->order_date?->locale('id')->translatedFormat('d F Y'),
+                'expected_date_formatted' => $purchaseOrder->expected_date?->locale('id')->translatedFormat('d F Y'),
+                'created_at_formatted' => $purchaseOrder->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
+                'vendor_name' => $purchaseOrder->vendor?->name ?? '-',
+                'creator_name' => $purchaseOrder->creator?->name ?? '-',
+                'notes' => $purchaseOrder->notes,
+                'grand_total' => (float) $purchaseOrder->grandTotal(),
+                'has_receipts' => $hasReceipts,
+                'can_receive_po' => $canReceivePo,
+                'is_locked' => $isLocked,
+                'material_request' => $purchaseOrder->materialRequest ? [
+                    'id' => (int) $purchaseOrder->materialRequest->getKey(),
+                    'code' => '#MR-'.str_pad((string) $purchaseOrder->materialRequest->getKey(), 4, '0', STR_PAD_LEFT),
+                    'status_label' => $purchaseOrder->materialRequest->statusLabel(),
+                ] : null,
+                'details' => $details,
+                'material_receipts' => $materialReceipts,
+            ],
+            'statuses' => $this->serializedStatuses(),
         ]);
     }
 
@@ -267,5 +392,39 @@ class PurchaseOrderController extends Controller
         return redirect()
             ->back()
             ->with('success', "Status Purchase Order {$purchaseOrder->order_number} berhasil diubah menjadi {$purchaseOrder->status->label()}.");
+    }
+
+    /**
+     * @return list<array{value: string, label: string}>
+     */
+    private function serializedStatuses(): array
+    {
+        return array_map(
+            static fn (PurchaseOrderStatus $status): array => [
+                'value' => $status->value,
+                'label' => $status->label(),
+            ],
+            PurchaseOrderStatus::cases(),
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializePurchaseOrderSummary(PurchaseOrder $order): array
+    {
+        return [
+            'id' => (int) $order->getKey(),
+            'order_number' => $order->order_number,
+            'vendor_name' => $order->vendor?->name ?? '-',
+            'order_date_formatted' => $order->order_date?->format('d/m/Y'),
+            'expected_date_formatted' => $order->expected_date?->format('d/m/Y'),
+            'details_count' => (int) ($order->details_count ?? 0),
+            'total_amount' => (float) ($order->total_amount ?? 0),
+            'status' => $order->status?->value ?? '',
+            'status_label' => $order->status?->label() ?? '-',
+            'creator_name' => $order->creator?->name ?? '-',
+            'created_at_formatted' => $order->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
+        ];
     }
 }

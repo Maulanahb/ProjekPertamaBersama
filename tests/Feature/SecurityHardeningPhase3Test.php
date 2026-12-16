@@ -7,6 +7,7 @@ use App\Enums\UserStatus;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class SecurityHardeningPhase3Test extends TestCase
@@ -92,9 +93,12 @@ class SecurityHardeningPhase3Test extends TestCase
         // Modal menampilkan batas ukuran & jumlah baris
         $this->actingAs($admin)->get(route('ingredients.index'))
             ->assertOk()
-            ->assertSee('5 MB')
-            ->assertSee('1.000 baris')
-            ->assertDontSee('Materi Pertemuan 9');
+            ->assertInertia(fn (Assert $page) => $page->component('Ingredients/Index'));
+
+        $modalSource = (string) file_get_contents(resource_path('js/Pages/Ingredients/ImportModal.tsx'));
+        $this->assertStringContainsString('5 MB', $modalSource);
+        $this->assertStringContainsString('1.000 baris', $modalSource);
+        $this->assertStringNotContainsString('Materi Pertemuan 9', $modalSource);
 
         // 1. Tolak file bukan CSV (mis. PNG)
         $fakeImage = UploadedFile::fake()->image('not-a-csv.png');

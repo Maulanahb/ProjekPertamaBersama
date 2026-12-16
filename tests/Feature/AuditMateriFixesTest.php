@@ -10,6 +10,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class AuditMateriFixesTest extends TestCase
@@ -42,9 +43,16 @@ class AuditMateriFixesTest extends TestCase
         ]);
 
         $showReceived = $this->actingAs($admin)->get(route('purchase-orders.show', $receivedPo));
-        $showReceived->assertOk();
-        $showReceived->assertDontSee('id="po-status-form"', false);
-        $showReceived->assertSee('PO sudah diterima (terkunci)');
+        $showReceived->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('PurchaseOrders/Show')
+                ->where('order.status', 'received')
+                ->where('order.is_locked', true)
+            );
+        $this->assertStringContainsString(
+            'PO sudah diterima (terkunci)',
+            (string) file_get_contents(resource_path('js/Pages/PurchaseOrders/Show.tsx'))
+        );
 
         $revertReceived = $this->actingAs($admin)->patch(route('purchase-orders.update-status', $receivedPo), [
             'status' => PurchaseOrderStatus::Draft->value,
@@ -80,10 +88,13 @@ class AuditMateriFixesTest extends TestCase
         ]);
 
         $response = $this->actingAs($admin)->get(route('production-plans.index', ['search' => '8101']));
-        $response->assertOk();
-        $response->assertViewHas('statusCounts', function (array $counts): bool {
-            return $counts['all'] === 1 && $counts['scheduled'] === 1 && $counts['completed'] === 0;
-        });
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Index')
+                ->where('statusCounts.all', 1)
+                ->where('statusCounts.scheduled', 1)
+                ->where('statusCounts.completed', 0)
+            );
     }
 
     public function test_production_calendar_has_horizontal_scroll_wrapper_for_mobile(): void
@@ -91,9 +102,14 @@ class AuditMateriFixesTest extends TestCase
         $admin = User::factory()->create(['role' => UserRole::Admin]);
 
         $response = $this->actingAs($admin)->get(route('production-plans.calendar'));
-        $response->assertOk();
-        $response->assertSee('overflow-x-auto', false);
-        $response->assertSee('min-w-[680px]', false);
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Calendar')
+            );
+
+        $calendarTsx = (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Calendar.tsx'));
+        $this->assertStringContainsString('overflow-x-auto', $calendarTsx);
+        $this->assertStringContainsString('min-w-[680px]', $calendarTsx);
     }
 
     public function test_homepage_seo_keywords_use_kediri_not_malang(): void

@@ -15,6 +15,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class KitchenCalendarAndCostVarianceTest extends TestCase
@@ -31,9 +32,14 @@ class KitchenCalendarAndCostVarianceTest extends TestCase
         foreach ([$admin, $produksi, $gudang, $owner] as $user) {
             $response = $this->actingAs($user)->get(route('production-plans.calendar'));
             $response->assertOk()
-                ->assertViewIs('production-plans.calendar')
-                ->assertSee('Kalender Jadwal Masak Dapur');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('ProductionPlans/Calendar')
+                    ->has('calendarDays')
+                );
         }
+
+        $calendarTsx = (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Calendar.tsx'));
+        $this->assertStringContainsString('Kalender Jadwal Masak Dapur', $calendarTsx);
     }
 
     public function test_calendar_displays_production_plans_for_the_month(): void
@@ -55,8 +61,20 @@ class KitchenCalendarAndCostVarianceTest extends TestCase
         ]));
 
         $response->assertOk()
-            ->assertSee('PLN-TEST-CAL-01')
-            ->assertSee('Dijadwalkan');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Calendar')
+                ->where('calendarDays', function ($days): bool {
+                    foreach ($days as $day) {
+                        foreach ($day['plans'] ?? [] as $item) {
+                            if (($item['plan_number'] ?? null) === 'PLN-TEST-CAL-01' && ($item['status'] ?? null) === 'scheduled') {
+                                return true;
+                            }
+                        }
+                    }
+
+                    return false;
+                })
+            );
     }
 
     public function test_material_usage_page_displays_cost_variance_metrics(): void
@@ -112,11 +130,18 @@ class KitchenCalendarAndCostVarianceTest extends TestCase
         $response = $this->actingAs($user)->get(route('production-plans.material-usages.show', $plan));
 
         $response->assertOk()
-            ->assertViewIs('production-plans.material-usages.show')
-            ->assertSee('Estimasi Biaya Resep')
-            ->assertSee('Realisasi Biaya Aktual')
-            ->assertSee('Varians Efisiensi Biaya')
-            ->assertSee('Daging Sapi Has Luar');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/MaterialUsages/Show')
+                ->where('usages.0.ingredient_name', 'Daging Sapi Has Luar')
+                ->has('totalPlannedCost')
+                ->has('totalActualCost')
+                ->has('costVariance')
+            );
+
+        $usageShowTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/MaterialUsages/Show.tsx')));
+        $this->assertStringContainsString('Estimasi Biaya Resep', (string) $usageShowTsx);
+        $this->assertStringContainsString('Realisasi Biaya Aktual', (string) $usageShowTsx);
+        $this->assertStringContainsString('Varians Efisiensi Biaya', (string) $usageShowTsx);
     }
 
     public function test_database_seeder_executes_completely_for_all_modules(): void

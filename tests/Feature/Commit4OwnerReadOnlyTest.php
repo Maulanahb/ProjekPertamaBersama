@@ -18,6 +18,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class Commit4OwnerReadOnlyTest extends TestCase
@@ -142,11 +143,20 @@ class Commit4OwnerReadOnlyTest extends TestCase
 
         // UI tidak menampilkan tombol aksi tulis untuk Owner pada halaman monitoring
         $this->actingAs($this->owner)->get(route('production-plans.index'))
-            ->assertDontSee('Buat Rencana Baru');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Index')
+                ->where('auth.permissions', fn ($p): bool => ($p['production-plans.manage'] ?? true) === false)
+            );
         $this->actingAs($this->owner)->get(route('catering-orders.show', $order))
-            ->assertDontSee('Buat Pesanan Baru');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('auth.permissions', fn ($p): bool => ($p['catering-orders.manage'] ?? true) === false)
+            );
         $this->actingAs($this->owner)->get(route('stock-cards.index'))
-            ->assertDontSee('Penyesuaian Fisik');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('StockCards/Index')
+                ->where('auth.permissions', fn ($p): bool => ($p['stock-adjustments.create'] ?? true) === false)
+            );
     }
 
     public function test_owner_is_forbidden_from_every_write_and_status_mutation_endpoint(): void

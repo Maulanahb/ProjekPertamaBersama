@@ -9,14 +9,17 @@ use App\Http\Requests\StoreMaterialReceiptRequest;
 use App\Http\Requests\UpdateMaterialReceiptRequest;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
+use App\Models\MaterialReceiptDetail;
 use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
 use App\Services\MaterialReceiptService;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class MaterialReceiptController extends Controller
 {
@@ -27,31 +30,31 @@ class MaterialReceiptController extends Controller
     /**
      * Menampilkan daftar penerimaan bahan baku (PO & Penerimaan Langsung) beserta filter status dan pencarian.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $rawStatus = $request->filled('status') ? trim((string) $request->string('status')) : 'all';
         $currentStatus = in_array($rawStatus, ['pending_confirmation', 'confirmed', 'rejected', 'all'], true)
             ? $rawStatus
             : 'all';
 
-        $applySearchAndDate = function ($q) use ($request): void {
+        $applySearchAndDate = function (Builder $q) use ($request): void {
             if ($request->filled('search')) {
                 $search = trim((string) $request->input('search'));
                 $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
                 $isStandaloneKeyword = str_contains(mb_strtolower($search), 'langsung');
-                $q->where(function ($sub) use ($search, $like, $isStandaloneKeyword): void {
+                $q->where(function (Builder $sub) use ($search, $like, $isStandaloneKeyword): void {
                     $sub->where('receipt_number', $like, "%{$search}%")
                         ->orWhere('po_number_snapshot', $like, "%{$search}%")
                         ->orWhere('supplier_name_snapshot', $like, "%{$search}%")
                         ->orWhere('notes', $like, "%{$search}%")
-                        ->orWhereHas('purchaseOrder', function ($poQuery) use ($search, $like): void {
+                        ->orWhereHas('purchaseOrder', function (Builder $poQuery) use ($search, $like): void {
                             $poQuery->where('order_number', $like, "%{$search}%")
-                                ->orWhereHas('vendor', fn ($vq) => $vq->where('name', $like, "%{$search}%"));
+                                ->orWhereHas('vendor', fn (Builder $vq): Builder => $vq->where('name', $like, "%{$search}%"));
                         })
-                        ->orWhereHas('supplier', fn ($sq) => $sq->where('name', $like, "%{$search}%"))
-                        ->orWhereHas('details', function ($dq) use ($search, $like): void {
+                        ->orWhereHas('supplier', fn (Builder $sq): Builder => $sq->where('name', $like, "%{$search}%"))
+                        ->orWhereHas('details', function (Builder $dq) use ($search, $like): void {
                             $dq->where('ingredient_name_snapshot', $like, "%{$search}%")
-                                ->orWhereHas('ingredient', fn ($iq) => $iq->where('name', $like, "%{$search}%"));
+                                ->orWhereHas('ingredient', fn (Builder $iq): Builder => $iq->where('name', $like, "%{$search}%"));
                         });
 
                     if ($isStandaloneKeyword) {
@@ -103,11 +106,9 @@ class MaterialReceiptController extends Controller
                 'supplier:id,name',
                 'creator:id,name',
                 'confirmer:id,name',
-                'rejecter:id,name',
                 'receiver:id,name',
                 'details.ingredient:id,name,unit',
             ])
-            ->withCount('details')
             ->tap($applySearchAndDate);
 
         if ($currentStatus === 'pending_confirmation') {
@@ -118,19 +119,32 @@ class MaterialReceiptController extends Controller
             $query->rejected();
         }
 
-        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $requestedSort = $request->query('sort');
+        $sort = in_array($requestedSort, ['receipt_date', 'receipt_number', 'status'], true) ? $requestedSort : '';
+        $dir = $sort !== ''
+            ? ($request->query('dir') === 'asc' ? 'asc' : 'desc')
+            : (is_string($requestedSort) && strtolower($requestedSort) === 'asc' ? 'asc' : 'desc');
 
-        // Prioritaskan penerimaan yang masih Menunggu Konfirmasi Gudang agar selalu muncul teratas di halaman 1
-        $pendingPlaceholders = implode(',', array_fill(0, count(MaterialReceiptStatus::pendingValues()), '?'));
+        if ($sort === '') {
+            $pending = MaterialReceiptStatus::pendingValues();
+            $placeholders = implode(',', array_fill(0, count($pending), '?'));
+            $query->orderByRaw("CASE WHEN status IN ({$placeholders}) THEN 0 ELSE 1 END ASC", $pending);
+        }
+
         $receipts = $query
-            ->orderByRaw("CASE WHEN status IN ({$pendingPlaceholders}) THEN 0 ELSE 1 END ASC", MaterialReceiptStatus::pendingValues())
-            ->orderBy('receipt_date', $sortDirection)
-            ->orderBy('id', $sortDirection)
+            ->orderBy($sort ?: 'receipt_date', $dir)
+            ->orderBy('id', $dir)
             ->paginate(10)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(fn (MaterialReceipt $receipt): array => [
+                ...$this->receiptHeader($receipt),
+                'ingredient_names' => $receipt->details->map(fn (MaterialReceiptDetail $detail): string => $detail->resolvedIngredientName())->all(),
+                'good_quantity' => round($receipt->details->filter(fn (MaterialReceiptDetail $detail): bool => $detail->condition->isAccepted())->sum('quantity'), 3),
+                'damaged_quantity' => round($receipt->details->reject(fn (MaterialReceiptDetail $detail): bool => $detail->condition->isAccepted())->sum('quantity'), 3),
+            ]);
 
         $pendingPurchaseOrders = PurchaseOrder::query()
-            ->with(['vendor:id,name', 'details.ingredient:id,name,unit', 'materialReceipts.details'])
+            ->with(['vendor:id,name', 'details', 'materialReceipts.details'])
             ->whereIn('status', [
                 PurchaseOrderStatus::Ordered->value,
                 PurchaseOrderStatus::PartiallyReceived->value,
@@ -139,20 +153,37 @@ class MaterialReceiptController extends Controller
             ->orderByDesc('id')
             ->limit(25)
             ->get()
-            ->filter(function (PurchaseOrder $po): bool {
+            ->map(function (PurchaseOrder $po): ?array {
                 $progress = $po->receiptProgress();
 
-                return ! $progress['is_fully_received'] && $progress['total_remaining'] > 0;
+                if ($progress['is_fully_received'] || $progress['total_remaining'] <= 0) {
+                    return null;
+                }
+
+                return [
+                    'id' => $po->id,
+                    'order_number' => $po->order_number,
+                    'order_date' => $po->order_date?->format('d/m/Y'),
+                    'vendor_name' => $po->vendor?->name,
+                    'status_label' => $po->status->label(),
+                    'total_ordered' => $progress['total_ordered'],
+                    'total_accepted' => $progress['total_accepted'],
+                    'total_remaining' => $progress['total_remaining'],
+                ];
             })
+            ->filter()
             ->values();
 
-        return view('material-receipts.index', [
+        return Inertia::render('MaterialReceipts/Index', [
             'receipts' => $receipts,
             'pendingPurchaseOrders' => $pendingPurchaseOrders,
-            'currentSearch' => $request->input('search'),
-            'currentDate' => $request->input('date'),
-            'currentStatus' => $currentStatus,
-            'currentSort' => $sortDirection,
+            'filters' => [
+                'search' => $request->string('search')->trim()->toString(),
+                'date' => $request->string('date')->toString(),
+                'status' => $currentStatus,
+                'sort' => $sort,
+                'dir' => $dir,
+            ],
             'statusCounts' => $statusCounts,
         ]);
     }
@@ -160,19 +191,17 @@ class MaterialReceiptController extends Controller
     /**
      * Menampilkan formulir input draft penerimaan bahan (khusus Admin).
      */
-    public function create(Request $request): View
+    public function create(Request $request): InertiaResponse
     {
         if (! $request->user()?->isAdmin()) {
             abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
         }
 
-        $selectedPoId = $request->query('purchase_order_id');
-        $formOptions = $this->formOptions();
-
-        return view('material-receipts.create', array_merge($formOptions, [
-            'selectedPoId' => $selectedPoId,
+        return Inertia::render('MaterialReceipts/Create', [
+            ...$this->formOptions(),
+            'selectedPoId' => $request->integer('purchase_order_id') ?: null,
             'today' => now()->format('Y-m-d'),
-        ]));
+        ]);
     }
 
     /**
@@ -194,7 +223,7 @@ class MaterialReceiptController extends Controller
     /**
      * Menampilkan formulir edit draft penerimaan bahan yang belum dikonfirmasi (khusus Admin).
      */
-    public function edit(Request $request, MaterialReceipt $materialReceipt): View
+    public function edit(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
         if (! $request->user()?->isAdmin()) {
             abort(403, 'Akses Ditolak: Hanya Admin yang dapat mengedit draft Penerimaan Bahan.');
@@ -204,14 +233,20 @@ class MaterialReceiptController extends Controller
             abort(403, 'Penerimaan bahan ini sudah '.$materialReceipt->resolvedStatus()->shortLabel().' dan terkunci sehingga tidak dapat diedit.');
         }
 
-        $materialReceipt->load(['purchaseOrder.vendor', 'supplier', 'details.ingredient']);
-        $formOptions = $this->formOptions();
-        $initialItems = $this->mapDetailsToFormItems($materialReceipt);
+        $materialReceipt->load('details');
 
-        return view('material-receipts.edit', array_merge($formOptions, [
-            'receipt' => $materialReceipt,
-            'initialItems' => $initialItems,
-        ]));
+        return Inertia::render('MaterialReceipts/Edit', [
+            ...$this->formOptions(),
+            'receipt' => [
+                'id' => $materialReceipt->id,
+                'receipt_number' => $materialReceipt->receipt_number,
+                'purchase_order_id' => $materialReceipt->purchase_order_id,
+                'supplier_id' => $materialReceipt->supplier_id,
+                'receipt_date' => $materialReceipt->receipt_date?->format('Y-m-d'),
+                'notes' => $materialReceipt->notes,
+            ],
+            'initialItems' => $this->mapDetailsToFormItems($materialReceipt),
+        ]);
     }
 
     /**
@@ -265,7 +300,7 @@ class MaterialReceiptController extends Controller
     /**
      * Menampilkan detail penerimaan bahan, audit trail, dan aksi konfirmasi/penolakan.
      */
-    public function show(MaterialReceipt $materialReceipt): View
+    public function show(MaterialReceipt $materialReceipt): InertiaResponse
     {
         $materialReceipt->load([
             'purchaseOrder.vendor',
@@ -278,9 +313,54 @@ class MaterialReceiptController extends Controller
             'details.ingredient',
         ]);
 
-        return view('material-receipts.show', [
-            'receipt' => $materialReceipt,
+        return Inertia::render('MaterialReceipts/Show', [
+            'receipt' => [
+                ...$this->receiptHeader($materialReceipt),
+                'notes' => $materialReceipt->notes,
+                'confirmation_notes' => $materialReceipt->confirmation_notes,
+                'cancellation_reason' => $materialReceipt->cancellation_reason,
+                'confirmed_at' => $materialReceipt->confirmed_at?->locale('id')->translatedFormat('d M Y H:i'),
+                'rejected_at' => $materialReceipt->rejected_at?->locale('id')->translatedFormat('d M Y H:i'),
+                'cancelled_at' => $materialReceipt->cancelled_at?->locale('id')->translatedFormat('d M Y H:i'),
+                'rejecter_name' => $materialReceipt->rejecter?->name,
+                'canceller_name' => $materialReceipt->canceller?->name,
+                'receiver_name' => $materialReceipt->receiver?->name,
+                'details' => $materialReceipt->details->map(fn (MaterialReceiptDetail $detail): array => [
+                    'id' => $detail->id,
+                    'ingredient_name' => $detail->resolvedIngredientName(),
+                    'quantity' => (float) $detail->quantity,
+                    'unit' => $detail->unit,
+                    'unit_price' => $detail->unit_price !== null ? (float) $detail->unit_price : null,
+                    'condition_label' => $detail->condition->label(),
+                    'accepted' => $detail->condition->isAccepted(),
+                    'notes' => $detail->notes,
+                ])->all(),
+            ],
         ]);
+    }
+
+    /**
+     * @return array{id: int, receipt_number: string, receipt_date: ?string, status: string, status_label: string, status_short_label: string, status_variant: string, purchase_order_id: ?int, po_number: ?string, supplier_name: ?string, creator_name: ?string, confirmer_name: ?string, rejection_reason: ?string}
+     */
+    private function receiptHeader(MaterialReceipt $receipt): array
+    {
+        $status = $receipt->resolvedStatus();
+
+        return [
+            'id' => $receipt->id,
+            'receipt_number' => $receipt->receipt_number,
+            'receipt_date' => $receipt->receipt_date?->locale('id')->translatedFormat('d F Y'),
+            'status' => $status->value,
+            'status_label' => $status->label(),
+            'status_short_label' => $status->shortLabel(),
+            'status_variant' => $status->badgeVariant(),
+            'purchase_order_id' => $receipt->purchaseOrder?->id,
+            'po_number' => $receipt->resolvedPoNumber(),
+            'supplier_name' => $receipt->resolvedSupplierName(),
+            'creator_name' => $receipt->creator?->name ?? $receipt->receiver?->name,
+            'confirmer_name' => $receipt->confirmer?->name,
+            'rejection_reason' => $receipt->rejection_reason,
+        ];
     }
 
     /**
@@ -339,10 +419,10 @@ class MaterialReceiptController extends Controller
 
     /**
      * @return array{
-     *     purchaseOrders: Collection<int, PurchaseOrder>,
-     *     suppliers: Collection<int, Supplier>,
-     *     activeIngredients: Collection<int, Ingredient>,
-     *     conditions: list<MaterialCondition>
+     *     purchaseOrders: list<array<string, mixed>>,
+     *     suppliers: list<array{id: int, name: string}>,
+     *     activeIngredients: list<array{id: int, name: string, unit: string, standard_price: string}>,
+     *     conditions: list<array{value: string, label: string}>
      * }
      */
     private function formOptions(): array
@@ -365,13 +445,43 @@ class MaterialReceiptController extends Controller
         $activeIngredients = Ingredient::query()
             ->active()
             ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'current_stock', 'standard_price']);
+            ->get(['id', 'name', 'unit', 'standard_price']);
 
         return [
-            'purchaseOrders' => $purchaseOrders,
-            'suppliers' => $suppliers,
-            'activeIngredients' => $activeIngredients,
-            'conditions' => MaterialCondition::cases(),
+            'purchaseOrders' => $purchaseOrders->map(function (PurchaseOrder $po): array {
+                $progress = $po->receiptProgress();
+
+                return [
+                    'id' => $po->id,
+                    'order_number' => $po->order_number,
+                    'vendor_id' => $po->vendor_id,
+                    'vendor_name' => $po->vendor?->name,
+                    'status_label' => $po->status->label(),
+                    'items' => $po->details->map(fn (PurchaseOrderDetail $detail): array => [
+                        'ingredient_id' => (string) $detail->ingredient_id,
+                        'good_quantity' => $progress['items'][$detail->ingredient_id]['remaining'] ?? (float) $detail->quantity,
+                        'damaged_quantity' => 0,
+                        'damaged_condition' => MaterialCondition::Rusak->value,
+                        'unit' => $detail->unit ?? $detail->ingredient?->unit ?? '',
+                        'unit_price' => $detail->price !== null ? (string) (float) $detail->price : '',
+                        'notes' => '',
+                    ])->all(),
+                ];
+            })->all(),
+            'suppliers' => $suppliers->map(fn (Supplier $supplier): array => [
+                'id' => $supplier->id,
+                'name' => $supplier->name,
+            ])->all(),
+            'activeIngredients' => $activeIngredients->map(fn (Ingredient $ingredient): array => [
+                'id' => $ingredient->id,
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'standard_price' => (float) $ingredient->standard_price > 0 ? (string) (float) $ingredient->standard_price : '',
+            ])->all(),
+            'conditions' => collect(MaterialCondition::cases())
+                ->reject(fn (MaterialCondition $condition): bool => $condition->isAccepted())
+                ->map(fn (MaterialCondition $condition): array => ['value' => $condition->value, 'label' => $condition->label()])
+                ->values()->all(),
         ];
     }
 
@@ -390,7 +500,7 @@ class MaterialReceiptController extends Controller
                     'good_quantity' => 0.0,
                     'damaged_quantity' => 0.0,
                     'damaged_condition' => MaterialCondition::Rusak->value,
-                    'unit' => $det->unit,
+                    'unit' => $det->unit ?? '',
                     'unit_price' => $det->unit_price !== null ? (string) (float) $det->unit_price : '',
                     'notes' => $det->notes ?? '',
                 ];

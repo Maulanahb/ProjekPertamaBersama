@@ -18,6 +18,7 @@ use App\Models\ProductionPlanDetail;
 use App\Models\User;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class Commit2ProduksiFlowTest extends TestCase
@@ -126,17 +127,29 @@ class Commit2ProduksiFlowTest extends TestCase
         $this->actingAs($this->produksi)
             ->get(route('production-plans.calendar', ['month' => now()->month, 'year' => now()->year]))
             ->assertOk()
-            ->assertSee('ORD-CAL-0001')
-            ->assertSee('Kantor Nusantara Fiktif')
-            ->assertSee('50 porsi')
-            ->assertSee('Stok Kurang')
-            ->assertSee(route('production-plans.create', ['catering_order_id' => $order->id]), false);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Calendar')
+                ->where('monthOrders.0.order_number', 'ORD-CAL-0001')
+                ->where('monthOrders.0.customer_name', 'Kantor Nusantara Fiktif')
+                ->where('monthOrders.0.total_portions', 50)
+                ->where('monthOrders.0.has_shortage', true)
+                ->where('monthOrders.0.id', $order->id)
+                ->where('auth.permissions', fn ($p): bool => ($p['production-plans.manage'] ?? false) === true)
+            );
+
+        $calendarTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Calendar.tsx')));
+        $this->assertStringContainsString('Stok Kurang', (string) $calendarTsx);
+        $this->assertStringContainsString('production-plans.create', (string) $calendarTsx);
 
         // Buka halaman create dari klik pesanan -> ID pesanan & tanggal otomatis terisi
         $this->actingAs($this->produksi)
             ->get(route('production-plans.create', ['catering_order_id' => $order->id]))
             ->assertOk()
-            ->assertSee($deliveryDate);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Create')
+                ->where('selectedOrderId', $order->id)
+                ->where('defaultProductionDate', $deliveryDate)
+            );
     }
 
     public function test_bom_snapshot_and_suggested_request_formula_are_accurate_and_immutable(): void

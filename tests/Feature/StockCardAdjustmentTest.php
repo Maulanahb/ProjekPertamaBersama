@@ -7,6 +7,7 @@ use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class StockCardAdjustmentTest extends TestCase
@@ -63,9 +64,43 @@ class StockCardAdjustmentTest extends TestCase
             $this->actingAs($user)
                 ->get(route('stock-cards.index'))
                 ->assertOk()
-                ->assertSee('Garam Beryodium Halus')
-                ->assertSee('Buku Kartu Mutasi Stok');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('StockCards/Index')
+                    ->where('transactions.data.0.ingredient_name', $this->ingredient->name)
+                    ->where('transactions.data.0.source.label', 'Saldo Awal')
+                    ->where('transactions.data.0.balance_after', 50)
+                    ->missing('transactions.data.0.creator')
+                );
         }
+    }
+
+    public function test_stock_balances_follow_chronology_even_when_filtered_or_sorted(): void
+    {
+        foreach (['in' => 60, 'out' => 8, 'adjustment' => -2] as $type => $quantity) {
+            IngredientStockTransaction::create([
+                'ingredient_id' => $this->ingredient->id,
+                'transaction_type' => $type,
+                'quantity' => $quantity,
+                'transaction_date' => '2026-10-27',
+                'reference_type' => $type === 'adjustment' ? 'adjustment' : 'initial_stock',
+                'created_by' => $this->gudang->id,
+            ]);
+        }
+
+        $this->actingAs($this->gudang)->get(route('stock-cards.index'))
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('transactions.data.0.balance_after', 50)
+                ->where('transactions.data.1.balance_after', 52)
+                ->where('transactions.data.2.balance_after', 60)
+            );
+        $this->get(route('stock-cards.index', ['sort' => 'transaction_date', 'dir' => 'asc']))
+            ->assertInertia(fn (Assert $page): Assert => $page->where('transactions.data.0.balance_after', 60));
+        $this->get(route('stock-cards.index', ['transaction_type' => 'out', 'sort' => 'unknown']))
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->has('transactions.data', 1)
+                ->where('filters.sort', 'transaction_date')
+                ->where('transactions.data.0.balance_after', 52)
+            );
     }
 
     public function test_produksi_cannot_access_stock_cards_index(): void
@@ -75,16 +110,55 @@ class StockCardAdjustmentTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_sorting_by_ingredient_keeps_each_materials_own_balance(): void
+    {
+        $second = Ingredient::factory()->create(['name' => 'Beras', 'current_stock' => 12.5, 'is_active' => true]);
+        foreach ([$second, $this->ingredient] as $ingredient) {
+            IngredientStockTransaction::create([
+                'ingredient_id' => $ingredient->id,
+                'transaction_type' => 'in',
+                'quantity' => $ingredient->current_stock,
+                'transaction_date' => '2026-10-28',
+                'reference_type' => 'initial_stock',
+                'created_by' => $this->admin->id,
+            ]);
+        }
+
+        $this->actingAs($this->owner)->get(route('stock-cards.index', ['sort' => 'ingredient_name', 'dir' => 'asc']))
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('transactions.data.0.ingredient_name', 'Beras')
+                ->where('transactions.data.0.balance_after', 12.5)
+                ->where('transactions.data.1.balance_after', 50)
+            );
+    }
+
     public function test_only_gudang_can_access_adjustment_form_and_admin_is_forbidden(): void
     {
         $this->actingAs($this->gudang)
             ->get(route('stock-adjustments.create'))
             ->assertOk()
-            ->assertSee('Penyesuaian Stok Fisik');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('StockCards/Adjustment')
+                ->where('selectedIngredientId', $this->ingredient->id)
+                ->where('ingredients.0.current_stock', 50)
+            );
 
         $this->actingAs($this->admin)
             ->get(route('stock-adjustments.create'))
             ->assertForbidden();
+    }
+
+    public function test_adjustment_preselects_requested_active_ingredient_and_falls_back_for_inactive_ingredient(): void
+    {
+        $ingredient = Ingredient::factory()->create(['name' => 'Tepung', 'is_active' => true]);
+        $url = route('stock-adjustments.create', ['ingredient_id' => $ingredient->id]);
+
+        $this->actingAs($this->gudang)->get($url)
+            ->assertInertia(fn (Assert $page): Assert => $page->where('selectedIngredientId', $ingredient->id));
+
+        $ingredient->update(['is_active' => false]);
+        $this->get($url)
+            ->assertInertia(fn (Assert $page): Assert => $page->where('selectedIngredientId', $this->ingredient->id));
     }
 
     public function test_owner_and_produksi_cannot_access_adjustment_form(): void

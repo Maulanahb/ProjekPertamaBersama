@@ -10,6 +10,7 @@ use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class PurchaseOrderMaterialReceiptVisibilityTest extends TestCase
@@ -45,17 +46,29 @@ class PurchaseOrderMaterialReceiptVisibilityTest extends TestCase
         $this->actingAs($gudang)
             ->get(route('material-receipts.index'))
             ->assertOk()
-            ->assertSee('Purchase Order Menunggu Penerimaan')
-            ->assertSee('PO-VIS-0001')
-            ->assertSee('CV Sumber Bahan')
-            ->assertSee('Buat PO Bahan Baku');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialReceipts/Index')
+                ->where('auth.permissions', fn ($perms): bool => (bool) ($perms['purchase-orders.manage'] ?? false) === true)
+                ->where('pendingPurchaseOrders', fn ($pos): bool => collect($pos)->contains(
+                    fn ($item): bool => ($item['order_number'] ?? null) === 'PO-VIS-0001'
+                        && ($item['vendor_name'] ?? null) === 'CV Sumber Bahan'
+                ))
+            );
 
-        // Admin melihat PO tersebut sekaligus tombol langsung Catat Penerimaan
+        // Admin melihat PO tersebut sekaligus izin tombol langsung Catat Penerimaan
         $this->actingAs($admin)
             ->get(route('material-receipts.index'))
             ->assertOk()
-            ->assertSee('PO-VIS-0001')
-            ->assertSee('Catat Penerimaan');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialReceipts/Index')
+                ->where('auth.permissions', fn ($perms): bool => (bool) ($perms['material-receipts.create'] ?? false) === true)
+                ->where('pendingPurchaseOrders', fn ($pos): bool => collect($pos)->contains('order_number', 'PO-VIS-0001'))
+            );
+
+        $indexSource = (string) file_get_contents(resource_path('js/Pages/MaterialReceipts/Index.tsx'));
+        $this->assertStringContainsString('Purchase Order Menunggu Penerimaan', $indexSource);
+        $this->assertStringContainsString('Buat PO Bahan Baku', $indexSource);
+        $this->assertStringContainsString('Catat Penerimaan', $indexSource);
     }
 
     public function test_po_status_cannot_be_manually_changed_to_partially_received_without_confirmed_receipt(): void

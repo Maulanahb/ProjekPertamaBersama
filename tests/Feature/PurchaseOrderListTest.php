@@ -10,6 +10,7 @@ use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class PurchaseOrderListTest extends TestCase
@@ -113,9 +114,15 @@ class PurchaseOrderListTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('purchase-orders.show', $po))
             ->assertOk()
-            ->assertSee($po->order_number)
-            ->assertSee('Wortel Brastagi')
-            ->assertSee('Cetak Surat PO');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('PurchaseOrders/Show')
+                ->where('order.order_number', $po->order_number)
+                ->where('order.details.0.ingredient_name', 'Wortel Brastagi')
+            );
+        $this->assertStringContainsString(
+            'Cetak Surat PO',
+            (string) file_get_contents(resource_path('js/Pages/PurchaseOrders/Show.tsx'))
+        );
 
         $this->actingAs($this->gudang)
             ->get(route('purchase-orders.show', $po))
@@ -219,9 +226,15 @@ class PurchaseOrderListTest extends TestCase
         $po = $this->createPurchaseOrder(['status' => PurchaseOrderStatus::Ordered]);
 
         $response = $this->actingAs($this->gudang)->get(route('purchase-orders.show', $po));
-        $response->assertOk();
-        $response->assertDontSee('onchange="this.form.submit()"', false);
-        $response->assertSee('Simpan Status');
-        $response->assertSee('open-confirm');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('PurchaseOrders/Show')
+                ->where('order.status', 'ordered')
+            );
+
+        $source = (string) file_get_contents(resource_path('js/Pages/PurchaseOrders/Show.tsx'));
+        $this->assertStringNotContainsString('this.form.submit()', $source);
+        $this->assertStringContainsString('Simpan Status', $source);
+        $this->assertStringContainsString('<ConfirmDialog', $source);
     }
 }

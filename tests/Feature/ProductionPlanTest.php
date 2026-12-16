@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductionPlanTest extends TestCase
@@ -73,8 +74,11 @@ class ProductionPlanTest extends TestCase
 
         foreach ([$this->admin, $this->produksi, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('production-plans.index'));
-            $response->assertOk();
-            $response->assertSee('PLN-20261015-0001');
+            $response->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('ProductionPlans/Index')
+                    ->where('plans.data.0.plan_number', 'PLN-20261015-0001')
+                );
         }
 
         $this->actingAs($this->gudang)
@@ -99,21 +103,29 @@ class ProductionPlanTest extends TestCase
 
         foreach ([$this->admin, $this->produksi, $this->gudang, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('production-plans.show', $plan));
-            $response->assertOk();
-            $response->assertSee('PLN-20261015-0002');
-            $response->assertSee('Nasi Beras Merah Ayam Panggang');
-            $response->assertSee('120');
+            $response->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('ProductionPlans/Show')
+                    ->where('plan.plan_number', 'PLN-20261015-0002')
+                    ->where('plan.details.0.product_name', 'Nasi Beras Merah Ayam Panggang')
+                    ->where('plan.details.0.planned_quantity', 120)
+                );
         }
     }
 
     public function test_admin_and_produksi_can_access_create_form(): void
     {
         $response = $this->actingAs($this->produksi)->get(route('production-plans.create'));
-        $response->assertOk();
-        $response->assertSee('Susun Rencana Produksi & Jadwal Masak');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Create')
+                ->has('availableOrders')
+                ->has('suggestedPlanNumber')
+            );
 
         $response = $this->actingAs($this->admin)->get(route('production-plans.create'));
-        $response->assertOk();
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('ProductionPlans/Create'));
     }
 
     public function test_gudang_and_owner_are_forbidden_from_create_form(): void
@@ -396,15 +408,23 @@ class ProductionPlanTest extends TestCase
         $this->assertEquals($order->id, $plan->catering_order_id);
 
         $showResponse = $this->actingAs($this->produksi)->get(route('production-plans.show', $plan));
-        $showResponse->assertOk();
-        $showResponse->assertSee($order->order_number);
-        $showResponse->assertSee('Ajukan ke Gudang');
-        $showResponse->assertSee('open-confirm');
-        $showResponse->assertDontSee('@js(', false);
+        $showResponse->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Show')
+                ->where('plan.catering_order.order_number', $order->order_number)
+                ->where('plan.can_submit_mr', true)
+                ->where('auth.permissions', fn ($permissions): bool => ($permissions['production-plans.manage'] ?? false) === true)
+            );
+        $showTsx = (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Show.tsx'));
+        $this->assertStringContainsString('Ajukan ke Gudang', $showTsx);
+        $this->assertStringContainsString('ConfirmDialog', $showTsx);
 
         $orderShowResponse = $this->actingAs($this->admin)->get(route('catering-orders.show', $order));
-        $orderShowResponse->assertOk();
-        $orderShowResponse->assertSee($plan->plan_number);
+        $orderShowResponse->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('CateringOrders/Show')
+                ->where('order.production_plans.0.plan_number', $plan->plan_number)
+            );
     }
 
     public function test_creating_plan_after_soft_deleting_latest_plan_number_does_not_collide(): void

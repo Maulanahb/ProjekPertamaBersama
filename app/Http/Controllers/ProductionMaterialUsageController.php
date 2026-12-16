@@ -11,7 +11,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class ProductionMaterialUsageController extends Controller
 {
@@ -22,16 +23,13 @@ class ProductionMaterialUsageController extends Controller
     /**
      * Menampilkan riwayat atau perbandingan pemakaian bahan riil untuk rencana produksi.
      */
-    public function show(ProductionPlan $productionPlan): View
+    public function show(ProductionPlan $productionPlan): InertiaResponse
     {
         $productionPlan->load([
-            'details.product',
             'materialUsages.ingredient',
             'materialUsages.recorder',
             'materialUsages.returnConfirmer',
         ]);
-
-        $calculation = $this->calculator->calculateForPlan($productionPlan);
 
         $missingPriceIngredientIds = $productionPlan->materialUsages
             ->filter(fn (ProductionMaterialUsage $usage): bool => $usage->unit_cost === null)
@@ -42,6 +40,7 @@ class ProductionMaterialUsageController extends Controller
 
         $receivedCosts = Ingredient::latestReceivedUnitCosts($missingPriceIngredientIds);
 
+        $usages = [];
         $totalPlannedCost = 0.0;
         $totalActualCost = 0.0;
 
@@ -58,11 +57,23 @@ class ProductionMaterialUsageController extends Controller
             $actualCost = (float) $usage->actual_quantity * $effectiveCost;
             $costDiff = $actualCost - $plannedCost;
 
-            $usage->setAttribute('display_unit_cost', $hasUnitCost ? round($effectiveCost, 2) : null);
-            $usage->setAttribute('has_unit_cost', $hasUnitCost);
-            $usage->setAttribute('planned_cost', $plannedCost);
-            $usage->setAttribute('actual_cost', $actualCost);
-            $usage->setAttribute('cost_difference', $costDiff);
+            $usages[] = [
+                'id' => $usage->id,
+                'ingredient_name' => $usage->ingredient?->name,
+                'unit' => $usage->unit,
+                'planned_quantity' => (float) $usage->planned_quantity,
+                'actual_quantity' => (float) $usage->actual_quantity,
+                'remaining_quantity' => (float) $usage->remaining_quantity,
+                'difference_quantity' => (float) $usage->difference_quantity,
+                'needs_review' => (bool) $usage->needs_review,
+                'notes' => $usage->notes,
+                'recorder_name' => $usage->recorder?->name,
+                'return_confirmer' => $usage->isReturned() ? $usage->returnConfirmer?->name : null,
+                'display_unit_cost' => $hasUnitCost ? round($effectiveCost, 2) : null,
+                'planned_cost' => $plannedCost,
+                'actual_cost' => $actualCost,
+                'cost_difference' => $costDiff,
+            ];
 
             $totalPlannedCost += $plannedCost;
             $totalActualCost += $actualCost;
@@ -73,10 +84,9 @@ class ProductionMaterialUsageController extends Controller
             ? (($costVariance / $totalPlannedCost) * 100)
             : 0.0;
 
-        return view('production-plans.material-usages.show', [
-            'plan' => $productionPlan,
-            'usages' => $productionPlan->materialUsages,
-            'calculatedItems' => $calculation['items'],
+        return Inertia::render('ProductionPlans/MaterialUsages/Show', [
+            'plan' => $this->serializePlan($productionPlan),
+            'usages' => $usages,
             'totalPlannedCost' => $totalPlannedCost,
             'totalActualCost' => $totalActualCost,
             'costVariance' => $costVariance,
@@ -87,7 +97,7 @@ class ProductionMaterialUsageController extends Controller
     /**
      * Menampilkan formulir input pencatatan pemakaian bahan riil saat proses memasak.
      */
-    public function create(Request $request, ProductionPlan $productionPlan): View
+    public function create(Request $request, ProductionPlan $productionPlan): InertiaResponse
     {
         if (! $request->user()?->isProduksi()) {
             abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat pemakaian bahan riil.');
@@ -99,7 +109,7 @@ class ProductionMaterialUsageController extends Controller
         $existingUsages = $productionPlan->materialUsages->keyBy('ingredient_id');
 
         // Satukan data terhitung dengan data yang mungkin sudah pernah disimpan
-        $items = collect($calculation['items'])->map(function ($item) use ($existingUsages) {
+        $items = collect($calculation['items'])->map(static function (array $item) use ($existingUsages): array {
             $existing = $existingUsages->get($item['ingredient']->id);
 
             return [
@@ -115,13 +125,9 @@ class ProductionMaterialUsageController extends Controller
             ];
         })->values()->all();
 
-        // Jika resep kosong, sediakan opsi bahan baku aktif untuk input manual
-        $allIngredients = Ingredient::active()->orderBy('name')->get(['id', 'name', 'unit']);
-
-        return view('production-plans.material-usages.create', [
-            'plan' => $productionPlan,
+        return Inertia::render('ProductionPlans/MaterialUsages/Create', [
+            'plan' => $this->serializePlan($productionPlan),
             'items' => $items,
-            'allIngredients' => $allIngredients,
         ]);
     }
 
@@ -227,8 +233,12 @@ class ProductionMaterialUsageController extends Controller
     /**
      * Menampilkan daftar monitoring sisa bahan layak pakai dari dapur (read-only untuk Gudang & tim terkait).
      */
-    public function returnsIndex(Request $request): View
+    public function returnsIndex(Request $request): InertiaResponse
     {
+        $sort = $request->string('sort')->lower()->toString();
+        $column = in_array($sort, ['remaining_quantity', 'updated_at', 'notes'], true) ? $sort : 'updated_at';
+        $direction = $request->string('dir')->lower()->toString() === 'asc' ? 'asc' : 'desc';
+
         $returns = ProductionMaterialUsage::query()
             ->where('remaining_quantity', '>', 0)
             ->with([
@@ -236,13 +246,44 @@ class ProductionMaterialUsageController extends Controller
                 'ingredient:id,name,unit',
                 'recorder:id,name',
             ])
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
+            ->orderBy($column, $direction)
+            ->orderBy('id', $direction)
             ->paginate(15)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(static function (ProductionMaterialUsage $usage): array {
+                $plan = $usage->productionPlan;
+                $latestRequestId = $plan?->materialRequests->max('id');
 
-        return view('material-returns.index', [
+                return [
+                    'id' => $usage->id,
+                    'plan_id' => $usage->production_plan_id,
+                    'plan_number' => $plan?->plan_number,
+                    'mr_code' => $latestRequestId ? 'MR-'.str_pad((string) $latestRequestId, 4, '0', STR_PAD_LEFT) : null,
+                    'ingredient_name' => $usage->ingredient?->name,
+                    'remaining_quantity' => (float) $usage->remaining_quantity,
+                    'unit' => $usage->unit,
+                    'needs_review' => (bool) $usage->needs_review,
+                    'recorder_name' => $usage->recorder?->name,
+                    'updated_at' => $usage->updated_at?->locale('id')->translatedFormat('d M Y H:i'),
+                    'notes' => $usage->notes,
+                ];
+            });
+
+        return Inertia::render('MaterialReturns/Index', [
             'returns' => $returns,
+            'filters' => ['sort' => $column, 'dir' => $direction],
         ]);
+    }
+
+    /**
+     * @return array{id: int, plan_number: string, production_date: ?string}
+     */
+    private function serializePlan(ProductionPlan $plan): array
+    {
+        return [
+            'id' => $plan->id,
+            'plan_number' => $plan->plan_number ?? $plan->plan_code,
+            'production_date' => ($plan->production_date ?? $plan->plan_date)?->format('d/m/Y'),
+        ];
     }
 }

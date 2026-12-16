@@ -1,0 +1,409 @@
+import { router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+import FlashAlert from '@/Components/Feedback/FlashAlert';
+import { FormField, TextInput } from '@/Components/Forms/FormInputs';
+import AppLink from '@/Components/Navigation/AppLink';
+import Pagination from '@/Components/Tables/Pagination';
+import RowActionButton from '@/Components/Tables/RowActionButton';
+import SortableHeader, { type SortDirection } from '@/Components/Tables/SortableHeader';
+import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
+import Card from '@/Components/Ui/Card';
+import Combobox from '@/Components/Ui/Combobox';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
+import Icon from '@/Components/Ui/Icon';
+import PageHeader from '@/Components/Ui/PageHeader';
+import ErpLayout from '@/Layouts/ErpLayout';
+import type { StockCardsIndexProps, StockTransaction } from '@/types/inventory';
+
+const stockFormat = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const tabs = [
+    ['', 'Semua Jenis'],
+    ['in', 'Stok Masuk'],
+    ['out', 'Stok Keluar'],
+    ['adjustment', 'Penyesuaian'],
+];
+
+function mutation(tx: StockTransaction) {
+    const incoming = tx.transaction_type === 'in';
+    const outgoing = tx.transaction_type === 'out';
+    const negative = outgoing || (!incoming && tx.quantity < 0);
+    return {
+        label: incoming ? 'Masuk' : outgoing ? 'Keluar' : 'Penyesuaian',
+        variant: incoming ? 'success' : outgoing ? 'danger' : 'info',
+        color: incoming ? 'text-success-text' : negative ? 'text-danger-text' : 'text-ink',
+        quantity: `${negative ? '-' : '+'}${stockFormat.format(Math.abs(tx.quantity))} ${tx.unit}`,
+        balance: tx.balance_after === null ? '-' : `${stockFormat.format(tx.balance_after)} ${tx.unit}`,
+    } as const;
+}
+
+function Source({ source }: { source: StockTransaction['source'] }) {
+    return (
+        <div>
+            {source.href ? (
+                <AppLink
+                    href={source.href}
+                    routeName={source.route_name}
+                    className="font-medium text-primary hover:underline"
+                >
+                    {source.label}
+                </AppLink>
+            ) : (
+                <span className="font-medium">{source.label}</span>
+            )}
+            {source.sub && <p className="text-xs text-muted">{source.sub}</p>}
+        </div>
+    );
+}
+
+function TransactionDialog({ tx, close }: { tx: StockTransaction; close: () => void }) {
+    const entry = mutation(tx);
+    return (
+        <Dialog
+            open
+            onOpenChange={(open) => {
+                if (!open) {
+                    close();
+                }
+            }}
+        >
+            <DialogContent>
+                <DialogTitle>{tx.ingredient_name}</DialogTitle>
+                <DialogDescription>Penelusuran Kartu Stok</DialogDescription>
+                <dl className="mt-5 grid grid-cols-2 gap-4 text-body [&_dd]:mt-1 [&_dt]:text-small [&_dt]:text-muted">
+                    <div>
+                        <dt>Tanggal &amp; Waktu</dt>
+                        <dd>
+                            {tx.transaction_date ?? '-'} {tx.time}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Jenis Mutasi</dt>
+                        <dd>
+                            <Badge variant={entry.variant}>{entry.label}</Badge>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Jumlah Mutasi</dt>
+                        <dd className={entry.color}>{entry.quantity}</dd>
+                    </div>
+                    <div>
+                        <dt>Saldo Sesudah Mutasi</dt>
+                        <dd className="font-semibold">{entry.balance}</dd>
+                    </div>
+                    <div className="col-span-2">
+                        <dt>Sumber Dokumen &amp; Pengguna</dt>
+                        <dd>
+                            <Source source={tx.source} />
+                            <p className="mt-1">Oleh {tx.operator ?? '-'}</p>
+                        </dd>
+                    </div>
+                    <div className="col-span-2">
+                        <dt>Catatan Lengkap</dt>
+                        <dd className="whitespace-pre-wrap break-words">{tx.notes || '-'}</dd>
+                    </div>
+                </dl>
+                <div className="mt-5 flex justify-end">
+                    <DialogClose asChild>
+                        <Button variant="outline">Tutup</Button>
+                    </DialogClose>
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+export default function Index({ transactions, ingredients, filters }: StockCardsIndexProps) {
+    const { auth } = usePage().props;
+    const [detail, setDetail] = useState<StockTransaction | null>(null);
+    const selected = ingredients.find((ingredient) => String(ingredient.id) === filters.ingredient_id);
+    const hasFilter =
+        filters.ingredient_id ||
+        filters.transaction_type ||
+        filters.from_date ||
+        filters.to_date ||
+        filters.sort !== 'transaction_date' ||
+        filters.dir !== 'desc';
+
+    function filterBy(changes: Partial<StockCardsIndexProps['filters']>) {
+        const params = Object.fromEntries(
+            Object.entries({ ...filters, ...changes }).filter(([, value]) => value !== ''),
+        );
+        router.get(route('stock-cards.index'), params, { preserveScroll: true, replace: true });
+    }
+
+    const sortProps = {
+        currentSort: filters.sort,
+        currentDir: filters.dir,
+        onSort: (sort: string, dir: SortDirection) => filterBy({ sort, dir }),
+    };
+
+    return (
+        <ErpLayout title="Buku Kartu Mutasi Stok Bahan Baku">
+            <PageHeader
+                eyebrow="Pengadaan"
+                title="Buku Kartu Mutasi Stok Bahan Baku"
+                subtitle="Riwayat penerimaan, pengeluaran bahan ke dapur, dan penyesuaian fisik."
+                actions={
+                    auth.permissions['stock-adjustments.create'] && (
+                        <Button
+                            routeName="stock-adjustments.create"
+                            href={route('stock-adjustments.create', { ingredient_id: selected?.id })}
+                        >
+                            <Icon name="plus" className="h-4 w-4" /> Penyesuaian Fisik
+                        </Button>
+                    )
+                }
+            />
+            <div className="space-y-5">
+                <FlashAlert />
+                <Card>
+                    <div className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+                        <div className="sm:col-span-2 xl:col-span-1">
+                            <FormField htmlFor="ingredient_id" label="Bahan Baku">
+                                <Combobox
+                                    id="ingredient_id"
+                                    value={filters.ingredient_id}
+                                    onValueChange={(ingredient_id) => filterBy({ ingredient_id })}
+                                    searchPlaceholder="Cari bahan baku..."
+                                    options={[
+                                        { value: '', label: 'Semua Bahan Baku' },
+                                        ...ingredients.map((ingredient) => ({
+                                            value: String(ingredient.id),
+                                            label: `${ingredient.name} (Saldo ${stockFormat.format(ingredient.current_stock)} ${ingredient.unit})`,
+                                        })),
+                                    ]}
+                                />
+                            </FormField>
+                        </div>
+                        <FormField htmlFor="from_date" label="Dari Tanggal">
+                            <TextInput
+                                id="from_date"
+                                type="date"
+                                value={filters.from_date}
+                                onChange={(event) => filterBy({ from_date: event.target.value })}
+                            />
+                        </FormField>
+                        <FormField htmlFor="to_date" label="Sampai Tanggal">
+                            <TextInput
+                                id="to_date"
+                                type="date"
+                                value={filters.to_date}
+                                onChange={(event) => filterBy({ to_date: event.target.value })}
+                            />
+                        </FormField>
+                        {hasFilter && (
+                            <Button
+                                variant="outline"
+                                routeName="stock-cards.index"
+                                href={route('stock-cards.index')}
+                            >
+                                <Icon name="rotate-ccw" className="h-4 w-4" /> Reset filter
+                            </Button>
+                        )}
+                    </div>
+                    <nav
+                        aria-label="Filter jenis mutasi"
+                        className="mt-5 flex gap-2 overflow-x-auto border-t border-line pt-4"
+                    >
+                        {tabs.map(([type, label]) => (
+                            <AppLink
+                                key={type}
+                                routeName="stock-cards.index"
+                                preserveScroll
+                                href={route('stock-cards.index', {
+                                    ...filters,
+                                    transaction_type: type || undefined,
+                                })}
+                                aria-current={filters.transaction_type === type ? 'page' : undefined}
+                                className={`whitespace-nowrap rounded-lg px-3 py-2 text-small font-semibold transition ${filters.transaction_type === type ? 'bg-primary text-white' : 'text-muted hover:bg-slate-100'}`}
+                            >
+                                {label}
+                            </AppLink>
+                        ))}
+                    </nav>
+                </Card>
+                {selected && (
+                    <Card className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                            <p className="text-label uppercase text-muted">Kartu Stok Terpilih</p>
+                            <h2 className="font-display text-h3 text-ink">{selected.name}</h2>
+                        </div>
+                        <div className="sm:text-right">
+                            <p className="text-label uppercase text-muted">Saldo Fisik Saat Ini</p>
+                            <p className="text-xl font-semibold tabular-nums text-primary">
+                                {stockFormat.format(selected.current_stock)} {selected.unit}
+                            </p>
+                        </div>
+                    </Card>
+                )}
+                <Card padding={false} className="overflow-hidden">
+                    {transactions.data.length === 0 ? (
+                        <div className="p-8 text-center text-small text-muted">
+                            <Icon name="inbox" className="mx-auto mb-2 h-7 w-7" />
+                            <p>Belum ada riwayat mutasi stok yang sesuai dengan filter.</p>
+                            {hasFilter && (
+                                <AppLink
+                                    routeName="stock-cards.index"
+                                    href={route('stock-cards.index')}
+                                    className="mt-2 inline-block font-semibold text-primary"
+                                >
+                                    Reset filter
+                                </AppLink>
+                            )}
+                        </div>
+                    ) : (
+                        <>
+                            <ul aria-label="Daftar mutasi stok" className="divide-y divide-line md:hidden">
+                                {transactions.data.map((tx) => {
+                                    const entry = mutation(tx);
+                                    return (
+                                        <li key={tx.id} className="space-y-3 p-4 text-small">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div>
+                                                    <p className="font-semibold">{tx.ingredient_name}</p>
+                                                    <p className="text-muted">
+                                                        {tx.transaction_date} {tx.time}
+                                                    </p>
+                                                </div>
+                                                <Badge variant={entry.variant}>{entry.label}</Badge>
+                                            </div>
+                                            <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 tabular-nums">
+                                                <div>
+                                                    <dt className="text-muted">Jumlah</dt>
+                                                    <dd className={entry.color}>{entry.quantity}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-muted">Saldo Berjalan</dt>
+                                                    <dd className="font-semibold">{entry.balance}</dd>
+                                                </div>
+                                            </dl>
+                                            {tx.notes && (
+                                                <p className="whitespace-pre-wrap break-words">{tx.notes}</p>
+                                            )}
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div>
+                                                    <Source source={tx.source} />
+                                                    <p className="mt-1 text-muted">
+                                                        Operator {tx.operator ?? '-'}
+                                                    </p>
+                                                </div>
+                                                <RowActionButton
+                                                    icon="eye"
+                                                    label={`Detail mutasi ${tx.ingredient_name}`}
+                                                    onClick={() => setDetail(tx)}
+                                                />
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                            <div className="hidden md:block">
+                                <div
+                                    tabIndex={0}
+                                    role="region"
+                                    aria-label="Buku kartu mutasi stok bahan baku"
+                                    className="table-region"
+                                >
+                                    <table className="min-w-full text-left text-small [&_td]:px-4 [&_td]:py-4 [&_th]:px-4 [&_th]:py-3">
+                                        <thead className="whitespace-nowrap bg-primary/5 text-label uppercase text-muted">
+                                            <tr>
+                                                <SortableHeader
+                                                    {...sortProps}
+                                                    label="Tanggal & Waktu"
+                                                    column="transaction_date"
+                                                    defaultDir="desc"
+                                                />
+                                                <SortableHeader
+                                                    {...sortProps}
+                                                    label="Bahan Baku"
+                                                    column="ingredient_name"
+                                                />
+                                                <SortableHeader
+                                                    {...sortProps}
+                                                    label="Mutasi"
+                                                    column="transaction_type"
+                                                />
+                                                <th scope="col" className="text-right">
+                                                    Masuk
+                                                </th>
+                                                <th scope="col" className="text-right">
+                                                    Keluar
+                                                </th>
+                                                <th scope="col" className="text-right">
+                                                    Penyesuaian
+                                                </th>
+                                                <th scope="col" className="text-right">
+                                                    Saldo Sesudah
+                                                </th>
+                                                <th scope="col">Catatan</th>
+                                                <th scope="col">Sumber</th>
+                                                <th scope="col">Pengguna</th>
+                                                <th scope="col">Detail</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-line">
+                                            {transactions.data.map((tx) => {
+                                                const entry = mutation(tx);
+                                                return (
+                                                    <tr key={tx.id} className="hover:bg-slate-50">
+                                                        <td>
+                                                            {tx.transaction_date ?? '-'}
+                                                            <p className="text-xs text-muted">{tx.time}</p>
+                                                        </td>
+                                                        <td className="min-w-36 font-medium">
+                                                            {tx.ingredient_name}
+                                                        </td>
+                                                        <td>
+                                                            <Badge variant={entry.variant}>
+                                                                {entry.label}
+                                                            </Badge>
+                                                        </td>
+                                                        {['in', 'out', 'adjustment'].map((type) => (
+                                                            <td
+                                                                key={type}
+                                                                className={`whitespace-nowrap text-right tabular-nums ${tx.transaction_type === type ? entry.color : 'text-muted'}`}
+                                                            >
+                                                                {tx.transaction_type === type
+                                                                    ? entry.quantity
+                                                                    : '-'}
+                                                            </td>
+                                                        ))}
+                                                        <td className="whitespace-nowrap bg-primary/5 text-right font-semibold tabular-nums">
+                                                            {entry.balance}
+                                                        </td>
+                                                        <td>
+                                                            <p
+                                                                className="max-w-44 truncate"
+                                                                title={tx.notes ?? undefined}
+                                                            >
+                                                                {tx.notes || '-'}
+                                                            </p>
+                                                        </td>
+                                                        <td className="min-w-40">
+                                                            <Source source={tx.source} />
+                                                        </td>
+                                                        <td>{tx.operator ?? '-'}</td>
+                                                        <td>
+                                                            <RowActionButton
+                                                                icon="eye"
+                                                                label={`Detail mutasi ${tx.ingredient_name}`}
+                                                                onClick={() => setDetail(tx)}
+                                                            />
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </>
+                    )}
+                    <Pagination paginated={transactions} />
+                </Card>
+            </div>
+            {detail && <TransactionDialog tx={detail} close={() => setDetail(null)} />}
+        </ErpLayout>
+    );
+}

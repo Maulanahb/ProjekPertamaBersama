@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class CateringOrderDetailTest extends TestCase
@@ -101,8 +102,10 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-        $response->assertSee('Detail Pesanan');
-        $response->assertSee($this->order->order_number);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('order.order_number', $this->order->order_number)
+        );
     }
 
     public function test_owner_can_view_catering_order_detail(): void
@@ -110,19 +113,29 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->owner)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-        $response->assertSee('Detail Pesanan');
-        $response->assertSee($this->order->order_number);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('order.order_number', $this->order->order_number)
+        );
     }
 
     public function test_produksi_and_gudang_can_view_catering_order_detail(): void
     {
-        $produksiResponse = $this->actingAs($this->produksi)->get(route('catering-orders.show', $this->order));
-        $produksiResponse->assertOk();
-        $produksiResponse->assertSee($this->order->order_number);
+        $this->actingAs($this->produksi)
+            ->get(route('catering-orders.show', $this->order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.order_number', $this->order->order_number)
+            );
 
-        $gudangResponse = $this->actingAs($this->gudang)->get(route('catering-orders.show', $this->order));
-        $gudangResponse->assertOk();
-        $gudangResponse->assertSee($this->order->order_number);
+        $this->actingAs($this->gudang)
+            ->get(route('catering-orders.show', $this->order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.order_number', $this->order->order_number)
+            );
     }
 
     public function test_order_detail_displays_full_customer_information(): void
@@ -130,15 +143,17 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-        // Nama Pelanggan / Institusi & Telepon
-        $response->assertSee('PT Makmur Sentosa Bersama');
-        $response->assertSee('Nama Pelanggan / Institusi');
-        // Nomor Telepon / WhatsApp
-        $response->assertSee('081298765432');
-        // Email
-        $response->assertSee('kontak@makmursentosa.com');
-        // Alamat Pengiriman
-        $response->assertSee('Gedung Wisma Niaga Lt. 8, Jl. Thamrin No. 12, Jakarta Pusat');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('order.customer.name', 'PT Makmur Sentosa Bersama')
+            ->where('order.customer.phone', '081298765432')
+            ->where('order.customer.email', 'kontak@makmursentosa.com')
+            ->where('order.customer.address', 'Gedung Wisma Niaga Lt. 8, Jl. Thamrin No. 12, Jakarta Pusat')
+        );
+        $this->assertStringContainsString(
+            'Nama Pelanggan / Institusi',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'))
+        );
     }
 
     public function test_order_detail_displays_invoice_number_delivery_date_and_special_notes(): void
@@ -146,15 +161,16 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-        // Nomor Invoice Pesanan
-        $response->assertSee('ORD-20261017-0099');
-        $response->assertSee('Nomor Invoice');
-
-        // Tanggal Pengiriman — format Bahasa Indonesia: "25 Oktober 2026"
-        $response->assertSee('25 Oktober 2026');
-
-        // Catatan Khusus
-        $response->assertSee('Tolong sediakan sendok garpu kayu ramah lingkungan dan sambal dipisah wadahnya.');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('order.order_number', 'ORD-20261017-0099')
+            ->where('order.delivery_date_formatted', '25 Oktober 2026')
+            ->where('order.notes', 'Tolong sediakan sendok garpu kayu ramah lingkungan dan sambal dipisah wadahnya.')
+        );
+        $this->assertStringContainsString(
+            'Nomor Invoice',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'))
+        );
     }
 
     public function test_order_detail_displays_menu_items_table_with_prices_quantities_and_subtotals(): void
@@ -162,22 +178,19 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-
-        // Menu A
-        $response->assertSee('Paket Nasi Liwet Ayam Bakar Komplit');
-        $response->assertSee('Ayam bakar sambal terpisah');
-        $response->assertSee('Rp 45.000');
-        $response->assertSee('Rp 2.250.000');
-
-        // Menu B
-        $response->assertSee('Puding Pandan Organik Gula Aren');
-        $response->assertSee('Dingin sebelum dikirim');
-        $response->assertSee('Rp 15.000');
-        $response->assertSee('Rp 750.000');
-
-        // Total Porsi & Grand Total
-        $response->assertSee('100 porsi'); // sesuai format view: lowercase
-        $response->assertSee('Rp 3.000.000');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('order.details.0.product_name', 'Paket Nasi Liwet Ayam Bakar Komplit')
+            ->where('order.details.0.notes', 'Ayam bakar sambal terpisah')
+            ->where('order.details.0.unit_price', fn ($v): bool => (float) $v === 45000.0)
+            ->where('order.details.0.subtotal', fn ($v): bool => (float) $v === 2250000.0)
+            ->where('order.details.1.product_name', 'Puding Pandan Organik Gula Aren')
+            ->where('order.details.1.notes', 'Dingin sebelum dikirim')
+            ->where('order.details.1.unit_price', fn ($v): bool => (float) $v === 15000.0)
+            ->where('order.details.1.subtotal', fn ($v): bool => (float) $v === 750000.0)
+            ->where('order.total_portions', 100)
+            ->where('order.formatted_total', 'Rp 3.000.000')
+        );
     }
 
     public function test_order_detail_has_action_buttons_for_admin(): void
@@ -185,17 +198,16 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('auth.permissions', fn ($perms): bool => (bool) ($perms['catering-orders.manage'] ?? false) === true)
+        );
 
-        // Tombol Cetak / Lihat Ringkasan Invoice
-        $response->assertSee('Lihat Ringkasan Invoice');
-        $response->assertSee('Cetak Invoice');
-
-        // Tombol Edit Pesanan
-        $response->assertSee('Edit Pesanan');
-        $response->assertSee(route('catering-orders.edit', $this->order));
-
-        // Tombol Batalkan Pesanan
-        $response->assertSee('Batalkan Pesanan');
+        $source = (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'));
+        $this->assertStringContainsString('Lihat Ringkasan Invoice', $source);
+        $this->assertStringContainsString('Cetak Invoice', $source);
+        $this->assertStringContainsString('Edit Pesanan', $source);
+        $this->assertStringContainsString('Batalkan Pesanan', $source);
     }
 
     public function test_admin_can_cancel_catering_order_via_action(): void
@@ -210,10 +222,19 @@ class CateringOrderDetailTest extends TestCase
         $response->assertRedirect();
         $this->assertEquals('cancelled', $this->order->fresh()->status);
 
-        // Setelah dibatalkan, halaman detail menampilkan badge dibatalkan
-        $detailResponse = $this->actingAs($this->admin)->get(route('catering-orders.show', $this->order));
-        $detailResponse->assertSee('Dibatalkan');
-        $detailResponse->assertSee('Pesanan telah dibatalkan');
+        // Setelah dibatalkan, halaman detail menampilkan status dibatalkan & terkunci
+        $this->actingAs($this->admin)
+            ->get(route('catering-orders.show', $this->order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.status', 'cancelled')
+                ->where('order.status_label', 'Dibatalkan')
+            );
+        $this->assertStringContainsString(
+            'Pesanan telah dibatalkan (terkunci)',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Show.tsx'))
+        );
     }
 
     public function test_non_admin_cannot_see_edit_or_cancel_action_buttons(): void
@@ -221,11 +242,10 @@ class CateringOrderDetailTest extends TestCase
         $response = $this->actingAs($this->owner)->get(route('catering-orders.show', $this->order));
 
         $response->assertOk();
-        $response->assertDontSee('Edit Pesanan');
-        $response->assertDontSee('Batalkan Pesanan');
-        // Namun tetap bisa melihat tombol cetak/ringkasan invoice
-        $response->assertSee('Lihat Ringkasan Invoice');
-        $response->assertSee('Cetak Invoice');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Show')
+            ->where('auth.permissions', fn ($perms): bool => (bool) ($perms['catering-orders.manage'] ?? false) === false)
+        );
     }
 
     public function test_show_returns_404_when_order_does_not_exist(): void
@@ -240,8 +260,10 @@ class CateringOrderDetailTest extends TestCase
         $editResponse = $this->actingAs($this->admin)->get(route('catering-orders.edit', $this->order));
 
         $editResponse->assertOk();
-        $editResponse->assertSee('Edit Pesanan');
-        $editResponse->assertSee($this->order->order_number);
+        $editResponse->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Edit')
+            ->where('order.order_number', $this->order->order_number)
+        );
 
         $updateResponse = $this->actingAs($this->admin)->put(
             route('catering-orders.update', $this->order),

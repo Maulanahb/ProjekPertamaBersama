@@ -20,6 +20,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductionMaterialUsageTest extends TestCase
@@ -62,7 +63,7 @@ class ProductionMaterialUsageTest extends TestCase
         ProductIngredient::create([
             'product_id' => $product->id,
             'ingredient_id' => $this->ingredient->id,
-            'quantity' => 0.05,
+            'quantity_per_unit' => 0.05,
             'unit' => 'kg',
         ]);
 
@@ -92,8 +93,11 @@ class ProductionMaterialUsageTest extends TestCase
         $this->actingAs($this->produksi)
             ->get(route('production-plans.material-usages.create', $this->plan))
             ->assertOk()
-            ->assertSee('Bawang Putih Kating')
-            ->assertSee('Pemakaian Riil');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/MaterialUsages/Create')
+                ->where('items.0.ingredient_name', 'Bawang Putih Kating')
+                ->where('items.0.planned_quantity', 5)
+            );
 
         $this->actingAs($this->admin)
             ->get(route('production-plans.material-usages.create', $this->plan))
@@ -117,7 +121,11 @@ class ProductionMaterialUsageTest extends TestCase
             $this->actingAs($user)
                 ->get(route('production-plans.material-usages.show', $this->plan))
                 ->assertOk()
-                ->assertSee('Evaluasi Penggunaan Bahan Baku Riil');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('ProductionPlans/MaterialUsages/Show')
+                    ->where('plan.id', $this->plan->id)
+                    ->has('usages', 0)
+                );
         }
     }
 
@@ -149,6 +157,32 @@ class ProductionMaterialUsageTest extends TestCase
             'notes' => 'Tumpah 250gr saat proses blender bumbu',
             'recorded_by' => $this->produksi->id,
         ]);
+    }
+
+    public function test_gudang_monitors_usable_leftovers_without_changing_stock(): void
+    {
+        $this->actingAs($this->produksi)
+            ->post(route('production-plans.material-usages.store', $this->plan), [
+                'items' => [[
+                    'ingredient_id' => $this->ingredient->id,
+                    'planned_quantity' => 5,
+                    'actual_quantity' => 4.25,
+                    'remaining_quantity' => 0.75,
+                    'unit' => 'kg',
+                ]],
+            ])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->gudang)
+            ->get(route('material-returns.index', ['sort' => 'remaining_quantity', 'dir' => 'asc']))
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialReturns/Index')
+                ->where('filters.sort', 'remaining_quantity')
+                ->where('filters.dir', 'asc')
+                ->where('returns.data.0.plan_number', $this->plan->plan_number)
+                ->where('returns.data.0.remaining_quantity', 0.75)
+                ->where('returns.data.0.recorder_name', $this->produksi->name)
+            );
+        $this->assertEquals(15, $this->ingredient->fresh()->current_stock);
     }
 
     public function test_master_price_changes_do_not_alter_historical_material_usage_or_order_costs(): void
@@ -199,17 +233,24 @@ class ProductionMaterialUsageTest extends TestCase
         // Riwayat biaya pemakaian bahan harus tetap mengunci harga Rp 10.000 -> 50.000 & 60.000
         $usageView = $this->actingAs($this->owner)->get(route('production-plans.material-usages.show', $this->plan));
         $usageView->assertOk()
-            ->assertSee('Rp 10.000')
-            ->assertSee('Rp 50.000')
-            ->assertSee('Rp 60.000')
-            ->assertDontSee('Rp 25.000')
-            ->assertDontSee('Rp 150.000');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/MaterialUsages/Show')
+                ->where('usages.0.display_unit_cost', 10000)
+                ->where('usages.0.planned_cost', 50000)
+                ->where('usages.0.actual_cost', 60000)
+                ->where('totalPlannedCost', 50000)
+                ->where('totalActualCost', 60000)
+                ->where('costVariance', 10000)
+            );
 
         // Riwayat pesanan katering tetap mengunci harga Rp 20.000 / subtotal Rp 200.000
         $orderView = $this->actingAs($this->admin)->get(route('catering-orders.show', $order));
         $orderView->assertOk()
-            ->assertSee('Rp 20.000')
-            ->assertSee('Rp 200.000');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.details.0.unit_price', fn ($v): bool => (float) $v === 20000.0)
+                ->where('order.details.0.subtotal', fn ($v): bool => (float) $v === 200000.0)
+            );
     }
 
     public function test_missing_price_stores_null_snapshot_and_backfill_command_fills_from_received_po(): void
@@ -238,7 +279,10 @@ class ProductionMaterialUsageTest extends TestCase
         $this->actingAs($this->owner)
             ->get(route('production-plans.material-usages.show', $this->plan))
             ->assertOk()
-            ->assertSee('Belum ada harga');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/MaterialUsages/Show')
+                ->where('usages.0.display_unit_cost', null)
+            );
 
         // Buat PO diterima dengan harga valid
         $supplier = Supplier::factory()->create();

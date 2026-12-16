@@ -11,6 +11,8 @@ use App\Models\ProductionPlan;
 use App\Models\ProductionPlanDetail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class StartCookingFromScheduledTest extends TestCase
@@ -64,13 +66,28 @@ class StartCookingFromScheduledTest extends TestCase
         $this->actingAs($produksi)
             ->get(route('production-plans.show', $plan))
             ->assertOk()
-            ->assertSee('Mulai Masak');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Show')
+                ->where('plan.id', $plan->id)
+                ->where('plan.status', 'scheduled')
+                ->where('auth.permissions', fn (Collection $permissions): bool => ($permissions['production-plans.start-cooking'] ?? false) === true)
+            );
 
         $this->actingAs($produksi)
             ->get(route('productions.index', ['status' => 'scheduled']))
             ->assertOk()
-            ->assertSee('PLN-COOK-0001')
-            ->assertSee('Mulai Masak');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Productions/Index')
+                ->where('filters.status', 'scheduled')
+                ->where('plans.data.0.plan_number', 'PLN-COOK-0001')
+                ->where('plans.data.0.status', 'scheduled')
+                ->where('auth.permissions', fn (Collection $permissions): bool => ($permissions['productions.manage'] ?? false) === true)
+            );
+
+        foreach (['ProductionPlans/Show', 'Productions/Index'] as $component) {
+            $source = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path("js/Pages/{$component}.tsx")));
+            $this->assertStringContainsString('Mulai Masak', $source);
+        }
 
         // Produksi memindahkan Dijadwalkan -> Sedang Dimasak & langsung diarahkan ke form Realisasi
         $this->actingAs($produksi)

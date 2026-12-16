@@ -14,8 +14,10 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class RetestFixesTest extends TestCase
@@ -61,16 +63,25 @@ class RetestFixesTest extends TestCase
 
         $this->actingAs($realAdmin)->get(route('catering-orders.index'))
             ->assertOk()
-            ->assertSee('081222333444');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Index')
+                ->where('orders.data.0.customer.phone', '081222333444')
+            );
 
         $this->actingAs($realAdmin)->get(route('catering-orders.show', $order))
             ->assertOk()
-            ->assertSee('081222333444')
-            ->assertSee('Jl. Brawijaya No. 10, Kediri');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('CateringOrders/Show')
+                ->where('order.customer.phone', '081222333444')
+                ->where('order.customer.address', 'Jl. Brawijaya No. 10, Kediri')
+            );
 
         $this->actingAs($realAdmin)->get(route('suppliers.index'))
             ->assertOk()
-            ->assertSee('085777888999');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Suppliers/Index')
+                ->where('suppliers.data.0.phone', '085777888999')
+            );
 
         $this->actingAs($realAdmin)->get('/export/catering-orders/csv')->assertOk();
         $this->actingAs($realAdmin)->get('/export/suppliers/csv')->assertOk();
@@ -227,8 +238,21 @@ class RetestFixesTest extends TestCase
 
         $draftShow = $this->actingAs($admin)->get(route('production-plans.show', $draftPlan));
         $draftShow->assertOk();
-        $draftShow->assertSee('Hapus Rencana');
-        $draftShow->assertSee('Edit Rencana');
+        $draftShow->assertInertia(fn (Assert $page): Assert => $page
+            ->component('ProductionPlans/Show')
+            ->where('auth.permissions', fn (Collection $permissions): bool => ($permissions['production-plans.manage'] ?? false) === true)
+            ->where('plan.status', 'draft')
+            ->where('plan.can_delete', true)
+            ->where('plan.can_edit', true)
+        );
+
+        $source = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Show.tsx')));
+        $this->assertStringContainsString('canManage && plan.can_delete', $source);
+        $this->assertStringContainsString('Hapus Rencana', $source);
+        $this->assertStringContainsString('canManage && plan.can_edit', $source);
+        $this->assertStringContainsString('Edit Rencana', $source);
+        $this->assertStringContainsString('canManage && plan.can_submit_mr', $source);
+        $this->assertStringContainsString('Ajukan ke Gudang', $source);
 
         // Completed and Cancelled plans hide Edit, Hapus, and Ajukan ke Gudang, and backend rejects submit
         foreach ([ProductionPlanStatus::Completed, ProductionPlanStatus::Cancelled] as $lockedStatus) {
@@ -246,9 +270,13 @@ class RetestFixesTest extends TestCase
 
             $show = $this->actingAs($admin)->get(route('production-plans.show', $lockedPlan));
             $show->assertOk();
-            $show->assertDontSee('Hapus Rencana');
-            $show->assertDontSee('Edit Rencana');
-            $show->assertDontSee('Ajukan ke Gudang');
+            $show->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Show')
+                ->where('plan.status', $lockedStatus->value)
+                ->where('plan.can_delete', false)
+                ->where('plan.can_edit', false)
+                ->where('plan.can_submit_mr', false)
+            );
 
             $this->actingAs($admin)
                 ->post(route('production-plans.material-requests.store', $lockedPlan))

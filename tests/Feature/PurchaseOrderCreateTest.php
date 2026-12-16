@@ -9,6 +9,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class PurchaseOrderCreateTest extends TestCase
@@ -68,7 +69,7 @@ class PurchaseOrderCreateTest extends TestCase
     {
         $response = $this->actingAs($this->admin)->get(route('purchase-orders.index'));
         $response->assertOk();
-        $response->assertSee('Daftar Purchase Order');
+        $response->assertInertia(fn (Assert $page): Assert => $page->component('PurchaseOrders/Index'));
     }
 
     /** @test */
@@ -76,9 +77,11 @@ class PurchaseOrderCreateTest extends TestCase
     {
         $response = $this->actingAs($this->admin)->get(route('purchase-orders.create'));
         $response->assertOk();
-        $response->assertSee('Buat Purchase Order Bahan Baku');
-        $response->assertSee('PT Sumber Bahan Segar');
-        $response->assertSee('Beras Merah Organik');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('PurchaseOrders/Create')
+            ->where('vendors', fn ($vendors): bool => collect($vendors)->contains('name', 'PT Sumber Bahan Segar'))
+            ->where('ingredients', fn ($ingredients): bool => collect($ingredients)->contains('name', 'Beras Merah Organik'))
+        );
     }
 
     /** @test */
@@ -91,9 +94,12 @@ class PurchaseOrderCreateTest extends TestCase
         );
 
         $response->assertOk();
-        $response->assertSee('Buat Purchase Order Bahan Baku');
-        $response->assertSee('Beras Merah Organik');
-        $response->assertSee('14500');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('PurchaseOrders/Create')
+            ->where('selectedIngredientId', $this->ingredient1->id)
+            ->where('prefilledItems.0.ingredient_id', (string) $this->ingredient1->id)
+            ->where('prefilledItems.0.price', '14500')
+        );
     }
 
     /** @test */

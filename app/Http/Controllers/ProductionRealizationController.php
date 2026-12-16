@@ -9,6 +9,7 @@ use App\Models\MaterialRequestDetail;
 use App\Models\Production;
 use App\Models\ProductionMaterialUsage;
 use App\Models\ProductionPlan;
+use App\Models\ProductionPlanDetail;
 use App\Services\ProductionIngredientCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,7 +17,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class ProductionRealizationController extends Controller
 {
@@ -27,7 +29,7 @@ class ProductionRealizationController extends Controller
     /**
      * Menampilkan daftar rencana produksi aktif yang siap / sedang dicatat realisasinya.
      */
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $hasSearch = $request->filled('search');
         $statusFilter = $request->has('status')
@@ -35,9 +37,8 @@ class ProductionRealizationController extends Controller
             : ($hasSearch ? 'all' : 'in_progress');
 
         $query = ProductionPlan::query()
-            ->with(['creator', 'details.product', 'details.production'])
+            ->with(['details.product', 'details.production'])
             ->withCount([
-                'details',
                 'materialUsages',
                 'materialUsages as needs_review_count' => fn ($q) => $q->where('needs_review', true),
             ]);
@@ -67,12 +68,22 @@ class ProductionRealizationController extends Controller
             $query->status(ProductionPlanStatus::InProgress);
         }
 
-        $sortDirection = strtolower((string) $request->input('sort', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $sort = strtolower($request->string('sort')->trim()->toString());
+        $column = in_array($sort, ['plan_number', 'production_date', 'status', 'created_at'], true) ? $sort : 'production_date';
+        $direction = in_array($sort, ['asc', 'desc'], true)
+            ? $sort
+            : ($request->string('dir')->lower()->toString() === 'asc' ? 'asc' : 'desc');
 
-        $plans = $query->orderBy('production_date', $sortDirection)
-            ->orderBy('id', $sortDirection)
+        $plans = $query->orderBy($column, $direction)
+            ->orderBy('id', $direction)
             ->paginate(10)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(fn (ProductionPlan $plan): array => [
+                ...$this->serializePlan($plan),
+                'created_at' => $plan->created_at?->format('d/m/Y'),
+                'material_usages_count' => (int) $plan->material_usages_count,
+                'needs_review_count' => (int) $plan->needs_review_count,
+            ]);
 
         // Rencana produksi in_progress & scheduled yang tersedia untuk tombol cepat
         $inProgressCount = ProductionPlan::query()
@@ -83,12 +94,16 @@ class ProductionRealizationController extends Controller
             ->status(ProductionPlanStatus::Scheduled)
             ->count();
 
-        return view('productions.index', [
+        return Inertia::render('Productions/Index', [
             'plans' => $plans,
-            'currentSearch' => $request->input('search'),
-            'currentStatus' => $statusFilter,
-            'currentDate' => $request->input('production_date'),
-            'currentSort' => $sortDirection,
+            'filters' => [
+                'search' => (string) $request->input('search', ''),
+                'status' => $statusFilter,
+                'explicit_status' => $request->has('status'),
+                'production_date' => (string) $request->input('production_date', ''),
+                'sort' => $column,
+                'dir' => $direction,
+            ],
             'inProgressCount' => $inProgressCount,
             'scheduledCount' => $scheduledCount,
         ]);
@@ -97,7 +112,7 @@ class ProductionRealizationController extends Controller
     /**
      * Menampilkan formulir pencatatan realisasi porsi masak untuk rencana produksi terpilih.
      */
-    public function create(Request $request, ?ProductionPlan $productionPlan = null): View|RedirectResponse
+    public function create(Request $request, ?ProductionPlan $productionPlan = null): InertiaResponse|RedirectResponse
     {
         if (! $request->user()?->isProduksi()) {
             abort(403, 'Akses Ditolak: Hanya staf produksi yang dapat mencatat realisasi masak.');
@@ -170,11 +185,42 @@ class ProductionRealizationController extends Controller
             ];
         })->values()->all();
 
-        return view('productions.create', [
-            'plan' => $productionPlan,
+        return Inertia::render('Productions/Create', [
+            'plan' => [
+                ...$this->serializePlan($productionPlan, true),
+                'creator_name' => $productionPlan->creator?->name,
+                'notes' => $productionPlan->notes,
+            ],
             'today' => Carbon::today()->format('Y-m-d'),
             'materialUsageItems' => $materialUsageItems,
         ]);
+    }
+
+    /**
+     * @return array{id: int, plan_number: string, production_date: ?string, status: string, status_label: string, total_planned: int, total_actual: int, details: list<array<string, mixed>>}
+     */
+    private function serializePlan(ProductionPlan $plan, bool $includeNotes = false): array
+    {
+        return [
+            'id' => $plan->id,
+            'plan_number' => $plan->plan_number,
+            'production_date' => $plan->production_date?->format('d/m/Y'),
+            'status' => $plan->status->value,
+            'status_label' => $plan->status->label(),
+            'total_planned' => $plan->totalPlannedQuantity(),
+            'total_actual' => $plan->totalActualQuantity(),
+            'details' => $plan->details->map(static fn (ProductionPlanDetail $detail): array => [
+                'id' => $detail->id,
+                'product_name' => $detail->product?->name ?? $detail->resolvedProductName(),
+                'planned_quantity' => $detail->planned_quantity,
+                'actual_quantity' => (int) ($detail->production?->actual_quantity ?? 0),
+                ...($includeNotes ? [
+                    'unit' => $detail->product?->unit ?? 'porsi',
+                    'notes' => $detail->notes,
+                    'production_notes' => $detail->production?->notes,
+                ] : []),
+            ])->values()->all(),
+        ];
     }
 
     /**

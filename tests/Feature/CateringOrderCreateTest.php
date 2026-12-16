@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class CateringOrderCreateTest extends TestCase
@@ -85,10 +86,16 @@ class CateringOrderCreateTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.create'));
 
         $response->assertOk();
-        $response->assertSee('Buat Pesanan Katering Baru');
-        $response->assertSee($this->customer->name);
-        $response->assertSee($this->productA->name);
-        $response->assertSee($this->productB->name);
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Create')
+            ->where('customers', fn ($customers): bool => collect($customers)->contains('name', $this->customer->name))
+            ->where('products', fn ($products): bool => collect($products)->contains('name', $this->productA->name)
+                && collect($products)->contains('name', $this->productB->name))
+        );
+        $this->assertStringContainsString(
+            'Buat Pesanan Katering Baru',
+            (string) file_get_contents(resource_path('js/Pages/CateringOrders/Create.tsx'))
+        );
     }
 
     public function test_non_admin_roles_are_forbidden_from_accessing_create_form(): void

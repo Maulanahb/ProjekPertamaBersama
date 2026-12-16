@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class CateringOrderListTest extends TestCase
@@ -70,13 +71,15 @@ class CateringOrderListTest extends TestCase
 
     public function test_admin_and_owner_can_access_catering_orders_list(): void
     {
-        $adminResponse = $this->actingAs($this->admin)->get(route('catering-orders.index'));
-        $adminResponse->assertOk();
-        $adminResponse->assertSee('Daftar Pesanan Katering');
+        $this->actingAs($this->admin)
+            ->get(route('catering-orders.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('CateringOrders/Index'));
 
-        $ownerResponse = $this->actingAs($this->owner)->get(route('catering-orders.index'));
-        $ownerResponse->assertOk();
-        $ownerResponse->assertSee('Daftar Pesanan Katering');
+        $this->actingAs($this->owner)
+            ->get(route('catering-orders.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('CateringOrders/Index'));
     }
 
     public function test_orders_list_displays_all_required_columns_and_information(): void
@@ -101,18 +104,15 @@ class CateringOrderListTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.index'));
 
         $response->assertOk();
-        // 1. Nomor pesanan
-        $response->assertSee('ORD-20261017-0001');
-        // 2. Nama pelanggan
-        $response->assertSee('PT Maju Bersama Catering');
-        // 3. Tanggal kirim
-        $response->assertSee('25/10/2026');
-        // 4. Total porsi
-        $response->assertSee('50 porsi');
-        // 5. Total nominal
-        $response->assertSee('Rp 1.750.000');
-        // 6. Badge status pesanan
-        $response->assertSee('Pending');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Index')
+            ->where('orders.data.0.order_number', 'ORD-20261017-0001')
+            ->where('orders.data.0.customer.name', 'PT Maju Bersama Catering')
+            ->where('orders.data.0.delivery_date_formatted', '25/10/2026')
+            ->where('orders.data.0.total_portions', 50)
+            ->where('orders.data.0.formatted_total', 'Rp 1.750.000')
+            ->where('orders.data.0.status', 'pending')
+        );
     }
 
     public function test_filter_by_status(): void
@@ -439,9 +439,15 @@ class CateringOrderListTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('catering-orders.index'));
 
         $response->assertOk();
-        $response->assertSee('id="btn-create-catering-order"', false);
-        $response->assertSee('id="next-order-'.$order->id.'"', false);
-        $response->assertSee('Konfirmasi');
+        $response->assertInertia(fn (Assert $page): Assert => $page
+            ->component('CateringOrders/Index')
+            ->where('auth.permissions', fn ($perms): bool => (bool) ($perms['catering-orders.manage'] ?? false) === true)
+            ->where('orders.data.0.order_number', $order->order_number)
+            ->where('orders.data.0.status', 'pending')
+        );
+        $source = (string) file_get_contents(resource_path('js/Pages/CateringOrders/Index.tsx'));
+        $this->assertStringContainsString('Buat Pesanan Baru', $source);
+        $this->assertStringContainsString('Konfirmasi', $source);
     }
 
     public function test_pagination_renders_when_orders_exceed_per_page_limit(): void

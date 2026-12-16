@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductionIngredientCalculatorFeatureTest extends TestCase
@@ -112,36 +113,38 @@ class ProductionIngredientCalculatorFeatureTest extends TestCase
     {
         $response = $this->actingAs($this->produksi)->get(route('production-plans.show', $this->plan));
 
-        $response->assertOk();
-        $response->assertSee('Kalkulasi Kebutuhan Bahan Baku');
-        $response->assertSee('Dada Ayam Fillet Segar');
-        $response->assertSee('Beras Merah Organik');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Show')
+                ->where('calculation.summary.production_readiness.status', 'procurement_needed')
+                ->where('calculation.summary.inventory_condition.status', 'deficit')
+                ->where('calculation.items', function ($items): bool {
+                    $byName = collect($items)->keyBy('ingredient_name');
+                    $chicken = $byName->get('Dada Ayam Fillet Segar');
+                    $rice = $byName->get('Beras Merah Organik');
 
-        // Kolom Tabel Kalkulator
-        $response->assertSee('Kebutuhan');
-        $response->assertSee('Stok Aktual');
-        $response->assertSee('Stok Akhir');
-        $response->assertSee('Kekurangan');
-        $response->assertSee('Min Stok');
-        $response->assertDontSee('Cek Fisik');
+                    return $chicken !== null
+                        && $chicken['formatted_required'] === '20 kg'
+                        && $chicken['formatted_current_stock'] === '12 kg'
+                        && $chicken['formatted_projected_ending_stock'] === '-8 kg'
+                        && $chicken['formatted_production_shortage'] === '8 kg'
+                        && $chicken['availability_status'] === 'shortage'
+                        && $rice !== null
+                        && $rice['formatted_required'] === '15 kg'
+                        && $rice['formatted_current_stock'] === '50 kg'
+                        && $rice['formatted_projected_ending_stock'] === '+35 kg'
+                        && $rice['availability_status'] === 'fulfilled'
+                        && $rice['ending_stock_status'] === 'safe';
+                })
+            );
 
-        // Kebutuhan ayam = 20 kg, stok = 12 kg, defisit 8 kg
-        $response->assertSee('20 kg');
-        $response->assertSee('12 kg');
-        $response->assertSee('-8 kg');
-        $response->assertSee('8 kg');
-        $response->assertSee('Kurang');
-
-        // Kebutuhan beras = 15 kg, stok = 50 kg, sisa 35 kg
-        $response->assertSee('15 kg');
-        $response->assertSee('50 kg');
-        $response->assertSee('+35 kg');
-        $response->assertSee('Terpenuhi');
-        $response->assertSee('Aman');
-
-        // Status kesiapan produksi & kondisi persediaan
-        $response->assertSee('Perlu Pengadaan');
-        $response->assertSee('Defisit');
+        $showTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Show.tsx')));
+        $this->assertStringContainsString('Kalkulasi Kebutuhan Bahan Baku', (string) $showTsx);
+        $this->assertStringContainsString('Stok Aktual', (string) $showTsx);
+        $this->assertStringContainsString('Stok Akhir', (string) $showTsx);
+        $this->assertStringContainsString('Kekurangan', (string) $showTsx);
+        $this->assertStringContainsString('Min Stok', (string) $showTsx);
+        $this->assertStringNotContainsString('Cek Fisik', (string) $showTsx);
     }
 
     public function test_plan_with_stock_below_minimum_shows_restock_warning_separated_from_readiness(): void
@@ -176,15 +179,14 @@ class ProductionIngredientCalculatorFeatureTest extends TestCase
         ]);
 
         $response = $this->actingAs($this->produksi)->get(route('production-plans.show', $plan));
-        $response->assertOk();
-
-        // Kesiapan Produksi = Siap Produksi (kebutuhan 18 kg terpenuhi oleh 20 kg)
-        $response->assertSee('Siap Produksi');
-
-        // Kondisi Persediaan Akhir = Restock (sisa 2 kg < min 10 kg)
-        $response->assertSee('Restock');
-        $response->assertSee('Di Bawah Min');
-        $response->assertSee('2 kg');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Show')
+                ->where('calculation.summary.production_readiness.status', 'ready')
+                ->where('calculation.summary.inventory_condition.status', 'restock_needed')
+                ->where('calculation.items.0.ending_stock_status', 'below_minimum')
+                ->where('calculation.items.0.formatted_projected_ending_stock', '+2 kg')
+            );
     }
 
     public function test_all_authenticated_roles_can_view_kitchen_worksheet(): void
@@ -192,15 +194,27 @@ class ProductionIngredientCalculatorFeatureTest extends TestCase
         foreach ([$this->admin, $this->produksi, $this->gudang, $this->owner] as $user) {
             $response = $this->actingAs($user)->get(route('production-plans.ingredients', $this->plan));
 
-            $response->assertOk();
-            $response->assertSee('Lembar Kerja Bahan Baku');
-            $response->assertSee('PLN-20261017-0099');
-            $response->assertSee('Dada Ayam Fillet Segar');
-            $response->assertSee('Beras Merah Organik');
-            $response->assertSee('Disiapkan Oleh (Staff Gudang):');
-            $response->assertSee('Diterima Oleh (Tim Dapur):');
-            $response->assertSee('Disetujui (Kepala Produksi / Ahli Gizi):');
+            $response->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('ProductionPlans/Ingredients')
+                    ->where('plan.plan_number', 'PLN-20261017-0099')
+                    ->where('calculation.items', function ($items): bool {
+                        $names = collect($items)->pluck('ingredient_name')->all();
+
+                        return in_array('Dada Ayam Fillet Segar', $names, true)
+                            && in_array('Beras Merah Organik', $names, true);
+                    })
+                    ->has('defaultSignatures.staffGudang')
+                    ->has('defaultSignatures.timDapur')
+                    ->has('defaultSignatures.kepalaProduksi')
+                );
         }
+
+        $worksheetTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Ingredients.tsx')));
+        $this->assertStringContainsString('Lembar Kerja Bahan Baku', (string) $worksheetTsx);
+        $this->assertStringContainsString('Disiapkan Oleh (Staff Gudang):', (string) $worksheetTsx);
+        $this->assertStringContainsString('Diterima Oleh (Tim Dapur):', (string) $worksheetTsx);
+        $this->assertStringContainsString('Disetujui (Kepala Produksi / Ahli Gizi):', (string) $worksheetTsx);
     }
 
     public function test_guest_is_redirected_from_ingredients_worksheet(): void

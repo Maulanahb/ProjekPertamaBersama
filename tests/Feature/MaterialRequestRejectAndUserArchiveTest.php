@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class MaterialRequestRejectAndUserArchiveTest extends TestCase
@@ -143,23 +144,40 @@ class MaterialRequestRejectAndUserArchiveTest extends TestCase
             $this->actingAs($viewer)
                 ->get(route('material-requests.show', $mr))
                 ->assertOk()
-                ->assertSee('Ditolak')
-                ->assertSee($reason)
-                ->assertSee('Petugas Gudang Uji');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('MaterialRequests/Show')
+                    ->where('materialRequest.id', $mr->id)
+                    ->where('materialRequest.status', 'rejected')
+                    ->where('materialRequest.status_label', 'Ditolak')
+                    ->where('materialRequest.rejection_reason', $reason)
+                    ->where('materialRequest.rejected_by', 'Petugas Gudang Uji')
+                );
 
             $this->actingAs($viewer)
                 ->get(route('material-requests.index', ['status' => 'rejected']))
                 ->assertOk()
-                ->assertSee('#MR-'.str_pad($mr->id, 4, '0', STR_PAD_LEFT))
-                ->assertSee('Ditolak');
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->component('MaterialRequests/Index')
+                    ->where('filters.status', 'rejected')
+                    ->where('materialRequests.data.0.code', '#MR-'.str_pad((string) $mr->id, 4, '0', STR_PAD_LEFT))
+                    ->where('materialRequests.data.0.status_label', 'Ditolak')
+                );
         }
 
         // Detail rencana produksi menampilkan status permintaan ditolak
         $this->actingAs($produksi)
             ->get(route('production-plans.show', $plan))
             ->assertOk()
-            ->assertSee('Permintaan terakhir ditolak')
-            ->assertSee($reason);
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('ProductionPlans/Show')
+                ->where('plan.pending_mr', null)
+                ->where('plan.approved_mr', null)
+                ->where('plan.rejected_mr.id', $mr->id)
+                ->where('plan.rejected_mr.rejection_reason', $reason)
+            );
+
+        $show = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Show.tsx')));
+        $this->assertStringContainsString('Permintaan terakhir ditolak', $show);
     }
 
     public function test_02_approved_material_request_cannot_be_rejected(): void
@@ -325,8 +343,12 @@ class MaterialRequestRejectAndUserArchiveTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.users.index', ['status' => 'tidak_aktif']))
             ->assertOk()
-            ->assertSee('Staf Nonaktif Uji')
-            ->assertSee('Arsipkan');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Admin/Users/Index')
+                ->where('users.data.0.name', 'Staf Nonaktif Uji')
+                ->where('users.data.0.is_archived', false)
+                ->where('users.data.0.status', 'tidak_aktif')
+            );
 
         // 5. Arsipkan akun Nonaktif -> soft delete, token & sesi & remember_token dicabut
         $this->actingAs($admin)
@@ -362,12 +384,12 @@ class MaterialRequestRejectAndUserArchiveTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.users.index', ['status' => 'archived']))
             ->assertOk()
-            ->assertSee('Aktif (2)')
-            ->assertSee('Nonaktif (0)')
-            ->assertSee('Terarsip (1)')
-            ->assertSee('Semua (3)')
-            ->assertSee('Staf Nonaktif Uji')
-            ->assertSee('Pulihkan');
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Admin/Users/Index')
+                ->where('tabCounts', ['aktif' => 2, 'tidak_aktif' => 0, 'archived' => 1, 'all' => 3])
+                ->where('users.data.0.name', 'Staf Nonaktif Uji')
+                ->where('users.data.0.is_archived', true)
+            );
 
         // 9. Pulihkan -> kembali berstatus Nonaktif (bukan langsung Aktif)
         $this->actingAs($admin)

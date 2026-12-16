@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProductionPlanListTest extends TestCase
@@ -57,8 +58,11 @@ class ProductionPlanListTest extends TestCase
     {
         $response = $this->actingAs($this->produksi)->get(route('production-plans.index'));
 
-        $response->assertOk();
-        $response->assertSee('Daftar Rencana Produksi Dapur');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->where('auth.permissions', fn ($permissions): bool => ($permissions['production-plans.manage'] ?? false) === true)
+            );
     }
 
     /**
@@ -68,8 +72,11 @@ class ProductionPlanListTest extends TestCase
     {
         $response = $this->actingAs($this->admin)->get(route('production-plans.index'));
 
-        $response->assertOk();
-        $response->assertSee('Daftar Rencana Produksi Dapur');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->where('auth.permissions', fn ($permissions): bool => ($permissions['production-plans.manage'] ?? false) === true)
+            );
     }
 
     /**
@@ -91,8 +98,11 @@ class ProductionPlanListTest extends TestCase
         $gudangResponse->assertForbidden();
 
         $ownerResponse = $this->actingAs($this->owner)->get(route('production-plans.index'));
-        $ownerResponse->assertOk();
-        $ownerResponse->assertDontSee('Buat Rencana Baru');
+        $ownerResponse->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->where('auth.permissions', fn ($permissions): bool => ($permissions['production-plans.manage'] ?? true) === false)
+            );
     }
 
     /**
@@ -121,14 +131,17 @@ class ProductionPlanListTest extends TestCase
 
         $response = $this->actingAs($this->produksi)->get(route('production-plans.index'));
 
-        $response->assertOk();
-        $response->assertSee('PLN-20261021-0001');
-        $response->assertSee('20/10/2026'); // plan_date ditampilkan sebagai d/m/Y
-        $response->assertSee('200 porsi'); // huruf kecil sesuai view
-        $response->assertSee('Ayam Panggang Klaten Sehat');
-        $response->assertSee('Tumis Buncis Jagung Manis');
-        $response->assertSee($this->produksi->name);
-        $response->assertSee('Dijadwalkan');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->where('plans.data.0.plan_number', 'PLN-20261021-0001')
+                ->where('plans.data.0.plan_date_formatted', '20/10/2026')
+                ->where('plans.data.0.total_portions', 200)
+                ->where('plans.data.0.preview_menus.0.name', 'Ayam Panggang Klaten Sehat')
+                ->where('plans.data.0.preview_menus.1.name', 'Tumis Buncis Jagung Manis')
+                ->where('plans.data.0.creator_name', $this->produksi->name)
+                ->where('plans.data.0.status', 'scheduled')
+            );
     }
 
     /**
@@ -164,9 +177,12 @@ class ProductionPlanListTest extends TestCase
             'production_date' => '2026-10-25',
         ]));
 
-        $response->assertOk();
-        $response->assertSee('PLN-DATE1-0001');
-        $response->assertDontSee('PLN-DATE2-0002');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 1)
+                ->where('plans.data.0.plan_number', 'PLN-DATE1-0001')
+            );
     }
 
     /**
@@ -212,24 +228,30 @@ class ProductionPlanListTest extends TestCase
 
         // Filter: Scheduled
         $resSched = $this->actingAs($this->produksi)->get(route('production-plans.index', ['status' => 'scheduled']));
-        $resSched->assertOk();
-        $resSched->assertSee('PLN-STATUS-SCHED');
-        $resSched->assertDontSee('PLN-STATUS-INPROG');
-        $resSched->assertDontSee('PLN-STATUS-COMPL');
+        $resSched->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 1)
+                ->where('plans.data.0.plan_number', 'PLN-STATUS-SCHED')
+            );
 
         // Filter: In Progress
         $resInProg = $this->actingAs($this->produksi)->get(route('production-plans.index', ['status' => 'in_progress']));
-        $resInProg->assertOk();
-        $resInProg->assertSee('PLN-STATUS-INPROG');
-        $resInProg->assertDontSee('PLN-STATUS-SCHED');
-        $resInProg->assertDontSee('PLN-STATUS-COMPL');
+        $resInProg->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 1)
+                ->where('plans.data.0.plan_number', 'PLN-STATUS-INPROG')
+            );
 
         // Filter: Completed
         $resCompl = $this->actingAs($this->admin)->get(route('production-plans.index', ['status' => 'completed']));
-        $resCompl->assertOk();
-        $resCompl->assertSee('PLN-STATUS-COMPL');
-        $resCompl->assertDontSee('PLN-STATUS-SCHED');
-        $resCompl->assertDontSee('PLN-STATUS-INPROG');
+        $resCompl->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 1)
+                ->where('plans.data.0.plan_number', 'PLN-STATUS-COMPL')
+            );
     }
 
     /**
@@ -281,10 +303,12 @@ class ProductionPlanListTest extends TestCase
             'status' => 'scheduled',
         ]));
 
-        $response->assertOk();
-        $response->assertSee('PLN-MATCH-BOTH');
-        $response->assertDontSee('PLN-SAME-DATE-DIFF-STAT');
-        $response->assertDontSee('PLN-DIFF-DATE-SAME-STAT');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 1)
+                ->where('plans.data.0.plan_number', 'PLN-MATCH-BOTH')
+            );
     }
 
     /**
@@ -294,8 +318,13 @@ class ProductionPlanListTest extends TestCase
     {
         $response = $this->actingAs($this->produksi)->get(route('production-plans.index'));
 
-        $response->assertOk();
-        $response->assertSee('Belum ada rencana produksi');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 0)
+            );
+        $indexTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Index.tsx')));
+        $this->assertStringContainsString('Belum ada rencana produksi.', (string) $indexTsx);
     }
 
     /**
@@ -315,9 +344,15 @@ class ProductionPlanListTest extends TestCase
             'production_date' => '2026-10-30', // Tanggal tanpa rencana produksi
         ]));
 
-        $response->assertOk();
-        $response->assertSee('Tidak ada rencana produksi yang sesuai dengan filter.');
-        $response->assertSee('Reset filter');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->has('plans.data', 0)
+                ->where('filters.production_date', '2026-10-30')
+            );
+        $indexTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/ProductionPlans/Index.tsx')));
+        $this->assertStringContainsString('Tidak ada rencana produksi yang sesuai dengan filter.', (string) $indexTsx);
+        $this->assertStringContainsString('Reset filter', (string) $indexTsx);
     }
 
     /**
@@ -329,8 +364,11 @@ class ProductionPlanListTest extends TestCase
             'production_date' => 'bukan-format-tanggal',
         ]));
 
-        $response->assertOk();
-        $response->assertSee('Format tanggal produksi tidak valid');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->where('filterWarning', fn (?string $warning) => str_contains((string) $warning, 'Format tanggal produksi tidak valid'))
+            );
     }
 
     /**
@@ -358,8 +396,11 @@ class ProductionPlanListTest extends TestCase
             'page' => 2,
         ]));
 
-        $response->assertOk();
-        $response->assertSee('production_date=2026-10-25');
-        $response->assertSee('status=scheduled');
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ProductionPlans/Index')
+                ->where('plans.current_page', 2)
+                ->where('plans.prev_page_url', fn (?string $url) => str_contains((string) $url, 'production_date=2026-10-25') && str_contains((string) $url, 'status=scheduled'))
+            );
     }
 }
