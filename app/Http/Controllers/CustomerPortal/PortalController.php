@@ -477,7 +477,12 @@ class PortalController extends Controller
                 ];
             })->values()->all();
         } else {
-            $matchedItems = $this->matcher->matchItems($customer->id, $rawItems, $period);
+            // PENTING: Jangan pernah kirim cost_price (harga beli modal PT MAS) ke Customer!
+            $matchedItems = array_map(static function (array $row): array {
+                unset($row['cost_price']);
+
+                return $row;
+            }, $this->matcher->matchItems($customer->id, $rawItems, $period));
         }
 
         return Inertia::render('CustomerPortal/ReviewIntake', [
