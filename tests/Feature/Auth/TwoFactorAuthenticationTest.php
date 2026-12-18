@@ -19,21 +19,13 @@ class TwoFactorAuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_only_admin_and_owner_can_access_two_factor_settings(): void
+    public function test_only_admin_can_access_two_factor_settings(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => UserStatus::Aktif]);
-        $owner = User::factory()->create(['role' => UserRole::Owner, 'status' => UserStatus::Aktif]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang, 'status' => UserStatus::Aktif]);
-        $produksi = User::factory()->create(['role' => UserRole::Produksi, 'status' => UserStatus::Aktif]);
+        $customer = User::factory()->create(['role' => UserRole::Customer, 'status' => UserStatus::Aktif]);
 
         $this->actingAs($admin)->get(route('profile.edit'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page): Assert => $page
-                ->component('Profile/Edit')
-                ->where('twoFactor.canUse', true)
-            );
-
-        $this->actingAs($owner)->get(route('profile.edit'))
             ->assertOk()
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->component('Profile/Edit')
@@ -52,7 +44,7 @@ class TwoFactorAuthenticationTest extends TestCase
         $this->assertStringContainsString('Autentikasi Dua Faktor (2FA)', $twoFactorSource);
 
         $this->actingAs($gudang)->post(route('profile.two-factor.enable'))->assertForbidden();
-        $this->actingAs($produksi)->post(route('profile.two-factor.enable'))->assertForbidden();
+        $this->actingAs($customer)->post(route('profile.two-factor.enable'))->assertForbidden();
     }
 
     public function test_admin_can_enable_confirm_and_login_with_totp_code(): void
@@ -127,19 +119,19 @@ class TwoFactorAuthenticationTest extends TestCase
         $this->assertAuthenticatedAs($admin);
     }
 
-    public function test_owner_with_two_factor_enabled_requires_challenge_on_google_sso_and_can_use_recovery_code_once(): void
+    public function test_admin_with_two_factor_enabled_requires_challenge_on_google_sso_and_can_use_recovery_code_once(): void
     {
         $totp = app(TotpService::class);
         $recoveryCodes = $totp->generateRecoveryCodes(4);
 
-        $owner = User::factory()->create([
+        $admin = User::factory()->create([
             'email' => 'owner.2fa@example.com',
             'google_id' => 'google-owner-2fa',
-            'role' => UserRole::Owner,
+            'role' => UserRole::Admin,
             'status' => UserStatus::Aktif,
         ]);
 
-        $owner->forceFill([
+        $admin->forceFill([
             'two_factor_secret' => $totp->generateSecret(),
             'two_factor_recovery_codes' => $recoveryCodes,
             'two_factor_confirmed_at' => now(),
@@ -155,22 +147,19 @@ class TwoFactorAuthenticationTest extends TestCase
         $provider->shouldReceive('user')->once()->andReturn($googleUser);
         Socialite::shouldReceive('driver')->with('google')->once()->andReturn($provider);
 
-        // Google SSO harus mengarah ke tantangan 2FA dulu, belum login penuh
         $this->get(route('auth.google.callback'))
             ->assertRedirect(route('two-factor.challenge'));
         $this->assertGuest();
 
-        // Masuk memakai 1 kode pemulihan
         $usedCode = $recoveryCodes[0];
         $this->post(route('two-factor.verify'), ['recovery_code' => $usedCode])
-            ->assertRedirect(route('owner.dashboard', absolute: false));
+            ->assertRedirect(route('admin.dashboard', absolute: false));
 
-        $this->assertAuthenticatedAs($owner);
+        $this->assertAuthenticatedAs($admin);
 
-        // Kode pemulihan yang sudah dipakai harus hangus (tersisa 3)
-        $owner->refresh();
-        $this->assertCount(3, $owner->two_factor_recovery_codes);
-        $this->assertNotContains($usedCode, $owner->two_factor_recovery_codes);
+        $admin->refresh();
+        $this->assertCount(3, $admin->two_factor_recovery_codes);
+        $this->assertNotContains($usedCode, $admin->two_factor_recovery_codes);
     }
 
     public function test_admin_can_regenerate_recovery_codes_and_disable_two_factor_with_password(): void

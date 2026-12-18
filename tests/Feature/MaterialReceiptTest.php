@@ -22,9 +22,7 @@ class MaterialReceiptTest extends TestCase
 
     private User $gudang;
 
-    private User $produksi;
-
-    private User $owner;
+    private User $customerUser;
 
     private Supplier $vendor;
 
@@ -36,8 +34,7 @@ class MaterialReceiptTest extends TestCase
 
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $this->produksi = User::factory()->create(['role' => UserRole::Produksi]);
-        $this->owner = User::factory()->create(['role' => UserRole::Owner]);
+        $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
 
         $this->vendor = Supplier::factory()->create([
             'name' => 'PT Agrikultur Nusantara',
@@ -76,13 +73,9 @@ class MaterialReceiptTest extends TestCase
             );
     }
 
-    public function test_produksi_and_owner_cannot_access_create_receipt_page(): void
+    public function test_customer_cannot_access_create_receipt_page(): void
     {
-        $this->actingAs($this->produksi)
-            ->get(route('material-receipts.create'))
-            ->assertForbidden();
-
-        $this->actingAs($this->owner)
+        $this->actingAs($this->customerUser)
             ->get(route('material-receipts.create'))
             ->assertForbidden();
     }
@@ -192,7 +185,7 @@ class MaterialReceiptTest extends TestCase
                 ->where('purchaseOrders.0.items.0.unit_price', '12000')
             );
 
-        $this->actingAs($this->owner)->get(route('material-receipts.show', $receipt))
+        $this->actingAs($this->admin)->get(route('material-receipts.show', $receipt))
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->component('MaterialReceipts/Show')
                 ->where('receipt.status', 'confirmed')
@@ -372,7 +365,7 @@ class MaterialReceiptTest extends TestCase
         $this->get(route('stock-cards.index', ['ingredient_id' => $this->ingredient->id]))
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->where('transactions.data.0.source.label', $receipt->receipt_number)
-                ->where('transactions.data.0.source.sub', 'Penerimaan Langsung')
+                ->where('transactions.data.0.source.sub', 'Pembelian Pasar Langsung')
                 ->where('transactions.data.0.source.href', route('material-receipts.show', $receipt))
                 ->where('transactions.data.0.balance_after', 5)
             );

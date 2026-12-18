@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <title>Nota Pengiriman {{ $order->nota_number }}</title>
+    <style>
+        @page { margin: 20px 24px; }
+        body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.45; }
+        .top { border-bottom: 2px solid #1d4ed8; padding-bottom: 10px; margin-bottom: 14px; }
+        .brand { font-size: 14px; font-weight: bold; color: #1d4ed8; letter-spacing: 0.4px; }
+        .sub { font-size: 9px; color: #475569; margin-top: 2px; }
+        .doc-title { font-size: 15px; font-weight: bold; margin-top: 8px; }
+        .meta-table { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
+        .meta-table td { padding: 3px 4px; vertical-align: top; }
+        .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        .items th, .items td { border: 1px solid #cbd5e1; padding: 6px 7px; }
+        .items th { background: #eff6ff; color: #1e3a8a; font-size: 9px; text-transform: uppercase; text-align: left; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .total-row td { background: #f8fafc; font-weight: bold; font-size: 11px; }
+        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; }
+        .sign-table td { width: 33%; text-align: center; vertical-align: bottom; height: 70px; }
+        .sign-line { border-top: 1px solid #64748b; width: 75%; margin: 0 auto; padding-top: 4px; font-size: 9px; }
+    </style>
+</head>
+<body>
+    <div class="top">
+        <div class="brand">PT MAS &mdash; SUPPLIER BAHAN MAKANAN RUMAH SAKIT</div>
+        <div class="sub">Pasokan Harian Bahan Segar, Hewani, Frozen &amp; Groceries &middot; Malang &middot; Kepanjen &middot; Pasuruan &middot; Bali</div>
+        <div class="doc-title">
+            {{ $showPrices ? 'NOTA PENGIRIMAN & PENAGIHAN HARIAN' : 'SURAT JALAN / PACKING LIST GUDANG' }}
+        </div>
+    </div>
+
+    <table class="meta-table">
+        <tr>
+            <td style="width: 55%;">
+                <strong>Kepada Yth:</strong><br>
+                {{ $order->customer?->name ?? '-' }}<br>
+                {{ $order->customer?->address ?? '' }} {{ $order->customer?->city ? '('.$order->customer->city.')' : '' }}
+            </td>
+            <td style="width: 45%;">
+                <strong>No. Nota:</strong> {{ $order->nota_number ?? '-' }}<br>
+                <strong>No. Order:</strong> {{ $order->order_number }}<br>
+                <strong>Ref. PO RS:</strong> {{ $order->external_po_number ?? '-' }}<br>
+                <strong>Tgl Kirim:</strong> {{ $order->delivery_date->format('d/m/Y') }}
+            </td>
+        </tr>
+    </table>
+
+    <table class="items">
+        <thead>
+            <tr>
+                <th style="width: 5%;">No</th>
+                <th>Uraian Bahan Makanan</th>
+                <th class="num" style="width: 12%;">Qty PO</th>
+                <th class="num" style="width: 13%;">Qty Kirim</th>
+                <th style="width: 10%;">Satuan</th>
+                @if ($showPrices)
+                    <th class="num" style="width: 15%;">Harga Kontrak</th>
+                    <th class="num" style="width: 17%;">Subtotal</th>
+                @endif
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ($order->items as $idx => $item)
+                <tr>
+                    <td>{{ $idx + 1 }}</td>
+                    <td>
+                        <strong>{{ $item->ingredient?->name ?? $item->raw_item_name }}</strong>
+                        @if ($item->notes)
+                            <div style="font-size: 8.5px; color: #475569;">{{ $item->notes }}</div>
+                        @endif
+                    </td>
+                    <td class="num">{{ rtrim(rtrim(number_format((float) $item->quantity, 3, ',', '.'), '0'), ',') }}</td>
+                    <td class="num">{{ rtrim(rtrim(number_format($item->effectiveQuantity(), 3, ',', '.'), '0'), ',') }}</td>
+                    <td>{{ $item->unit }}</td>
+                    @if ($showPrices)
+                        <td class="num">Rp {{ number_format((float) $item->unit_sell_price, 0, ',', '.') }}</td>
+                        <td class="num">Rp {{ number_format((float) $item->subtotal_sell, 0, ',', '.') }}</td>
+                    @endif
+                </tr>
+            @endforeach
+            @if ($showPrices)
+                <tr class="total-row">
+                    <td colspan="6" class="num">TOTAL NOTA</td>
+                    <td class="num">Rp {{ number_format((float) $order->total_sell_amount, 0, ',', '.') }}</td>
+                </tr>
+            @endif
+        </tbody>
+    </table>
+
+    <table class="sign-table">
+        <tr>
+            <td><div class="sign-line">Admin PT MAS</div></td>
+            <td><div class="sign-line">Bagian Gudang / Kurir</div></td>
+            <td><div class="sign-line">Penerima Instalasi Gizi RS</div></td>
+        </tr>
+    </table>
+    <div style="margin-top: 14px; font-size: 8px; color: #64748b; text-align: right;">
+        Dicetak otomatis dari Sistem PT MAS pada {{ $printedAt->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
+    </div>
+</body>
+</html>

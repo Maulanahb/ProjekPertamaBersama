@@ -32,7 +32,6 @@ class AccountRequestController extends Controller
                 ],
                 [
                     UserRole::Gudang,
-                    UserRole::Produksi,
                 ],
             ),
             'status' => is_string($request->session()->get('status'))
@@ -59,6 +58,6 @@ class AccountRequestController extends Controller
 
         return redirect()
             ->route('account-request.create')
-            ->with('status', 'Pengajuan akun staf berhasil dikirim. Admin FoodFlow akan meninjau permohonan dan mengaktifkan akun Anda.');
+            ->with('status', 'Pengajuan akun staf berhasil dikirim. Admin PT MAS akan meninjau permohonan dan mengaktifkan akun Anda.');
     }
 }

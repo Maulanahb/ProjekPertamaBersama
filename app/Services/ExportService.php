@@ -2,10 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\CateringOrder;
 use App\Models\Customer;
 use App\Models\Ingredient;
-use App\Models\Product;
 use App\Models\Supplier;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,18 +13,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExportService
 {
-    /**
-     * Operator LIKE yang case-insensitive lintas driver (PostgreSQL menggunakan ILIKE).
-     */
     private function likeOperator(): string
     {
         return DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
     }
 
     /**
-     * Ekspor data ke format Excel / CSV yang kompatibel penuh dengan Microsoft Excel.
-     * Menggunakan UTF-8 BOM agar aksen dan karakter Indonesia terbaca sempurna tanpa corrupt.
-     *
      * @param  list<string>  $headers
      * @param  iterable<array-key, list<mixed>>  $rows
      */
@@ -42,14 +34,9 @@ class ExportService
 
         return response()->stream(function () use ($headers, $rows) {
             $handle = fopen('php://output', 'w');
-
-            // UTF-8 BOM untuk Microsoft Excel
             fwrite($handle, "\xEF\xBB\xBF");
-
-            // Header kolom
             fputcsv($handle, $headers, ',', '"', '');
 
-            // Baris data
             foreach ($rows as $row) {
                 fputcsv($handle, $row, ',', '"', '');
             }
@@ -59,9 +46,6 @@ class ExportService
     }
 
     /**
-     * Ekspor query ke format CSV secara streaming dengan konsumsi memori konstan O(1).
-     * Menggunakan lazyById() chunking generator sesuai materi Pertemuan 9 (Langkah 3-4).
-     *
      * @param  list<string>  $headers
      * @param  Closure(Model): list<mixed>  $rowMapper
      */
@@ -69,14 +53,9 @@ class ExportService
     {
         return response()->streamDownload(function () use ($query, $headers, $rowMapper) {
             $handle = fopen('php://output', 'w');
-
-            // UTF-8 BOM untuk Microsoft Excel
             fwrite($handle, "\xEF\xBB\xBF");
-
-            // Header kolom
             fputcsv($handle, $headers, ',', '"', '');
 
-            // Chunk reading via generator lazyById() agar memori RAM server tetap datar O(1)
             foreach ($query->lazyById(100) as $record) {
                 fputcsv($handle, $rowMapper($record), ',', '"', '');
             }
@@ -90,9 +69,6 @@ class ExportService
         ]);
     }
 
-    /**
-     * Query builder ekspor pelanggan.
-     */
     public function customerQuery(?string $search = null): Builder
     {
         $query = Customer::query();
@@ -101,6 +77,7 @@ class ExportService
         if ($search) {
             $query->where(function (Builder $q) use ($search, $like) {
                 $q->where('name', $like, "%{$search}%")
+                    ->orWhere('city', $like, "%{$search}%")
                     ->orWhere('phone', $like, "%{$search}%")
                     ->orWhere('email', $like, "%{$search}%");
             });
@@ -110,18 +87,14 @@ class ExportService
     }
 
     /**
-     * Header kolom ekspor pelanggan.
-     *
      * @return list<string>
      */
     public function customerHeaders(): array
     {
-        return ['ID', 'Nama Pelanggan', 'No. Telepon', 'Email', 'Alamat', 'Catatan', 'Status', 'Tanggal Terdaftar'];
+        return ['ID', 'Nama Rumah Sakit / Klien', 'Kota', 'No. Telepon', 'Email', 'Alamat', 'Kanal PO Utama', 'TOP (Hari)', 'Status'];
     }
 
     /**
-     * Pemetaan baris pelanggan.
-     *
      * @return list<mixed>
      */
     public function mapCustomer(Customer $c): array
@@ -129,25 +102,22 @@ class ExportService
         return [
             $c->id,
             $c->name,
+            $c->city ?? '-',
             $c->phone ?? '-',
             $c->email ?? '-',
             $c->address ?? '-',
-            $c->notes ?? '-',
+            strtoupper((string) ($c->preferred_intake_channel ?? 'manual')),
+            (int) ($c->payment_term_days ?? 30),
             $c->is_active ? 'Aktif' : 'Non-Aktif',
-            $c->created_at?->format('d/m/Y H:i') ?? '-',
         ];
     }
 
-    /**
-     * Siapkan dataset ekspor pelanggan.
-     */
     public function exportCustomers(?string $search = null): array
     {
         $headers = $this->customerHeaders();
         $rows = [];
         $data = [];
 
-        // Menggunakan lazyById() chunking generator untuk memetakan dataset
         foreach ($this->customerQuery($search)->lazyById(100) as $c) {
             $rows[] = $this->mapCustomer($c);
             $data[] = $c;
@@ -156,9 +126,6 @@ class ExportService
         return ['headers' => $headers, 'rows' => $rows, 'data' => $data];
     }
 
-    /**
-     * Query builder ekspor bahan baku.
-     */
     public function ingredientQuery(?string $search = null): Builder
     {
         $query = Ingredient::query();
@@ -175,21 +142,22 @@ class ExportService
     }
 
     /**
-     * Header kolom ekspor bahan baku.
-     *
      * @return list<string>
      */
-    public function ingredientHeaders(): array
+    public function ingredientHeaders(bool $includeBuyPrice = true): array
     {
-        return ['ID', 'Nama Bahan', 'Kategori', 'Satuan', 'Stok Saat Ini', 'Stok Minimum', 'Status Stok', 'Harga Beli Terakhir'];
+        $headers = ['ID', 'Nama Bahan (SKU)', 'Kategori', 'Satuan', 'Stok Saat Ini', 'Stok Minimum', 'Status Stok', 'Harga Jual Kontrak'];
+        if ($includeBuyPrice) {
+            $headers[] = 'Harga Beli Pasar';
+        }
+
+        return $headers;
     }
 
     /**
-     * Pemetaan baris bahan baku.
-     *
      * @return list<mixed>
      */
-    public function mapIngredient(Ingredient $i): array
+    public function mapIngredient(Ingredient $i, bool $includeBuyPrice = true): array
     {
         $status = 'Aman';
         if ($i->current_stock <= 0) {
@@ -198,7 +166,7 @@ class ExportService
             $status = 'Kritis';
         }
 
-        return [
+        $row = [
             $i->id,
             $i->name,
             $i->category ?? 'Umum',
@@ -206,94 +174,30 @@ class ExportService
             number_format((float) $i->current_stock, 2, ',', '.'),
             number_format((float) $i->minimum_stock, 2, ',', '.'),
             $status,
-            (float) ($i->standard_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->standard_price, 0, ',', '.') : '-',
+            (float) ($i->selling_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->selling_price, 0, ',', '.') : '-',
         ];
+
+        if ($includeBuyPrice) {
+            $row[] = (float) ($i->standard_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->standard_price, 0, ',', '.') : '-';
+        }
+
+        return $row;
     }
 
-    /**
-     * Siapkan dataset ekspor bahan baku.
-     */
-    public function exportIngredients(?string $search = null): array
+    public function exportIngredients(?string $search = null, bool $includeBuyPrice = true): array
     {
-        $headers = $this->ingredientHeaders();
+        $headers = $this->ingredientHeaders($includeBuyPrice);
         $rows = [];
         $data = [];
 
-        // Menggunakan lazyById() chunking generator untuk memetakan dataset
         foreach ($this->ingredientQuery($search)->lazyById(100) as $i) {
-            $rows[] = $this->mapIngredient($i);
+            $rows[] = $this->mapIngredient($i, $includeBuyPrice);
             $data[] = $i;
         }
 
         return ['headers' => $headers, 'rows' => $rows, 'data' => $data];
     }
 
-    /**
-     * Query builder ekspor pesanan katering.
-     */
-    public function cateringOrderQuery(?string $search = null): Builder
-    {
-        $query = CateringOrder::query()->with('customer');
-        $like = $this->likeOperator();
-
-        if ($search) {
-            $query->where(function (Builder $q) use ($search, $like) {
-                $q->where('order_number', $like, "%{$search}%")
-                    ->orWhereHas('customer', fn ($cq) => $cq->where('name', $like, "%{$search}%"));
-            });
-        }
-
-        return $query;
-    }
-
-    /**
-     * Header kolom ekspor pesanan katering.
-     *
-     * @return list<string>
-     */
-    public function cateringOrderHeaders(): array
-    {
-        return ['No. Pesanan', 'Pelanggan', 'Tanggal Kirim', 'Total Tagihan', 'Status Pesanan', 'Catatan'];
-    }
-
-    /**
-     * Pemetaan baris pesanan katering.
-     *
-     * @return list<mixed>
-     */
-    public function mapCateringOrder(CateringOrder $o): array
-    {
-        return [
-            $o->order_number,
-            $o->customer?->name ?? 'Pelanggan Umum',
-            $o->delivery_date?->format('d/m/Y') ?? '-',
-            'Rp '.number_format((float) $o->total_amount, 0, ',', '.'),
-            $o->status instanceof \BackedEnum ? $o->status->value : (string) $o->status,
-            $o->notes ?? '-',
-        ];
-    }
-
-    /**
-     * Siapkan dataset ekspor pesanan katering.
-     */
-    public function exportCateringOrders(?string $search = null): array
-    {
-        $headers = $this->cateringOrderHeaders();
-        $rows = [];
-        $data = [];
-
-        // Menggunakan lazyById() chunking generator untuk memetakan dataset
-        foreach ($this->cateringOrderQuery($search)->lazyById(100) as $o) {
-            $rows[] = $this->mapCateringOrder($o);
-            $data[] = $o;
-        }
-
-        return ['headers' => $headers, 'rows' => $rows, 'data' => $data];
-    }
-
-    /**
-     * Query builder ekspor supplier.
-     */
     public function supplierQuery(?string $search = null): Builder
     {
         $query = Supplier::query();
@@ -310,18 +214,14 @@ class ExportService
     }
 
     /**
-     * Header kolom ekspor supplier.
-     *
      * @return list<string>
      */
     public function supplierHeaders(): array
     {
-        return ['ID', 'Nama Supplier', 'No. Telepon', 'Email', 'Alamat', 'Catatan', 'Status'];
+        return ['ID', 'Nama Vendor / Pasar', 'No. Telepon', 'Email', 'Alamat', 'Catatan', 'Status'];
     }
 
     /**
-     * Pemetaan baris supplier.
-     *
      * @return list<mixed>
      */
     public function mapSupplier(Supplier $s): array
@@ -337,92 +237,15 @@ class ExportService
         ];
     }
 
-    /**
-     * Siapkan dataset ekspor supplier.
-     */
     public function exportSuppliers(?string $search = null): array
     {
         $headers = $this->supplierHeaders();
         $rows = [];
         $data = [];
 
-        // Menggunakan lazyById() chunking generator untuk memetakan dataset
         foreach ($this->supplierQuery($search)->lazyById(100) as $s) {
             $rows[] = $this->mapSupplier($s);
             $data[] = $s;
-        }
-
-        return ['headers' => $headers, 'rows' => $rows, 'data' => $data];
-    }
-
-    /**
-     * Query builder ekspor produk / menu katering.
-     */
-    public function productQuery(?string $search = null, ?string $status = null): Builder
-    {
-        $query = Product::query();
-        $like = $this->likeOperator();
-
-        if ($search) {
-            $query->where(function (Builder $q) use ($search, $like) {
-                $q->where('name', $like, "%{$search}%")
-                    ->orWhere('description', $like, "%{$search}%");
-            });
-        }
-
-        if ($status === 'active') {
-            $query->where('is_active', true);
-        } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
-        }
-
-        return $query;
-    }
-
-    /**
-     * Header kolom ekspor produk / menu katering.
-     *
-     * @return list<string>
-     */
-    public function productHeaders(): array
-    {
-        return ['ID', 'Nama Menu', 'Kategori / Satuan', 'Harga Jual', 'Kalori (kkal)', 'Protein (g)', 'Lemak (g)', 'Karbohidrat (g)', 'Serat (g)', 'Status'];
-    }
-
-    /**
-     * Pemetaan baris produk / menu katering.
-     *
-     * @return list<mixed>
-     */
-    public function mapProduct(Product $p): array
-    {
-        return [
-            $p->id,
-            $p->name,
-            $p->unit ?? 'porsi',
-            'Rp '.number_format((float) $p->selling_price, 0, ',', '.'),
-            number_format((float) ($p->calories ?? 0), 1, ',', '.'),
-            number_format((float) ($p->protein ?? 0), 1, ',', '.'),
-            number_format((float) ($p->fat ?? 0), 1, ',', '.'),
-            number_format((float) ($p->carbohydrates ?? 0), 1, ',', '.'),
-            number_format((float) ($p->dietary_fiber ?? 0), 1, ',', '.'),
-            $p->is_active ? 'Aktif' : 'Non-Aktif',
-        ];
-    }
-
-    /**
-     * Siapkan dataset ekspor produk / menu katering.
-     */
-    public function exportProducts(?string $search = null, ?string $status = null): array
-    {
-        $headers = $this->productHeaders();
-        $rows = [];
-        $data = [];
-
-        // Menggunakan lazyById() chunking generator untuk memetakan dataset
-        foreach ($this->productQuery($search, $status)->lazyById(100) as $p) {
-            $rows[] = $this->mapProduct($p);
-            $data[] = $p;
         }
 
         return ['headers' => $headers, 'rows' => $rows, 'data' => $data];

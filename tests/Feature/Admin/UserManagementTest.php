@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -36,12 +37,10 @@ class UserManagementTest extends TestCase
     public function test_non_admin_cannot_access_user_management(): void
     {
         $gudang = User::factory()->gudang()->create();
-        $produksi = User::factory()->produksi()->create();
-        $owner = User::factory()->owner()->create();
+        $customer = User::factory()->customer()->create();
 
         $this->actingAs($gudang)->get(route('admin.users.index'))->assertStatus(403);
-        $this->actingAs($produksi)->get(route('admin.users.index'))->assertStatus(403);
-        $this->actingAs($owner)->get(route('admin.users.index'))->assertStatus(403);
+        $this->actingAs($customer)->get(route('admin.users.index'))->assertStatus(403);
     }
 
     public function test_guest_is_redirected_to_login_when_accessing_user_management(): void
@@ -55,7 +54,7 @@ class UserManagementTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         User::factory()->gudang()->create(['name' => 'Budi Gudang', 'email' => 'budi@test.com']);
-        User::factory()->produksi()->create(['name' => 'Siti Produksi', 'email' => 'siti@test.com']);
+        User::factory()->customer()->create(['name' => 'RS Portal', 'email' => 'rs@test.com']);
 
         $response = $this->actingAs($admin)->get(route('admin.users.index', [
             'search' => 'Budi',
@@ -81,7 +80,7 @@ class UserManagementTest extends TestCase
         $response->assertStatus(200);
         $response->assertInertia(fn (Assert $page): Assert => $page
             ->component('Admin/Users/Create')
-            ->has('roles', 4)
+            ->has('roles', 3)
             ->has('statuses', 2)
         );
     }
@@ -89,13 +88,15 @@ class UserManagementTest extends TestCase
     public function test_admin_can_register_new_user_with_role(): void
     {
         $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RSUD Kepanjen']);
 
         $response = $this->actingAs($admin)->post(route('admin.users.store'), [
-            'name' => 'Ahmad Kasir',
-            'email' => 'ahmad@foodflow.test',
-            'password' => 'KateringAman123',
-            'password_confirmation' => 'KateringAman123',
-            'role' => UserRole::Produksi->value,
+            'name' => 'PIC RSUD Kepanjen',
+            'email' => 'pic.kepanjen@ptmas.test',
+            'password' => 'PtMasAman123',
+            'password_confirmation' => 'PtMasAman123',
+            'role' => UserRole::Customer->value,
+            'customer_id' => $rs->id,
             'status' => UserStatus::Aktif->value,
         ]);
 
@@ -103,8 +104,9 @@ class UserManagementTest extends TestCase
         $response->assertSessionHas('status');
 
         $this->assertDatabaseHas('users', [
-            'email' => 'ahmad@foodflow.test',
-            'role' => UserRole::Produksi->value,
+            'email' => 'pic.kepanjen@ptmas.test',
+            'role' => UserRole::Customer->value,
+            'customer_id' => $rs->id,
             'status' => UserStatus::Aktif->value,
         ]);
     }
@@ -151,8 +153,8 @@ class UserManagementTest extends TestCase
 
         $response = $this->actingAs($admin)->put(route('admin.users.update', $targetUser), [
             'name' => 'Nama Baru',
-            'email' => 'namabaru@foodflow.test',
-            'role' => UserRole::Owner->value,
+            'email' => 'namabaru@ptmas.test',
+            'role' => UserRole::Admin->value,
             'status' => UserStatus::Aktif->value,
         ]);
 
@@ -160,8 +162,8 @@ class UserManagementTest extends TestCase
 
         $targetUser->refresh();
         $this->assertSame('Nama Baru', $targetUser->name);
-        $this->assertSame('namabaru@foodflow.test', $targetUser->email);
-        $this->assertSame(UserRole::Owner, $targetUser->role);
+        $this->assertSame('namabaru@ptmas.test', $targetUser->email);
+        $this->assertSame(UserRole::Admin, $targetUser->role);
     }
 
     public function test_admin_can_toggle_user_status_between_active_and_inactive(): void
@@ -283,7 +285,7 @@ class UserManagementTest extends TestCase
     public function test_admin_can_unlink_google_sso_from_user_account(): void
     {
         $admin = User::factory()->admin()->create();
-        $targetUser = User::factory()->produksi()->create([
+        $targetUser = User::factory()->gudang()->create([
             'google_id' => 'google-uid-123',
             'avatar' => 'https://example.com/avatar.png',
         ]);
@@ -301,7 +303,7 @@ class UserManagementTest extends TestCase
     public function test_non_admin_cannot_unlink_google_sso(): void
     {
         $gudang = User::factory()->gudang()->create();
-        $targetUser = User::factory()->produksi()->create([
+        $targetUser = User::factory()->customer()->create([
             'google_id' => 'google-uid-456',
         ]);
 

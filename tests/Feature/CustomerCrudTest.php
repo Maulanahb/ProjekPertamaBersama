@@ -3,8 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
-use App\Models\CateringOrder;
 use App\Models\Customer;
+use App\Models\SupplyOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -18,9 +18,7 @@ class CustomerCrudTest extends TestCase
 
     private User $gudang;
 
-    private User $produksi;
-
-    private User $owner;
+    private User $customerUser;
 
     protected function setUp(): void
     {
@@ -28,8 +26,7 @@ class CustomerCrudTest extends TestCase
 
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $this->produksi = User::factory()->create(['role' => UserRole::Produksi]);
-        $this->owner = User::factory()->create(['role' => UserRole::Owner]);
+        $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
     }
 
     public function test_guests_are_redirected_to_login(): void
@@ -108,7 +105,7 @@ class CustomerCrudTest extends TestCase
 
     public function test_non_admin_roles_cannot_access_customers(): void
     {
-        foreach ([$this->gudang, $this->produksi, $this->owner] as $user) {
+        foreach ([$this->gudang, $this->customerUser] as $user) {
             $response = $this->actingAs($user)->get(route('customers.index'));
             $response->assertForbidden();
         }
@@ -122,8 +119,7 @@ class CustomerCrudTest extends TestCase
             ->assertInertia(fn (Assert $page): Assert => $page->component('Customers/Create'));
 
         $this->actingAs($this->gudang)->get(route('customers.create'))->assertForbidden();
-        $this->actingAs($this->produksi)->get(route('customers.create'))->assertForbidden();
-        $this->actingAs($this->owner)->get(route('customers.create'))->assertForbidden();
+        $this->actingAs($this->customerUser)->get(route('customers.create'))->assertForbidden();
     }
 
     public function test_admin_can_store_new_customer(): void
@@ -169,8 +165,7 @@ class CustomerCrudTest extends TestCase
         ];
 
         $this->actingAs($this->gudang)->post(route('customers.store'), $payload)->assertForbidden();
-        $this->actingAs($this->produksi)->post(route('customers.store'), $payload)->assertForbidden();
-        $this->actingAs($this->owner)->post(route('customers.store'), $payload)->assertForbidden();
+        $this->actingAs($this->customerUser)->post(route('customers.store'), $payload)->assertForbidden();
     }
 
     public function test_admin_can_update_customer(): void
@@ -229,19 +224,26 @@ class CustomerCrudTest extends TestCase
     public function test_customer_with_orders_is_soft_deactivated_instead_of_hard_deleted(): void
     {
         $customer = Customer::factory()->create([
-            'name' => 'Pelanggan Tetap Catering',
+            'name' => 'RSUD Kanjuruhan',
             'is_active' => true,
         ]);
 
-        CateringOrder::factory()->create([
+        SupplyOrder::create([
+            'order_number' => 'SO-TEST-0001',
+            'nota_number' => 'NT-TEST-0001',
             'customer_id' => $customer->id,
+            'order_date' => now()->toDateString(),
+            'delivery_date' => now()->toDateString(),
+            'status' => 'confirmed',
+            'total_sell_amount' => 100000,
+            'total_buy_cost' => 80000,
+            'gross_margin' => 20000,
         ]);
 
         $response = $this->actingAs($this->admin)->delete(route('customers.destroy', $customer));
 
         $response->assertRedirect(route('customers.index'));
 
-        // Sesuai BR-02 & UC-26: data tidak terhapus fisik dari tabel customers, melainkan is_active = false
         $this->assertDatabaseHas('customers', [
             'id' => $customer->id,
             'is_active' => false,

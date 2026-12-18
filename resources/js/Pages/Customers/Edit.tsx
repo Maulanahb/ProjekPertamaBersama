@@ -6,7 +6,7 @@ import type { CustomerEditProps } from '@/types/customer';
 
 export default function Edit({ customer }: CustomerEditProps) {
     return (
-        <ErpLayout title={`Edit Pelanggan: ${customer.name}`}>
+        <ErpLayout title={`Edit Rumah Sakit: ${customer.name}`}>
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <nav
@@ -18,21 +18,21 @@ export default function Edit({ customer }: CustomerEditProps) {
                             routeName="customers.index"
                             className="text-muted transition hover:text-primary"
                         >
-                            Daftar Pelanggan
+                            Daftar Rumah Sakit
                         </AppLink>
                         <Icon
                             name="chevron-right"
                             className="h-3.5 w-3.5 text-muted"
                         />
-                        <span className="text-primary">Edit Pelanggan</span>
+                        <span className="text-primary">Edit Rumah Sakit</span>
                     </nav>
 
                     <h1 className="mt-2 text-2xl font-semibold text-ink">
-                        Edit Pelanggan: {customer.name}
+                        Edit Rumah Sakit: {customer.name}
                     </h1>
                     <p className="mt-1 text-small text-muted">
-                        Perbarui data kontak, alamat penerimaan, atau preferensi
-                        pesanan.
+                        Perbarui data kontak, kanal PO, termin pembayaran, atau
+                        alamat pengiriman rumah sakit.
                     </p>
                 </div>
 

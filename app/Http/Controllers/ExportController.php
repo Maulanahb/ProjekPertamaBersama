@@ -18,97 +18,74 @@ class ExportController extends Controller
     ) {}
 
     /**
-     * Ekspor data modul ke CSV (Streaming lazyById), Unduh PDF (DomPDF limit 50), atau delegasikan ke background Queue Worker.
+     * Ekspor data modul PT MAS ke CSV, Excel, PDF, atau Background Queue Worker.
      */
     public function export(Request $request, string $module, string $format): StreamedResponse|Response|View|RedirectResponse
     {
         $rawSearch = $request->query('search');
         $search = is_string($rawSearch) && trim($rawSearch) !== '' ? trim($rawSearch) : null;
-        $rawStatus = $request->query('status');
-        $status = is_string($rawStatus) && in_array($rawStatus, ['active', 'inactive'], true) ? $rawStatus : null;
 
-        // Validasi modul yang didukung
-        if (! in_array($module, ['customers', 'ingredients', 'catering-orders', 'suppliers', 'products'], true)) {
+        if (! in_array($module, ['customers', 'ingredients', 'suppliers'], true)) {
             abort(404, 'Modul ekspor tidak ditemukan.');
         }
 
-        if ($module === 'customers' && ! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Data pelanggan hanya dapat diakses dan diekspor oleh Admin.');
+        if ($request->user()?->isCustomer()) {
+            abort(403, 'Akses Ditolak: Portal Rumah Sakit tidak memiliki akses ke ekspor internal.');
         }
 
-        // Format 1: Background Queue Worker Job (Materi Pertemuan 9 - Langkah 8)
+        if ($module === 'customers' && ! $request->user()?->isAdmin()) {
+            abort(403, 'Akses Ditolak: Data rumah sakit/klien hanya dapat diekspor oleh Admin.');
+        }
+
+        $includeBuyPrice = (bool) $request->user()?->isAdmin();
+
         if ($format === 'queue') {
-            ExportDataJob::dispatch($module, 'csv', (int) auth()->id(), $search);
+            ExportDataJob::dispatch($module, 'csv', (int) auth()->id(), $search, $includeBuyPrice);
 
             return back()->with('success', "Permintaan ekspor data {$module} telah dijadwalkan ke Background Worker.");
         }
 
-        // Format 2: Streaming CSV via lazyById() generator (Materi Pertemuan 9 - Langkah 3 & 4)
         if ($format === 'csv') {
             return match ($module) {
                 'customers' => $this->exportService->streamCsv(
-                    'data-pelanggan-'.now()->format('Ymd'),
+                    'data-rumah-sakit-'.now()->format('Ymd'),
                     $this->exportService->customerQuery($search),
                     $this->exportService->customerHeaders(),
                     fn ($c) => $this->exportService->mapCustomer($c)
                 ),
                 'ingredients' => $this->exportService->streamCsv(
-                    'stok-bahan-baku-'.now()->format('Ymd'),
+                    'katalog-bahan-baku-'.now()->format('Ymd'),
                     $this->exportService->ingredientQuery($search),
-                    $this->exportService->ingredientHeaders(),
-                    fn ($i) => $this->exportService->mapIngredient($i)
-                ),
-                'catering-orders' => $this->exportService->streamCsv(
-                    'pesanan-katering-'.now()->format('Ymd'),
-                    $this->exportService->cateringOrderQuery($search),
-                    $this->exportService->cateringOrderHeaders(),
-                    fn ($o) => $this->exportService->mapCateringOrder($o)
+                    $this->exportService->ingredientHeaders($includeBuyPrice),
+                    fn ($i) => $this->exportService->mapIngredient($i, $includeBuyPrice)
                 ),
                 'suppliers' => $this->exportService->streamCsv(
-                    'data-supplier-'.now()->format('Ymd'),
+                    'data-vendor-'.now()->format('Ymd'),
                     $this->exportService->supplierQuery($search),
                     $this->exportService->supplierHeaders(),
                     fn ($s) => $this->exportService->mapSupplier($s)
                 ),
-                'products' => $this->exportService->streamCsv(
-                    'master-menu-makanan-'.now()->format('Ymd'),
-                    $this->exportService->productQuery($search, $status),
-                    $this->exportService->productHeaders(),
-                    fn ($p) => $this->exportService->mapProduct($p)
-                ),
             };
         }
 
-        // Siapkan dataset untuk PDF & Excel
         $dataset = match ($module) {
             'customers' => [
-                'title' => 'Laporan Rekapitulasi Data Pelanggan',
-                'filename' => 'data-pelanggan-'.now()->format('Ymd'),
+                'title' => 'Laporan Rekapitulasi Rumah Sakit / Klien',
+                'filename' => 'data-rumah-sakit-'.now()->format('Ymd'),
                 'data' => $this->exportService->exportCustomers($search),
             ],
             'ingredients' => [
-                'title' => 'Laporan Rekapitulasi Stok Bahan Baku Gudang',
-                'filename' => 'stok-bahan-baku-'.now()->format('Ymd'),
-                'data' => $this->exportService->exportIngredients($search),
-            ],
-            'catering-orders' => [
-                'title' => 'Laporan Rekapitulasi Pesanan Katering',
-                'filename' => 'pesanan-katering-'.now()->format('Ymd'),
-                'data' => $this->exportService->exportCateringOrders($search),
+                'title' => 'Laporan Rekapitulasi Katalog & Stok Bahan Baku',
+                'filename' => 'katalog-bahan-baku-'.now()->format('Ymd'),
+                'data' => $this->exportService->exportIngredients($search, $includeBuyPrice),
             ],
             'suppliers' => [
-                'title' => 'Laporan Rekapitulasi Mitra Supplier',
-                'filename' => 'data-supplier-'.now()->format('Ymd'),
+                'title' => 'Laporan Rekapitulasi Vendor / Pasar Pemasok',
+                'filename' => 'data-vendor-'.now()->format('Ymd'),
                 'data' => $this->exportService->exportSuppliers($search),
-            ],
-            'products' => [
-                'title' => 'Laporan Rekapitulasi Master Menu Makanan & Nilai Gizi',
-                'filename' => 'master-menu-makanan-'.now()->format('Ymd'),
-                'data' => $this->exportService->exportProducts($search, $status),
             ],
         };
 
-        // Format 3: Direct PDF Download via DomPDF (batas maksimal 50 baris agar hemat memori sesuai Jobsheet P9)
         if ($format === 'pdf') {
             if ($request->query('mode') === 'print') {
                 return view('exports.print', [
@@ -138,7 +115,6 @@ class ExportController extends Controller
             return $pdf->download($dataset['filename'].'.pdf');
         }
 
-        // Format 4: Excel / Spreadsheet Download (Materi Pertemuan 9 - Langkah 5)
         return $this->exportService->downloadExcel(
             $dataset['filename'],
             $dataset['data']['headers'],

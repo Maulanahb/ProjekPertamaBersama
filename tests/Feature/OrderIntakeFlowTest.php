@@ -1,0 +1,153 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\UserRole;
+use App\Models\Customer;
+use App\Models\CustomerItemAlias;
+use App\Models\Ingredient;
+use App\Models\OrderIntake;
+use App\Models\SupplyOrder;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class OrderIntakeFlowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_admin_can_intake_csv_detect_duplicates_learn_alias_and_approve_into_unified_supply_order(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $rs = Customer::query()->create([
+            'name' => 'RSUD Bangil Pasuruan',
+            'email' => 'logistik@rspasuruan.test',
+            'city' => 'Pasuruan',
+            'is_active' => true,
+        ]);
+
+        $ayam = Ingredient::query()->create([
+            'name' => 'ayam dada/paha',
+            'category' => 'Hewani & Frozen',
+            'unit' => 'kg',
+            'minimum_stock' => 10,
+            'current_stock' => 40,
+            'standard_price' => 35500,
+            'selling_price' => 42500,
+            'is_active' => true,
+        ]);
+
+        $sawi = Ingredient::query()->create([
+            'name' => 'sawi hijau',
+            'category' => 'Sayur & Buah',
+            'unit' => 'kg',
+            'minimum_stock' => 5,
+            'current_stock' => 20,
+            'standard_price' => 18500,
+            'selling_price' => 23500,
+            'is_active' => true,
+        ]);
+
+        $csvContent = "Nama Barang,Qty,Satuan,Harga PO\nDaging Ayam Dada,12.5,KG,42500\nSawi Hijau,4,kg,16500\n";
+        $file1 = UploadedFile::fake()->createWithContent('po-pasuruan.csv', $csvContent);
+
+        // 1. Upload pertama -> masuk staging needs_review
+        $response = $this->actingAs($admin)->post(route('order-intakes.store'), [
+            'customer_id' => $rs->id,
+            'source_type' => 'csv',
+            'delivery_date' => now()->addDay()->toDateString(),
+            'external_po_number' => 'PO/RSB/100',
+            'file' => $file1,
+        ]);
+
+        $intake = OrderIntake::query()->latest('id')->first();
+        $this->assertNotNull($intake);
+        $response->assertRedirect(route('order-intakes.review', $intake));
+        $this->assertSame('needs_review', $intake->status);
+        $this->assertFalse($intake->is_duplicate);
+
+        // 2. Upload file identik kedua -> terdeteksi is_duplicate = true
+        $file2 = UploadedFile::fake()->createWithContent('po-pasuruan-copy.csv', $csvContent);
+        $this->actingAs($admin)->post(route('order-intakes.store'), [
+            'customer_id' => $rs->id,
+            'source_type' => 'csv',
+            'delivery_date' => now()->addDay()->toDateString(),
+            'external_po_number' => 'PO/RSB/100',
+            'file' => $file2,
+        ])->assertRedirect();
+
+        $duplicateIntake = OrderIntake::query()->latest('id')->first();
+        $this->assertNotNull($duplicateIntake);
+        $this->assertTrue($duplicateIntake->is_duplicate);
+
+        // 3. Approve intake pertama + simpan alias "Daging Ayam Dada" -> ayam dada/paha
+        $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
+            'external_po_number' => 'PO/RSB/100',
+            'delivery_date' => now()->addDay()->toDateString(),
+            'notes' => 'Disetujui dari layar review split-screen',
+            'items' => [
+                [
+                    'raw_name' => 'Daging Ayam Dada',
+                    'ingredient_id' => $ayam->id,
+                    'unit' => 'kg',
+                    'quantity' => 12.5,
+                    'po_unit_price' => 42500,
+                    'unit_sell_price' => 42500,
+                    'save_alias' => true,
+                    'notes' => null,
+                ],
+                [
+                    'raw_name' => 'Sawi Hijau',
+                    'ingredient_id' => $sawi->id,
+                    'unit' => 'kg',
+                    'quantity' => 4,
+                    'po_unit_price' => 16500,
+                    'unit_sell_price' => 23500,
+                    'save_alias' => false,
+                    'notes' => 'Selisih harga PO lama',
+                ],
+            ],
+        ])->assertRedirect();
+
+        $intake->refresh();
+        $this->assertSame('approved', $intake->status);
+        $this->assertNotNull($intake->supply_order_id);
+
+        // Alias tersimpan permanen di kamus RS ini
+        $this->assertDatabaseHas('customer_item_aliases', [
+            'customer_id' => $rs->id,
+            'normalized_alias' => CustomerItemAlias::normalize('Daging Ayam Dada'),
+            'ingredient_id' => $ayam->id,
+        ]);
+
+        // Supply Order resmi terbentuk dengan qty desimal & dual-price snapshot
+        $order = SupplyOrder::with('items')->findOrFail($intake->supply_order_id);
+        $this->assertSame('confirmed', $order->status);
+        $this->assertNotNull($order->nota_number);
+        $this->assertEquals((12.5 * 42500) + (4 * 23500), (float) $order->total_sell_amount);
+        $this->assertEquals((12.5 * 35500) + (4 * 18500), (float) $order->total_cost_amount);
+        $this->assertTrue((bool) $order->items->firstWhere('ingredient_id', $sawi->id)->has_price_discrepancy);
+    }
+
+    public function test_admin_can_load_demo_preset_for_four_hospital_formats_without_api_key(): void
+    {
+        config()->set('services.gemini.api_key', '');
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        Customer::query()->create(['name' => 'RSUD Bangil Pasuruan', 'email' => 'logistik@rspasuruan.test', 'city' => 'Pasuruan', 'is_active' => true]);
+        Ingredient::query()->create(['name' => 'ayam dada/paha', 'category' => 'Hewani & Frozen', 'unit' => 'kg', 'minimum_stock' => 5, 'current_stock' => 20, 'standard_price' => 35000, 'selling_price' => 42500, 'is_active' => true]);
+
+        $response = $this->actingAs($admin)->post(route('order-intakes.demo-preset'), [
+            'preset' => 'pdf_pasuruan',
+        ]);
+
+        $intake = OrderIntake::query()->latest('id')->first();
+        $this->assertNotNull($intake);
+        $this->assertSame('pdf', $intake->source_type);
+        $this->assertNotEmpty($intake->parsed_payload['items'] ?? []);
+        $response->assertRedirect(route('order-intakes.review', $intake));
+    }
+}

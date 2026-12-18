@@ -10,7 +10,7 @@ export default function Show({ customer }: CustomerShowProps) {
     const { auth } = usePage().props;
 
     return (
-        <ErpLayout title={`Detail Pelanggan: ${customer.name}`}>
+        <ErpLayout title={`Detail Rumah Sakit: ${customer.name}`}>
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <nav
@@ -22,13 +22,13 @@ export default function Show({ customer }: CustomerShowProps) {
                             routeName="customers.index"
                             className="text-muted transition hover:text-primary"
                         >
-                            Daftar Pelanggan
+                            Daftar Rumah Sakit
                         </AppLink>
                         <Icon
                             name="chevron-right"
                             className="h-3.5 w-3.5 text-muted"
                         />
-                        <span className="text-primary">Detail Pelanggan</span>
+                        <span className="text-primary">Detail Rumah Sakit</span>
                     </nav>
 
                     <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -79,7 +79,7 @@ export default function Show({ customer }: CustomerShowProps) {
                                     d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
                                 />
                             </svg>
-                            Edit Pelanggan
+                            Edit Rumah Sakit
                         </AppLink>
                     )}
                 </div>
@@ -97,6 +97,26 @@ export default function Show({ customer }: CustomerShowProps) {
                     </p>
 
                     <dl className="mt-6 grid grid-cols-1 gap-4 border-t border-line pt-6 md:grid-cols-2">
+                        <div className="rounded-input border border-line bg-primary/5 p-4">
+                            <dt className="text-label uppercase text-muted">
+                                Kota / Wilayah
+                            </dt>
+                            <dd className="mt-1.5 text-body font-medium text-ink">
+                                {customer.city || '-'}
+                            </dd>
+                        </div>
+
+                        <div className="rounded-input border border-line bg-primary/5 p-4">
+                            <dt className="text-label uppercase text-muted">
+                                Kanal PO Utama &amp; Termin
+                            </dt>
+                            <dd className="mt-1.5 text-body font-medium text-ink">
+                                {(customer.preferred_intake_channel || 'manual').toUpperCase()}{' '}
+                                &middot; TOP {customer.payment_term_days ?? 30}{' '}
+                                hari
+                            </dd>
+                        </div>
+
                         <div className="rounded-input border border-line bg-primary/5 p-4">
                             <dt className="text-label uppercase text-muted">
                                 Nomor Telepon / WhatsApp PIC
@@ -117,7 +137,7 @@ export default function Show({ customer }: CustomerShowProps) {
 
                         <div className="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">
                             <dt className="text-label uppercase text-muted">
-                                Alamat Penerimaan / Acara Katering
+                                Alamat Pengiriman / Loading Dock
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
                                 {customer.address || '-'}
@@ -126,11 +146,11 @@ export default function Show({ customer }: CustomerShowProps) {
 
                         <div className="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">
                             <dt className="text-label uppercase text-muted">
-                                Preferensi Pesanan / Catatan Khusus &amp; Alergi
+                                Catatan Khusus Pengiriman &amp; Penerimaan
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
                                 {customer.notes ||
-                                    'Tidak ada preferensi khusus untuk pelanggan ini.'}
+                                    'Tidak ada catatan khusus untuk rumah sakit ini.'}
                             </dd>
                         </div>
                     </dl>

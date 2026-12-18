@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Enums\PurchaseOrderStatus;
 use App\Http\Requests\StorePurchaseOrderRequest;
 use App\Models\Ingredient;
-use App\Models\MaterialRequest;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use Illuminate\Database\QueryException;
@@ -22,9 +21,6 @@ use Inertia\Response as InertiaResponse;
 
 class PurchaseOrderController extends Controller
 {
-    /**
-     * Menampilkan daftar seluruh purchase order pengadaan bahan baku.
-     */
     public function index(Request $request): InertiaResponse
     {
         $query = PurchaseOrder::query()
@@ -83,9 +79,6 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    /**
-     * Menampilkan formulir pembuatan purchase order baru.
-     */
     public function create(Request $request): InertiaResponse
     {
         $vendors = Supplier::query()
@@ -119,46 +112,9 @@ class PurchaseOrderController extends Controller
             ->all();
 
         $selectedIngredientId = $request->integer('ingredient_id') ?: null;
-        $sourceMaterialRequest = null;
         $prefilledItems = [];
 
-        if ($request->filled('material_request_id')) {
-            $mrModel = MaterialRequest::query()
-                ->with(['details.ingredient', 'productionPlan'])
-                ->find($request->integer('material_request_id'));
-
-            if ($mrModel) {
-                $sourceMaterialRequest = [
-                    'id' => (int) $mrModel->getKey(),
-                    'code' => '#MR-'.str_pad((string) $mrModel->getKey(), 4, '0', STR_PAD_LEFT),
-                    'plan_number' => $mrModel->productionPlan?->plan_number,
-                ];
-
-                foreach ($mrModel->details as $detail) {
-                    $remaining = $detail->remainingQuantity();
-                    $ingredient = $detail->ingredient;
-                    if (! $ingredient || ! $ingredient->is_active || $remaining <= 0.0001) {
-                        continue;
-                    }
-
-                    $shortageToOrder = round(max($remaining - (float) ($ingredient->current_stock ?? 0), 0.0), 3);
-                    $qty = $shortageToOrder > 0 ? $shortageToOrder : $remaining;
-
-                    if (! $ingredient->allowsDecimalQuantity()) {
-                        $qty = (int) max(1, ceil($qty));
-                    } else {
-                        $qty = max(0.1, round($qty, 3));
-                    }
-
-                    $prefilledItems[] = [
-                        'ingredient_id' => (string) $ingredient->id,
-                        'quantity' => (string) $qty,
-                        'unit' => $ingredient->unit,
-                        'price' => (float) ($ingredient->standard_price ?? 0) > 0 ? (string) ((float) $ingredient->standard_price) : '',
-                    ];
-                }
-            }
-        } elseif ($selectedIngredientId !== null) {
+        if ($selectedIngredientId !== null) {
             $preselected = $ingredientModels->firstWhere('id', $selectedIngredientId);
             if ($preselected) {
                 $deficit = (float) $preselected->getStockDeficit();
@@ -171,33 +127,24 @@ class PurchaseOrderController extends Controller
             }
         }
 
-        $suggestedOrderNumber = PurchaseOrder::generateOrderNumber();
-        $today = Carbon::today()->format('Y-m-d');
-
         return Inertia::render('PurchaseOrders/Create', [
             'vendors' => $vendors,
             'ingredients' => $ingredients,
             'selectedIngredientId' => $selectedIngredientId,
-            'sourceMaterialRequest' => $sourceMaterialRequest,
             'prefilledItems' => $prefilledItems,
-            'suggestedOrderNumber' => $suggestedOrderNumber,
-            'today' => $today,
+            'suggestedOrderNumber' => PurchaseOrder::generateOrderNumber(),
+            'today' => Carbon::today()->format('Y-m-d'),
         ]);
     }
 
-    /**
-     * Menyimpan purchase order beserta detail bahan baku dalam satu transaksi DB.
-     */
     public function store(StorePurchaseOrderRequest $request): RedirectResponse
     {
         $validated = $request->validated();
 
-        // Ensure the vendor is active (validation already checks existence)
-        $vendor = Supplier::where('id', $validated['vendor_id'])
+        Supplier::where('id', $validated['vendor_id'])
             ->where('is_active', true)
             ->firstOrFail();
 
-        // Preload active ingredients used in the order to avoid N+1 queries
         $ingredientIds = collect($validated['items'])->pluck('ingredient_id')->unique();
         $ingredients = Ingredient::whereIn('id', $ingredientIds)
             ->where('is_active', true)
@@ -205,7 +152,6 @@ class PurchaseOrderController extends Controller
             ->keyBy('id');
 
         $order = null;
-        // Retry generation of unique order_number up to 3 times
         for ($attempt = 0; $attempt < 3; $attempt++) {
             try {
                 $orderNumber = PurchaseOrder::generateOrderNumber(
@@ -220,7 +166,6 @@ class PurchaseOrderController extends Controller
                 ) {
                     $purchaseOrder = PurchaseOrder::create([
                         'vendor_id' => $validated['vendor_id'],
-                        'material_request_id' => $validated['material_request_id'] ?? null,
                         'created_by' => $request->user()->id,
                         'order_number' => $orderNumber,
                         'order_date' => $validated['order_date'],
@@ -232,7 +177,6 @@ class PurchaseOrderController extends Controller
                     $total = 0.0;
                     foreach ($validated['items'] as $item) {
                         $ingredient = $ingredients->get($item['ingredient_id']);
-                        // Safety fallback; should never happen because of validation
                         if (! $ingredient) {
                             throw new ValidationException(
                                 Validator::make([], [])
@@ -259,9 +203,8 @@ class PurchaseOrderController extends Controller
                     return $purchaseOrder;
                 });
 
-                break; // success, exit retry loop
+                break;
             } catch (QueryException $e) {
-                // If unique constraint violation on order_number, retry
                 if (Str::contains($e->getMessage(), 'duplicate')) {
                     continue;
                 }
@@ -274,15 +217,11 @@ class PurchaseOrderController extends Controller
             ->with('success', "Purchase Order {$order->order_number} berhasil dibuat.");
     }
 
-    /**
-     * Menampilkan detail purchase order beserta rincian bahan baku.
-     */
     public function show(PurchaseOrder $purchaseOrder): InertiaResponse
     {
         $purchaseOrder->load([
             'vendor',
             'creator',
-            'materialRequest.productionPlan',
             'details.ingredient',
             'materialReceipts.receiver',
             'materialReceipts.confirmer',
@@ -351,11 +290,6 @@ class PurchaseOrderController extends Controller
                 'has_receipts' => $hasReceipts,
                 'can_receive_po' => $canReceivePo,
                 'is_locked' => $isLocked,
-                'material_request' => $purchaseOrder->materialRequest ? [
-                    'id' => (int) $purchaseOrder->materialRequest->getKey(),
-                    'code' => '#MR-'.str_pad((string) $purchaseOrder->materialRequest->getKey(), 4, '0', STR_PAD_LEFT),
-                    'status_label' => $purchaseOrder->materialRequest->statusLabel(),
-                ] : null,
                 'details' => $details,
                 'material_receipts' => $materialReceipts,
             ],
@@ -363,9 +297,6 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    /**
-     * Memperbarui status purchase order pengadaan (FR-20).
-     */
     public function updateStatus(Request $request, PurchaseOrder $purchaseOrder): RedirectResponse
     {
         if (in_array($purchaseOrder->status, [PurchaseOrderStatus::Received, PurchaseOrderStatus::Cancelled], true)) {

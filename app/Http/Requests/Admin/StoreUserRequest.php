@@ -49,6 +49,12 @@ class StoreUserRequest extends FormRequest
                 new PasswordNotContainingEmail((string) $this->input('email', '')),
             ],
             'role' => ['required', new Enum(UserRole::class)],
+            'customer_id' => [
+                'nullable',
+                'required_if:role,'.UserRole::Customer->value,
+                'integer',
+                'exists:customers,id',
+            ],
             'status' => ['nullable', new Enum(UserStatus::class)],
         ];
     }
@@ -66,6 +72,7 @@ class StoreUserRequest extends FormRequest
             'auth_mode' => 'metode akses',
             'password' => 'kata sandi',
             'role' => 'peran (role)',
+            'customer_id' => 'rumah sakit / klien',
             'status' => 'status akun',
         ];
     }

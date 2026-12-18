@@ -1,0 +1,279 @@
+<?php
+
+namespace App\Services\PtMas;
+
+use ZipArchive;
+
+class SpreadsheetOrderParser
+{
+    /**
+     * @return array{
+     *     external_po_number: ?string,
+     *     delivery_date: ?string,
+     *     items: list<array{raw_name: string, quantity: float, unit: string, po_unit_price: ?float, notes: ?string}>,
+     *     parser_engine: string,
+     *     warnings: list<string>
+     * }
+     */
+    public function parse(string $filePath, string $sourceType = 'excel'): array
+    {
+        $rows = strtolower($sourceType) === 'csv' || str_ends_with(strtolower($filePath), '.csv')
+            ? $this->readCsvRows($filePath)
+            : $this->readXlsxRows($filePath);
+
+        if ($rows === []) {
+            return [
+                'external_po_number' => null,
+                'delivery_date' => null,
+                'items' => [],
+                'parser_engine' => 'local_spreadsheet',
+                'warnings' => ['Berkas spreadsheet kosong atau tidak dapat dibaca.'],
+            ];
+        }
+
+        $headerIdx = null;
+        $colMap = ['name' => null, 'qty' => null, 'unit' => null, 'price' => null, 'notes' => null];
+        $externalPo = null;
+        $deliveryDate = null;
+
+        foreach ($rows as $idx => $row) {
+            $joined = implode(' ', array_map(static fn ($v): string => trim((string) $v), $row));
+            if ($externalPo === null && preg_match('/\b(PO[\/\-][A-Z0-9\/\-]+)\b/i', $joined, $m)) {
+                $externalPo = strtoupper($m[1]);
+            }
+            if ($deliveryDate === null && preg_match('/\b(20\d{2}-\d{2}-\d{2})\b/', $joined, $m)) {
+                $deliveryDate = $m[1];
+            }
+
+            $detected = $this->detectColumns($row);
+            if ($detected['name'] !== null && $detected['qty'] !== null) {
+                $headerIdx = $idx;
+                $colMap = $detected;
+                break;
+            }
+        }
+
+        // Fallback kolom standar jika tanpa baris header: col 0 = nama, col 1 = qty, col 2 = satuan
+        if ($headerIdx === null) {
+            $headerIdx = -1;
+            $colMap = ['name' => 0, 'qty' => 1, 'unit' => 2, 'price' => 3, 'notes' => 4];
+        }
+
+        $items = [];
+        for ($i = $headerIdx + 1, $len = count($rows); $i < $len; $i++) {
+            $row = $rows[$i];
+            $rawName = trim((string) ($row[$colMap['name']] ?? ''));
+            $rawQty = trim((string) ($row[$colMap['qty']] ?? ''));
+
+            if ($rawName === '' || $rawQty === '') {
+                continue;
+            }
+
+            $qty = $this->parseNumber($rawQty);
+            if ($qty === null || $qty <= 0) {
+                continue;
+            }
+
+            $unit = $colMap['unit'] !== null
+                ? UnitNormalizer::normalize((string) ($row[$colMap['unit']] ?? 'pcs'))
+                : 'pcs';
+
+            $price = $colMap['price'] !== null
+                ? $this->parseNumber((string) ($row[$colMap['price']] ?? ''))
+                : null;
+
+            $notes = $colMap['notes'] !== null
+                ? trim((string) ($row[$colMap['notes']] ?? ''))
+                : '';
+
+            $items[] = [
+                'raw_name' => preg_replace('/\s+/', ' ', str_replace("\u{00A0}", ' ', $rawName)) ?? $rawName,
+                'quantity' => round($qty, 3),
+                'unit' => $unit,
+                'po_unit_price' => $price !== null && $price > 0 ? round($price, 2) : null,
+                'notes' => $notes !== '' ? $notes : null,
+            ];
+        }
+
+        return [
+            'external_po_number' => $externalPo,
+            'delivery_date' => $deliveryDate,
+            'items' => $items,
+            'parser_engine' => 'local_spreadsheet',
+            'warnings' => $items === [] ? ['Tidak ditemukan baris item dengan kolom nama & qty yang valid.'] : [],
+        ];
+    }
+
+    /**
+     * @return list<list<string>>
+     */
+    private function readCsvRows(string $filePath): array
+    {
+        $handle = @fopen($filePath, 'r');
+        if ($handle === false) {
+            return [];
+        }
+
+        $firstLine = fgets($handle);
+        if ($firstLine === false) {
+            fclose($handle);
+
+            return [];
+        }
+        $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+        rewind($handle);
+
+        $rows = [];
+        while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+            $cleaned = array_map(
+                static fn (?string $cell): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $cell)),
+                $data,
+            );
+            if (implode('', $cleaned) !== '') {
+                $rows[] = $cleaned;
+            }
+        }
+        fclose($handle);
+
+        return $rows;
+    }
+
+    /**
+     * Pembaca .xlsx murni PHP menggunakan ZipArchive + SimpleXML tanpa dependensi eksternal.
+     *
+     * @return list<list<string>>
+     */
+    private function readXlsxRows(string $filePath): array
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($filePath) !== true) {
+            return [];
+        }
+
+        $sharedStrings = [];
+        $ssXml = $zip->getFromName('xl/sharedStrings.xml');
+        if (is_string($ssXml) && $ssXml !== '') {
+            $xml = @simplexml_load_string($ssXml);
+            if ($xml !== false) {
+                $xml->registerXPathNamespace('s', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+                foreach ($xml->si as $si) {
+                    if (isset($si->t)) {
+                        $sharedStrings[] = (string) $si->t;
+                    } else {
+                        $text = '';
+                        foreach ($si->r as $run) {
+                            $text .= (string) $run->t;
+                        }
+                        $sharedStrings[] = $text;
+                    }
+                }
+            }
+        }
+
+        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        if (! is_string($sheetXml) || $sheetXml === '') {
+            return [];
+        }
+
+        $sheet = @simplexml_load_string($sheetXml);
+        if ($sheet === false || ! isset($sheet->sheetData)) {
+            return [];
+        }
+
+        $rows = [];
+        foreach ($sheet->sheetData->row as $rowNode) {
+            $rowArray = [];
+            $maxCol = 0;
+            foreach ($rowNode->c as $cell) {
+                $ref = (string) $cell['r'];
+                $colLetters = preg_replace('/[^A-Z]/', '', strtoupper($ref)) ?? '';
+                $colIdx = $this->columnLettersToIndex($colLetters);
+                $maxCol = max($maxCol, $colIdx);
+
+                $type = (string) $cell['t'];
+                if ($type === 's') {
+                    $idx = (int) $cell->v;
+                    $val = $sharedStrings[$idx] ?? '';
+                } elseif ($type === 'inlineStr') {
+                    $val = (string) ($cell->is->t ?? '');
+                } else {
+                    $val = (string) ($cell->v ?? '');
+                }
+
+                $rowArray[$colIdx] = trim($val);
+            }
+
+            if ($rowArray !== []) {
+                $normalized = [];
+                for ($c = 0; $c <= $maxCol; $c++) {
+                    $normalized[] = $rowArray[$c] ?? '';
+                }
+                if (implode('', $normalized) !== '') {
+                    $rows[] = $normalized;
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    private function columnLettersToIndex(string $letters): int
+    {
+        $index = 0;
+        $len = strlen($letters);
+        for ($i = 0; $i < $len; $i++) {
+            $index = $index * 26 + (ord($letters[$i]) - ord('A') + 1);
+        }
+
+        return max(0, $index - 1);
+    }
+
+    /**
+     * @param  list<string>  $row
+     * @return array{name: ?int, qty: ?int, unit: ?int, price: ?int, notes: ?int}
+     */
+    private function detectColumns(array $row): array
+    {
+        $map = ['name' => null, 'qty' => null, 'unit' => null, 'price' => null, 'notes' => null];
+        foreach ($row as $idx => $cell) {
+            $h = strtolower(trim($cell));
+            if ($h === '') {
+                continue;
+            }
+            if ($map['name'] === null && preg_match('/^(item|nama|nama barang|barang|produk|bahan|uraian|deskripsi)/', $h)) {
+                $map['name'] = $idx;
+            } elseif ($map['qty'] === null && preg_match('/^(qty|jumlah|jml|volume|vol|pesanan|order|kuantitas)/', $h)) {
+                $map['qty'] = $idx;
+            } elseif ($map['unit'] === null && preg_match('/^(satuan|unit|uom|kemasan)/', $h)) {
+                $map['unit'] = $idx;
+            } elseif ($map['price'] === null && preg_match('/^(harga|price|harga satuan|harga po|tarif)/', $h)) {
+                $map['price'] = $idx;
+            } elseif ($map['notes'] === null && preg_match('/^(catatan|ket|keterangan|note|notes|spesifikasi)/', $h)) {
+                $map['notes'] = $idx;
+            }
+        }
+
+        return $map;
+    }
+
+    private function parseNumber(string $raw): ?float
+    {
+        $clean = trim(str_replace(['Rp', 'rp', 'IDR', ' '], '', $raw));
+        if ($clean === '') {
+            return null;
+        }
+        // Tangani format Indonesia seperti 16.500 atau 3,5
+        if (preg_match('/^\d{1,3}(\.\d{3})+$/', $clean)) {
+            $clean = str_replace('.', '', $clean);
+        } elseif (str_contains($clean, ',') && ! str_contains($clean, '.')) {
+            $clean = str_replace(',', '.', $clean);
+        } elseif (str_contains($clean, ',') && str_contains($clean, '.')) {
+            $clean = str_replace('.', '', $clean);
+            $clean = str_replace(',', '.', $clean);
+        }
+
+        return is_numeric($clean) ? (float) $clean : null;
+    }
+}

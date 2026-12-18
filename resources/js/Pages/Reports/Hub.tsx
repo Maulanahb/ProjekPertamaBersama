@@ -1,8 +1,6 @@
-import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
-import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
@@ -64,20 +62,9 @@ function PrintCard({
 }
 
 export default function Hub({ title, eyebrow, reports, fromDate, toDate }: ReportHubProps) {
-    const { auth } = usePage().props;
-
     return (
         <ErpLayout title={title}>
-            <PageHeader
-                eyebrow={eyebrow}
-                title={title}
-                actions={auth.user?.role === 'owner' && (
-                    <Button variant="outline" href={route('owner.nutrition.index')} routeName="owner.nutrition.index">
-                        <Icon name="arrow-left" className="h-4 w-4" />
-                        Evaluasi Gizi Menu
-                    </Button>
-                )}
-            />
+            <PageHeader eyebrow={eyebrow} title={title} />
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
                 {reports.map((report) => (
                     <PrintCard key={report.routeName} report={report} fromDate={fromDate} toDate={toDate} />

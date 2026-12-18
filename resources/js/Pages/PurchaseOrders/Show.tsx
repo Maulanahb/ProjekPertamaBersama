@@ -127,27 +127,6 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                             <span className="font-medium text-ink">
                                 {order.created_at_formatted ?? '-'}
                             </span>
-                            {order.material_request && (
-                                <>
-                                    <span className="mx-1.5 text-muted">
-                                        &middot;
-                                    </span>
-                                    <span>Terkait MR: </span>
-                                    <AppLink
-                                        href={route(
-                                            'material-requests.show',
-                                            order.material_request.id,
-                                        )}
-                                        routeName="material-requests.show"
-                                        className="font-semibold text-primary hover:underline"
-                                    >
-                                        {order.material_request.code}
-                                    </AppLink>{' '}
-                                    <span className="text-xs text-muted">
-                                        ({order.material_request.status_label})
-                                    </span>
-                                </>
-                            )}
                         </p>
 
                         {canManagePo && !order.is_locked ? (

@@ -21,9 +21,7 @@ class PurchaseOrderListTest extends TestCase
 
     private User $gudang;
 
-    private User $produksi;
-
-    private User $owner;
+    private User $customerUser;
 
     private Supplier $vendor;
 
@@ -35,8 +33,7 @@ class PurchaseOrderListTest extends TestCase
 
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $this->produksi = User::factory()->create(['role' => UserRole::Produksi]);
-        $this->owner = User::factory()->create(['role' => UserRole::Owner]);
+        $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
 
         $this->vendor = Supplier::factory()->create([
             'name' => 'CV Sumber Berkah Sayur',
@@ -80,7 +77,7 @@ class PurchaseOrderListTest extends TestCase
         $response->assertRedirect(route('login'));
     }
 
-    public function test_admin_gudang_and_owner_can_access_po_index(): void
+    public function test_only_admin_can_access_po_index(): void
     {
         $po = $this->createPurchaseOrder();
 
@@ -91,23 +88,14 @@ class PurchaseOrderListTest extends TestCase
 
         $this->actingAs($this->gudang)
             ->get(route('purchase-orders.index'))
-            ->assertOk()
-            ->assertSee($po->order_number);
+            ->assertForbidden();
 
-        $this->actingAs($this->owner)
-            ->get(route('purchase-orders.index'))
-            ->assertOk()
-            ->assertSee($po->order_number);
-    }
-
-    public function test_produksi_cannot_access_po_index(): void
-    {
-        $this->actingAs($this->produksi)
+        $this->actingAs($this->customerUser)
             ->get(route('purchase-orders.index'))
             ->assertForbidden();
     }
 
-    public function test_admin_gudang_and_owner_can_view_po_detail(): void
+    public function test_admin_can_view_po_detail_while_gudang_and_customer_are_forbidden(): void
     {
         $po = $this->createPurchaseOrder();
 
@@ -126,13 +114,11 @@ class PurchaseOrderListTest extends TestCase
 
         $this->actingAs($this->gudang)
             ->get(route('purchase-orders.show', $po))
-            ->assertOk()
-            ->assertSee($po->order_number);
+            ->assertForbidden();
 
-        $this->actingAs($this->owner)
+        $this->actingAs($this->customerUser)
             ->get(route('purchase-orders.show', $po))
-            ->assertOk()
-            ->assertSee($po->order_number);
+            ->assertForbidden();
     }
 
     public function test_po_index_can_be_filtered_by_status(): void
@@ -179,22 +165,11 @@ class PurchaseOrderListTest extends TestCase
         ]);
     }
 
-    public function test_gudang_can_update_po_status_but_produksi_and_owner_cannot(): void
+    public function test_non_admin_cannot_update_po_status(): void
     {
         $po = $this->createPurchaseOrder(['status' => PurchaseOrderStatus::Draft]);
 
-        $this->actingAs($this->gudang)
-            ->patch(route('purchase-orders.update-status', $po), [
-                'status' => 'ordered',
-            ])
-            ->assertRedirect();
-
-        $this->assertDatabaseHas('purchase_orders', [
-            'id' => $po->id,
-            'status' => 'ordered',
-        ]);
-
-        foreach ([$this->produksi, $this->owner] as $user) {
+        foreach ([$this->gudang, $this->customerUser] as $user) {
             $this->actingAs($user)
                 ->patch(route('purchase-orders.update-status', $po), [
                     'status' => 'cancelled',
@@ -225,7 +200,7 @@ class PurchaseOrderListTest extends TestCase
     {
         $po = $this->createPurchaseOrder(['status' => PurchaseOrderStatus::Ordered]);
 
-        $response = $this->actingAs($this->gudang)->get(route('purchase-orders.show', $po));
+        $response = $this->actingAs($this->admin)->get(route('purchase-orders.show', $po));
         $response->assertOk()
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->component('PurchaseOrders/Show')

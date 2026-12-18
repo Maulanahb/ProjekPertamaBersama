@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'gudang' | 'produksi' | 'owner';
+export type UserRole = 'admin' | 'gudang' | 'customer';
 
 export interface AuthUser {
     id: number;
@@ -6,6 +6,7 @@ export interface AuthUser {
     email: string;
     role: UserRole;
     roleLabel: string;
+    customerId?: number | null;
     initial: string;
     initials: string;
 }

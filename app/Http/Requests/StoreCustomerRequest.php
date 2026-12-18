@@ -30,6 +30,9 @@ class StoreCustomerRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255', 'unique:customers,name'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'preferred_intake_channel' => ['nullable', 'string', 'in:pdf,image,text,excel,portal,api,manual'],
+            'payment_term_days' => ['nullable', 'integer', 'min:0', 'max:180'],
             'phone' => ['nullable', 'string', 'max:50', new ValidPhoneNumber],
             'email' => ['nullable', 'string', 'email', 'max:255'],
             'address' => ['nullable', 'string'],
@@ -46,11 +49,14 @@ class StoreCustomerRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'name' => 'nama pelanggan',
+            'name' => 'nama rumah sakit / klien',
+            'city' => 'kota / wilayah',
+            'preferred_intake_channel' => 'kanal PO utama',
+            'payment_term_days' => 'termin pembayaran (TOP)',
             'phone' => 'nomor telepon',
             'email' => 'alamat email',
-            'address' => 'alamat penerimaan / acara',
-            'notes' => 'catatan pesanan',
+            'address' => 'alamat pengiriman',
+            'notes' => 'catatan pengiriman',
             'is_active' => 'status aktif',
         ];
     }

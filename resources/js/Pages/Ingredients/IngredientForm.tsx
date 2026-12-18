@@ -73,6 +73,7 @@ export default function IngredientForm({
     commonCategories,
 }: IngredientFormProps) {
     const { auth } = usePage().props;
+    const canManagePrices = Boolean(auth.permissions['ptmas.prices.manage']);
     const isEdit = mode === 'edit' && ingredient !== undefined;
     const initialUnit = ingredient?.unit ?? 'kg';
     const initialGroup = detectUnitGroup(initialUnit);
@@ -267,8 +268,8 @@ export default function IngredientForm({
                                         />
                                     )}
                                     <p className="mt-1 text-small text-muted">
-                                        Satuan ini yang digunakan pada resep
-                                        menu &amp; kartu stok.
+                                        Satuan ini yang digunakan pada pesanan
+                                        RS, nota pengiriman &amp; kartu stok.
                                     </p>
                                 </FormField>
                             </div>
@@ -371,35 +372,37 @@ export default function IngredientForm({
                             </div>
                         )}
 
-                        <div className="md:col-span-2">
-                            <FormField
-                                htmlFor="standard_price"
-                                label="Estimasi Harga Beli per Satuan (Rp) (Opsional)"
-                                error={errors.standard_price}
-                            >
-                                <TextInput
-                                    id="standard_price"
-                                    type="number"
-                                    step="1"
-                                    min="0"
-                                    name="standard_price"
-                                    value={data.standard_price}
-                                    onChange={(e) =>
-                                        setData(
-                                            'standard_price',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder="Contoh: 15000"
-                                />
-                                <p className="mt-1 text-small text-muted">
-                                    Harga acuan standar bahan baku per satuan
-                                    unit. Otomatis mengisi perkiraan harga saat
-                                    membuat Purchase Order (tetap dapat
-                                    disesuaikan per PO).
-                                </p>
-                            </FormField>
-                        </div>
+                        {canManagePrices && (
+                            <div className="md:col-span-2">
+                                <FormField
+                                    htmlFor="standard_price"
+                                    label="Estimasi Harga Beli per Satuan (Rp) (Opsional)"
+                                    error={errors.standard_price}
+                                >
+                                    <TextInput
+                                        id="standard_price"
+                                        type="number"
+                                        step="1"
+                                        min="0"
+                                        name="standard_price"
+                                        value={data.standard_price}
+                                        onChange={(e) =>
+                                            setData(
+                                                'standard_price',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="Contoh: 15000"
+                                    />
+                                    <p className="mt-1 text-small text-muted">
+                                        Harga acuan standar bahan baku per satuan
+                                        unit. Otomatis mengisi perkiraan harga saat
+                                        membuat Purchase Order (tetap dapat
+                                        disesuaikan per PO).
+                                    </p>
+                                </FormField>
+                            </div>
+                        )}
 
                         <div className="md:col-span-2">
                             <FormField

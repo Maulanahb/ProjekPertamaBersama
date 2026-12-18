@@ -312,8 +312,8 @@ class IngredientMinimumStockTest extends TestCase
 
         $response->assertOk()
             ->assertInertia(fn (Assert $page): Assert => $page
-                ->component('Dashboards/Gudang')
-                ->where('attentionCount', 2)
+                ->component('Dashboards/PtMasGudang')
+                ->where('stats.low_stock_count', 2)
                 ->where('lowStockItems', function ($items): bool {
                     $names = collect($items)->pluck('name')->all();
 
@@ -322,9 +322,8 @@ class IngredientMinimumStockTest extends TestCase
                 })
             );
 
-        $gudangTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/Gudang.tsx')));
-        $this->assertStringContainsString('Peringatan stok', (string) $gudangTsx);
-        $this->assertStringContainsString('bahan perlu tindakan', (string) $gudangTsx);
+        $gudangTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/PtMasGudang.tsx')));
+        $this->assertStringContainsString('Stok Minimum', (string) $gudangTsx);
     }
 
     /**
@@ -350,13 +349,12 @@ class IngredientMinimumStockTest extends TestCase
 
         $response->assertOk()
             ->assertInertia(fn (Assert $page): Assert => $page
-                ->component('Dashboards/Gudang')
-                ->where('attentionCount', 0)
+                ->component('Dashboards/PtMasGudang')
+                ->where('stats.low_stock_count', 0)
                 ->has('lowStockItems', 0)
             );
 
-        $gudangTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/Gudang.tsx')));
-        $this->assertStringContainsString('Peringatan stok', (string) $gudangTsx);
-        $this->assertStringContainsString('Semua stok bahan di atas batas minimum.', (string) $gudangTsx);
+        $gudangTsx = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Dashboards/PtMasGudang.tsx')));
+        $this->assertStringContainsString('berada di atas batas minimum.', (string) $gudangTsx);
     }
 }

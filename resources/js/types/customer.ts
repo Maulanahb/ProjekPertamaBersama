@@ -3,6 +3,9 @@ import type { Paginated } from './pagination';
 export interface Customer {
     id: number;
     name: string;
+    city: string | null;
+    preferred_intake_channel: string | null;
+    payment_term_days: number;
     phone: string | null;
     email: string | null;
     address: string | null;

@@ -29,7 +29,6 @@ function stepForUnit(unit: string): number {
 export default function Create({
     vendors,
     ingredients,
-    sourceMaterialRequest,
     prefilledItems,
     suggestedOrderNumber,
     today,
@@ -41,16 +40,12 @@ export default function Create({
 
     const { data, setData, post, processing, errors } = useForm<{
         vendor_id: string;
-        material_request_id: string;
         order_date: string;
         expected_date: string;
         notes: string;
         items: PurchaseOrderItemDraft[];
     }>({
         vendor_id: '',
-        material_request_id: sourceMaterialRequest
-            ? String(sourceMaterialRequest.id)
-            : '',
         order_date: today,
         expected_date: '',
         notes: '',
@@ -187,23 +182,6 @@ export default function Create({
                 <ErrorSummary errors={errors} />
 
                 <form onSubmit={handleSubmit} className="space-y-6">
-                    {sourceMaterialRequest && (
-                        <div className="rounded-input border border-blue-200 bg-blue-50 p-4 text-small text-blue-900">
-                            <p className="font-semibold">
-                                Pengadaan dari Sisa Kekurangan Permintaan Bahan{' '}
-                                {sourceMaterialRequest.code}
-                                {sourceMaterialRequest.plan_number
-                                    ? ` (${sourceMaterialRequest.plan_number})`
-                                    : ''}
-                            </p>
-                            <p className="mt-0.5 text-blue-800">
-                                Daftar bahan di bawah otomatis terisi dari sisa
-                                kekurangan MR. Setelah PO diterima dan
-                                dikonfirmasi, kembali ke MR tersebut untuk
-                                mengirim sisa bahan.
-                            </p>
-                        </div>
-                    )}
 
                     <Card className="w-full sm:p-8">
                         <div className="border-b border-line pb-4">

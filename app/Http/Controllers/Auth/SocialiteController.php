@@ -95,7 +95,7 @@ class SocialiteController extends Controller
 
             $normalizedEmail = Str::lower(trim((string) $googleUser->getEmail()));
 
-            // 2. Cari user di sistem FoodFlow: berdasarkan google_id atau email
+            // 2. Cari user di sistem PT MAS: berdasarkan google_id atau email
             $user = User::where('google_id', $googleUser->getId())
                 ->orWhere('email', $normalizedEmail)
                 ->first();
@@ -105,7 +105,7 @@ class SocialiteController extends Controller
                 $googleEmail = $googleUser->getEmail();
                 $googleName = trim((string) ($googleUser->getName() ?? ''));
 
-                $message = "Akun Google ({$googleEmail}) belum terdaftar atau belum memiliki izin akses di sistem FoodFlow. Hanya akun staf yang telah dibuat atau disetujui oleh Admin yang dapat masuk.";
+                $message = "Akun Google ({$googleEmail}) belum terdaftar atau belum memiliki izin akses di sistem PT MAS Supply. Hanya akun staf yang telah dibuat atau disetujui oleh Admin yang dapat masuk.";
 
                 $payload = [
                     'type' => 'unregistered',
@@ -120,18 +120,18 @@ class SocialiteController extends Controller
                 return redirect()->route('login', ['google_notice' => $noticeToken])
                     ->with('google_unauthorized', $payload)
                     ->withErrors([
-                        'email' => 'Akun Google Anda belum terdaftar atau belum memiliki izin akses dari Admin FoodFlow.',
+                        'email' => 'Akun Google Anda belum terdaftar atau belum memiliki izin akses dari Admin PT MAS.',
                     ]);
             }
 
             // 4. Cegah penimpaan google_id yang sudah terikat pada identitas Google berbeda
             if (! empty($user->google_id) && $user->google_id !== $googleUser->getId()) {
-                return $this->redirectToLoginWithError('Akun ini sudah terhubung dengan identitas Google lain. Silakan hubungi Administrator FoodFlow.');
+                return $this->redirectToLoginWithError('Akun ini sudah terhubung dengan identitas Google lain. Silakan hubungi Administrator PT MAS.');
             }
 
             // 5. Validasi status akun (harus aktif)
             if (! $user->isActive()) {
-                return $this->redirectToLoginWithError('Akun Anda berstatus tidak aktif. Silakan hubungi Administrator FoodFlow.');
+                return $this->redirectToLoginWithError('Akun Anda berstatus tidak aktif. Silakan hubungi Administrator PT MAS.');
             }
 
             // 6. Tautkan google_id (hanya jika belum terisi) dan perbarui avatar

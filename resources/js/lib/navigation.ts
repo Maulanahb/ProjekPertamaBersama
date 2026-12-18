@@ -4,7 +4,11 @@ const FULL_RELOAD_PATH_PREFIXES = [
     '/export/',
     '/auth/google',
     '/logout',
-    '/owner/reports/',
+    '/reports/inventory',
+    '/reports/stock-cards',
+    '/reports/material-receipts',
+    '/reports/purchase-orders',
+    '/reports/suppliers',
 ];
 
 /**

@@ -1,0 +1,168 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\UserRole;
+use App\Models\Customer;
+use App\Models\Ingredient;
+use App\Models\IngredientPriceLog;
+use App\Models\User;
+use Database\Seeders\PtMasDemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class PtMasFoundationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_pt_mas_demo_seeder_imports_all_294_skus_idempotently(): void
+    {
+        $this->seed(PtMasDemoSeeder::class);
+        $this->seed(PtMasDemoSeeder::class);
+
+        $this->assertSame(294, Ingredient::query()->count());
+        $this->assertSame(4, Customer::query()->count());
+
+        $slaIkat = Ingredient::query()->where('name', 'sla keriting')->where('unit', 'ikat')->first();
+        $slaKg = Ingredient::query()->where('name', 'sla keriting')->where('unit', 'kg')->first();
+
+        $this->assertNotNull($slaIkat);
+        $this->assertNotNull($slaKg);
+        $this->assertEquals(13500.0, (float) $slaIkat->selling_price);
+        $this->assertEquals(18500.0, (float) $slaKg->selling_price);
+
+        $sawiHijau = Ingredient::query()->where('name', 'sawi hijau')->first();
+        $this->assertNotNull($sawiHijau);
+        $this->assertEquals(23500.0, (float) $sawiHijau->selling_price);
+
+        $customerUser = User::query()->where('email', 'customer@rsmalang.test')->first();
+        $this->assertNotNull($customerUser);
+        $this->assertSame(UserRole::Customer, $customerUser->role);
+        $this->assertNotNull($customerUser->customer_id);
+        $this->assertTrue($customerUser->isCustomer());
+    }
+
+    public function test_gudang_cannot_modify_ingredient_buy_price_but_admin_can_with_audit_log(): void
+    {
+        $gudang = User::factory()->create(['role' => UserRole::Gudang]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $ingredient = Ingredient::query()->create([
+            'name' => 'Ayam Dada/Paha',
+            'category' => 'Hewani & Frozen',
+            'unit' => 'kg',
+            'minimum_stock' => 10,
+            'current_stock' => 25,
+            'standard_price' => 36000,
+            'selling_price' => 42500,
+            'is_active' => true,
+        ]);
+
+        // Gudang mencoba ubah harga beli -> ditolak 403 dan harga tidak berubah
+        $this->actingAs($gudang)
+            ->put(route('ingredients.update', $ingredient), [
+                'name' => 'Ayam Dada/Paha',
+                'category' => 'Hewani & Frozen',
+                'unit' => 'kg',
+                'minimum_stock' => 10,
+                'standard_price' => 99999,
+                'is_active' => true,
+            ])
+            ->assertForbidden();
+
+        $this->assertEquals(36000.0, (float) $ingredient->fresh()->standard_price);
+
+        // Admin mengubah harga beli -> berhasil dan tercatat di ingredient_price_logs
+        $this->actingAs($admin)
+            ->put(route('ingredients.update', $ingredient), [
+                'name' => 'Ayam Dada/Paha',
+                'category' => 'Hewani & Frozen',
+                'unit' => 'kg',
+                'minimum_stock' => 10,
+                'standard_price' => 38500,
+                'selling_price' => 42500,
+                'is_active' => true,
+            ])
+            ->assertRedirect(route('ingredients.index'));
+
+        $this->assertEquals(38500.0, (float) $ingredient->fresh()->standard_price);
+        $this->assertDatabaseHas('ingredient_price_logs', [
+            'ingredient_id' => $ingredient->id,
+            'price_type' => 'buy_market',
+            'old_price' => 36000,
+            'new_price' => 38500,
+            'changed_by' => $admin->id,
+        ]);
+        $this->assertSame(1, IngredientPriceLog::query()->where('ingredient_id', $ingredient->id)->count());
+    }
+
+    public function test_three_actor_navigation_hides_cooking_menus_for_admin_and_gudang_and_exposes_customer_portal(): void
+    {
+        $adminLabels = collect(config('menu.admin'))
+            ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
+            ->all();
+        $gudangLabels = collect(config('menu.gudang'))
+            ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
+            ->all();
+        $customerLabels = collect(config('menu.customer'))
+            ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
+            ->all();
+
+        $this->assertNotContains('Menu & Gizi', $adminLabels);
+        $this->assertNotContains('Monitoring Produksi', $adminLabels);
+        $this->assertContains('Intake PO Masuk', $adminLabels);
+        $this->assertContains('Invoice Bulanan', $adminLabels);
+
+        $this->assertNotContains('Verifikasi Permintaan', $gudangLabels);
+        $this->assertContains('Antrean Kirim RS', $gudangLabels);
+
+        $this->assertNotEmpty($customerLabels);
+        $this->assertContains('Kirim Pesanan', $customerLabels);
+    }
+
+    public function test_three_actor_dashboards_render_pt_mas_pages_and_legacy_catering_routes_return_404(): void
+    {
+        $rs = Customer::factory()->create(['name' => 'RSUD Kanjuruhan']);
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $customer = User::factory()->customer($rs->id)->create();
+
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Dashboards/PtMasAdmin'));
+
+        $this->actingAs($gudang)->get(route('gudang.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('Dashboards/PtMasGudang'));
+
+        $this->actingAs($customer)->get(route('portal.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->component('CustomerPortal/Dashboard'));
+
+        foreach ([
+            '/production-plans',
+            '/products',
+            '/catering-orders',
+            '/material-requests',
+            '/productions',
+            '/material-returns',
+            '/owner/production-monitoring',
+            '/owner/nutrition-monitoring',
+            '/tentang-foodflow',
+            '/fitur-foodflow',
+        ] as $removedPath) {
+            $this->actingAs($admin)->get($removedPath)->assertNotFound();
+        }
+
+        // Laporan persediaan untuk Gudang wajib menyembunyikan harga beli pasar
+        $this->actingAs($gudang)->get(route('reports.inventory'))
+            ->assertOk()
+            ->assertDontSee('Harga Beli Pasar')
+            ->assertDontSee('Estimasi Nilai Stok');
+
+        $this->actingAs($admin)->get(route('reports.inventory'))
+            ->assertOk()
+            ->assertSee('Harga Beli Pasar');
+    }
+}

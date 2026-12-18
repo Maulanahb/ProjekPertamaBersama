@@ -58,7 +58,6 @@ class StoreAccountRequest extends FormRequest
                 'required',
                 Rule::in([
                     UserRole::Gudang->value,
-                    UserRole::Produksi->value,
                 ]),
             ],
             'phone' => ['nullable', 'string', 'max:20', 'regex:/^(\+62|62|0)[0-9\s-]{7,16}$/'],

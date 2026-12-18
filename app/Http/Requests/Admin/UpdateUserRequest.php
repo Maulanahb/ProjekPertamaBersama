@@ -49,6 +49,12 @@ class UpdateUserRequest extends FormRequest
                 Rule::unique(User::class, 'email')->ignore($targetUser?->id),
             ],
             'role' => ['required', new Enum(UserRole::class)],
+            'customer_id' => [
+                'nullable',
+                'required_if:role,'.UserRole::Customer->value,
+                'integer',
+                'exists:customers,id',
+            ],
             'status' => ['required', new Enum(UserStatus::class)],
         ];
     }
@@ -64,6 +70,7 @@ class UpdateUserRequest extends FormRequest
             'name' => 'nama lengkap',
             'email' => 'alamat email',
             'role' => 'peran (role)',
+            'customer_id' => 'rumah sakit / klien',
             'status' => 'status akun',
         ];
     }

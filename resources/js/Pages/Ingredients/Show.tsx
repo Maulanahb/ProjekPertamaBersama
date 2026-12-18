@@ -20,6 +20,7 @@ function formatRupiah(value: number): string {
 export default function Show({ ingredient }: IngredientShowProps) {
     const { auth } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
+    const canViewBuyPrice = Boolean(auth.permissions['ptmas.prices.manage']);
 
     return (
         <ErpLayout title={`Detail Bahan Baku: ${ingredient.name}`}>
@@ -191,20 +192,22 @@ export default function Show({ ingredient }: IngredientShowProps) {
                             </dd>
                         </div>
 
-                        <div className="rounded-input border border-line bg-primary/5 p-4">
-                            <dt className="text-label uppercase text-muted">
-                                Estimasi Harga Satuan
-                            </dt>
-                            <dd className="mt-1.5 text-body font-medium text-ink">
-                                {ingredient.standard_price > 0 ? (
-                                    `${formatRupiah(ingredient.standard_price)} / ${ingredient.unit}`
-                                ) : (
-                                    <span className="text-muted">
-                                        Belum ditetapkan (mengikuti PO)
-                                    </span>
-                                )}
-                            </dd>
-                        </div>
+                        {canViewBuyPrice && (
+                            <div className="rounded-input border border-line bg-primary/5 p-4">
+                                <dt className="text-label uppercase text-muted">
+                                    Estimasi Harga Satuan
+                                </dt>
+                                <dd className="mt-1.5 text-body font-medium text-ink">
+                                    {ingredient.standard_price > 0 ? (
+                                        `${formatRupiah(ingredient.standard_price)} / ${ingredient.unit}`
+                                    ) : (
+                                        <span className="text-muted">
+                                            Belum ditetapkan (mengikuti PO)
+                                        </span>
+                                    )}
+                                </dd>
+                            </div>
+                        )}
 
                         <div className="rounded-input border border-line bg-primary/5 p-4 md:col-span-2 lg:col-span-3">
                             <dt className="text-label uppercase text-muted">

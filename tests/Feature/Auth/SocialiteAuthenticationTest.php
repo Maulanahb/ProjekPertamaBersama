@@ -230,9 +230,9 @@ class SocialiteAuthenticationTest extends TestCase
     public function test_google_callback_rejects_state_mismatch_without_stateless_fallback(): void
     {
         User::factory()->create([
-            'email' => 'owner@foodflow.test',
+            'email' => 'admin.state@ptmas.test',
             'status' => 'aktif',
-            'role' => 'owner',
+            'role' => 'admin',
         ]);
 
         $provider = Mockery::mock('Laravel\Socialite\Two\GoogleProvider');

@@ -5,11 +5,19 @@ export type RoleLabels = Record<UserRole, string>;
 type UserStatus = 'aktif' | 'tidak_aktif';
 type UserTab = UserStatus | 'archived' | 'all';
 
+export interface CustomerOption {
+    id: number;
+    name: string;
+    city: string | null;
+}
+
 export interface ManagedUser {
     id: number;
     name: string;
     email: string;
     role: UserRole | null;
+    customer_id?: number | null;
+    customer_name?: string | null;
     status: UserStatus | null;
     is_archived: boolean;
     has_invalid_email: boolean;
@@ -25,6 +33,7 @@ export interface ManagedUser {
 export interface UserFormProps {
     roles: RoleLabels;
     statuses: Record<UserStatus, string>;
+    customers?: CustomerOption[];
 }
 
 export interface GeneratedPasswordProps {

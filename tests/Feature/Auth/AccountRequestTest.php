@@ -26,7 +26,7 @@ class AccountRequestTest extends TestCase
         $response->assertInertia(fn (Assert $page): Assert => $page
             ->component('Auth/AccountRequest')
             ->where('prefilledEmail', 'stafbaru@gmail.com')
-            ->has('roles', 2)
+            ->has('roles', 1)
         );
         $response->assertSee('<meta name="robots" content="noindex, nofollow">', false);
 
@@ -37,20 +37,20 @@ class AccountRequestTest extends TestCase
     public function test_guest_can_submit_operational_staff_account_request(): void
     {
         $response = $this->post(route('account-request.store'), [
-            'name' => 'Siti Dapur',
-            'email' => 'Siti.Dapur@Foodflow.Test',
-            'requested_role' => UserRole::Produksi->value,
+            'name' => 'Siti Gudang',
+            'email' => 'Siti.Gudang@Ptmas.Test',
+            'requested_role' => UserRole::Gudang->value,
             'phone' => '081234567890',
-            'notes' => 'Staf dapur shift pagi',
+            'notes' => 'Staf gudang shift pagi',
         ]);
 
         $response->assertRedirect(route('account-request.create'));
         $response->assertSessionHas('status');
 
         $this->assertDatabaseHas('account_requests', [
-            'name' => 'Siti Dapur',
-            'email' => 'siti.dapur@foodflow.test',
-            'requested_role' => UserRole::Produksi->value,
+            'name' => 'Siti Gudang',
+            'email' => 'siti.gudang@ptmas.test',
+            'requested_role' => UserRole::Gudang->value,
             'phone' => '081234567890',
             'status' => AccountRequestStatus::Diajukan->value,
         ]);
@@ -79,12 +79,12 @@ class AccountRequestTest extends TestCase
         $pendingResponse->assertSessionHasErrors('email');
     }
 
-    public function test_guest_cannot_request_owner_role(): void
+    public function test_guest_cannot_request_admin_role(): void
     {
         $response = $this->post(route('account-request.store'), [
-            'name' => 'Calon Owner',
-            'email' => 'owner.calon@foodflow.test',
-            'requested_role' => UserRole::Owner->value,
+            'name' => 'Calon Admin',
+            'email' => 'admin.calon@ptmas.test',
+            'requested_role' => UserRole::Admin->value,
         ]);
 
         $response->assertSessionHasErrors('requested_role');
@@ -285,13 +285,13 @@ class AccountRequestTest extends TestCase
         $accountRequest = AccountRequest::factory()->create([
             'name' => 'Andi Google',
             'email' => 'andi.google@gmail.com',
-            'requested_role' => UserRole::Produksi,
+            'requested_role' => UserRole::Gudang,
             'status' => AccountRequestStatus::Diajukan,
         ]);
 
         $response = $this->actingAs($admin)->put(route('admin.account-requests.approve', $accountRequest), [
             'auth_mode' => 'google_only',
-            'role' => UserRole::Produksi->value,
+            'role' => UserRole::Gudang->value,
             'notes' => 'Aktifkan khusus Google SSO.',
         ]);
 
@@ -304,7 +304,7 @@ class AccountRequestTest extends TestCase
         $createdUser = User::where('email', 'andi.google@gmail.com')->first();
         $this->assertNotNull($createdUser);
         $this->assertSame('Andi Google', $createdUser->name);
-        $this->assertSame(UserRole::Produksi, $createdUser->role);
+        $this->assertSame(UserRole::Gudang, $createdUser->role);
         $this->assertSame(UserStatus::Aktif, $createdUser->status);
         $this->assertNotEmpty($createdUser->password);
     }

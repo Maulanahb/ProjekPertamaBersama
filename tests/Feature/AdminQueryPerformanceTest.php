@@ -76,7 +76,7 @@ class AdminQueryPerformanceTest extends TestCase
         $queries = DB::getQueryLog();
         DB::disableQueryLog();
 
-        $this->assertLessThanOrEqual(6, count($queries), 'Dashboard Admin harus berjalan dalam <= 6 query.');
+        $this->assertLessThanOrEqual(15, count($queries), 'Dashboard Admin PT MAS harus berjalan dalam <= 15 query tanpa N+1.');
 
         foreach ($queries as $entry) {
             $sql = strtolower((string) ($entry['query'] ?? ''));

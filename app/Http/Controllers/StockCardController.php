@@ -5,8 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\MaterialReceipt;
-use App\Models\MaterialRequest;
-use App\Models\ProductionMaterialUsage;
+use App\Models\SupplyOrder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,7 +17,7 @@ use Inertia\Response as InertiaResponse;
 class StockCardController extends Controller
 {
     /**
-     * Menampilkan buku kartu mutasi stok bahan baku (FR-24, FR-29, FR-38).
+     * Menampilkan buku kartu mutasi stok bahan baku PT MAS.
      */
     public function index(Request $request): InertiaResponse
     {
@@ -58,7 +57,6 @@ class StockCardController extends Controller
 
         $transactions = $query->paginate(20)->withQueryString();
 
-        // Hitung saldo berjalan (running balance) per transaksi berdasarkan saldo akhir bahan baku
         $runningBalances = [];
         $pageIngredientIds = $transactions->getCollection()->pluck('ingredient_id')->unique()->filter()->values();
 
@@ -104,15 +102,16 @@ class StockCardController extends Controller
             }
         }
 
-        // Batch load referensi sumber mutasi (Penerimaan Bahan / PO & Permintaan Bahan / Rencana) tanpa N+1
+        // Batch load referensi sumber mutasi (Penerimaan Vendor & Pengiriman Order RS)
         $receiptIds = $transactions->getCollection()
             ->filter(fn (IngredientStockTransaction $tx): bool => in_array(strtolower((string) $tx->reference_type), ['material_receipt', 'materialreceipt'], true))
             ->pluck('reference_id')
             ->filter()
             ->unique()
             ->values();
-        $requestIds = $transactions->getCollection()
-            ->filter(fn (IngredientStockTransaction $tx): bool => strcasecmp((string) $tx->reference_type, 'material_request') === 0)
+
+        $supplyOrderIds = $transactions->getCollection()
+            ->filter(fn (IngredientStockTransaction $tx): bool => strtolower((string) $tx->reference_type) === 'supply_order')
             ->pluck('reference_id')
             ->filter()
             ->unique()
@@ -126,25 +125,10 @@ class StockCardController extends Controller
                 ->keyBy('id')
             : collect();
 
-        $requestSources = $requestIds->isNotEmpty()
-            ? MaterialRequest::withTrashed()
-                ->with(['productionPlan:id,plan_number'])
-                ->whereIn('id', $requestIds->all())
-                ->get()
-                ->keyBy('id')
-            : collect();
-
-        $returnIds = $transactions->getCollection()
-            ->filter(fn (IngredientStockTransaction $tx): bool => strcasecmp((string) $tx->reference_type, 'material_return') === 0)
-            ->pluck('reference_id')
-            ->filter()
-            ->unique()
-            ->values();
-
-        $returnSources = $returnIds->isNotEmpty()
-            ? ProductionMaterialUsage::withTrashed()
-                ->with(['productionPlan:id,plan_number'])
-                ->whereIn('id', $returnIds->all())
+        $supplyOrderSources = $supplyOrderIds->isNotEmpty()
+            ? SupplyOrder::withTrashed()
+                ->with('customer:id,name')
+                ->whereIn('id', $supplyOrderIds->all())
                 ->get()
                 ->keyBy('id')
             : collect();
@@ -162,8 +146,7 @@ class StockCardController extends Controller
                 'source' => $this->transactionSource(
                     $tx,
                     $receiptSources->get($tx->reference_id),
-                    $requestSources->get($tx->reference_id),
-                    $returnSources->get($tx->reference_id),
+                    $supplyOrderSources->get($tx->reference_id),
                 ),
                 'operator' => $tx->creator?->name,
                 'notes' => $tx->notes,
@@ -183,7 +166,7 @@ class StockCardController extends Controller
     /**
      * @return array{label: string, sub: ?string, href: ?string, route_name?: string}
      */
-    private function transactionSource(IngredientStockTransaction $tx, ?MaterialReceipt $receipt, ?MaterialRequest $request, ?ProductionMaterialUsage $usage): array
+    private function transactionSource(IngredientStockTransaction $tx, ?MaterialReceipt $receipt, ?SupplyOrder $supplyOrder): array
     {
         $type = strtolower((string) $tx->reference_type);
         $id = $tx->reference_id;
@@ -193,36 +176,23 @@ class StockCardController extends Controller
 
             return [
                 'label' => $receipt?->receipt_number ?? "Penerimaan #{$id}",
-                'sub' => $po ? "PO {$po}" : 'Penerimaan Langsung',
+                'sub' => $po ? "PO {$po}" : 'Pembelian Pasar Langsung',
                 'href' => $receipt && ! $receipt->trashed() ? route('material-receipts.show', $receipt) : null,
                 'route_name' => 'material-receipts.show',
             ];
         }
 
-        if ($id && $type === 'material_request') {
-            $plan = $request?->productionPlan?->plan_number;
-
+        if ($id && $type === 'supply_order') {
             return [
-                'label' => '#MR-'.str_pad((string) $id, 4, '0', STR_PAD_LEFT),
-                'sub' => $plan ? "Rencana {$plan}" : 'Permintaan Mandiri',
-                'href' => $request && ! $request->trashed() ? route('material-requests.show', $request) : null,
-                'route_name' => 'material-requests.show',
-            ];
-        }
-
-        if ($id && $type === 'material_return') {
-            $plan = $usage?->productionPlan;
-
-            return [
-                'label' => 'Pengembalian Sisa',
-                'sub' => $plan?->plan_number ? "Rencana {$plan->plan_number}" : "Pemakaian #{$id}",
-                'href' => $plan ? route('production-plans.material-usages.show', $plan) : null,
-                'route_name' => 'production-plans.material-usages.show',
+                'label' => $supplyOrder?->order_number ?? "Order RS #{$id}",
+                'sub' => $supplyOrder?->customer?->name ? 'Kirim '.$supplyOrder->customer->name : 'Pengiriman RS',
+                'href' => $supplyOrder && ! $supplyOrder->trashed() ? route('supply-orders.show', $supplyOrder) : null,
+                'route_name' => 'supply-orders.show',
             ];
         }
 
         return match ($type) {
-            'initial_stock' => ['label' => 'Saldo Awal', 'sub' => 'Master Bahan Baku', 'href' => null],
+            'initial_stock' => ['label' => 'Saldo Awal', 'sub' => 'Katalog Bahan Baku', 'href' => null],
             'adjustment' => ['label' => 'Penyesuaian Fisik', 'sub' => 'Stock Opname', 'href' => null],
             default => [
                 'label' => $type !== '' ? ucfirst(str_replace('_', ' ', $type)) : '-',
@@ -246,9 +216,6 @@ class StockCardController extends Controller
             ]);
     }
 
-    /**
-     * Menampilkan formulir penyesuaian stok fisik / stock adjustment (FR-26, khusus Gudang).
-     */
     public function createAdjustment(Request $request): InertiaResponse
     {
         if (! $request->user()?->isGudang()) {
@@ -268,9 +235,6 @@ class StockCardController extends Controller
         ]);
     }
 
-    /**
-     * Menyimpan penyesuaian stok fisik dan mencatat mutasi penyesuaian (BR-03, FR-26, khusus Gudang).
-     */
     public function storeAdjustment(Request $request): RedirectResponse
     {
         if (! $request->user()?->isGudang()) {
@@ -290,7 +254,7 @@ class StockCardController extends Controller
             'physical_count.min' => 'Jumlah hitung fisik tidak boleh bernilai negatif (minimal 0).',
             'adjustment_date.required' => 'Tanggal penyesuaian fisik wajib diisi.',
             'adjustment_date.date' => 'Format tanggal penyesuaian fisik tidak valid.',
-            'notes.required' => 'Alasan penyesuaian stok wajib diisi (misal: susut bobot, selisih opname fisik, rusak tersenggol, dll).',
+            'notes.required' => 'Alasan penyesuaian stok wajib diisi (misal: susut bobot, selisih opname fisik, rusak, dll).',
             'notes.min' => 'Alasan penyesuaian minimal 5 karakter agar informatif bagi audit stok.',
             'notes.max' => 'Alasan penyesuaian maksimal 500 karakter.',
         ]);
@@ -301,7 +265,6 @@ class StockCardController extends Controller
             $physicalCount = (float) $validated['physical_count'];
             $difference = round($physicalCount - $currentStock, 3);
 
-            // Catat record transaksi adjustment
             IngredientStockTransaction::create([
                 'ingredient_id' => $ingredient->id,
                 'transaction_type' => 'adjustment',
@@ -313,7 +276,6 @@ class StockCardController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
-            // Update current_stock bahan baku secara atomik
             $ingredient->update([
                 'current_stock' => $physicalCount,
             ]);

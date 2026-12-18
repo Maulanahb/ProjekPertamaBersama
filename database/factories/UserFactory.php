@@ -61,17 +61,11 @@ class UserFactory extends Factory
         ]);
     }
 
-    public function produksi(): static
+    public function customer(?int $customerId = null): static
     {
         return $this->state(fn (array $attributes) => [
-            'role' => UserRole::Produksi,
-        ]);
-    }
-
-    public function owner(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => UserRole::Owner,
+            'role' => UserRole::Customer,
+            'customer_id' => $customerId,
         ]);
     }
 

@@ -6,7 +6,9 @@ use App\Http\Requests\StoreIngredientRequest;
 use App\Http\Requests\UpdateIngredientRequest;
 use App\Jobs\ProcessIngredientImport;
 use App\Models\Ingredient;
+use App\Models\IngredientPriceLog;
 use App\Models\IngredientStockTransaction;
+use App\Models\User;
 use App\Services\IngredientImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,15 +25,14 @@ class IngredientController extends Controller
      * @var list<string>
      */
     public const COMMON_CATEGORIES = [
-        'Karbohidrat',
-        'Protein Hewani',
-        'Protein Nabati',
         'Sayuran',
         'Buah',
+        'Daging & Unggas',
+        'Ikan & Frozen',
         'Bumbu & Rempah',
-        'Minyak & Lemak Sehat',
-        'Susu & Olahan',
-        'Lainnya',
+        'Sembako & Bahan Kering',
+        'Telur & Susu',
+        'Kemasan & Lainnya',
     ];
 
     /**
@@ -167,8 +168,23 @@ class IngredientController extends Controller
      */
     public function store(StoreIngredientRequest $request): RedirectResponse
     {
+        /** @var User $actor */
+        $actor = $request->user();
         $data = $request->validated();
-        $data['standard_price'] = $data['standard_price'] ?? 0;
+
+        if ($actor->isGudang()) {
+            $submittedBuy = isset($data['standard_price']) && (float) $data['standard_price'] > 0;
+            $submittedSell = isset($data['selling_price']) && (float) $data['selling_price'] > 0;
+            if ($submittedBuy || $submittedSell) {
+                abort(403, 'Akses Ditolak: Staf Gudang tidak diizinkan menetapkan harga beli maupun harga kontrak.');
+            }
+            $data['standard_price'] = 0;
+            $data['selling_price'] = 0;
+        } else {
+            $data['standard_price'] = $data['standard_price'] ?? 0;
+            $data['selling_price'] = $data['selling_price'] ?? 0;
+        }
+
         $data['is_active'] = $request->boolean('is_active', true);
 
         $ingredient = DB::transaction(function () use ($data, $request): Ingredient {
@@ -224,12 +240,69 @@ class IngredientController extends Controller
      */
     public function update(UpdateIngredientRequest $request, Ingredient $ingredient): RedirectResponse
     {
+        /** @var User $actor */
+        $actor = $request->user();
         $data = $request->validated();
-        $data['standard_price'] = $data['standard_price'] ?? 0;
+        $oldBuyPrice = (float) ($ingredient->standard_price ?? 0);
+        $oldSellPrice = (float) ($ingredient->selling_price ?? 0);
+
+        if ($actor->isGudang()) {
+            $buyPriceAttempted = array_key_exists('standard_price', $data)
+                && $data['standard_price'] !== null
+                && abs((float) $data['standard_price'] - $oldBuyPrice) > 0.009;
+
+            $sellPriceAttempted = array_key_exists('selling_price', $data)
+                && $data['selling_price'] !== null
+                && abs((float) $data['selling_price'] - $oldSellPrice) > 0.009;
+
+            if ($buyPriceAttempted || $sellPriceAttempted) {
+                abort(403, 'Akses Ditolak: Staf Gudang tidak diizinkan mengubah harga beli pasar maupun harga kontrak jual.');
+            }
+
+            unset($data['standard_price'], $data['selling_price']);
+        } else {
+            $data['standard_price'] = $data['standard_price'] ?? $oldBuyPrice;
+            if (array_key_exists('selling_price', $data) && $data['selling_price'] !== null) {
+                $data['selling_price'] = (float) $data['selling_price'];
+            } else {
+                unset($data['selling_price']);
+            }
+        }
+
         $data['is_active'] = $request->boolean('is_active');
         unset($data['current_stock']);
 
-        $ingredient->update($data);
+        DB::transaction(function () use ($ingredient, $data, $actor, $oldBuyPrice, $oldSellPrice): void {
+            $ingredient->update($data);
+
+            if ($actor->isAdmin()) {
+                $newBuyPrice = (float) ($ingredient->standard_price ?? 0);
+                if (abs($newBuyPrice - $oldBuyPrice) > 0.009) {
+                    IngredientPriceLog::create([
+                        'ingredient_id' => $ingredient->id,
+                        'price_type' => 'buy_market',
+                        'old_price' => $oldBuyPrice,
+                        'new_price' => $newBuyPrice,
+                        'changed_by' => $actor->id,
+                        'reason' => 'Pembaruan master bahan baku oleh Admin',
+                        'recorded_at' => now(),
+                    ]);
+                }
+
+                $newSellPrice = (float) ($ingredient->selling_price ?? 0);
+                if (abs($newSellPrice - $oldSellPrice) > 0.009) {
+                    IngredientPriceLog::create([
+                        'ingredient_id' => $ingredient->id,
+                        'price_type' => 'sell_contract',
+                        'old_price' => $oldSellPrice,
+                        'new_price' => $newSellPrice,
+                        'changed_by' => $actor->id,
+                        'reason' => 'Pembaruan harga kontrak PT MAS oleh Admin',
+                        'recorded_at' => now(),
+                    ]);
+                }
+            }
+        });
 
         return redirect()
             ->route('ingredients.index')
@@ -364,7 +437,7 @@ class IngredientController extends Controller
             'unit' => $ingredient->unit,
             'current_stock' => (float) ($ingredient->current_stock ?? 0),
             'minimum_stock' => (float) ($ingredient->minimum_stock ?? 0),
-            'standard_price' => (float) ($ingredient->standard_price ?? 0),
+            'standard_price' => auth()->user()?->isAdmin() ? (float) ($ingredient->standard_price ?? 0) : 0.0,
             'notes' => $ingredient->notes,
             'is_active' => $ingredient->isActive(),
             'is_out_of_stock' => $ingredient->isOutOfStock(),

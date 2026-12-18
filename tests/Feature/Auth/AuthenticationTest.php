@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -78,9 +79,10 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect(route('gudang.dashboard', absolute: false));
     }
 
-    public function test_produksi_can_authenticate_and_redirect_to_produksi_dashboard(): void
+    public function test_customer_can_authenticate_and_redirect_to_portal_dashboard(): void
     {
-        $user = User::factory()->produksi()->create();
+        $rs = Customer::factory()->create();
+        $user = User::factory()->customer($rs->id)->create();
 
         $response = $this->post('/login', [
             'email' => $user->email,
@@ -88,20 +90,7 @@ class AuthenticationTest extends TestCase
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('produksi.dashboard', absolute: false));
-    }
-
-    public function test_owner_can_authenticate_and_redirect_to_owner_dashboard(): void
-    {
-        $user = User::factory()->owner()->create();
-
-        $response = $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'password',
-        ]);
-
-        $this->assertAuthenticated();
-        $response->assertRedirect(route('owner.dashboard', absolute: false));
+        $response->assertRedirect(route('portal.dashboard', absolute: false));
     }
 
     public function test_inactive_user_cannot_authenticate(): void

@@ -3,17 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
-use App\Models\IngredientStockTransaction;
 use App\Models\MaterialReceipt;
-use App\Models\MaterialRequest;
-use App\Models\PurchaseOrder;
+use App\Models\SupplyOrder;
 use App\Models\User;
-use App\Services\AdminDashboardService;
-use App\Services\GudangDashboardService;
-use App\Services\OwnerDashboardService;
-use BackedEnum;
+use App\Services\PtMas\MarginAnalyticsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -30,117 +26,92 @@ class DashboardController extends Controller
         return redirect()->route($user->getDashboardRoute());
     }
 
-    public function admin(AdminDashboardService $dashboard): InertiaResponse
+    public function admin(Request $request, MarginAnalyticsService $analytics): InertiaResponse
     {
-        $data = $dashboard->build();
-        $today = $data['today'];
+        $period = is_string($request->query('period')) ? $request->query('period') : null;
 
-        return Inertia::render('Dashboards/Admin', [
-            'actionTotal' => $data['actionTotal'],
-            'metrics' => $data['metrics'],
-            'flow' => $data['flow'],
-            'divisions' => $data['divisions'],
-            'actions' => $data['actions'],
-            'feed' => $data['feed']->map(static fn (array $item): array => [
-                'time' => $item['at']->format('H:i'),
-                'dateLabel' => $item['at']->isSameDay($today)
-                    ? 'Hari ini'
-                    : $item['at']->locale('id')->translatedFormat('d M Y'),
-                'divisi' => $item['divisi'],
-                'text' => $item['text'],
-                'href' => $item['href'],
-            ])->values()->all(),
-        ]);
+        return Inertia::render('Dashboards/PtMasAdmin', $analytics->summary($period));
     }
 
-    public function owner(Request $request, OwnerDashboardService $dashboard): InertiaResponse
+    public function gudang(): InertiaResponse
     {
-        $periode = $request->query('periode', 'today');
-        $data = $dashboard->build(is_string($periode) ? $periode : 'today');
+        $today = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
 
-        return Inertia::render('Dashboards/Owner', [
-            'periode' => $data['periode'],
-            'periodeLabel' => $data['periodeLabel'],
-            'periodTabs' => array_map(
-                static fn (array $tab): array => ['key' => $tab[0], 'label' => $tab[1]],
-                $data['periodTabs']
-            ),
-            'attentionCount' => $data['attentionCount'],
-            'planTotal' => $data['planTotal'],
-            'statusCounts' => $data['statusCounts']->all(),
-            'trend' => $data['trend'],
-            'menuRows' => $data['menuRows']->values()->all(),
-            'menuSum' => $data['menuSum'],
-            'stockUrl' => $data['stockUrl'],
-            'metrics' => $data['metrics'],
-            'divisions' => $data['divisions'],
-            'lowStockItems' => $data['lowStockItems']->map(static fn (Ingredient $item): array => [
-                'id' => $item->id,
-                'name' => $item->name,
-                'unit' => $item->unit,
-                'current_stock' => (float) $item->current_stock,
-                'minimum_stock' => (float) $item->minimum_stock,
-            ])->values()->all(),
-        ]);
-    }
+        $fulfillmentQueue = SupplyOrder::query()
+            ->with('customer:id,name,city')
+            ->withCount('items')
+            ->whereIn('status', ['confirmed', 'preparing'])
+            ->orderBy('delivery_date')
+            ->orderBy('id')
+            ->limit(15)
+            ->get()
+            ->map(static fn (SupplyOrder $o): array => [
+                'id' => $o->id,
+                'order_number' => $o->order_number,
+                'nota_number' => $o->nota_number,
+                'customer_name' => $o->customer?->name ?? '-',
+                'customer_city' => $o->customer?->city,
+                'delivery_date' => $o->delivery_date->toDateString(),
+                'status' => $o->status,
+                'items_count' => (int) $o->items_count,
+            ])
+            ->values()
+            ->all();
 
-    public function gudang(GudangDashboardService $dashboard): InertiaResponse
-    {
-        $data = $dashboard->build();
-        $transactionTypes = $data['transactionTypes'];
+        $deliveredToday = SupplyOrder::query()
+            ->where('status', 'delivered')
+            ->whereDate('delivered_at', $today->toDateString())
+            ->count();
 
-        return Inertia::render('Dashboards/Gudang', [
-            'todayFormatted' => $data['today']->locale('id')->translatedFormat('d F Y'),
-            'attentionCount' => $data['attentionCount'],
-            'pendingReceiptCount' => $data['pendingReceiptCount'],
-            'safeRate' => $data['safeRate'],
-            'stockSummary' => $data['stockSummary'],
-            'flowChart' => $data['flowChart'],
-            'metrics' => $data['metrics'],
-            'pendingReceipts' => $data['pendingReceipts']->map(static fn (MaterialReceipt $rc): array => [
+        $pendingReceiptCount = MaterialReceipt::query()->pendingConfirmation()->count();
+
+        $pendingReceipts = MaterialReceipt::query()
+            ->with(['purchaseOrder:id,order_number,vendor_id', 'purchaseOrder.vendor:id,name', 'supplier:id,name'])
+            ->pendingConfirmation()
+            ->orderByDesc('receipt_date')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get()
+            ->map(static fn (MaterialReceipt $rc): array => [
                 'id' => $rc->id,
                 'receipt_number' => $rc->receipt_number,
                 'po_number' => $rc->resolvedPoNumber(),
-                'supplier_name' => $rc->resolvedSupplierName() ?? 'Pembelian Langsung / Umum',
+                'supplier_name' => $rc->resolvedSupplierName() ?? 'Pembelian Pasar Langsung',
                 'receipt_date' => $rc->receipt_date?->locale('id')->translatedFormat('d M Y') ?? '-',
-                'creator_name' => $rc->creator?->name,
-            ])->values()->all(),
-            'pendingRequests' => $data['pendingRequests']->map(static fn (MaterialRequest $req): array => [
-                'id' => $req->id,
-                'title' => $req->request_number ?? 'Permintaan #'.$req->id,
-                'created_at' => $req->created_at?->locale('id')->translatedFormat('d M Y'),
-                'requested_by' => $req->requestedBy?->name,
-            ])->values()->all(),
-            'incomingOrders' => $data['incomingOrders']->map(static function (PurchaseOrder $po): array {
-                $status = $po->status;
-                $label = $status instanceof BackedEnum
-                    ? (method_exists($status, 'label') ? $status->label() : (string) $status->value)
-                    : (string) $status;
+            ])
+            ->values()
+            ->all();
 
-                return [
-                    'id' => $po->id,
-                    'order_number' => $po->order_number ?? $po->po_number ?? 'PO #'.$po->id,
-                    'vendor_name' => $po->vendor?->name ?? 'Supplier tidak ditemukan',
-                    'created_at' => $po->created_at?->locale('id')->translatedFormat('d M Y'),
-                    'status_label' => $label,
-                ];
-            })->values()->all(),
-            'lowStockItems' => $data['lowStockItems']->map(static fn (Ingredient $item): array => [
+        $lowStockItems = Ingredient::query()
+            ->active()
+            ->lowStock()
+            ->orderByRaw('CASE WHEN minimum_stock > 0 THEN (current_stock / minimum_stock) ELSE 0 END ASC')
+            ->orderBy('name')
+            ->limit(15)
+            ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock'])
+            ->map(static fn (Ingredient $item): array => [
                 'id' => $item->id,
                 'name' => $item->name,
                 'unit' => $item->unit,
                 'current_stock' => (float) $item->current_stock,
                 'minimum_stock' => (float) $item->minimum_stock,
-            ])->values()->all(),
-            'recentTransactions' => $data['recentTransactions']->map(static fn (IngredientStockTransaction $tx): array => [
-                'id' => $tx->id,
-                'time' => $tx->created_at?->format('H:i') ?? '-',
-                'date' => $tx->created_at?->locale('id')->translatedFormat('d M Y') ?? '-',
-                'ingredient_name' => $tx->ingredient?->name ?? 'Bahan tidak ditemukan',
-                'unit' => $tx->ingredient?->unit ?? '',
-                'type' => (string) ($transactionTypes[$tx->id] ?? 'adjustment'),
-                'quantity' => abs((float) $tx->quantity),
-            ])->values()->all(),
+            ])
+            ->values()
+            ->all();
+
+        $lowStockCount = Ingredient::query()->active()->lowStock()->count();
+
+        return Inertia::render('Dashboards/PtMasGudang', [
+            'todayFormatted' => $today->locale('id')->translatedFormat('d F Y'),
+            'stats' => [
+                'ready_to_fulfill' => count($fulfillmentQueue),
+                'delivered_today' => $deliveredToday,
+                'pending_receipts' => $pendingReceiptCount,
+                'low_stock_count' => $lowStockCount,
+            ],
+            'fulfillmentQueue' => $fulfillmentQueue,
+            'pendingReceipts' => $pendingReceipts,
+            'lowStockItems' => $lowStockItems,
         ]);
     }
 }

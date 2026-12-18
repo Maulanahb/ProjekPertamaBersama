@@ -1,0 +1,2942 @@
+[
+  {
+    "no": 1,
+    "name": "abon pandawa",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 710000.0,
+    "previous_selling_price": null,
+    "standard_price": 568000.0
+  },
+  {
+    "no": 2,
+    "name": "abon_1",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 421800.0,
+    "previous_selling_price": null,
+    "standard_price": 341700.0
+  },
+  {
+    "no": 3,
+    "name": "agar-agar",
+    "unit": "box",
+    "raw_unit": "box",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 61000.0,
+    "previous_selling_price": null,
+    "standard_price": 50000.0
+  },
+  {
+    "no": 4,
+    "name": "air mineral galon",
+    "unit": "galon",
+    "raw_unit": "galon",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 26500.0,
+    "previous_selling_price": null,
+    "standard_price": 22000.0
+  },
+  {
+    "no": 5,
+    "name": "air mineral botol 330mL",
+    "unit": "dus",
+    "raw_unit": "dus",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 52000.0,
+    "previous_selling_price": null,
+    "standard_price": 43700.0
+  },
+  {
+    "no": 6,
+    "name": "anggur hijau",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 95000.0,
+    "previous_selling_price": null,
+    "standard_price": 80800.0
+  },
+  {
+    "no": 7,
+    "name": "alpukat",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 44000.0,
+    "previous_selling_price": null,
+    "standard_price": 37800.0
+  },
+  {
+    "no": 8,
+    "name": "apel fuji",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 47000.0,
+    "previous_selling_price": null,
+    "standard_price": 40900.0
+  },
+  {
+    "no": 9,
+    "name": "asam jawa",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 41000.0,
+    "previous_selling_price": null,
+    "standard_price": 36100.0
+  },
+  {
+    "no": 10,
+    "name": "ayam dada/paha",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 42500.0,
+    "previous_selling_price": null,
+    "standard_price": 34000.0
+  },
+  {
+    "no": 11,
+    "name": "ayam giling/cincang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 53000.0,
+    "previous_selling_price": null,
+    "standard_price": 42900.0
+  },
+  {
+    "no": 12,
+    "name": "baby corn",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 35500.0,
+    "previous_selling_price": null,
+    "standard_price": 29100.0
+  },
+  {
+    "no": 13,
+    "name": "baking powder hercules besar",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 18500.0,
+    "previous_selling_price": null,
+    "standard_price": 15400.0
+  },
+  {
+    "no": 14,
+    "name": "baking paper",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 16800.0
+  },
+  {
+    "no": 15,
+    "name": "baking soda",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 11500.0,
+    "previous_selling_price": null,
+    "standard_price": 9800.0
+  },
+  {
+    "no": 16,
+    "name": "baso sapi salam",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 28000.0,
+    "previous_selling_price": null,
+    "standard_price": 24100.0
+  },
+  {
+    "no": 17,
+    "name": "basil",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bumbu & Rempah",
+    "selling_price": 8500.0,
+    "previous_selling_price": null,
+    "standard_price": 7400.0
+  },
+  {
+    "no": 18,
+    "name": "bawang goreng",
+    "unit": "bks",
+    "raw_unit": "bks",
+    "category": "Bumbu & Rempah",
+    "selling_price": 28000.0,
+    "previous_selling_price": null,
+    "standard_price": 24600.0
+  },
+  {
+    "no": 19,
+    "name": "bawang merah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 40000.0,
+    "previous_selling_price": null,
+    "standard_price": 32000.0
+  },
+  {
+    "no": 20,
+    "name": "bawang putih",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 42000.0,
+    "previous_selling_price": null,
+    "standard_price": 34000.0
+  },
+  {
+    "no": 21,
+    "name": "bayam",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Hewani & Frozen",
+    "selling_price": 3000.0,
+    "previous_selling_price": null,
+    "standard_price": 2500.0
+  },
+  {
+    "no": 22,
+    "name": "bbm",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 15500.0,
+    "previous_selling_price": null,
+    "standard_price": 12900.0
+  },
+  {
+    "no": 23,
+    "name": "beras lahap",
+    "unit": "sak",
+    "raw_unit": "sak",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 438500.0,
+    "previous_selling_price": null,
+    "standard_price": 368300.0
+  },
+  {
+    "no": 24,
+    "name": "biscuit milna",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 26500.0,
+    "previous_selling_price": null,
+    "standard_price": 22500.0
+  },
+  {
+    "no": 25,
+    "name": "biji wijen",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 100000.0,
+    "previous_selling_price": null,
+    "standard_price": 86000.0
+  },
+  {
+    "no": 26,
+    "name": "bihun kijang",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 9500.0,
+    "previous_selling_price": null,
+    "standard_price": 8300.0
+  },
+  {
+    "no": 27,
+    "name": "bombay",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 34500.0,
+    "previous_selling_price": null,
+    "standard_price": 30400.0
+  },
+  {
+    "no": 28,
+    "name": "bolobolo",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 11000.0,
+    "previous_selling_price": null,
+    "standard_price": 8800.0
+  },
+  {
+    "no": 29,
+    "name": "blueband margarin",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 42500.0,
+    "previous_selling_price": null,
+    "standard_price": 34400.0
+  },
+  {
+    "no": 30,
+    "name": "brambang goreng",
+    "unit": "bks",
+    "raw_unit": "bks",
+    "category": "Bumbu & Rempah",
+    "selling_price": 28000.0,
+    "previous_selling_price": null,
+    "standard_price": 23000.0
+  },
+  {
+    "no": 31,
+    "name": "brokoli",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 39000.0,
+    "previous_selling_price": null,
+    "standard_price": 32400.0
+  },
+  {
+    "no": 32,
+    "name": "bubuk rendang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 50000.0,
+    "previous_selling_price": null,
+    "standard_price": 42000.0
+  },
+  {
+    "no": 33,
+    "name": "bumbu gulai",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 70000.0,
+    "previous_selling_price": null,
+    "standard_price": 59500.0
+  },
+  {
+    "no": 34,
+    "name": "bumbu opo racik indofood 45gr",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bumbu & Rempah",
+    "selling_price": 7500.0,
+    "previous_selling_price": null,
+    "standard_price": 6500.0
+  },
+  {
+    "no": 35,
+    "name": "bumbu rawon loss",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 70000.0,
+    "previous_selling_price": null,
+    "standard_price": 60900.0
+  },
+  {
+    "no": 36,
+    "name": "buncis baby",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 33000.0,
+    "previous_selling_price": null,
+    "standard_price": 29000.0
+  },
+  {
+    "no": 37,
+    "name": "buncis utuh/potong",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 32000.0,
+    "previous_selling_price": null,
+    "standard_price": 25600.0
+  },
+  {
+    "no": 38,
+    "name": "butter creame",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 54000.0,
+    "previous_selling_price": null,
+    "standard_price": 43700.0
+  },
+  {
+    "no": 39,
+    "name": "butter anchor 227gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 64000.0,
+    "previous_selling_price": null,
+    "standard_price": 52500.0
+  },
+  {
+    "no": 40,
+    "name": "cabe rawit merah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 90000.0,
+    "previous_selling_price": null,
+    "standard_price": 74700.0
+  },
+  {
+    "no": 41,
+    "name": "cakalang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 155000.0,
+    "previous_selling_price": null,
+    "standard_price": 130200.0
+  },
+  {
+    "no": 42,
+    "name": "calamary 500gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 60000.0,
+    "previous_selling_price": null,
+    "standard_price": 51000.0
+  },
+  {
+    "no": 43,
+    "name": "canelony",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 26000.0,
+    "previous_selling_price": null,
+    "standard_price": 22400.0
+  },
+  {
+    "no": 44,
+    "name": "chicken drum stick",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 25500.0,
+    "previous_selling_price": null,
+    "standard_price": 22200.0
+  },
+  {
+    "no": 45,
+    "name": "chicken wing frozen",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Hewani & Frozen",
+    "selling_price": 65000.0,
+    "previous_selling_price": null,
+    "standard_price": 57200.0
+  },
+  {
+    "no": 46,
+    "name": "chicken spicy wing fiesta 400gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 65000.0,
+    "previous_selling_price": null,
+    "standard_price": 52000.0
+  },
+  {
+    "no": 47,
+    "name": "Chococip 1 kg",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 95000.0,
+    "previous_selling_price": null,
+    "standard_price": 77000.0
+  },
+  {
+    "no": 48,
+    "name": "cocho ball",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 12300.0
+  },
+  {
+    "no": 49,
+    "name": "coklat chefmate @ 150 gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 97000.0,
+    "previous_selling_price": null,
+    "standard_price": 80500.0
+  },
+  {
+    "no": 50,
+    "name": "coklat glaze collatta",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 96000.0,
+    "previous_selling_price": null,
+    "standard_price": 80600.0
+  },
+  {
+    "no": 51,
+    "name": "coklat bubuk vanhouten 80gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 31000.0,
+    "previous_selling_price": null,
+    "standard_price": 26400.0
+  },
+  {
+    "no": 52,
+    "name": "cooking creame 1lt rich",
+    "unit": "liter",
+    "raw_unit": "ltr",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 64000.0,
+    "previous_selling_price": null,
+    "standard_price": 55000.0
+  },
+  {
+    "no": 53,
+    "name": "Crumble redvelvet @250 gr la kreiva",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 27000.0,
+    "previous_selling_price": null,
+    "standard_price": 23500.0
+  },
+  {
+    "no": 54,
+    "name": "cup muffin",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 60000.0,
+    "previous_selling_price": null,
+    "standard_price": 52800.0
+  },
+  {
+    "no": 55,
+    "name": "cup kue hitam",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 163000.0,
+    "previous_selling_price": null,
+    "standard_price": 130400.0
+  },
+  {
+    "no": 56,
+    "name": "cup cake brader @50bj",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 25500.0,
+    "previous_selling_price": null,
+    "standard_price": 20700.0
+  },
+  {
+    "no": 57,
+    "name": "curling polkadot",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 60000.0,
+    "previous_selling_price": null,
+    "standard_price": 49200.0
+  },
+  {
+    "no": 58,
+    "name": "daging sapi",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 168000.0,
+    "previous_selling_price": null,
+    "standard_price": 139400.0
+  },
+  {
+    "no": 59,
+    "name": "daun bawang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 36000.0,
+    "previous_selling_price": null,
+    "standard_price": 30200.0
+  },
+  {
+    "no": 60,
+    "name": "daun mint",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 6500.0,
+    "previous_selling_price": null,
+    "standard_price": 5500.0
+  },
+  {
+    "no": 61,
+    "name": "daun pisang",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Sayur & Buah",
+    "selling_price": 6500.0,
+    "previous_selling_price": null,
+    "standard_price": 5600.0
+  },
+  {
+    "no": 62,
+    "name": "demiglaze",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 187000.0,
+    "previous_selling_price": null,
+    "standard_price": 162700.0
+  },
+  {
+    "no": 63,
+    "name": "dimsum",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 46500.0,
+    "previous_selling_price": null,
+    "standard_price": 40900.0
+  },
+  {
+    "no": 64,
+    "name": "ebi furai 230gr cedea",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 42500.0,
+    "previous_selling_price": null,
+    "standard_price": 34000.0
+  },
+  {
+    "no": 65,
+    "name": "ekado 250 gr",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 27000.0,
+    "previous_selling_price": null,
+    "standard_price": 21900.0
+  },
+  {
+    "no": 66,
+    "name": "es tube",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 14000.0,
+    "previous_selling_price": null,
+    "standard_price": 11500.0
+  },
+  {
+    "no": 67,
+    "name": "edamame 1kg",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 42000.0,
+    "previous_selling_price": null,
+    "standard_price": 34900.0
+  },
+  {
+    "no": 68,
+    "name": "filling vanilla @500 gr edna",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 53500.0,
+    "previous_selling_price": null,
+    "standard_price": 44900.0
+  },
+  {
+    "no": 69,
+    "name": "fiber creame 450gr",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 69500.0,
+    "previous_selling_price": null,
+    "standard_price": 59100.0
+  },
+  {
+    "no": 70,
+    "name": "furykake",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bumbu & Rempah",
+    "selling_price": 27000.0,
+    "previous_selling_price": 25000.0,
+    "standard_price": 23200.0
+  },
+  {
+    "no": 71,
+    "name": "french fries merk home",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 40000.0,
+    "previous_selling_price": null,
+    "standard_price": 34800.0
+  },
+  {
+    "no": 72,
+    "name": "fermipan",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 7000.0,
+    "previous_selling_price": null,
+    "standard_price": 6200.0
+  },
+  {
+    "no": 73,
+    "name": "french fries GF",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 50000.0,
+    "previous_selling_price": null,
+    "standard_price": 40000.0
+  },
+  {
+    "no": 74,
+    "name": "garlic powder",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 31000.0,
+    "previous_selling_price": null,
+    "standard_price": 25100.0
+  },
+  {
+    "no": 75,
+    "name": "garpu buah",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 19000.0,
+    "previous_selling_price": null,
+    "standard_price": 15600.0
+  },
+  {
+    "no": 76,
+    "name": "gelas pop ice 10oz",
+    "unit": "slop",
+    "raw_unit": "slop",
+    "category": "Kemasan & Operasional",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 16600.0
+  },
+  {
+    "no": 77,
+    "name": "gelas puding",
+    "unit": "slop",
+    "raw_unit": "slop",
+    "category": "Kemasan & Operasional",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 16800.0
+  },
+  {
+    "no": 78,
+    "name": "gula halus",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 17900.0
+  },
+  {
+    "no": 79,
+    "name": "gula merah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 24500.0,
+    "previous_selling_price": null,
+    "standard_price": 21100.0
+  },
+  {
+    "no": 80,
+    "name": "Gula palm loss",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 53000.0,
+    "previous_selling_price": null,
+    "standard_price": 46100.0
+  },
+  {
+    "no": 81,
+    "name": "gula pasir",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 22500.0,
+    "previous_selling_price": null,
+    "standard_price": 19800.0
+  },
+  {
+    "no": 82,
+    "name": "gula tropicana 350 ml",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bumbu & Rempah",
+    "selling_price": 84000.0,
+    "previous_selling_price": null,
+    "standard_price": 67200.0
+  },
+  {
+    "no": 83,
+    "name": "gurami filet",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 50000.0,
+    "previous_selling_price": 44000.0,
+    "standard_price": 40500.0
+  },
+  {
+    "no": 84,
+    "name": "gyoza",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 46500.0,
+    "previous_selling_price": null,
+    "standard_price": 38100.0
+  },
+  {
+    "no": 85,
+    "name": "hamer susu esense",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 37750.0,
+    "previous_selling_price": null,
+    "standard_price": 31300.0
+  },
+  {
+    "no": 86,
+    "name": "hamer pandan esense",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 37750.0,
+    "previous_selling_price": null,
+    "standard_price": 31700.0
+  },
+  {
+    "no": 87,
+    "name": "Indocafe coffe mix sachet renteng",
+    "unit": "renteng",
+    "raw_unit": "rtg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 18000.0,
+    "previous_selling_price": null,
+    "standard_price": 15300.0
+  },
+  {
+    "no": 88,
+    "name": "ikan dori fillet",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 50000.0,
+    "previous_selling_price": null,
+    "standard_price": 43000.0
+  },
+  {
+    "no": 89,
+    "name": "iceberg",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 42000.0,
+    "previous_selling_price": 42500.0,
+    "standard_price": 36500.0
+  },
+  {
+    "no": 90,
+    "name": "jagung",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 17000.0,
+    "previous_selling_price": null,
+    "standard_price": 15000.0
+  },
+  {
+    "no": 91,
+    "name": "Jagung manis frozen 1kg GF",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 55500.0,
+    "previous_selling_price": null,
+    "standard_price": 44400.0
+  },
+  {
+    "no": 92,
+    "name": "jagung pipil",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 25500.0,
+    "previous_selling_price": null,
+    "standard_price": 20700.0
+  },
+  {
+    "no": 93,
+    "name": "jahe",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 25000.0,
+    "previous_selling_price": null,
+    "standard_price": 20500.0
+  },
+  {
+    "no": 94,
+    "name": "jambu merah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 17000.0,
+    "previous_selling_price": null,
+    "standard_price": 14100.0
+  },
+  {
+    "no": 95,
+    "name": "jamur champignon",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 58500.0,
+    "previous_selling_price": null,
+    "standard_price": 49100.0
+  },
+  {
+    "no": 96,
+    "name": "jamur es",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Sayur & Buah",
+    "selling_price": 108000.0,
+    "previous_selling_price": null,
+    "standard_price": 91800.0
+  },
+  {
+    "no": 97,
+    "name": "jamur kuping",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 43000.0,
+    "previous_selling_price": null,
+    "standard_price": 37000.0
+  },
+  {
+    "no": 98,
+    "name": "jeruk keprok/medan/siam",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 18000.0,
+    "previous_selling_price": null,
+    "standard_price": 15700.0
+  },
+  {
+    "no": 99,
+    "name": "jeruk kaleng @ 175 gr willmond",
+    "unit": "kaleng",
+    "raw_unit": "klg",
+    "category": "Sayur & Buah",
+    "selling_price": 22000.0,
+    "previous_selling_price": null,
+    "standard_price": 19400.0
+  },
+  {
+    "no": 100,
+    "name": "kabin / gabin",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 18000.0,
+    "previous_selling_price": null,
+    "standard_price": 14400.0
+  },
+  {
+    "no": 101,
+    "name": "kacang cincang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 82650.0,
+    "previous_selling_price": null,
+    "standard_price": 66900.0
+  },
+  {
+    "no": 102,
+    "name": "kacang dele",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 2200.0,
+    "previous_selling_price": null,
+    "standard_price": 1800.0
+  },
+  {
+    "no": 103,
+    "name": "kacang ijo",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 43000.0,
+    "previous_selling_price": null,
+    "standard_price": 35700.0
+  },
+  {
+    "no": 104,
+    "name": "kacang merah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 66000.0,
+    "previous_selling_price": null,
+    "standard_price": 55400.0
+  },
+  {
+    "no": 105,
+    "name": "kacang panjang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 14000.0,
+    "previous_selling_price": null,
+    "standard_price": 11900.0
+  },
+  {
+    "no": 106,
+    "name": "kacang panjang pot",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 12900.0
+  },
+  {
+    "no": 107,
+    "name": "kacang tanah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 52000.0,
+    "previous_selling_price": null,
+    "standard_price": 45200.0
+  },
+  {
+    "no": 108,
+    "name": "kacang polong",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 40000.0,
+    "previous_selling_price": null,
+    "standard_price": 35200.0
+  },
+  {
+    "no": 109,
+    "name": "kaki naga",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Sayur & Buah",
+    "selling_price": 25000.0,
+    "previous_selling_price": null,
+    "standard_price": 20000.0
+  },
+  {
+    "no": 110,
+    "name": "katauobushi 50 gr DAIKICHI",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 31500.0,
+    "previous_selling_price": null,
+    "standard_price": 25500.0
+  },
+  {
+    "no": 111,
+    "name": "kayu manis bubuk",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bumbu & Rempah",
+    "selling_price": 29000.0,
+    "previous_selling_price": null,
+    "standard_price": 23800.0
+  },
+  {
+    "no": 112,
+    "name": "kecap Bango 700ML",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 32000.0,
+    "previous_selling_price": null,
+    "standard_price": 26600.0
+  },
+  {
+    "no": 113,
+    "name": "kecap Bango 1,5kg",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 58500.0,
+    "previous_selling_price": null,
+    "standard_price": 49100.0
+  },
+  {
+    "no": 114,
+    "name": "kecap ikan finna 200Ml",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Hewani & Frozen",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 17900.0
+  },
+  {
+    "no": 115,
+    "name": "keju cheddar",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 83500.0,
+    "previous_selling_price": null,
+    "standard_price": 71800.0
+  },
+  {
+    "no": 116,
+    "name": "keju prochis loss",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 84000.0,
+    "previous_selling_price": null,
+    "standard_price": 73100.0
+  },
+  {
+    "no": 117,
+    "name": "kelapa parut",
+    "unit": "buah",
+    "raw_unit": "bh",
+    "category": "Sayur & Buah",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 13200.0
+  },
+  {
+    "no": 118,
+    "name": "kemangi",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 3300.0,
+    "previous_selling_price": null,
+    "standard_price": 2600.0
+  },
+  {
+    "no": 119,
+    "name": "kemiri",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 71000.0,
+    "previous_selling_price": null,
+    "standard_price": 57500.0
+  },
+  {
+    "no": 120,
+    "name": "kemb kol",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 27500.0,
+    "previous_selling_price": null,
+    "standard_price": 22600.0
+  },
+  {
+    "no": 121,
+    "name": "kentang rogout/pot dadu/wedged/julienne/french fries",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 25000.0,
+    "previous_selling_price": null,
+    "standard_price": 20800.0
+  },
+  {
+    "no": 122,
+    "name": "kentang utuh",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 23500.0,
+    "previous_selling_price": null,
+    "standard_price": 19700.0
+  },
+  {
+    "no": 123,
+    "name": "kenikir",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 3000.0,
+    "previous_selling_price": null,
+    "standard_price": 2600.0
+  },
+  {
+    "no": 124,
+    "name": "kertas roti /loyang",
+    "unit": "roll",
+    "raw_unit": "roll",
+    "category": "Kemasan & Operasional",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 17200.0
+  },
+  {
+    "no": 125,
+    "name": "kerdus makan+samir",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 2100.0,
+    "previous_selling_price": null,
+    "standard_price": 1800.0
+  },
+  {
+    "no": 126,
+    "name": "kwetiau",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 17500.0,
+    "previous_selling_price": null,
+    "standard_price": 15400.0
+  },
+  {
+    "no": 127,
+    "name": "kismis sultana",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 80000.0,
+    "previous_selling_price": null,
+    "standard_price": 64000.0
+  },
+  {
+    "no": 128,
+    "name": "kuas",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 9000.0,
+    "previous_selling_price": null,
+    "standard_price": 7300.0
+  },
+  {
+    "no": 129,
+    "name": "kol/kubis",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 17500.0,
+    "previous_selling_price": null,
+    "standard_price": 14400.0
+  },
+  {
+    "no": 130,
+    "name": "kopi kapal api 150gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 26500.0,
+    "previous_selling_price": null,
+    "standard_price": 22000.0
+  },
+  {
+    "no": 131,
+    "name": "kopi lanang sidomukti @250gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 50000.0,
+    "previous_selling_price": null,
+    "standard_price": 42000.0
+  },
+  {
+    "no": 132,
+    "name": "kubis rajang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 12800.0
+  },
+  {
+    "no": 133,
+    "name": "kulit fina besar",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 31000.0,
+    "previous_selling_price": null,
+    "standard_price": 26700.0
+  },
+  {
+    "no": 134,
+    "name": "kulit pie",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 2200.0,
+    "previous_selling_price": null,
+    "standard_price": 1900.0
+  },
+  {
+    "no": 135,
+    "name": "kulit tortilla 1110gr central besar",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 39000.0,
+    "previous_selling_price": null,
+    "standard_price": 34300.0
+  },
+  {
+    "no": 136,
+    "name": "kulit tortilla 1110gr central kecil",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 37500.0,
+    "previous_selling_price": null,
+    "standard_price": 30000.0
+  },
+  {
+    "no": 137,
+    "name": "kulit lumpia besar",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 36500.0,
+    "previous_selling_price": null,
+    "standard_price": 29600.0
+  },
+  {
+    "no": 138,
+    "name": "kunir",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 11100.0
+  },
+  {
+    "no": 139,
+    "name": "kyuri",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 22500.0,
+    "previous_selling_price": null,
+    "standard_price": 18700.0
+  },
+  {
+    "no": 140,
+    "name": "labu siam/rajang/potong",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 12600.0
+  },
+  {
+    "no": 141,
+    "name": "labu kuning dadu",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 17000.0,
+    "previous_selling_price": null,
+    "standard_price": 14500.0
+  },
+  {
+    "no": 142,
+    "name": "ladaku merica bbk 100gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 38500.0,
+    "previous_selling_price": null,
+    "standard_price": 33100.0
+  },
+  {
+    "no": 143,
+    "name": "laos",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 11700.0
+  },
+  {
+    "no": 144,
+    "name": "lemon import",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 73000.0,
+    "previous_selling_price": null,
+    "standard_price": 64200.0
+  },
+  {
+    "no": 145,
+    "name": "lefatta nanas/strawberry 0,25",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Sayur & Buah",
+    "selling_price": 31400.0,
+    "previous_selling_price": null,
+    "standard_price": 25100.0
+  },
+  {
+    "no": 146,
+    "name": "letuce",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 56000.0,
+    "previous_selling_price": null,
+    "standard_price": 45400.0
+  },
+  {
+    "no": 147,
+    "name": "makaroni 201",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 12000.0,
+    "previous_selling_price": null,
+    "standard_price": 9800.0
+  },
+  {
+    "no": 148,
+    "name": "makaroni spiral sedani 1kg",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Sayur & Buah",
+    "selling_price": 24500.0,
+    "previous_selling_price": null,
+    "standard_price": 20300.0
+  },
+  {
+    "no": 149,
+    "name": "mie kenduri",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 18000.0,
+    "previous_selling_price": null,
+    "standard_price": 15100.0
+  },
+  {
+    "no": 150,
+    "name": "mie menjangan 250gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 11000.0,
+    "previous_selling_price": null,
+    "standard_price": 9400.0
+  },
+  {
+    "no": 151,
+    "name": "mini burger @ 20 buns benardi",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 32000.0,
+    "previous_selling_price": null,
+    "standard_price": 27500.0
+  },
+  {
+    "no": 152,
+    "name": "marmila",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 44000.0,
+    "previous_selling_price": null,
+    "standard_price": 38300.0
+  },
+  {
+    "no": 153,
+    "name": "marie regal 250gr",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 35500.0,
+    "previous_selling_price": null,
+    "standard_price": 31200.0
+  },
+  {
+    "no": 154,
+    "name": "mayonaise 1kg",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 37750.0,
+    "previous_selling_price": null,
+    "standard_price": 30200.0
+  },
+  {
+    "no": 155,
+    "name": "melon lokal",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 19000.0,
+    "previous_selling_price": null,
+    "standard_price": 15400.0
+  },
+  {
+    "no": 156,
+    "name": "melon kuning",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 16400.0
+  },
+  {
+    "no": 157,
+    "name": "mie goreng somen",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 35500.0,
+    "previous_selling_price": null,
+    "standard_price": 29500.0
+  },
+  {
+    "no": 158,
+    "name": "mika T6",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 16800.0
+  },
+  {
+    "no": 159,
+    "name": "mika kue isi 1",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 17000.0
+  },
+  {
+    "no": 160,
+    "name": "mika bulat",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Kemasan & Operasional",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 11600.0
+  },
+  {
+    "no": 161,
+    "name": "minyak filma 5ltr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 143200.0,
+    "previous_selling_price": null,
+    "standard_price": 124600.0
+  },
+  {
+    "no": 162,
+    "name": "minyak filma 2lt",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 51000.0,
+    "previous_selling_price": null,
+    "standard_price": 44900.0
+  },
+  {
+    "no": 163,
+    "name": "minyak ikan",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 16800.0
+  },
+  {
+    "no": 164,
+    "name": "minyak wijen 100mL lowo",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 49000.0,
+    "previous_selling_price": null,
+    "standard_price": 39700.0
+  },
+  {
+    "no": 165,
+    "name": "mutiara",
+    "unit": "bks",
+    "raw_unit": "bks",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 4000.0,
+    "previous_selling_price": null,
+    "standard_price": 3300.0
+  },
+  {
+    "no": 166,
+    "name": "nabati",
+    "unit": "dus",
+    "raw_unit": "dus",
+    "category": "Hewani & Frozen",
+    "selling_price": 244500.0,
+    "previous_selling_price": null,
+    "standard_price": 202900.0
+  },
+  {
+    "no": 167,
+    "name": "Nori @20 gr mamasuka",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 53000.0,
+    "previous_selling_price": null,
+    "standard_price": 44500.0
+  },
+  {
+    "no": 168,
+    "name": "nutrijell",
+    "unit": "dus",
+    "raw_unit": "dus",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 65000.0,
+    "previous_selling_price": null,
+    "standard_price": 55300.0
+  },
+  {
+    "no": 169,
+    "name": "buah naga",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 31500.0,
+    "previous_selling_price": null,
+    "standard_price": 27100.0
+  },
+  {
+    "no": 170,
+    "name": "buah nanas",
+    "unit": "buah",
+    "raw_unit": "bh",
+    "category": "Sayur & Buah",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 11700.0
+  },
+  {
+    "no": 171,
+    "name": "nugget ayam 500gr so nice",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 31000.0,
+    "previous_selling_price": null,
+    "standard_price": 27300.0
+  },
+  {
+    "no": 172,
+    "name": "oat naraya",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 42400.0,
+    "previous_selling_price": null,
+    "standard_price": 33900.0
+  },
+  {
+    "no": 173,
+    "name": "paprika powder",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Sayur & Buah",
+    "selling_price": 31700.0,
+    "previous_selling_price": null,
+    "standard_price": 25700.0
+  },
+  {
+    "no": 174,
+    "name": "pala powder jays 65gr",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bumbu & Rempah",
+    "selling_price": 36650.0,
+    "previous_selling_price": null,
+    "standard_price": 30100.0
+  },
+  {
+    "no": 175,
+    "name": "papper bag",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 28500.0,
+    "previous_selling_price": null,
+    "standard_price": 23700.0
+  },
+  {
+    "no": 176,
+    "name": "pasta pandan 100gr hamer",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 37750.0,
+    "previous_selling_price": null,
+    "standard_price": 31700.0
+  },
+  {
+    "no": 177,
+    "name": "Papaya",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 9000.0,
+    "previous_selling_price": null,
+    "standard_price": 7700.0
+  },
+  {
+    "no": 178,
+    "name": "paprika hijau",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 100000.0,
+    "previous_selling_price": null,
+    "standard_price": 86000.0
+  },
+  {
+    "no": 179,
+    "name": "paprika kuning",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 122000.0,
+    "previous_selling_price": null,
+    "standard_price": 106100.0
+  },
+  {
+    "no": 180,
+    "name": "paprika merah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 136000.0,
+    "previous_selling_price": null,
+    "standard_price": 119700.0
+  },
+  {
+    "no": 181,
+    "name": "pasta penne 450 lafonte",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 26000.0,
+    "previous_selling_price": null,
+    "standard_price": 20800.0
+  },
+  {
+    "no": 182,
+    "name": "pasta avocado",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 38000.0,
+    "previous_selling_price": null,
+    "standard_price": 30800.0
+  },
+  {
+    "no": 183,
+    "name": "pasta pesto",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 86000.0,
+    "previous_selling_price": null,
+    "standard_price": 70500.0
+  },
+  {
+    "no": 184,
+    "name": "pasta celoni",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 22000.0,
+    "previous_selling_price": null,
+    "standard_price": 18300.0
+  },
+  {
+    "no": 185,
+    "name": "pear",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 32000.0,
+    "previous_selling_price": null,
+    "standard_price": 26900.0
+  },
+  {
+    "no": 186,
+    "name": "permen mintz",
+    "unit": "pcs",
+    "raw_unit": "pcs",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 9200.0,
+    "previous_selling_price": null,
+    "standard_price": 7800.0
+  },
+  {
+    "no": 187,
+    "name": "peterseli",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 17200.0
+  },
+  {
+    "no": 188,
+    "name": "pewarna",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 7200.0,
+    "previous_selling_price": null,
+    "standard_price": 6300.0
+  },
+  {
+    "no": 189,
+    "name": "plastik segitiga 100 lmbr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 24000.0,
+    "previous_selling_price": null,
+    "standard_price": 21100.0
+  },
+  {
+    "no": 190,
+    "name": "plastik opp uk 11",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 17500.0,
+    "previous_selling_price": null,
+    "standard_price": 14000.0
+  },
+  {
+    "no": 191,
+    "name": "pre",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 30000.0,
+    "previous_selling_price": null,
+    "standard_price": 24300.0
+  },
+  {
+    "no": 192,
+    "name": "piring kertas",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 27500.0,
+    "previous_selling_price": null,
+    "standard_price": 22600.0
+  },
+  {
+    "no": 193,
+    "name": "pisang ambon",
+    "unit": "sisir",
+    "raw_unit": "sisir",
+    "category": "Sayur & Buah",
+    "selling_price": 38500.0,
+    "previous_selling_price": null,
+    "standard_price": 32000.0
+  },
+  {
+    "no": 194,
+    "name": "pisang ijo",
+    "unit": "sisir",
+    "raw_unit": "sisir",
+    "category": "Sayur & Buah",
+    "selling_price": 24500.0,
+    "previous_selling_price": null,
+    "standard_price": 20600.0
+  },
+  {
+    "no": 195,
+    "name": "pisang candi",
+    "unit": "sisir",
+    "raw_unit": "sisir",
+    "category": "Sayur & Buah",
+    "selling_price": 33000.0,
+    "previous_selling_price": null,
+    "standard_price": 28100.0
+  },
+  {
+    "no": 196,
+    "name": "pisang kepok merah",
+    "unit": "sisir",
+    "raw_unit": "sisir",
+    "category": "Sayur & Buah",
+    "selling_price": 35000.0,
+    "previous_selling_price": null,
+    "standard_price": 30100.0
+  },
+  {
+    "no": 197,
+    "name": "pitterselly/parsley (kecil)",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Bumbu & Rempah",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 13100.0
+  },
+  {
+    "no": 198,
+    "name": "pitterselly/parsley (besar)",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Bumbu & Rempah",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 18500.0
+  },
+  {
+    "no": 199,
+    "name": "pisang raja molo",
+    "unit": "sisir",
+    "raw_unit": "sisir",
+    "category": "Sayur & Buah",
+    "selling_price": 33500.0,
+    "previous_selling_price": null,
+    "standard_price": 26800.0
+  },
+  {
+    "no": 200,
+    "name": "piping bag",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 38000.0,
+    "previous_selling_price": null,
+    "standard_price": 30800.0
+  },
+  {
+    "no": 201,
+    "name": "puding col",
+    "unit": "box",
+    "raw_unit": "box",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 48000.0,
+    "previous_selling_price": null,
+    "standard_price": 39400.0
+  },
+  {
+    "no": 202,
+    "name": "puff pastry @750 edo",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 63000.0,
+    "previous_selling_price": null,
+    "standard_price": 52300.0
+  },
+  {
+    "no": 203,
+    "name": "pokcoy",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 23500.0,
+    "previous_selling_price": null,
+    "standard_price": 19700.0
+  },
+  {
+    "no": 204,
+    "name": "rap krema",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 139000.0,
+    "previous_selling_price": null,
+    "standard_price": 118200.0
+  },
+  {
+    "no": 205,
+    "name": "rosmary",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bumbu & Rempah",
+    "selling_price": 8500.0,
+    "previous_selling_price": null,
+    "standard_price": 7300.0
+  },
+  {
+    "no": 206,
+    "name": "roti tawar kupas besar",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 24000.0,
+    "previous_selling_price": null,
+    "standard_price": 20900.0
+  },
+  {
+    "no": 207,
+    "name": "roti tawar kupas kecil",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 22000.0,
+    "previous_selling_price": null,
+    "standard_price": 19400.0
+  },
+  {
+    "no": 208,
+    "name": "roti burger besar",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 16800.0
+  },
+  {
+    "no": 209,
+    "name": "roti burger isi 20",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 35000.0,
+    "previous_selling_price": null,
+    "standard_price": 28400.0
+  },
+  {
+    "no": 210,
+    "name": "roma gandum",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 17000.0,
+    "previous_selling_price": null,
+    "standard_price": 13900.0
+  },
+  {
+    "no": 211,
+    "name": "rombutter goldbullion@250 gr",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 54000.0,
+    "previous_selling_price": null,
+    "standard_price": 44800.0
+  },
+  {
+    "no": 212,
+    "name": "oreo crumble",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 86000.0,
+    "previous_selling_price": null,
+    "standard_price": 72200.0
+  },
+  {
+    "no": 213,
+    "name": "santan kara",
+    "unit": "liter",
+    "raw_unit": "ltr",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 75000.0,
+    "previous_selling_price": null,
+    "standard_price": 63800.0
+  },
+  {
+    "no": 214,
+    "name": "salak",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 12900.0
+  },
+  {
+    "no": 215,
+    "name": "Saus sambal 1 Bks",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 30500.0,
+    "previous_selling_price": null,
+    "standard_price": 26500.0
+  },
+  {
+    "no": 216,
+    "name": "sawi hijau",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 23500.0,
+    "previous_selling_price": 16500.0,
+    "standard_price": 20700.0
+  },
+  {
+    "no": 217,
+    "name": "sawi putih",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 10800.0
+  },
+  {
+    "no": 218,
+    "name": "saos bbq delmonte 1kg",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 41000.0,
+    "previous_selling_price": null,
+    "standard_price": 33200.0
+  },
+  {
+    "no": 219,
+    "name": "saos tar tar @250 gr prima agung",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bumbu & Rempah",
+    "selling_price": 27000.0,
+    "previous_selling_price": null,
+    "standard_price": 22100.0
+  },
+  {
+    "no": 220,
+    "name": "saos tiram",
+    "unit": "liter",
+    "raw_unit": "ltr",
+    "category": "Bumbu & Rempah",
+    "selling_price": 58000.0,
+    "previous_selling_price": null,
+    "standard_price": 48100.0
+  },
+  {
+    "no": 221,
+    "name": "saos tomat",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 17600.0
+  },
+  {
+    "no": 222,
+    "name": "saos pesto @ 190 gr Filippo",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bumbu & Rempah",
+    "selling_price": 83000.0,
+    "previous_selling_price": null,
+    "standard_price": 70600.0
+  },
+  {
+    "no": 223,
+    "name": "saos sambal saset delmonte",
+    "unit": "pack",
+    "raw_unit": "pck",
+    "category": "Bumbu & Rempah",
+    "selling_price": 8900.0,
+    "previous_selling_price": null,
+    "standard_price": 7700.0
+  },
+  {
+    "no": 224,
+    "name": "seledri",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 50000.0,
+    "previous_selling_price": null,
+    "standard_price": 43500.0
+  },
+  {
+    "no": 225,
+    "name": "selai kacang loss",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 92000.0,
+    "previous_selling_price": null,
+    "standard_price": 81000.0
+  },
+  {
+    "no": 226,
+    "name": "selai strawberry",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 37000.0,
+    "previous_selling_price": null,
+    "standard_price": 29600.0
+  },
+  {
+    "no": 227,
+    "name": "selai nanas 250gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Sayur & Buah",
+    "selling_price": 11500.0,
+    "previous_selling_price": null,
+    "standard_price": 9300.0
+  },
+  {
+    "no": 228,
+    "name": "selai nanas kasar",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 37000.0,
+    "previous_selling_price": null,
+    "standard_price": 30300.0
+  },
+  {
+    "no": 229,
+    "name": "semangka",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 17000.0,
+    "previous_selling_price": null,
+    "standard_price": 14100.0
+  },
+  {
+    "no": 230,
+    "name": "sendok disposable",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 14500.0,
+    "previous_selling_price": null,
+    "standard_price": 12200.0
+  },
+  {
+    "no": 231,
+    "name": "selep bumbu",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 44000.0,
+    "previous_selling_price": null,
+    "standard_price": 37400.0
+  },
+  {
+    "no": 232,
+    "name": "serai",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bumbu & Rempah",
+    "selling_price": 12500.0,
+    "previous_selling_price": null,
+    "standard_price": 10800.0
+  },
+  {
+    "no": 233,
+    "name": "Shinshuichi Mikochan Shiro Miso Pasta Miso Putih Jepang [300",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 34500.0,
+    "previous_selling_price": null,
+    "standard_price": 30000.0
+  },
+  {
+    "no": 234,
+    "name": "singkong",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 13200.0
+  },
+  {
+    "no": 235,
+    "name": "siomay ayam bejay / joyful",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Hewani & Frozen",
+    "selling_price": 46000.0,
+    "previous_selling_price": null,
+    "standard_price": 36800.0
+  },
+  {
+    "no": 236,
+    "name": "sirup marjan melon",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Sayur & Buah",
+    "selling_price": 28500.0,
+    "previous_selling_price": null,
+    "standard_price": 23100.0
+  },
+  {
+    "no": 237,
+    "name": "skim",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 120000.0,
+    "previous_selling_price": null,
+    "standard_price": 98400.0
+  },
+  {
+    "no": 238,
+    "name": "sla keriting",
+    "unit": "ikat",
+    "raw_unit": "ikat",
+    "category": "Sayur & Buah",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 11200.0
+  },
+  {
+    "no": 239,
+    "name": "sla keriting",
+    "unit": "kg",
+    "raw_unit": "KG",
+    "category": "Sayur & Buah",
+    "selling_price": 18500.0,
+    "previous_selling_price": null,
+    "standard_price": 15500.0
+  },
+  {
+    "no": 240,
+    "name": "smoked beef benardi 250gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 65000.0,
+    "previous_selling_price": null,
+    "standard_price": 55300.0
+  },
+  {
+    "no": 241,
+    "name": "somen",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 35500.0,
+    "previous_selling_price": null,
+    "standard_price": 30500.0
+  },
+  {
+    "no": 242,
+    "name": "Soda kue",
+    "unit": "kaleng",
+    "raw_unit": "klg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 22000.0,
+    "previous_selling_price": null,
+    "standard_price": 19100.0
+  },
+  {
+    "no": 243,
+    "name": "sosis yona",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Hewani & Frozen",
+    "selling_price": 42000.0,
+    "previous_selling_price": null,
+    "standard_price": 37000.0
+  },
+  {
+    "no": 244,
+    "name": "sosis salam",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Hewani & Frozen",
+    "selling_price": 26000.0,
+    "previous_selling_price": null,
+    "standard_price": 20800.0
+  },
+  {
+    "no": 245,
+    "name": "SP koepoe 70gr",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 20500.0,
+    "previous_selling_price": null,
+    "standard_price": 16600.0
+  },
+  {
+    "no": 246,
+    "name": "sprite 1,5L",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 17800.0,
+    "previous_selling_price": null,
+    "standard_price": 14600.0
+  },
+  {
+    "no": 247,
+    "name": "spagetti 450",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 21000.0,
+    "previous_selling_price": null,
+    "standard_price": 17400.0
+  },
+  {
+    "no": 248,
+    "name": "strawberry segar buah kecil",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Sayur & Buah",
+    "selling_price": 18000.0,
+    "previous_selling_price": null,
+    "standard_price": 15100.0
+  },
+  {
+    "no": 249,
+    "name": "strawberry segar buah besar",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Sayur & Buah",
+    "selling_price": 26000.0,
+    "previous_selling_price": null,
+    "standard_price": 22100.0
+  },
+  {
+    "no": 250,
+    "name": "sukun",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 20500.0,
+    "previous_selling_price": null,
+    "standard_price": 17600.0
+  },
+  {
+    "no": 251,
+    "name": "sunquic lemon 200ML",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Sayur & Buah",
+    "selling_price": 25000.0,
+    "previous_selling_price": 42500.0,
+    "standard_price": 21800.0
+  },
+  {
+    "no": 252,
+    "name": "susu bubuk vat pro",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 42500.0,
+    "previous_selling_price": null,
+    "standard_price": 37400.0
+  },
+  {
+    "no": 253,
+    "name": "susu bubuk fullcreame",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 47000.0,
+    "previous_selling_price": null,
+    "standard_price": 37600.0
+  },
+  {
+    "no": 254,
+    "name": "Susu Kental Manis SKM",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 23000.0,
+    "previous_selling_price": null,
+    "standard_price": 18600.0
+  },
+  {
+    "no": 255,
+    "name": "Susu NZMP",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 120000.0,
+    "previous_selling_price": null,
+    "standard_price": 98400.0
+  },
+  {
+    "no": 256,
+    "name": "susu uht",
+    "unit": "liter",
+    "raw_unit": "ltr",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 23000.0,
+    "previous_selling_price": null,
+    "standard_price": 19100.0
+  },
+  {
+    "no": 257,
+    "name": "susu ultra plain",
+    "unit": "liter",
+    "raw_unit": "ltr",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 28000.0,
+    "previous_selling_price": null,
+    "standard_price": 23500.0
+  },
+  {
+    "no": 258,
+    "name": "tahu",
+    "unit": "kotak",
+    "raw_unit": "ktk",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 4500.0,
+    "previous_selling_price": null,
+    "standard_price": 3800.0
+  },
+  {
+    "no": 259,
+    "name": "tahu sutra",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 17500.0,
+    "previous_selling_price": null,
+    "standard_price": 15100.0
+  },
+  {
+    "no": 260,
+    "name": "tauge biasa",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 14500.0,
+    "previous_selling_price": null,
+    "standard_price": 12600.0
+  },
+  {
+    "no": 261,
+    "name": "tauge pendek",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 27000.0,
+    "previous_selling_price": null,
+    "standard_price": 23800.0
+  },
+  {
+    "no": 262,
+    "name": "tempe",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 18000.0,
+    "previous_selling_price": null,
+    "standard_price": 14400.0
+  },
+  {
+    "no": 263,
+    "name": "tepung maizena 150gr",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 8500.0,
+    "previous_selling_price": null,
+    "standard_price": 6900.0
+  },
+  {
+    "no": 264,
+    "name": "tepung maizena 300gr",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 12500.0,
+    "previous_selling_price": null,
+    "standard_price": 10200.0
+  },
+  {
+    "no": 265,
+    "name": "teri medan",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 134000.0,
+    "previous_selling_price": null,
+    "standard_price": 111200.0
+  },
+  {
+    "no": 266,
+    "name": "telor ayam",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 32000.0,
+    "previous_selling_price": null,
+    "standard_price": 26900.0
+  },
+  {
+    "no": 267,
+    "name": "telor asin",
+    "unit": "butir",
+    "raw_unit": "btr",
+    "category": "Hewani & Frozen",
+    "selling_price": 6000.0,
+    "previous_selling_price": null,
+    "standard_price": 5100.0
+  },
+  {
+    "no": 268,
+    "name": "telor puyuh",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 51000.0,
+    "previous_selling_price": null,
+    "standard_price": 43900.0
+  },
+  {
+    "no": 269,
+    "name": "timun jepang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 24500.0,
+    "previous_selling_price": null,
+    "standard_price": 21300.0
+  },
+  {
+    "no": 270,
+    "name": "timun lokal",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 13500.0,
+    "previous_selling_price": null,
+    "standard_price": 11900.0
+  },
+  {
+    "no": 271,
+    "name": "thinwall 150mL",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 16000.0
+  },
+  {
+    "no": 272,
+    "name": "thausand island saus",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bumbu & Rempah",
+    "selling_price": 38500.0,
+    "previous_selling_price": null,
+    "standard_price": 31200.0
+  },
+  {
+    "no": 273,
+    "name": "tofu",
+    "unit": "bks",
+    "raw_unit": "bks",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 10000.0,
+    "previous_selling_price": null,
+    "standard_price": 8200.0
+  },
+  {
+    "no": 274,
+    "name": "tofeco coklat",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 44000.0,
+    "previous_selling_price": null,
+    "standard_price": 36500.0
+  },
+  {
+    "no": 275,
+    "name": "tomat",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 22000.0,
+    "previous_selling_price": null,
+    "standard_price": 18500.0
+  },
+  {
+    "no": 276,
+    "name": "tomat buah",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 22000.0,
+    "previous_selling_price": null,
+    "standard_price": 18700.0
+  },
+  {
+    "no": 277,
+    "name": "tomat cery",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Sayur & Buah",
+    "selling_price": 30000.0,
+    "previous_selling_price": null,
+    "standard_price": 25800.0
+  },
+  {
+    "no": 278,
+    "name": "totole 400gr",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 63250.0,
+    "previous_selling_price": null,
+    "standard_price": 55000.0
+  },
+  {
+    "no": 279,
+    "name": "totole 1Kg",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 132000.0,
+    "previous_selling_price": null,
+    "standard_price": 116200.0
+  },
+  {
+    "no": 280,
+    "name": "tempura udang",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Hewani & Frozen",
+    "selling_price": 41500.0,
+    "previous_selling_price": null,
+    "standard_price": 33200.0
+  },
+  {
+    "no": 281,
+    "name": "tepung beras",
+    "unit": "bks",
+    "raw_unit": "bks",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 11000.0,
+    "previous_selling_price": null,
+    "standard_price": 8900.0
+  },
+  {
+    "no": 282,
+    "name": "tepung terigu",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 16000.0,
+    "previous_selling_price": null,
+    "standard_price": 13100.0
+  },
+  {
+    "no": 283,
+    "name": "tepung panir putih",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 31000.0,
+    "previous_selling_price": null,
+    "standard_price": 25700.0
+  },
+  {
+    "no": 284,
+    "name": "tepung kanji/tapioka",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 11250.0,
+    "previous_selling_price": null,
+    "standard_price": 9400.0
+  },
+  {
+    "no": 285,
+    "name": "temulawak",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 14500.0,
+    "previous_selling_price": null,
+    "standard_price": 12300.0
+  },
+  {
+    "no": 286,
+    "name": "tusuk sate yakitori",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 20000.0,
+    "previous_selling_price": null,
+    "standard_price": 17200.0
+  },
+  {
+    "no": 287,
+    "name": "tusuk gigi",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Kemasan & Operasional",
+    "selling_price": 4300.0,
+    "previous_selling_price": null,
+    "standard_price": 3700.0
+  },
+  {
+    "no": 288,
+    "name": "ubi ungu/kuning",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 15000.0,
+    "previous_selling_price": null,
+    "standard_price": 13200.0
+  },
+  {
+    "no": 289,
+    "name": "udang",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Hewani & Frozen",
+    "selling_price": 134000.0,
+    "previous_selling_price": null,
+    "standard_price": 107200.0
+  },
+  {
+    "no": 290,
+    "name": "udon basah @ 200 gr golden orient",
+    "unit": "pack",
+    "raw_unit": "px",
+    "category": "Bahan Pokok & Kering",
+    "selling_price": 17500.0,
+    "previous_selling_price": null,
+    "standard_price": 14200.0
+  },
+  {
+    "no": 291,
+    "name": "wortel utuh/iris/dadu/dll",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Sayur & Buah",
+    "selling_price": 26000.0,
+    "previous_selling_price": null,
+    "standard_price": 21300.0
+  },
+  {
+    "no": 292,
+    "name": "wrap crema",
+    "unit": "kg",
+    "raw_unit": "kg",
+    "category": "Kemasan & Operasional",
+    "selling_price": 128000.0,
+    "previous_selling_price": null,
+    "standard_price": 106200.0
+  },
+  {
+    "no": 293,
+    "name": "vanili bubuk",
+    "unit": "pack",
+    "raw_unit": "pack",
+    "category": "Bumbu & Rempah",
+    "selling_price": 12500.0,
+    "previous_selling_price": null,
+    "standard_price": 10500.0
+  },
+  {
+    "no": 294,
+    "name": "vanili zender",
+    "unit": "btl",
+    "raw_unit": "btl",
+    "category": "Bumbu & Rempah",
+    "selling_price": 17500.0,
+    "previous_selling_price": 15000.0,
+    "standard_price": 14900.0
+  }
+]

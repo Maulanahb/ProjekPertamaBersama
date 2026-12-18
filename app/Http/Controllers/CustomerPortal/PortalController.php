@@ -1,0 +1,734 @@
+<?php
+
+namespace App\Http\Controllers\CustomerPortal;
+
+use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\CustomerItemPrice;
+use App\Models\Ingredient;
+use App\Models\MonthlyInvoice;
+use App\Models\OrderIntake;
+use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
+use App\Models\User;
+use App\Services\PtMas\OrderIntakeParserService;
+use App\Services\PtMas\OrderItemMatcherService;
+use App\Services\PtMas\UnitNormalizer;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
+
+class PortalController extends Controller
+{
+    public function __construct(
+        private readonly OrderIntakeParserService $parser,
+        private readonly OrderItemMatcherService $matcher,
+    ) {}
+
+    private function requireCustomer(Request $request): Customer
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $user->isCustomer() || $user->customer_id === null) {
+            abort(403, 'Akun Anda tidak terhubung ke profil rumah sakit.');
+        }
+
+        return Customer::query()->findOrFail($user->customer_id);
+    }
+
+    public function dashboard(Request $request): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+
+        $recentOrders = SupplyOrder::query()
+            ->where('customer_id', $customer->id)
+            ->withCount('items')
+            ->with('monthlyInvoice:id,invoice_number')
+            ->latest('id')
+            ->limit(8)
+            ->get()
+            ->map(static fn (SupplyOrder $o): array => [
+                'id' => $o->id,
+                'order_number' => $o->order_number,
+                'nota_number' => $o->nota_number,
+                'external_po_number' => $o->external_po_number,
+                'source_type' => $o->source_type,
+                'order_date' => $o->order_date->toDateString(),
+                'delivery_date' => $o->delivery_date->toDateString(),
+                'status' => $o->status,
+                'items_count' => (int) $o->items_count,
+                'total_sell_amount' => (float) $o->total_sell_amount,
+                'monthly_invoice_id' => $o->monthly_invoice_id,
+                'invoice_number' => $o->monthlyInvoice?->invoice_number,
+            ])
+            ->values()
+            ->all();
+
+        $draftIntakes = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', 'customer_draft')
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'source_type', 'parser_engine', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
+            ->map(static fn (OrderIntake $it): array => [
+                'id' => $it->id,
+                'source_type' => $it->source_type,
+                'parser_engine' => $it->parser_engine,
+                'external_po_number' => $it->external_po_number,
+                'delivery_date' => $it->delivery_date?->toDateString(),
+                'original_filename' => $it->original_filename,
+                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
+                'created_at' => $it->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
+        $pendingIntakes = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', 'needs_review')
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'created_at'])
+            ->map(static fn (OrderIntake $it): array => [
+                'id' => $it->id,
+                'source_type' => $it->source_type,
+                'external_po_number' => $it->external_po_number,
+                'delivery_date' => $it->delivery_date?->toDateString(),
+                'original_filename' => $it->original_filename,
+                'created_at' => $it->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
+        return Inertia::render('CustomerPortal/Dashboard', [
+            'customer' => [
+                'id' => $customer->id,
+                'name' => $customer->name,
+                'city' => $customer->city,
+                'address' => $customer->address,
+                'payment_term_days' => (int) ($customer->payment_term_days ?? 30),
+                'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
+            ],
+            'stats' => [
+                'active_orders' => SupplyOrder::query()->where('customer_id', $customer->id)->whereIn('status', ['pending', 'confirmed', 'preparing'])->count(),
+                'delivered_orders' => SupplyOrder::query()->where('customer_id', $customer->id)->where('status', 'delivered')->count(),
+                'draft_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'customer_draft')->count(),
+                'pending_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'needs_review')->count(),
+                'unpaid_invoices_total' => (float) MonthlyInvoice::query()->where('customer_id', $customer->id)->where('status', '!=', 'paid')->sum('total_amount'),
+            ],
+            'recentOrders' => $recentOrders,
+            'draftIntakes' => $draftIntakes,
+            'pendingIntakes' => $pendingIntakes,
+        ]);
+    }
+
+    public function catalog(Request $request): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+        $period = now()->format('Y-m');
+        $search = strtolower(trim((string) $request->query('search', '')));
+        $category = trim((string) $request->query('category', ''));
+
+        $query = Ingredient::query()->where('is_active', true)->orderBy('name');
+        if ($search !== '') {
+            $query->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
+        }
+        if ($category !== '') {
+            $query->where('category', $category);
+        }
+
+        // PENTING: Jangan pernah kirim standard_price (harga beli modal PT MAS) ke Customer!
+        $items = $query->paginate(25)->withQueryString()->through(
+            fn (Ingredient $i): array => [
+                'id' => $i->id,
+                'name' => $i->name,
+                'category' => $i->category ?? 'Umum',
+                'unit' => $i->unit,
+                'contract_price' => $i->resolveContractPriceFor($customer->id, $period),
+            ],
+        );
+
+        $categories = Ingredient::query()
+            ->where('is_active', true)
+            ->whereNotNull('category')
+            ->distinct()
+            ->orderBy('category')
+            ->pluck('category')
+            ->values()
+            ->all();
+
+        return Inertia::render('CustomerPortal/Catalog', [
+            'customerName' => $customer->name,
+            'period' => $period,
+            'items' => $items,
+            'categories' => $categories,
+            'filters' => [
+                'search' => $search,
+                'category' => $category,
+            ],
+        ]);
+    }
+
+    public function ordersIndex(Request $request): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+
+        $orders = SupplyOrder::query()
+            ->where('customer_id', $customer->id)
+            ->withCount('items')
+            ->with('monthlyInvoice:id,invoice_number')
+            ->latest('id')
+            ->get()
+            ->map(static fn (SupplyOrder $o): array => [
+                'id' => $o->id,
+                'order_number' => $o->order_number,
+                'nota_number' => $o->nota_number,
+                'customer_id' => $o->customer_id,
+                'customer_name' => $customer->name,
+                'external_po_number' => $o->external_po_number,
+                'source_type' => $o->source_type,
+                'order_date' => $o->order_date->toDateString(),
+                'delivery_date' => $o->delivery_date->toDateString(),
+                'status' => $o->status,
+                'items_count' => (int) $o->items_count,
+                'total_sell_amount' => (float) $o->total_sell_amount,
+                'monthly_invoice_id' => $o->monthly_invoice_id,
+                'invoice_number' => $o->monthlyInvoice?->invoice_number,
+            ])
+            ->values()
+            ->all();
+
+        return Inertia::render('CustomerPortal/OrdersIndex', [
+            'customerName' => $customer->name,
+            'orders' => $orders,
+        ]);
+    }
+
+    public function createOrder(Request $request): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+        $period = now()->format('Y-m');
+
+        $catalog = Ingredient::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'unit', 'category', 'selling_price', 'standard_price'])
+            ->map(fn (Ingredient $i): array => [
+                'id' => $i->id,
+                'name' => $i->name,
+                'unit' => $i->unit,
+                'category' => $i->category,
+                'contract_price' => $i->resolveContractPriceFor($customer->id, $period),
+            ])
+            ->values()
+            ->all();
+
+        $lastOrder = SupplyOrder::query()
+            ->where('customer_id', $customer->id)
+            ->with('items:id,supply_order_id,ingredient_id,quantity,notes')
+            ->latest('id')
+            ->first();
+
+        $repeatItems = $lastOrder
+            ? $lastOrder->items
+                ->filter(static fn (SupplyOrderItem $item): bool => $item->ingredient_id !== null)
+                ->map(static fn (SupplyOrderItem $item): array => [
+                    'ingredient_id' => (int) $item->ingredient_id,
+                    'quantity' => (float) $item->quantity,
+                    'notes' => $item->notes ?? '',
+                ])
+                ->values()
+                ->all()
+            : [];
+
+        return Inertia::render('CustomerPortal/CreateOrder', [
+            'customer' => [
+                'id' => $customer->id,
+                'name' => $customer->name,
+                'city' => $customer->city,
+                'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
+            ],
+            'catalog' => $catalog,
+            'repeatItems' => $repeatItems,
+            'apiEndpoint' => url('/api/v1/supply-orders'),
+        ]);
+    }
+
+    public function storeCatalogOrder(Request $request): RedirectResponse
+    {
+        $customer = $this->requireCustomer($request);
+        $validated = $request->validate([
+            'delivery_date' => ['required', 'date'],
+            'external_po_number' => ['nullable', 'string', 'max:120'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.ingredient_id' => [
+                'required',
+                Rule::exists('ingredients', 'id')->whereNull('deleted_at')->where('is_active', true),
+            ],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $period = Carbon::parse($validated['delivery_date'])->format('Y-m');
+
+        $order = DB::transaction(function () use ($customer, $validated, $actor, $period): SupplyOrder {
+            $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
+            $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
+
+            $order = SupplyOrder::create([
+                'order_number' => SupplyOrder::generateOrderNumber(),
+                'customer_id' => $customer->id,
+                'external_po_number' => $validated['external_po_number'] ?? null,
+                'source_type' => 'portal',
+                'order_date' => now()->toDateString(),
+                'delivery_date' => Carbon::parse($validated['delivery_date'])->toDateString(),
+                'status' => 'pending',
+                'notes' => $validated['notes'] ?? null,
+                'created_by' => $actor->id,
+            ]);
+
+            foreach ($validated['items'] as $row) {
+                /** @var Ingredient $ing */
+                $ing = $ingredients->get((int) $row['ingredient_id']);
+                $qty = round((float) $row['quantity'], 3);
+                $sellPrice = $ing->resolveContractPriceFor($customer->id, $period);
+                $costPrice = round((float) ($ing->standard_price ?? 0), 2);
+
+                SupplyOrderItem::create([
+                    'supply_order_id' => $order->id,
+                    'ingredient_id' => $ing->id,
+                    'raw_item_name' => $ing->name,
+                    'unit' => $ing->unit,
+                    'quantity' => $qty,
+                    'unit_sell_price' => $sellPrice,
+                    'unit_cost_price' => $costPrice,
+                    'subtotal_sell' => round($qty * $sellPrice, 2),
+                    'subtotal_cost' => round($qty * $costPrice, 2),
+                    'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
+                ]);
+            }
+
+            $order->recalculateTotals();
+
+            return $order;
+        });
+
+        return redirect()
+            ->route('portal.orders.show', $order)
+            ->with('success', "Pesanan {$order->order_number} berhasil dikirim ke Admin PT MAS.");
+    }
+
+    public function storeIntakeOrder(Request $request): RedirectResponse
+    {
+        $customer = $this->requireCustomer($request);
+        $validated = $request->validate([
+            'source_type' => ['required', 'in:pdf,image,text,excel,csv'],
+            'delivery_date' => ['nullable', 'date'],
+            'external_po_number' => ['nullable', 'string', 'max:120'],
+            'raw_text' => ['nullable', 'string', 'max:20000'],
+            'file' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        if (! $request->hasFile('file') && trim((string) ($validated['raw_text'] ?? '')) === '') {
+            return back()->withErrors(['raw_text' => 'Unggah file PO atau tempel teks pesanan terlebih dahulu.']);
+        }
+
+        $storedPath = null;
+        $absolutePath = null;
+        $originalFilename = null;
+        $mimeType = null;
+
+        if ($request->hasFile('file')) {
+            $uploaded = $request->file('file');
+            $storedPath = $uploaded->store('ptmas-intakes', 'local');
+            $absolutePath = Storage::disk('local')->path($storedPath);
+            $originalFilename = $uploaded->getClientOriginalName();
+            $mimeType = $uploaded->getMimeType();
+        }
+
+        $parsed = $this->parser->parse(
+            $validated['source_type'],
+            $absolutePath,
+            $validated['raw_text'] ?? null,
+            $mimeType,
+        );
+        $fileHash = $this->parser->computeHash($absolutePath, $validated['raw_text'] ?? null);
+        $externalPo = ($validated['external_po_number'] ?? null) ?: $parsed['external_po_number'];
+
+        $isDuplicate = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', '!=', 'customer_draft')
+            ->where(function ($q) use ($fileHash, $externalPo): void {
+                $q->where('file_hash', $fileHash);
+                if ($externalPo !== null && $externalPo !== '') {
+                    $q->orWhere('external_po_number', $externalPo);
+                }
+            })
+            ->exists()
+            || ($externalPo !== null && $externalPo !== '' && SupplyOrder::query()
+                ->where('customer_id', $customer->id)
+                ->where('external_po_number', $externalPo)
+                ->exists());
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $deliveryDate = ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?: now()->addDay()->toDateString());
+
+        $intake = OrderIntake::create([
+            'customer_id' => $customer->id,
+            'uploaded_by' => $actor->id,
+            'source_type' => $validated['source_type'],
+            'parser_engine' => $parsed['parser_engine'],
+            'external_po_number' => $externalPo,
+            'delivery_date' => $deliveryDate,
+            'original_filename' => $originalFilename,
+            'mime_type' => $mimeType,
+            'file_path' => $storedPath,
+            'file_hash' => $fileHash,
+            'is_duplicate' => $isDuplicate,
+            'raw_text' => $validated['raw_text'] ?? null,
+            'parsed_payload' => $parsed,
+            'status' => 'customer_draft',
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()
+            ->route('portal.intakes.review', $intake)
+            ->with(
+                $isDuplicate ? 'warning' : 'success',
+                $isDuplicate
+                    ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Periksa & revisi tabel di bawah sebelum mengirim ke PT MAS.'
+                    : 'PO berhasil dibaca menjadi tabel. Silakan crosscheck & revisi bila ada hasil ekstraksi yang kurang tepat sebelum dikirim ke PT MAS.',
+            );
+    }
+
+    public function reviewIntake(Request $request, OrderIntake $orderIntake): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+        if ((int) $orderIntake->customer_id !== (int) $customer->id) {
+            abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
+        }
+
+        $period = $orderIntake->delivery_date?->format('Y-m') ?? now()->format('Y-m');
+        $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
+
+        $contractPrices = CustomerItemPrice::query()
+            ->where('customer_id', $customer->id)
+            ->where('is_active', true)
+            ->where(function ($q) use ($period): void {
+                $q->whereNull('effective_period')->orWhere('effective_period', $period);
+            })
+            ->orderByDesc('effective_period')
+            ->get(['ingredient_id', 'contract_price'])
+            ->unique('ingredient_id')
+            ->pluck('contract_price', 'ingredient_id');
+
+        $ingredients = Ingredient::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'unit', 'category', 'selling_price']);
+
+        $ingredientMap = $ingredients->keyBy('id');
+
+        $catalog = $ingredients
+            ->map(static fn (Ingredient $i): array => [
+                'id' => $i->id,
+                'name' => $i->name,
+                'unit' => $i->unit,
+                'category' => $i->category,
+                'contract_price' => round((float) ($contractPrices[$i->id] ?? $i->selling_price ?? 0), 2),
+            ])
+            ->values()
+            ->all();
+
+        $savedMatched = $orderIntake->parsed_payload['verified_items'] ?? null;
+        if (is_array($savedMatched) && count($savedMatched) > 0) {
+            $matchedItems = collect($savedMatched)->map(static function (array $row) use ($ingredientMap, $contractPrices): array {
+                $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== null ? (int) $row['ingredient_id'] : null;
+                /** @var Ingredient|null $ing */
+                $ing = $ingId !== null ? $ingredientMap->get($ingId) : null;
+                $contractPrice = $ing instanceof Ingredient
+                    ? round((float) ($contractPrices[$ing->id] ?? $ing->selling_price ?? 0), 2)
+                    : 0.0;
+
+                return [
+                    'raw_name' => (string) ($row['raw_name'] ?? ''),
+                    'quantity' => round((float) ($row['quantity'] ?? 0), 3),
+                    'unit' => (string) ($row['unit'] ?? ($ing?->unit ?? 'pcs')),
+                    'po_unit_price' => isset($row['po_unit_price']) && is_numeric($row['po_unit_price']) ? (float) $row['po_unit_price'] : null,
+                    'ingredient_id' => $ing?->id,
+                    'matched_name' => $ing?->name,
+                    'matched_unit' => $ing?->unit,
+                    'match_status' => $ing instanceof Ingredient ? 'exact_master' : 'unmatched',
+                    'confidence' => $ing instanceof Ingredient ? 1.0 : 0.0,
+                    'candidates' => [],
+                    'contract_price' => $contractPrice,
+                    'price_discrepancy' => false,
+                    'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? (string) $row['notes'] : null,
+                ];
+            })->values()->all();
+        } else {
+            $matchedItems = $this->matcher->matchItems($customer->id, $rawItems, $period);
+        }
+
+        return Inertia::render('CustomerPortal/ReviewIntake', [
+            'intake' => [
+                'id' => $orderIntake->id,
+                'customer_id' => $customer->id,
+                'customer_name' => $customer->name,
+                'customer_city' => $customer->city,
+                'source_type' => $orderIntake->source_type,
+                'parser_engine' => $orderIntake->parser_engine,
+                'external_po_number' => $orderIntake->external_po_number,
+                'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? now()->addDay()->toDateString(),
+                'original_filename' => $orderIntake->original_filename,
+                'mime_type' => $orderIntake->mime_type,
+                'has_file' => $orderIntake->file_path !== null && Storage::disk('local')->exists($orderIntake->file_path),
+                'file_url' => $orderIntake->file_path !== null ? route('order-intakes.file', $orderIntake) : null,
+                'is_duplicate' => (bool) $orderIntake->is_duplicate,
+                'raw_text' => $orderIntake->raw_text,
+                'status' => $orderIntake->status,
+                'supply_order_id' => $orderIntake->supply_order_id,
+                'warnings' => (array) ($orderIntake->parsed_payload['warnings'] ?? []),
+                'notes' => $orderIntake->notes,
+            ],
+            'matchedItems' => $matchedItems,
+            'catalog' => $catalog,
+        ]);
+    }
+
+    public function submitIntake(Request $request, OrderIntake $orderIntake): RedirectResponse
+    {
+        $customer = $this->requireCustomer($request);
+        if ((int) $orderIntake->customer_id !== (int) $customer->id) {
+            abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
+        }
+
+        if ($orderIntake->status !== 'customer_draft') {
+            return redirect()
+                ->route('portal.intakes.review', $orderIntake)
+                ->with('info', 'PO ini sudah dikirim ke PT MAS dan tidak dapat diubah ulang.');
+        }
+
+        $validated = $request->validate([
+            'external_po_number' => ['nullable', 'string', 'max:120'],
+            'delivery_date' => ['required', 'date'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.raw_name' => ['required', 'string', 'max:255'],
+            'items.*.ingredient_id' => [
+                'nullable',
+                Rule::exists('ingredients', 'id')->whereNull('deleted_at')->where('is_active', true),
+            ],
+            'items.*.unit' => ['required', 'string', 'max:50'],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.notes' => ['nullable', 'string', 'max:500'],
+        ], [
+            'items.required' => 'Minimal satu baris barang wajib ada sebelum mengirim PO ke PT MAS.',
+            'items.min' => 'Minimal satu baris barang wajib ada sebelum mengirim PO ke PT MAS.',
+        ]);
+
+        $period = Carbon::parse($validated['delivery_date'])->format('Y-m');
+        $ids = collect($validated['items'])->pluck('ingredient_id')->filter()->unique()->all();
+        $ingredients = $ids !== []
+            ? Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id')
+            : collect();
+
+        $verifiedParsedItems = [];
+        $verifiedMatchedItems = [];
+
+        foreach ($validated['items'] as $row) {
+            $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== '' ? (int) $row['ingredient_id'] : null;
+            /** @var Ingredient|null $ing */
+            $ing = $ingId !== null ? $ingredients->get($ingId) : null;
+            $qty = round((float) $row['quantity'], 3);
+            $unit = $ing instanceof Ingredient
+                ? $ing->unit
+                : UnitNormalizer::normalize((string) $row['unit']);
+            $contractPrice = $ing instanceof Ingredient
+                ? $ing->resolveContractPriceFor($customer->id, $period)
+                : 0.0;
+            $rawName = trim((string) $row['raw_name']);
+            $itemNotes = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
+
+            $verifiedParsedItems[] = [
+                'raw_name' => $rawName,
+                'quantity' => $qty,
+                'unit' => $unit,
+                'po_unit_price' => $contractPrice > 0 ? $contractPrice : null,
+                'notes' => $itemNotes,
+            ];
+
+            $verifiedMatchedItems[] = [
+                'raw_name' => $rawName,
+                'quantity' => $qty,
+                'unit' => $unit,
+                'po_unit_price' => $contractPrice > 0 ? $contractPrice : null,
+                'ingredient_id' => $ing?->id,
+                'matched_name' => $ing?->name,
+                'matched_unit' => $ing?->unit,
+                'match_status' => $ing instanceof Ingredient ? 'exact_master' : 'unmatched',
+                'confidence' => $ing instanceof Ingredient ? 1.0 : 0.0,
+                'candidates' => [],
+                'contract_price' => $contractPrice,
+                'price_discrepancy' => false,
+                'notes' => $itemNotes,
+            ];
+        }
+
+        $externalPo = trim((string) ($validated['external_po_number'] ?? '')) ?: null;
+
+        $isDuplicate = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('id', '!=', $orderIntake->id)
+            ->where('status', '!=', 'customer_draft')
+            ->where(function ($q) use ($orderIntake, $externalPo): void {
+                $q->where('file_hash', $orderIntake->file_hash);
+                if ($externalPo !== null) {
+                    $q->orWhere('external_po_number', $externalPo);
+                }
+            })
+            ->exists()
+            || ($externalPo !== null && SupplyOrder::query()
+                ->where('customer_id', $customer->id)
+                ->where('external_po_number', $externalPo)
+                ->exists());
+
+        $parsedPayload = (array) ($orderIntake->parsed_payload ?? []);
+        $parsedPayload['external_po_number'] = $externalPo;
+        $parsedPayload['delivery_date'] = Carbon::parse($validated['delivery_date'])->toDateString();
+        $parsedPayload['items'] = $verifiedParsedItems;
+        $parsedPayload['verified_items'] = $verifiedMatchedItems;
+
+        $orderIntake->update([
+            'external_po_number' => $externalPo,
+            'delivery_date' => Carbon::parse($validated['delivery_date'])->toDateString(),
+            'notes' => isset($validated['notes']) && trim((string) $validated['notes']) !== '' ? trim((string) $validated['notes']) : null,
+            'is_duplicate' => $isDuplicate,
+            'parsed_payload' => $parsedPayload,
+            'status' => 'needs_review',
+        ]);
+
+        return redirect()
+            ->route('portal.dashboard')
+            ->with(
+                $isDuplicate ? 'warning' : 'success',
+                $isDuplicate
+                    ? 'PO berhasil dikirim dengan tanda indikasi duplikat — Admin PT MAS akan memverifikasi agar tidak terjadi pengiriman ganda.'
+                    : 'Tabel PO yang sudah Anda crosscheck berhasil dikirim ke Admin PT MAS untuk diproses.',
+            );
+    }
+
+    public function destroyIntake(Request $request, OrderIntake $orderIntake): RedirectResponse
+    {
+        $customer = $this->requireCustomer($request);
+        if ((int) $orderIntake->customer_id !== (int) $customer->id) {
+            abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
+        }
+
+        if ($orderIntake->status !== 'customer_draft') {
+            return redirect()
+                ->route('portal.intakes.review', $orderIntake)
+                ->with('error', 'PO yang sudah dikirim ke PT MAS tidak dapat dihapus.');
+        }
+
+        $filePath = $orderIntake->file_path;
+        $orderIntake->delete();
+
+        if ($filePath !== null && Storage::disk('local')->exists($filePath)) {
+            $stillReferenced = OrderIntake::query()->where('file_path', $filePath)->exists();
+            if (! $stillReferenced) {
+                Storage::disk('local')->delete($filePath);
+            }
+        }
+
+        return redirect()
+            ->route('portal.orders.create')
+            ->with('info', 'Draft PO dibatalkan. Silakan unggah ulang atau masukkan pesanan baru.');
+    }
+
+    public function showOrder(Request $request, SupplyOrder $supplyOrder): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+        if ((int) $supplyOrder->customer_id !== (int) $customer->id) {
+            abort(403, 'Akses Ditolak: Anda hanya dapat melihat pesanan milik rumah sakit Anda.');
+        }
+
+        $supplyOrder->load(['items.ingredient:id,name,unit', 'monthlyInvoice:id,invoice_number']);
+
+        return Inertia::render('CustomerPortal/OrderShow', [
+            'order' => [
+                'id' => $supplyOrder->id,
+                'order_number' => $supplyOrder->order_number,
+                'nota_number' => $supplyOrder->nota_number,
+                'customer_name' => $customer->name,
+                'external_po_number' => $supplyOrder->external_po_number,
+                'source_type' => $supplyOrder->source_type,
+                'order_date' => $supplyOrder->order_date->toDateString(),
+                'delivery_date' => $supplyOrder->delivery_date->toDateString(),
+                'status' => $supplyOrder->status,
+                'total_sell_amount' => (float) $supplyOrder->total_sell_amount,
+                'notes' => $supplyOrder->notes,
+                'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
+                'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
+                'nota_pdf_url' => $supplyOrder->nota_number ? route('supply-orders.nota-pdf', $supplyOrder) : null,
+                'invoice_pdf_url' => $supplyOrder->monthly_invoice_id ? route('monthly-invoices.pdf', $supplyOrder->monthly_invoice_id) : null,
+                'items' => $supplyOrder->items->map(static fn (SupplyOrderItem $it): array => [
+                    'id' => $it->id,
+                    'ingredient_id' => $it->ingredient_id,
+                    'ingredient_name' => $it->ingredient?->name,
+                    'raw_item_name' => $it->raw_item_name,
+                    'unit' => $it->unit,
+                    'quantity' => (float) $it->quantity,
+                    'delivered_quantity' => $it->delivered_quantity !== null ? (float) $it->delivered_quantity : null,
+                    'effective_quantity' => $it->effectiveQuantity(),
+                    'po_unit_price' => $it->po_unit_price !== null ? (float) $it->po_unit_price : null,
+                    'unit_sell_price' => (float) $it->unit_sell_price,
+                    'subtotal_sell' => (float) $it->subtotal_sell,
+                    'has_price_discrepancy' => (bool) $it->has_price_discrepancy,
+                    'notes' => $it->notes,
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    public function invoicesIndex(Request $request): InertiaResponse
+    {
+        $customer = $this->requireCustomer($request);
+
+        $invoices = MonthlyInvoice::query()
+            ->where('customer_id', $customer->id)
+            ->latest('id')
+            ->get()
+            ->map(static fn (MonthlyInvoice $inv): array => [
+                'id' => $inv->id,
+                'invoice_number' => $inv->invoice_number,
+                'customer_id' => $inv->customer_id,
+                'customer_name' => $customer->name,
+                'billing_period' => $inv->billing_period,
+                'issue_date' => $inv->issue_date->toDateString(),
+                'due_date' => $inv->due_date->toDateString(),
+                'status' => $inv->status,
+                'total_amount' => (float) $inv->total_amount,
+                'nota_count' => (int) $inv->nota_count,
+                'paid_at' => $inv->paid_at?->toDateTimeString(),
+                'notes' => $inv->notes,
+            ])
+            ->values()
+            ->all();
+
+        return Inertia::render('CustomerPortal/InvoicesIndex', [
+            'customerName' => $customer->name,
+            'invoices' => $invoices,
+        ]);
+    }
+}

@@ -32,6 +32,9 @@ class Customer extends Model
         'phone',
         'email',
         'address',
+        'city',
+        'preferred_intake_channel',
+        'payment_term_days',
         'notes',
         'is_active',
     ];
@@ -45,6 +48,7 @@ class Customer extends Model
     {
         return [
             'is_active' => 'boolean',
+            'payment_term_days' => 'integer',
         ];
     }
 

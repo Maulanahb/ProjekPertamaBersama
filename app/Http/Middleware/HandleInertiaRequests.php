@@ -77,6 +77,7 @@ class HandleInertiaRequests extends Middleware
      *         email: string,
      *         role: string,
      *         roleLabel: string,
+     *         customerId: int|null,
      *         initial: string,
      *         initials: string
      *     }|null,
@@ -94,10 +95,9 @@ class HandleInertiaRequests extends Middleware
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin',
+            'admin' => 'Admin & Owner',
             'gudang' => 'Staf Gudang',
-            'produksi' => 'Staf Produksi',
-            'owner' => 'Owner',
+            'customer' => 'Portal RS',
         ][$roleValue] ?? ucfirst($roleValue);
 
         $words = preg_split('/\s+/', trim($user->name)) ?: [];
@@ -109,8 +109,7 @@ class HandleInertiaRequests extends Middleware
 
         $isAdmin = $user->isAdmin();
         $isGudang = $user->isGudang();
-        $isProduksi = $user->isProduksi();
-        $isOwner = $user->isOwner();
+        $isCustomer = $user->isCustomer();
 
         return [
             'user' => [
@@ -119,40 +118,35 @@ class HandleInertiaRequests extends Middleware
                 'email' => $user->email,
                 'role' => $roleValue,
                 'roleLabel' => $roleLabel,
+                'customerId' => $user->customer_id,
                 'initial' => Str::upper(Str::substr($user->name, 0, 1)),
                 'initials' => $initials !== '' ? $initials : Str::upper(Str::substr($user->name, 0, 1)),
             ],
             'permissions' => [
+                'ptmas.intake.manage' => $isAdmin,
+                'ptmas.orders.view' => $isAdmin || $isGudang,
+                'ptmas.orders.fulfill' => $isAdmin || $isGudang,
+                'ptmas.invoices.manage' => $isAdmin,
+                'ptmas.margin.view' => $isAdmin,
+                'ptmas.prices.manage' => $isAdmin,
+                'portal.access' => $isCustomer,
                 'customers.view' => $isAdmin,
                 'customers.create' => $isAdmin,
                 'customers.update' => $isAdmin,
                 'customers.toggle' => $isAdmin,
                 'customers.delete' => $isAdmin,
-                'suppliers.view' => $isAdmin || $isGudang || $isOwner,
+                'suppliers.view' => $isAdmin || $isGudang,
                 'suppliers.manage' => $isAdmin,
-                'ingredients.view' => $isAdmin || $isGudang || $isProduksi || $isOwner,
+                'ingredients.view' => $isAdmin || $isGudang,
                 'ingredients.manage' => $isAdmin || $isGudang,
-                'products.view' => $isAdmin || $isGudang || $isProduksi || $isOwner,
-                'products.manage' => $isProduksi,
                 'admin.users.manage' => $isAdmin,
-                'catering-orders.view' => $isAdmin || $isProduksi || $isGudang || $isOwner,
-                'catering-orders.manage' => $isAdmin,
-                'purchase-orders.view' => $isAdmin || $isGudang || $isOwner,
-                'purchase-orders.manage' => $isAdmin || $isGudang,
-                'material-receipts.view' => $isAdmin || $isGudang || $isOwner,
+                'purchase-orders.view' => $isAdmin,
+                'purchase-orders.manage' => $isAdmin,
+                'material-receipts.view' => $isAdmin || $isGudang,
                 'material-receipts.create' => $isAdmin,
                 'material-receipts.confirm' => $isGudang,
-                'stock-cards.view' => $isAdmin || $isGudang || $isOwner,
+                'stock-cards.view' => $isAdmin || $isGudang,
                 'stock-adjustments.create' => $isGudang,
-                'production-plans.view' => $isAdmin || $isProduksi || $isOwner,
-                'production-plans.manage' => $isAdmin || $isProduksi,
-                'production-plans.start-cooking' => $isProduksi,
-                'material-requests.view' => $isAdmin || $isGudang || $isProduksi || $isOwner,
-                'material-requests.create' => $isAdmin || $isProduksi,
-                'material-requests.process' => $isAdmin || $isGudang,
-                'productions.view' => $isAdmin || $isProduksi || $isOwner,
-                'productions.manage' => $isProduksi,
-                'material-usages.manage' => $isProduksi,
                 'profile.edit' => Route::has('profile.edit'),
             ],
         ];
@@ -176,19 +170,18 @@ class HandleInertiaRequests extends Middleware
         $now = now()->locale('id');
 
         return [
-            'name' => (string) config('app.name', 'FoodFlow'),
+            'name' => 'PT MAS Supply',
             'locale' => app()->getLocale(),
             'timezone' => (string) config('app.timezone', 'Asia/Jakarta'),
             'operationalDate' => $now->translatedFormat('l, d F Y'),
             'operationalDateShort' => $now->translatedFormat('d M Y'),
             'dashboardRoute' => $user instanceof User ? $user->getDashboardRoute() : null,
-            'logoUrl' => $this->resolveLogoUrl(),
+            'logoUrl' => null,
         ];
     }
 
     /**
      * Flash message umum lintas halaman.
-     * Sengaja TIDAK membaca google_notice / Cache::pull() atau two_factor_recovery_codes secara global.
      *
      * @return array{
      *     success: string|null,
@@ -221,31 +214,5 @@ class HandleInertiaRequests extends Middleware
             'info' => is_string($session->get('info')) ? $session->get('info') : null,
             'status' => is_string($session->get('status')) ? $session->get('status') : null,
         ];
-    }
-
-    /**
-     * Cari file logo brand pada public/images mengikuti brand-logo.blade.php.
-     */
-    private function resolveLogoUrl(): ?string
-    {
-        static $resolvedFile = false;
-
-        if ($resolvedFile === false) {
-            $resolvedFile = null;
-            $dir = public_path('images');
-            $names = is_dir($dir) ? array_map('basename', glob($dir.'/*') ?: []) : [];
-
-            foreach (['svg', 'webp', 'png', 'jpg', 'jpeg'] as $ext) {
-                foreach ($names as $name) {
-                    if (strtolower($name) === 'logo.'.$ext) {
-                        $resolvedFile = $name;
-
-                        break 2;
-                    }
-                }
-            }
-        }
-
-        return is_string($resolvedFile) ? asset('images/'.$resolvedFile) : null;
     }
 }

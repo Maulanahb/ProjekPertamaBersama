@@ -127,9 +127,10 @@ const accessModes = [
     ['google_only', 'Khusus Google SSO (Tanpa Kata Sandi Manual)', 'Cukup daftarkan alamat email Google staf. Tautan Google otomatis terkunci saat masuk pertama kali.'],
 ];
 
-export default function UserForm({ roles, statuses, user, children }: UserFormProps & { user?: ManagedUser; children?: ReactNode }) {
+export default function UserForm({ roles, statuses, customers = [], user, children }: UserFormProps & { user?: ManagedUser; children?: ReactNode }) {
     const { auth } = usePage().props;
     const [mode, setMode] = useState('hybrid');
+    const [selectedRole, setSelectedRole] = useState<string>(user?.role ?? '');
     const title = user ? `Edit Pengguna: ${user.name}` : 'Tambah Pengguna Baru';
 
     return (
@@ -195,18 +196,44 @@ export default function UserForm({ roles, statuses, user, children }: UserFormPr
                                     </FormField>
                                     <FormField htmlFor="email" label={user ? 'Alamat Email' : 'Alamat Email (atau Email Google)'} error={errors.email}>
                                         <TextInput id="email" name="email" type="email" defaultValue={user?.email} required
-                                            placeholder={user ? undefined : 'staf.dapur@gmail.com'} />
+                                            placeholder={user ? undefined : 'staf.gudang@ptmas.test'} />
                                         <p className="mt-1 text-small text-muted">{user
                                             ? 'Jika alamat email diubah pada akun yang sudah tertaut ke Google, tautan Google SSO lama akan dilepas otomatis demi keamanan.'
                                             : 'Gunakan alamat Gmail/Google Workspace aktif staf agar langsung dapat masuk memakai tombol Masuk dengan Google.'}</p>
                                     </FormField>
                                     <FormField htmlFor="role" label="Peran (Role)" error={errors.role}>
-                                        <select id="role" name="role" required defaultValue={user?.role ?? ''} className={FORM_INPUT_CLASS}>
+                                        <select
+                                            id="role"
+                                            name="role"
+                                            required
+                                            value={selectedRole}
+                                            onChange={(e) => setSelectedRole(e.target.value)}
+                                            className={FORM_INPUT_CLASS}
+                                        >
                                             {!user && <option value="">-- Pilih Peran Pengguna --</option>}
                                             {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                                         </select>
-                                        {!user && <p className="mt-1 text-small text-muted">Peran menentukan hak akses dashboard dan menu operasional.</p>}
+                                        {!user && <p className="mt-1 text-small text-muted">Peran menentukan hak akses dashboard dan menu operasional PT MAS.</p>}
                                     </FormField>
+                                    {selectedRole === 'customer' && (
+                                        <FormField htmlFor="customer_id" label="Rumah Sakit / Klien (Portal RS)" required error={errors.customer_id}>
+                                            <select
+                                                id="customer_id"
+                                                name="customer_id"
+                                                required
+                                                defaultValue={user?.customer_id ?? ''}
+                                                className={FORM_INPUT_CLASS}
+                                            >
+                                                <option value="">-- Pilih Rumah Sakit --</option>
+                                                {customers.map((c) => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.name}{c.city ? ` (${c.city})` : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <p className="mt-1 text-small text-muted">Akun portal ini hanya dapat mengakses data pesanan, kontrak harga, nota, dan invoice milik RS yang dipilih.</p>
+                                        </FormField>
+                                    )}
                                     <FormField htmlFor="status" label={user ? 'Status Akun' : 'Status Awal Akun'} error={errors.status}>
                                         <select id="status" name="status" required={!!user} defaultValue={user?.status ?? 'aktif'} className={FORM_INPUT_CLASS}>
                                             {Object.entries(statuses).map(([value, label]) => (

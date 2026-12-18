@@ -78,7 +78,7 @@
 </head>
 <body>
     <div class="header">
-        <div class="brand">FoodFlow ERP &mdash; Dapur Tiara</div>
+        <div class="brand">PT MAS Supply &mdash; Supplier Bahan Makanan Rumah Sakit</div>
         <h1>{{ $title }}</h1>
         <p class="meta">
             Dicetak pada: {{ $printedAt->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
@@ -122,7 +122,7 @@
     </table>
 
     <div class="footer">
-        FoodFlow ERP &middot; Dokumen PDF dibuat otomatis oleh sistem
+        PT MAS Supply &middot; Dokumen PDF dibuat otomatis oleh sistem
     </div>
 </body>
 </html>

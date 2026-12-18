@@ -114,21 +114,12 @@ class NavigationMenuService
 
         $role = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
 
-        if ($role === 'owner') {
+        if ($role === 'customer') {
             return [];
         }
 
         $receiptPendingVals = MaterialReceiptStatus::pendingValues();
         $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
-        $requestPendingVals = [
-            'pending',
-            'approved_waiting_delivery',
-            'partially_fulfilled',
-            'submitted',
-            'requested',
-            'menunggu',
-        ];
-        $requestPendingIn = implode(',', array_fill(0, count($requestPendingVals), '?'));
 
         if ($role === 'admin') {
             $row = DB::selectOne(
@@ -136,7 +127,9 @@ class NavigationMenuService
                     (SELECT COUNT(*) FROM account_requests WHERE status = ?) AS account_requests,
                     (SELECT COUNT(*) FROM password_reset_requests WHERE status = ?) AS password_resets,
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
-                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients",
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
+                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('pending', 'confirmed')) AS active_supply_orders",
                 array_merge(
                     [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
                     $receiptPendingVals,
@@ -149,33 +142,24 @@ class NavigationMenuService
                 'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+                'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
+                'supply-orders.index' => (int) ($row->active_supply_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
 
         if ($role === 'gudang') {
             $row = DB::selectOne(
                 "SELECT
-                    (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ({$requestPendingIn})) AS material_requests,
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
-                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients",
-                array_merge($requestPendingVals, $receiptPendingVals, [true]),
+                    (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS fulfillment_orders",
+                array_merge($receiptPendingVals, [true]),
             );
 
             return array_filter([
-                'material-requests.index' => (int) ($row->material_requests ?? 0),
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
-            ], static fn (int $count): bool => $count > 0);
-        }
-
-        if ($role === 'produksi') {
-            $row = DB::selectOne(
-                "SELECT (SELECT COUNT(*) FROM material_requests WHERE deleted_at IS NULL AND status IN ({$requestPendingIn})) AS material_requests",
-                $requestPendingVals,
-            );
-
-            return array_filter([
-                'material-requests.index' => (int) ($row->material_requests ?? 0),
+                'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
 
@@ -199,7 +183,7 @@ class NavigationMenuService
     }
 
     /**
-     * Tentukan status aktif item menu mengikuti aturan sidebar.blade.php eksisting.
+     * Tentukan status aktif item menu.
      */
     private function isRouteActive(?string $routeName, string $dashboardRoute, Request $request): bool
     {
@@ -208,7 +192,9 @@ class NavigationMenuService
         }
 
         if ($routeName === 'dashboard') {
-            return $request->routeIs('dashboard') || $request->routeIs($dashboardRoute);
+            return $request->routeIs('dashboard')
+                || $request->routeIs($dashboardRoute)
+                || $request->routeIs('admin.margin.index');
         }
 
         if (! str_contains($routeName, '.')) {

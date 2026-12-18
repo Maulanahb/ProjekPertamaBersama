@@ -5,7 +5,7 @@ import Card from '@/Components/Ui/Card';
 import type { ManagedUser, UserFormProps } from '@/types/admin';
 import UserForm, { ArchiveDialog, GoogleBadge } from './UserForm';
 
-export default function Edit({ user, roles, statuses }: UserFormProps & { user: ManagedUser }) {
+export default function Edit({ user, roles, statuses, customers }: UserFormProps & { user: ManagedUser }) {
     const { auth } = usePage().props;
     const [archiveOpen, setArchiveOpen] = useState(false);
     const unlink = useForm({});
@@ -18,7 +18,7 @@ export default function Edit({ user, roles, statuses }: UserFormProps & { user: 
     }
 
     return (
-        <UserForm roles={roles} statuses={statuses} user={user}>
+        <UserForm roles={roles} statuses={statuses} customers={customers} user={user}>
             <Card>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>

@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
+    FORM_INPUT_CLASS,
     FormField,
     TextareaInput,
     TextInput,
@@ -18,6 +19,9 @@ export interface CustomerFormProps {
 
 interface CustomerFormData {
     name: string;
+    city: string;
+    preferred_intake_channel: string;
+    payment_term_days: number;
     phone: string;
     email: string;
     address: string;
@@ -25,12 +29,26 @@ interface CustomerFormData {
     is_active: boolean;
 }
 
+const CHANNEL_OPTIONS = [
+    { value: 'pdf', label: 'PDF (SIMRS / Surat PO)' },
+    { value: 'image', label: 'Foto / Gambar PO' },
+    { value: 'text', label: 'Teks Pesan (WhatsApp)' },
+    { value: 'excel', label: 'File Excel / CSV' },
+    { value: 'portal', label: 'Portal Web RS' },
+    { value: 'api', label: 'Integrasi API SIMRS' },
+    { value: 'manual', label: 'Input Manual' },
+];
+
 export default function CustomerForm({ mode, customer }: CustomerFormProps) {
     const isEdit = mode === 'edit' && customer !== undefined;
 
     const { data, setData, post, put, processing, errors } =
         useForm<CustomerFormData>({
             name: customer?.name ?? '',
+            city: customer?.city ?? '',
+            preferred_intake_channel:
+                customer?.preferred_intake_channel ?? 'pdf',
+            payment_term_days: customer?.payment_term_days ?? 30,
             phone: customer?.phone ?? '',
             email: customer?.email ?? '',
             address: customer?.address ?? '',
@@ -64,29 +82,96 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
 
             <Card className="w-full">
                 <form onSubmit={handleSubmit} noValidate className="space-y-6">
-                    <FormField
-                        htmlFor="name"
-                        label="Nama Pelanggan / Sekolah / Instansi"
-                        required
-                        error={errors.name}
-                    >
-                        <TextInput
-                            id="name"
-                            type="text"
-                            name="name"
-                            value={data.name}
-                            onChange={(event) =>
-                                setData('name', event.target.value)
-                            }
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                        <FormField
+                            htmlFor="name"
+                            label="Nama Rumah Sakit / Klien"
                             required
-                            placeholder="Contoh: SDIT Insan Mandiri, PT Citra Perkasa"
-                        />
-                    </FormField>
+                            error={errors.name}
+                        >
+                            <TextInput
+                                id="name"
+                                type="text"
+                                name="name"
+                                value={data.name}
+                                onChange={(event) =>
+                                    setData('name', event.target.value)
+                                }
+                                required
+                                placeholder="Contoh: RSUD Kanjuruhan, RS Panti Nirmala Malang"
+                            />
+                        </FormField>
+
+                        <FormField
+                            htmlFor="city"
+                            label="Kota / Wilayah"
+                            error={errors.city}
+                        >
+                            <TextInput
+                                id="city"
+                                type="text"
+                                name="city"
+                                value={data.city}
+                                onChange={(event) =>
+                                    setData('city', event.target.value)
+                                }
+                                placeholder="Contoh: Malang, Kepanjen, Pasuruan, Denpasar"
+                            />
+                        </FormField>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                        <FormField
+                            htmlFor="preferred_intake_channel"
+                            label="Kanal Pengiriman PO Utama"
+                            error={errors.preferred_intake_channel}
+                        >
+                            <select
+                                id="preferred_intake_channel"
+                                name="preferred_intake_channel"
+                                value={data.preferred_intake_channel}
+                                onChange={(event) =>
+                                    setData(
+                                        'preferred_intake_channel',
+                                        event.target.value,
+                                    )
+                                }
+                                className={FORM_INPUT_CLASS}
+                            >
+                                {CHANNEL_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </FormField>
+
+                        <FormField
+                            htmlFor="payment_term_days"
+                            label="Termin Pembayaran / TOP (Hari)"
+                            error={errors.payment_term_days}
+                        >
+                            <TextInput
+                                id="payment_term_days"
+                                type="number"
+                                name="payment_term_days"
+                                min={0}
+                                max={180}
+                                value={data.payment_term_days}
+                                onChange={(event) =>
+                                    setData(
+                                        'payment_term_days',
+                                        Number(event.target.value || 0),
+                                    )
+                                }
+                            />
+                        </FormField>
+                    </div>
 
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <FormField
                             htmlFor="phone"
-                            label="Nomor Telepon / WhatsApp PIC"
+                            label="Nomor Telepon / WhatsApp PIC Instalasi Gizi"
                             error={errors.phone}
                         >
                             <TextInput
@@ -103,7 +188,7 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
 
                         <FormField
                             htmlFor="email"
-                            label="Alamat Email"
+                            label="Alamat Email Procurement / Finance RS"
                             error={errors.email}
                         >
                             <TextInput
@@ -114,14 +199,14 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                                 onChange={(event) =>
                                     setData('email', event.target.value)
                                 }
-                                placeholder="Contoh: kontak@sekolah.sch.id"
+                                placeholder="Contoh: logistik@rumahsakit.id"
                             />
                         </FormField>
                     </div>
 
                     <FormField
                         htmlFor="address"
-                        label="Alamat Penerimaan / Acara Katering"
+                        label="Alamat Pengiriman / Loading Dock Rumah Sakit"
                         error={errors.address}
                     >
                         <TextareaInput
@@ -132,13 +217,13 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                             onChange={(event) =>
                                 setData('address', event.target.value)
                             }
-                            placeholder="Ketik alamat lengkap gedung, jalan, nomor, lantai, patokan penerimaan..."
+                            placeholder="Ketik alamat lengkap rumah sakit, pintu penerimaan logistik / instalasi gizi..."
                         />
                     </FormField>
 
                     <FormField
                         htmlFor="notes"
-                        label="Catatan Khusus / Preferensi Menu / Pantangan Alergi"
+                        label="Catatan Khusus Pengiriman / Standar Penerimaan"
                         error={errors.notes}
                     >
                         <TextareaInput
@@ -149,7 +234,7 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                             onChange={(event) =>
                                 setData('notes', event.target.value)
                             }
-                            placeholder="Contoh: Menu tanpa santan, preferensi sayur dipisah, pengantaran maksimal pukul 11:00 WIB..."
+                            placeholder="Contoh: Kirim bahan segar pukul 05:30 WIB, wajib sertakan Nota cetak 2 rangkap..."
                         />
                     </FormField>
 
@@ -168,7 +253,7 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                                 }
                                 className="h-4 w-4 rounded border-line text-primary focus:ring-primary"
                             />
-                            <span>Pelanggan Aktif Memesan Katering</span>
+                            <span>Rumah Sakit / Klien Aktif Berkontrak</span>
                         </label>
                     </div>
 
@@ -185,7 +270,9 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                             loading={processing}
                             loadingText="Menyimpan..."
                         >
-                            {isEdit ? 'Simpan Perubahan' : 'Simpan Pelanggan'}
+                            {isEdit
+                                ? 'Simpan Perubahan'
+                                : 'Simpan Rumah Sakit'}
                         </Button>
                     </div>
                 </form>

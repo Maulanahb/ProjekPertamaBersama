@@ -29,10 +29,9 @@ class ProfileController extends Controller
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin',
-            'gudang' => 'Staf Gudang',
-            'produksi' => 'Staf Produksi',
-            'owner' => 'Owner',
+            'admin' => 'Admin & Owner PT MAS',
+            'gudang' => 'Staf Gudang & Pengiriman',
+            'customer' => 'Portal Rumah Sakit',
         ][$roleValue] ?? ucfirst($roleValue);
 
         $canUseTwoFactor = $user->canUseTwoFactor();

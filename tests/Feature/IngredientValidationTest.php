@@ -47,8 +47,7 @@ class IngredientValidationTest extends TestCase
     {
         $admin = new User(['role' => UserRole::Admin]);
         $gudang = new User(['role' => UserRole::Gudang]);
-        $produksi = new User(['role' => UserRole::Produksi]);
-        $owner = new User(['role' => UserRole::Owner]);
+        $customer = new User(['role' => UserRole::Customer]);
 
         $request = new StoreIngredientRequest;
 
@@ -58,10 +57,7 @@ class IngredientValidationTest extends TestCase
         $request->setUserResolver(fn () => $gudang);
         $this->assertTrue($request->authorize());
 
-        $request->setUserResolver(fn () => $produksi);
-        $this->assertFalse($request->authorize());
-
-        $request->setUserResolver(fn () => $owner);
+        $request->setUserResolver(fn () => $customer);
         $this->assertFalse($request->authorize());
     }
 }

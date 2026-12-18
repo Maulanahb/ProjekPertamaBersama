@@ -160,8 +160,8 @@ export default function ForgotPassword({ status }: ForgotPasswordPageProps) {
                                 className="mt-0.5 h-3.5 w-3.5 shrink-0"
                             />
                             <span>
-                                Pastikan email terdaftar pada departemen Dapur,
-                                Gudang, atau Manajerial.
+                                Pastikan email terdaftar sebagai akun Admin,
+                                Gudang, atau Portal Rumah Sakit PT MAS.
                             </span>
                         </p>
                     )}

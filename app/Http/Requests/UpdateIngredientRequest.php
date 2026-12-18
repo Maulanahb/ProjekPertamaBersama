@@ -39,7 +39,9 @@ class UpdateIngredientRequest extends FormRequest
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('ingredients', 'name')->ignore($ingredientId),
+                Rule::unique('ingredients', 'name')
+                    ->where(fn ($query) => $query->where('unit', $this->input('unit')))
+                    ->ignore($ingredientId),
                 new NoTestLabel,
             ],
             'category' => ['nullable', 'string', 'max:100', new NoTestLabel],
@@ -47,6 +49,7 @@ class UpdateIngredientRequest extends FormRequest
             'minimum_stock' => ['required', 'numeric', 'min:0'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],
             'standard_price' => ['nullable', 'numeric', 'min:0'],
+            'selling_price' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
         ];

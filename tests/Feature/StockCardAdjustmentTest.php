@@ -18,9 +18,7 @@ class StockCardAdjustmentTest extends TestCase
 
     private User $gudang;
 
-    private User $produksi;
-
-    private User $owner;
+    private User $customerUser;
 
     private Ingredient $ingredient;
 
@@ -30,8 +28,7 @@ class StockCardAdjustmentTest extends TestCase
 
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $this->produksi = User::factory()->create(['role' => UserRole::Produksi]);
-        $this->owner = User::factory()->create(['role' => UserRole::Owner]);
+        $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
 
         $this->ingredient = Ingredient::factory()->create([
             'name' => 'Garam Beryodium Halus',
@@ -47,9 +44,8 @@ class StockCardAdjustmentTest extends TestCase
         $this->get(route('stock-adjustments.create'))->assertRedirect(route('login'));
     }
 
-    public function test_admin_gudang_and_owner_can_view_stock_cards_index(): void
+    public function test_admin_and_gudang_can_view_stock_cards_index(): void
     {
-        // Catat satu mutasi dummy
         IngredientStockTransaction::create([
             'ingredient_id' => $this->ingredient->id,
             'transaction_type' => 'in',
@@ -60,7 +56,7 @@ class StockCardAdjustmentTest extends TestCase
             'created_by' => $this->admin->id,
         ]);
 
-        foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
+        foreach ([$this->admin, $this->gudang] as $user) {
             $this->actingAs($user)
                 ->get(route('stock-cards.index'))
                 ->assertOk()
@@ -103,9 +99,9 @@ class StockCardAdjustmentTest extends TestCase
             );
     }
 
-    public function test_produksi_cannot_access_stock_cards_index(): void
+    public function test_customer_cannot_access_stock_cards_index(): void
     {
-        $this->actingAs($this->produksi)
+        $this->actingAs($this->customerUser)
             ->get(route('stock-cards.index'))
             ->assertForbidden();
     }
@@ -124,7 +120,7 @@ class StockCardAdjustmentTest extends TestCase
             ]);
         }
 
-        $this->actingAs($this->owner)->get(route('stock-cards.index', ['sort' => 'ingredient_name', 'dir' => 'asc']))
+        $this->actingAs($this->admin)->get(route('stock-cards.index', ['sort' => 'ingredient_name', 'dir' => 'asc']))
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->where('transactions.data.0.ingredient_name', 'Beras')
                 ->where('transactions.data.0.balance_after', 12.5)
@@ -161,13 +157,9 @@ class StockCardAdjustmentTest extends TestCase
             ->assertInertia(fn (Assert $page): Assert => $page->where('selectedIngredientId', $this->ingredient->id));
     }
 
-    public function test_owner_and_produksi_cannot_access_adjustment_form(): void
+    public function test_customer_cannot_access_adjustment_form(): void
     {
-        $this->actingAs($this->owner)
-            ->get(route('stock-adjustments.create'))
-            ->assertForbidden();
-
-        $this->actingAs($this->produksi)
+        $this->actingAs($this->customerUser)
             ->get(route('stock-adjustments.create'))
             ->assertForbidden();
     }

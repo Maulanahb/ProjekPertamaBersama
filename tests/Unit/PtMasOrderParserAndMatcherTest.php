@@ -1,0 +1,185 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Models\Customer;
+use App\Models\CustomerItemAlias;
+use App\Models\Ingredient;
+use App\Services\PtMas\GeminiOrderParser;
+use App\Services\PtMas\LocalTextOrderParser;
+use App\Services\PtMas\OrderIntakeParserService;
+use App\Services\PtMas\OrderItemMatcherService;
+use App\Services\PtMas\SpreadsheetOrderParser;
+use App\Services\PtMas\UnitNormalizer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+use ZipArchive;
+
+class PtMasOrderParserAndMatcherTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_unit_normalizer_standardizes_pt_mas_units(): void
+    {
+        $this->assertSame('kg', UnitNormalizer::normalize('KG'));
+        $this->assertSame('pack', UnitNormalizer::normalize('px'));
+        $this->assertSame('pack', UnitNormalizer::normalize('pck'));
+        $this->assertSame('liter', UnitNormalizer::normalize('ltr'));
+        $this->assertSame('kaleng', UnitNormalizer::normalize('klg'));
+        $this->assertSame('ikat', UnitNormalizer::normalize('Ikat '));
+    }
+
+    public function test_spreadsheet_parser_reads_csv_and_xlsx_with_decimal_quantities(): void
+    {
+        $parser = new SpreadsheetOrderParser;
+
+        // 1. Test CSV
+        $csvPath = tempnam(sys_get_temp_dir(), 'ptmas_csv_').'.csv';
+        file_put_contents($csvPath, "No,Nama Barang,Qty,Satuan,Harga PO,Catatan\n1,Ayam Dada/Paha,15.5,KG,42500,potong sedang\n2,Sawi Hijau,4,kg,16500,\n");
+
+        $csvResult = $parser->parse($csvPath, 'csv');
+        @unlink($csvPath);
+
+        $this->assertCount(2, $csvResult['items']);
+        $this->assertSame('Ayam Dada/Paha', $csvResult['items'][0]['raw_name']);
+        $this->assertEquals(15.5, $csvResult['items'][0]['quantity']);
+        $this->assertSame('kg', $csvResult['items'][0]['unit']);
+        $this->assertEquals(42500.0, $csvResult['items'][0]['po_unit_price']);
+
+        // 2. Test minimal valid XLSX via ZipArchive (pure PHP, zero external packages)
+        $xlsxPath = tempnam(sys_get_temp_dir(), 'ptmas_xlsx_').'.xlsx';
+        $zip = new ZipArchive;
+        $zip->open($xlsxPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>ITEM</t></si><si><t>QTY</t></si><si><t>SATUAN</t></si><si><t>bawang merah</t></si><si><t>kg</t></si></sst>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2"><v>3.5</v></c><c r="C2" t="s"><v>4</v></c></row></sheetData></worksheet>');
+        $zip->close();
+
+        $xlsxResult = $parser->parse($xlsxPath, 'excel');
+        @unlink($xlsxPath);
+
+        $this->assertCount(1, $xlsxResult['items']);
+        $this->assertSame('bawang merah', $xlsxResult['items'][0]['raw_name']);
+        $this->assertEquals(3.5, $xlsxResult['items'][0]['quantity']);
+        $this->assertSame('kg', $xlsxResult['items'][0]['unit']);
+    }
+
+    public function test_local_text_parser_extracts_whatsapp_style_indonesian_order(): void
+    {
+        $parser = new LocalTextOrderParser;
+        $waText = "PO-KPJ-012\nKirim tgl 2026-12-20:\n- ayam dada 15 kg\n- selada keriting 5 ikat\n- bawang merah 3,5 kg\n- sawi hijau 4 kg @16500";
+
+        $result = $parser->parse($waText);
+
+        $this->assertSame('PO-KPJ-012', $result['external_po_number']);
+        $this->assertSame('2026-12-20', $result['delivery_date']);
+        $this->assertCount(4, $result['items']);
+        $this->assertEquals(3.5, $result['items'][2]['quantity']);
+        $this->assertSame('kg', $result['items'][2]['unit']);
+        $this->assertEquals(16500.0, $result['items'][3]['po_unit_price']);
+    }
+
+    public function test_matcher_disambiguates_multi_unit_item_uses_alias_and_flags_price_discrepancy(): void
+    {
+        $customer = Customer::query()->create([
+            'name' => 'RS Uji Malang',
+            'email' => 'rs-uji@example.test',
+            'is_active' => true,
+        ]);
+
+        $slaIkat = Ingredient::query()->create([
+            'name' => 'sla keriting',
+            'category' => 'Sayur & Buah',
+            'unit' => 'ikat',
+            'minimum_stock' => 5,
+            'current_stock' => 20,
+            'standard_price' => 11000,
+            'selling_price' => 13500,
+            'is_active' => true,
+        ]);
+
+        Ingredient::query()->create([
+            'name' => 'sla keriting',
+            'category' => 'Sayur & Buah',
+            'unit' => 'kg',
+            'minimum_stock' => 5,
+            'current_stock' => 20,
+            'standard_price' => 15500,
+            'selling_price' => 18500,
+            'is_active' => true,
+        ]);
+
+        $sawiHijau = Ingredient::query()->create([
+            'name' => 'sawi hijau',
+            'category' => 'Sayur & Buah',
+            'unit' => 'kg',
+            'minimum_stock' => 5,
+            'current_stock' => 20,
+            'standard_price' => 18500,
+            'selling_price' => 23500,
+            'is_active' => true,
+        ]);
+
+        CustomerItemAlias::query()->create([
+            'customer_id' => $customer->id,
+            'alias_name' => 'Selada Keriting',
+            'normalized_alias' => CustomerItemAlias::normalize('Selada Keriting'),
+            'unit_hint' => 'ikat',
+            'ingredient_id' => $slaIkat->id,
+        ]);
+
+        $matcher = new OrderItemMatcherService;
+        $matched = $matcher->matchItems($customer->id, [
+            ['raw_name' => 'Selada Keriting', 'quantity' => 5.0, 'unit' => 'ikat', 'po_unit_price' => null, 'notes' => null],
+            ['raw_name' => 'sawi hijau', 'quantity' => 4.0, 'unit' => 'kg', 'po_unit_price' => 16500.0, 'notes' => null],
+        ]);
+
+        $this->assertSame('exact_alias', $matched[0]['match_status']);
+        $this->assertSame($slaIkat->id, $matched[0]['ingredient_id']);
+        $this->assertEquals(13500.0, $matched[0]['contract_price']);
+
+        $this->assertSame('exact_master', $matched[1]['match_status']);
+        $this->assertSame($sawiHijau->id, $matched[1]['ingredient_id']);
+        $this->assertTrue($matched[1]['price_discrepancy']);
+        $this->assertEquals(23500.0, $matched[1]['contract_price']);
+        $this->assertEquals(18500.0, $matched[1]['cost_price']);
+    }
+
+    public function test_gemini_parser_extracts_structured_json_and_falls_back_safely_when_offline(): void
+    {
+        config()->set('services.gemini.api_key', 'fake-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => 'PO/PDF/001',
+                                'delivery_date' => '2026-12-21',
+                                'items' => [
+                                    ['raw_name' => 'gurami fillet', 'quantity' => 6, 'unit' => 'kg', 'po_unit_price' => 44000, 'notes' => 'segar'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $service = app(OrderIntakeParserService::class);
+        $parsed = $service->parse('text', null, 'PO/PDF/001 gurami fillet 6 kg');
+
+        $this->assertSame('gemini_flash', $parsed['parser_engine']);
+        $this->assertSame('PO/PDF/001', $parsed['external_po_number']);
+        $this->assertCount(1, $parsed['items']);
+        $this->assertSame('gurami fillet', $parsed['items'][0]['raw_name']);
+
+        // Fallback saat key kosong (offline-safe demo)
+        config()->set('services.gemini.api_key', '');
+        $fallback = app(GeminiOrderParser::class)->parse('text', null, null, null);
+        $this->assertNull($fallback);
+    }
+}
