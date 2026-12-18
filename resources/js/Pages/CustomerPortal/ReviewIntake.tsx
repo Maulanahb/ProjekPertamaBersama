@@ -59,7 +59,7 @@ const MATCH_BADGE: Record<MatchedIntakeItem['match_status'], { label: string; va
 };
 
 const PARSER_LABEL: Record<string, string> = {
-    gemini_flash: 'Gemini 2.5 Flash AI',
+    gemini_flash: 'Gemini Flash AI',
     local_spreadsheet: 'Parser Excel / CSV',
     local_text_parser: 'Parser Teks Lokal',
     local_pdf_fallback: 'Parser PDF Lokal',
