@@ -197,6 +197,18 @@ class NavigationMenuService
                 || $request->routeIs('admin.margin.index');
         }
 
+        if ($routeName === 'portal.dashboard' || $routeName === 'portal.catalog') {
+            return $request->routeIs($routeName);
+        }
+
+        if ($routeName === 'portal.orders.create') {
+            return $request->routeIs('portal.orders.create', 'portal.intakes.*');
+        }
+
+        if ($routeName === 'portal.orders.index') {
+            return $request->routeIs('portal.orders.index', 'portal.orders.show');
+        }
+
         if (! str_contains($routeName, '.')) {
             return $request->routeIs($routeName);
         }

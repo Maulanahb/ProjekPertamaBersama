@@ -401,14 +401,17 @@ class PortalController extends Controller
             'notes' => $validated['notes'] ?? null,
         ]);
 
+        $hasExtractedItems = count((array) ($parsed['items'] ?? [])) > 0;
+        $flashType = ($isDuplicate || ! $hasExtractedItems) ? 'warning' : 'success';
+        $flashMessage = ! $hasExtractedItems
+            ? 'Dokumen PO tersimpan untuk preview split-screen, namun belum ada baris yang terekstrak otomatis. Lengkapi tabel di sebelah kanan atau aktifkan GEMINI_API_KEY untuk ekstraksi foto/PDF otomatis.'
+            : ($isDuplicate
+                ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Periksa & revisi tabel di bawah sebelum mengirim ke PT MAS.'
+                : 'PO berhasil dibaca menjadi tabel. Silakan crosscheck & revisi bila ada hasil ekstraksi yang kurang tepat sebelum dikirim ke PT MAS.');
+
         return redirect()
             ->route('portal.intakes.review', $intake)
-            ->with(
-                $isDuplicate ? 'warning' : 'success',
-                $isDuplicate
-                    ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Periksa & revisi tabel di bawah sebelum mengirim ke PT MAS.'
-                    : 'PO berhasil dibaca menjadi tabel. Silakan crosscheck & revisi bila ada hasil ekstraksi yang kurang tepat sebelum dikirim ke PT MAS.',
-            );
+            ->with($flashType, $flashMessage);
     }
 
     public function reviewIntake(Request $request, OrderIntake $orderIntake): InertiaResponse

@@ -7,6 +7,13 @@ use Throwable;
 
 class GeminiOrderParser
 {
+    private ?string $lastError = null;
+
+    public function lastError(): ?string
+    {
+        return $this->lastError;
+    }
+
     /**
      * Ekstrak PO PDF / Foto / Teks WA ke JSON terstruktur menggunakan Gemini Flash API.
      * Mengembalikan null jika GEMINI_API_KEY kosong atau request gagal agar pemanggil jatuh ke fallback aman.
@@ -21,13 +28,20 @@ class GeminiOrderParser
      */
     public function parse(string $sourceType, ?string $filePath, ?string $rawText, ?string $mimeType): ?array
     {
+        $this->lastError = null;
         $apiKey = trim((string) config('services.gemini.api_key', ''));
         if ($apiKey === '') {
             return null;
         }
 
-        $model = (string) config('services.gemini.model', 'gemini-2.5-flash');
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
+        $configuredModel = trim((string) config('services.gemini.model', 'gemini-flash-lite-latest'));
+        $modelsToTry = array_values(array_unique(array_filter([
+            $configuredModel !== '' ? $configuredModel : 'gemini-flash-lite-latest',
+            'gemini-flash-lite-latest',
+            'gemini-3.5-flash-lite',
+            'gemini-3.1-flash-lite',
+            'gemini-flash-latest',
+        ])));
 
         $prompt = implode("\n", [
             'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
@@ -59,24 +73,64 @@ class GeminiOrderParser
             return null;
         }
 
-        try {
-            $response = Http::timeout(25)
-                ->acceptJson()
-                ->post($endpoint, [
-                    'contents' => [['parts' => $parts]],
-                    'generationConfig' => [
-                        'temperature' => 0.1,
-                        'responseMimeType' => 'application/json',
-                    ],
-                ]);
+        $response = null;
+        $lastExceptionMessage = null;
 
-            if (! $response->successful()) {
+        foreach ($modelsToTry as $model) {
+            $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+
+            try {
+                $candidate = Http::timeout(25)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->acceptJson()
+                    ->post($endpoint, [
+                        'contents' => [['role' => 'user', 'parts' => $parts]],
+                        'generationConfig' => [
+                            'temperature' => 0.1,
+                            'responseMimeType' => 'application/json',
+                        ],
+                    ]);
+            } catch (Throwable $e) {
+                $lastExceptionMessage = $e->getMessage();
+
+                continue;
+            }
+
+            $response = $candidate;
+
+            if ($candidate->successful()) {
+                break;
+            }
+
+            // Failover ke model berikutnya bila model tidak tersedia / overload / rate-limited.
+            if (! in_array($candidate->status(), [404, 429, 500, 502, 503, 504], true)) {
+                break;
+            }
+        }
+
+        if ($response === null || ! $response->successful()) {
+            if ($response === null && $lastExceptionMessage !== null) {
+                $this->lastError = 'Gagal menghubungi Gemini API: '.$lastExceptionMessage;
+
                 return null;
             }
 
-            $text = (string) data_get($response->json(), 'candidates.0.content.parts.0.text', '');
+            $status = $response?->status() ?? 0;
+            $errMsg = (string) data_get($response?->json(), 'error.message', 'HTTP '.$status);
+            $this->lastError = "Gemini API mengembalikan error ({$status}): {$errMsg}";
+
+            return null;
+        }
+
+        try {
+            $text = trim((string) data_get($response->json(), 'candidates.0.content.parts.0.text', ''));
+            if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/is', $text, $m)) {
+                $text = $m[1];
+            }
             $decoded = json_decode($text, true);
             if (! is_array($decoded) || ! isset($decoded['items']) || ! is_array($decoded['items'])) {
+                $this->lastError = 'Respons Gemini tidak berisi daftar item JSON yang valid.';
+
                 return null;
             }
 
@@ -118,7 +172,9 @@ class GeminiOrderParser
                 'parser_engine' => 'gemini_flash',
                 'warnings' => [],
             ];
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            $this->lastError = 'Gagal menghubungi Gemini API: '.$e->getMessage();
+
             return null;
         }
     }

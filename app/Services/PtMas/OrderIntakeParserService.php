@@ -57,14 +57,20 @@ class OrderIntakeParserService
             }
         }
 
+        $hasGeminiKey = trim((string) config('services.gemini.api_key', '')) !== '';
+        $geminiErr = $this->geminiParser->lastError();
+        $warningMessage = ! $hasGeminiKey
+            ? 'GEMINI_API_KEY belum aktif di .env — dokumen PDF/gambar tetap tersimpan untuk preview split-screen; aktifkan key Gemini Flash untuk ekstraksi otomatis penuh.'
+            : ($geminiErr !== null
+                ? "Ekstraksi otomatis Gemini gagal ({$geminiErr}) — dokumen tetap tersimpan untuk preview split-screen dan pengisian manual."
+                : 'Gemini tidak mendeteksi baris barang pada dokumen ini — silakan lengkapi tabel secara manual sambil melihat dokumen asli di kiri.');
+
         return [
             'external_po_number' => null,
             'delivery_date' => null,
             'items' => [],
             'parser_engine' => 'manual_review_fallback',
-            'warnings' => [
-                'GEMINI_API_KEY belum aktif di .env — dokumen PDF/gambar tetap tersimpan untuk preview split-screen; aktifkan key Gemini Flash untuk ekstraksi otomatis penuh.',
-            ],
+            'warnings' => [$warningMessage],
         ];
     }
 
