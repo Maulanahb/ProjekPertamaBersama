@@ -21,8 +21,8 @@ export default function Edit({
                             Pengaturan Akun &amp; Profil
                         </h1>
                         <p className="text-sm text-muted">
-                            Perbarui data profil staf dan amankan kata sandi
-                            akses katering.
+                            Perbarui data profil dan amankan kata sandi akses
+                            sistem PT MAS Supply.
                         </p>
                     </div>
                     <div className="inline-flex items-center gap-2 self-start rounded-lg border border-blue-200/70 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 sm:self-auto">
@@ -90,8 +90,8 @@ export default function Edit({
                                     Kelola Staf
                                 </span>
                             )}{' '}
-                            guna menjaga keutuhan riwayat transaksi pesanan,
-                            mutasi kartu stok, dan jadwal masak katering.
+                            guna menjaga keutuhan riwayat transaksi order RS,
+                            nota pengiriman, invoice, dan mutasi kartu stok.
                         </div>
                     </div>
                 )}

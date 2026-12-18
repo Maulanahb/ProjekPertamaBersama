@@ -78,7 +78,7 @@ class ErrorPageTest extends TestCase
     {
         $this->getJson('/tidak-ada')->assertNotFound()->assertJsonStructure(['message'])->assertJsonMissingPath('component');
 
-        $this->actingAs(User::factory()->gudang()->create())->getJson(route('owner.reports.index'))
+        $this->actingAs(User::factory()->gudang()->create())->getJson(route('admin.dashboard'))
             ->assertForbidden()->assertJsonPath('message', 'Akses Ditolak: Anda tidak memiliki wewenang untuk mengakses halaman ini.')
             ->assertJsonMissingPath('component');
     }
@@ -96,9 +96,9 @@ class ErrorPageTest extends TestCase
 
     public function test_role_middleware_preserves_403_for_inertia_visits(): void
     {
-        $initial = $this->actingAs(User::factory()->gudang()->create())->get('/')->assertOk();
+        $initial = $this->actingAs(User::factory()->gudang()->create())->get(route('gudang.dashboard'))->assertOk();
 
-        $this->get(route('owner.reports.index'), [
+        $this->get(route('admin.dashboard'), [
             'X-Inertia' => 'true',
             'X-Inertia-Version' => $initial->viewData('page')['version'] ?? '',
         ])->assertForbidden()->assertHeader('X-Inertia', 'true')
@@ -128,7 +128,7 @@ class ErrorPageTest extends TestCase
     {
         $gudang = User::factory()->gudang()->create();
 
-        $this->actingAs($gudang)->get(route('owner.reports.index'))
+        $this->actingAs($gudang)->get(route('admin.dashboard'))
             ->assertForbidden()
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->component('Errors/Forbidden')

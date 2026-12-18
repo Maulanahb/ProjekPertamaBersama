@@ -137,10 +137,10 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
     ];
 
     return (
-        <ErpLayout title="Master Data Pelanggan">
+        <ErpLayout title="Rumah Sakit & Klien">
             <PageHeader
                 eyebrow="Master Data"
-                title="Master Data Pelanggan"
+                title="Rumah Sakit & Klien"
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <a
@@ -175,7 +175,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                                 routeName="customers.create"
                             >
                                 <Icon name="plus" className="h-4 w-4" />
-                                Tambah Pelanggan Baru
+                                Tambah Rumah Sakit Baru
                             </Button>
                         )}
                     </div>
@@ -188,7 +188,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
 
                 <FilterBar
                     search={search}
-                    placeholder="Cari nama pelanggan, sekolah, kantor, atau telepon..."
+                    placeholder="Cari nama rumah sakit, kota, email, atau telepon..."
                     tabs={tabs}
                     onSearchSubmit={handleSearchSubmit}
                 >
@@ -214,7 +214,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                             <thead className="bg-primary/5">
                                 <tr>
                                     <SortableHeader
-                                        label="Nama Pelanggan / Instansi"
+                                        label="Nama Rumah Sakit / Klien"
                                         column="name"
                                         currentSort={sort}
                                         currentDir={dir}
@@ -231,7 +231,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                                         scope="col"
                                         className="hidden px-3 py-3 text-left text-label uppercase text-muted xl:table-cell"
                                     >
-                                        Alamat Penerimaan / Acara
+                                        Kota &amp; Alamat Pengiriman
                                     </th>
                                     <SortableHeader
                                         label="Status"
@@ -266,11 +266,19 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                                         >
                                             <td className="px-3 py-3">
                                                 <div
-                                                    className="max-w-[10.5rem] truncate font-medium text-ink"
+                                                    className="max-w-[14rem] truncate font-medium text-ink"
                                                     title={item.name}
                                                 >
                                                     {item.name}
                                                 </div>
+                                                {item.city && (
+                                                    <div className="text-xs text-muted">
+                                                        {item.city} &middot; TOP{' '}
+                                                        {item.payment_term_days ??
+                                                            30}
+                                                        h
+                                                    </div>
+                                                )}
                                             </td>
 
                                             <td className="whitespace-nowrap px-3 py-3">
@@ -386,7 +394,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                                                     className="mb-3 h-10 w-10 text-muted/50"
                                                 />
                                                 <p className="font-medium text-ink">
-                                                    Tidak ada data pelanggan
+                                                    Tidak ada data rumah sakit
                                                     yang ditemukan.
                                                 </p>
                                                 <p className="mt-1 text-small text-muted">
@@ -409,19 +417,19 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                 open={toggleTarget !== null}
                 loading={toggling}
                 tone={toggleTarget?.is_active ? 'danger' : 'primary'}
-                eyebrow="Ubah status pelanggan"
+                eyebrow="Ubah status rumah sakit"
                 title={
                     toggleTarget?.is_active
-                        ? 'Nonaktifkan pelanggan ini?'
-                        : 'Aktifkan pelanggan ini?'
+                        ? 'Nonaktifkan rumah sakit ini?'
+                        : 'Aktifkan rumah sakit ini?'
                 }
-                subjectLabel="Pelanggan"
+                subjectLabel="Rumah Sakit"
                 subject={toggleTarget?.name ?? ''}
-                message="Apakah Anda yakin ingin mengubah status pelanggan ini?"
+                message="Apakah Anda yakin ingin mengubah status rumah sakit ini?"
                 confirmLabel={
                     toggleTarget?.is_active
-                        ? 'Ya, Nonaktifkan Pelanggan'
-                        : 'Ya, Aktifkan Pelanggan'
+                        ? 'Ya, Nonaktifkan'
+                        : 'Ya, Aktifkan'
                 }
                 onCancel={() => setToggleTarget(null)}
                 onConfirm={handleConfirmToggle}

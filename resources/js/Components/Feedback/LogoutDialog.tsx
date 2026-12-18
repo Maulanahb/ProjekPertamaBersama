@@ -77,7 +77,8 @@ export default function LogoutDialog({
                 <DialogTitle className="mt-4">Keluar dari Sistem?</DialogTitle>
                 <DialogDescription className="mt-1.5 text-xs">
                     Sesi akses Anda akan diakhiri. Pastikan semua pencatatan
-                    operasional katering hari ini telah disimpan dengan baik.
+                    operasional supply PT MAS hari ini telah disimpan dengan
+                    baik.
                 </DialogDescription>
 
                 <div className="mt-4 flex items-center gap-3 rounded-lg border border-line bg-slate-50 p-3 text-left">

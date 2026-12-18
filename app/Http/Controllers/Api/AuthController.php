@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Hash;
 class AuthController extends Controller
 {
     /**
-     * Login API dan penerbitan Personal Access Token Sanctum (Materi Pertemuan 10 - Langkah 2 & 9).
+     * Login API dan penerbitan Personal Access Token Sanctum untuk PT MAS & integrasi SIMRS.
      */
     public function login(Request $request): JsonResponse
     {
@@ -34,18 +34,19 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // Tentukan abilities berdasarkan role
-        $abilities = ['ingredients:read', 'products:read', 'orders:read'];
-        if ($user->isAdmin() || $user->isGudang()) {
-            $abilities[] = 'ingredients:write';
-            $abilities[] = 'stocks:adjust';
-        }
-        if ($user->isAdmin() || $user->isProduksi()) {
-            $abilities[] = 'products:write';
-            $abilities[] = 'orders:create';
+        if ($user->isCustomer()) {
+            $abilities = ['supply-orders:create'];
+        } else {
+            $abilities = ['ingredients:read'];
+            if ($user->isAdmin() || $user->isGudang()) {
+                $abilities[] = 'ingredients:write';
+                $abilities[] = 'stocks:adjust';
+            }
+            if ($user->isAdmin()) {
+                $abilities[] = 'supply-orders:create';
+            }
         }
 
-        // Terbitkan token Sanctum dengan masa berlaku 24 jam (Pertemuan 10 Langkah 9)
         $token = $user->createToken(
             'api-token',
             $abilities,
@@ -65,9 +66,6 @@ class AuthController extends Controller
         ]);
     }
 
-    /**
-     * Logout API dan pencabutan token (Materi Pertemuan 10 - Langkah 2).
-     */
     public function logout(Request $request): JsonResponse
     {
         $request->user()?->currentAccessToken()?->delete();

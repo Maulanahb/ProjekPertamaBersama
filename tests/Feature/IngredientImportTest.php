@@ -16,7 +16,7 @@ class IngredientImportTest extends TestCase
 
     protected User $admin;
 
-    protected User $produksi;
+    protected User $gudang;
 
     protected function setUp(): void
     {
@@ -28,8 +28,8 @@ class IngredientImportTest extends TestCase
             'password' => Hash::make('password'),
         ]);
 
-        $this->produksi = User::factory()->create([
-            'role' => UserRole::Produksi,
+        $this->gudang = User::factory()->create([
+            'role' => UserRole::Gudang,
             'status' => UserStatus::Aktif,
             'password' => Hash::make('password'),
         ]);
@@ -93,7 +93,7 @@ class IngredientImportTest extends TestCase
         $csvContent = "name,category,unit\nBahan Terlarang,Umum,kg\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csvContent);
 
-        $response = $this->actingAs($this->produksi)
+        $response = $this->actingAs($this->gudang)
             ->post(route('ingredients.import'), ['csv' => $file]);
 
         $response->assertForbidden();

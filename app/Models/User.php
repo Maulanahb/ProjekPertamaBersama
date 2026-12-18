@@ -18,7 +18,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'google_id', 'avatar', 'password', 'role', 'status', 'archived_by', 'archive_reason'])]
+#[Fillable(['name', 'email', 'google_id', 'avatar', 'password', 'role', 'customer_id', 'status', 'archived_by', 'archive_reason'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable
 {
@@ -55,14 +55,19 @@ class User extends Authenticatable
         return $this->role === UserRole::Gudang;
     }
 
-    public function isProduksi(): bool
+    public function isCustomer(): bool
     {
-        return $this->role === UserRole::Produksi;
+        return $this->role === UserRole::Customer;
     }
 
-    public function isOwner(): bool
+    /**
+     * Rumah sakit / klien yang terikat dengan akun portal customer ini.
+     *
+     * @return BelongsTo<Customer, $this>
+     */
+    public function customer(): BelongsTo
     {
-        return $this->role === UserRole::Owner;
+        return $this->belongsTo(Customer::class);
     }
 
     public function isActive(): bool
@@ -173,11 +178,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Hanya Admin dan Owner yang berhak mengaktifkan autentikasi dua faktor (2FA).
+     * Hanya Admin & Owner yang berhak mengaktifkan autentikasi dua faktor (2FA).
      */
     public function canUseTwoFactor(): bool
     {
-        return $this->isAdmin() || $this->isOwner();
+        return $this->isAdmin();
     }
 
     /**
@@ -219,8 +224,7 @@ class User extends Authenticatable
     {
         return match ($this->role) {
             UserRole::Gudang => 'gudang.dashboard',
-            UserRole::Produksi => 'produksi.dashboard',
-            UserRole::Owner => 'owner.dashboard',
+            UserRole::Customer => 'portal.dashboard',
             default => 'admin.dashboard',
         };
     }
@@ -248,16 +252,8 @@ class User extends Authenticatable
             return $this->isGudang();
         }
 
-        if (str_starts_with($path, '/produksi')) {
-            return $this->isProduksi();
-        }
-
-        if (str_starts_with($path, '/owner/production-monitoring') || str_starts_with($path, '/owner/reports')) {
-            return $this->isAdmin() || $this->isOwner();
-        }
-
-        if (str_starts_with($path, '/owner')) {
-            return $this->isOwner();
+        if (str_starts_with($path, '/portal')) {
+            return $this->isCustomer();
         }
 
         return true;

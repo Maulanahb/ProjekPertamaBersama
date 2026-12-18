@@ -5,7 +5,7 @@ import CustomerForm from '@/Pages/Customers/CustomerForm';
 
 export default function Create() {
     return (
-        <ErpLayout title="Tambah Pelanggan">
+        <ErpLayout title="Tambah Rumah Sakit / Klien">
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <nav
@@ -17,17 +17,17 @@ export default function Create() {
                             routeName="customers.index"
                             className="text-muted transition hover:text-primary"
                         >
-                            Daftar Pelanggan
+                            Daftar Rumah Sakit
                         </AppLink>
                         <Icon
                             name="chevron-right"
                             className="h-3.5 w-3.5 text-muted"
                         />
-                        <span className="text-primary">Tambah Pelanggan</span>
+                        <span className="text-primary">Tambah Rumah Sakit</span>
                     </nav>
 
                     <h1 className="mt-2 text-2xl font-semibold text-ink">
-                        Tambah Pelanggan Baru
+                        Tambah Rumah Sakit / Klien Baru
                     </h1>
                 </div>
 

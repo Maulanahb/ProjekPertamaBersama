@@ -1,0 +1,117 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Ingredient;
+use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class SupplyOrderApiController extends Controller
+{
+    public function store(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! $user->isCustomer() && ! $user->isAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya akun Portal RS atau Admin yang diizinkan membuat supply order melalui API.');
+        }
+
+        $rules = [
+            'external_po_number' => ['nullable', 'string', 'max:120'],
+            'delivery_date' => ['required', 'date'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.ingredient_id' => [
+                'required',
+                Rule::exists('ingredients', 'id')->whereNull('deleted_at')->where('is_active', true),
+            ],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.notes' => ['nullable', 'string', 'max:500'],
+        ];
+
+        if ($user->isAdmin()) {
+            $rules['customer_id'] = ['required', Rule::exists('customers', 'id')->whereNull('deleted_at')];
+        }
+
+        $validated = $request->validate($rules);
+
+        $customerId = $user->isCustomer()
+            ? $user->customer_id
+            : (int) $validated['customer_id'];
+
+        if (! $customerId) {
+            return response()->json([
+                'message' => 'customer_id wajib ditentukan atau akun harus terikat ke profil rumah sakit.',
+            ], 422);
+        }
+
+        $period = Carbon::parse($validated['delivery_date'])->format('Y-m');
+
+        $order = DB::transaction(function () use ($customerId, $validated, $user, $period): SupplyOrder {
+            $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
+            $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
+
+            $order = SupplyOrder::create([
+                'order_number' => SupplyOrder::generateOrderNumber(),
+                'customer_id' => (int) $customerId,
+                'external_po_number' => $validated['external_po_number'] ?? null,
+                'source_type' => 'api',
+                'order_date' => now()->toDateString(),
+                'delivery_date' => Carbon::parse($validated['delivery_date'])->toDateString(),
+                'status' => 'pending',
+                'notes' => $validated['notes'] ?? null,
+                'created_by' => $user->id,
+            ]);
+
+            foreach ($validated['items'] as $row) {
+                /** @var Ingredient|null $ing */
+                $ing = $ingredients->get((int) $row['ingredient_id']);
+                if (! $ing instanceof Ingredient) {
+                    continue;
+                }
+                $qty = round((float) $row['quantity'], 3);
+                $sell = $ing->resolveContractPriceFor((int) $customerId, $period);
+                $cost = round((float) ($ing->standard_price ?? 0), 2);
+
+                SupplyOrderItem::create([
+                    'supply_order_id' => $order->id,
+                    'ingredient_id' => $ing->id,
+                    'raw_item_name' => $ing->name,
+                    'unit' => $ing->unit,
+                    'quantity' => $qty,
+                    'unit_sell_price' => $sell,
+                    'unit_cost_price' => $cost,
+                    'subtotal_sell' => round($qty * $sell, 2),
+                    'subtotal_cost' => round($qty * $cost, 2),
+                    'notes' => $row['notes'] ?? null,
+                ]);
+            }
+
+            $order->recalculateTotals();
+
+            return $order->load('items');
+        });
+
+        return response()->json([
+            'message' => 'Pesanan bahan baku berhasil diterima melalui API PT MAS.',
+            'data' => [
+                'id' => $order->id,
+                'order_number' => $order->order_number,
+                'customer_id' => $order->customer_id,
+                'external_po_number' => $order->external_po_number,
+                'delivery_date' => $order->delivery_date->toDateString(),
+                'status' => $order->status,
+                'total_sell_amount' => (float) $order->total_sell_amount,
+                'items_count' => $order->items->count(),
+            ],
+        ], 201);
+    }
+}

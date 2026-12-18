@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ResetUserPasswordRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
+use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -76,7 +77,7 @@ class UserController extends Controller
             default => $sort === 'created_at' ? 'desc' : 'asc',
         };
 
-        $users = $query->orderBy($sort, $dir)->orderBy('id', 'desc')->paginate(10)->withQueryString()
+        $users = $query->with('customer:id,name')->orderBy($sort, $dir)->orderBy('id', 'desc')->paginate(10)->withQueryString()
             ->through(fn (User $user): array => $this->serializeUser($user));
 
         return Inertia::render('Admin/Users/Index', [
@@ -105,24 +106,29 @@ class UserController extends Controller
         return Inertia::render('Admin/Users/Create', [
             'roles' => collect(UserRole::cases())->mapWithKeys(fn (UserRole $option): array => [$option->value => $option->label()]),
             'statuses' => collect(UserStatus::cases())->mapWithKeys(fn (UserStatus $option): array => [$option->value => $option->label()]),
+            'customers' => Customer::query()->active()->orderBy('name')->get(['id', 'name', 'city']),
         ]);
     }
 
     /**
      * Simpan akun pengguna baru ke database.
-     * Sesuai UC-21: Register Akun (mendukung mode Hybrid & Khusus Google SSO).
+     * Mendukung 3 peran PT MAS (Admin & Owner, Gudang, Portal RS).
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
         $validated = $request->validated();
         $isGoogleOnly = ($validated['auth_mode'] ?? 'hybrid') === 'google_only';
         $rawPassword = $isGoogleOnly ? Str::password(32) : $validated['password'];
+        $customerId = $validated['role'] === UserRole::Customer->value
+            ? (int) ($validated['customer_id'] ?? 0) ?: null
+            : null;
 
         User::create([
             'name' => $validated['name'],
             'email' => Str::lower($validated['email']),
             'password' => Hash::make($rawPassword),
             'role' => $validated['role'],
+            'customer_id' => $customerId,
             'status' => $validated['status'] ?? UserStatus::Aktif,
         ]);
 
@@ -137,22 +143,23 @@ class UserController extends Controller
 
     /**
      * Tampilkan form edit pengguna.
-     * Sesuai UC-22: Mengelola Data Pengguna dan Hak Akses.
      */
     public function edit(User $user): InertiaResponse
     {
         $this->abortIfArchived($user);
+        $user->load('customer:id,name');
 
         return Inertia::render('Admin/Users/Edit', [
             'user' => $this->serializeUser($user),
             'roles' => collect(UserRole::cases())->mapWithKeys(fn (UserRole $option): array => [$option->value => $option->label()]),
             'statuses' => collect(UserStatus::cases())->mapWithKeys(fn (UserStatus $option): array => [$option->value => $option->label()]),
+            'customers' => Customer::query()->active()->orderBy('name')->get(['id', 'name', 'city']),
         ]);
     }
 
     /**
      * @return array{
-     *     id: int, name: string, email: string, role: ?string, status: ?string,
+     *     id: int, name: string, email: string, role: ?string, customer_id: ?int, customer_name: ?string, status: ?string,
      *     is_archived: bool, has_invalid_email: bool, archived_at_formatted: ?string,
      *     created_at_formatted: ?string, google_sso: array{code: string, label: string, description: string}
      * }
@@ -162,6 +169,8 @@ class UserController extends Controller
         return [
             ...$user->only(['id', 'name', 'email']),
             'role' => $user->role?->value,
+            'customer_id' => $user->customer_id,
+            'customer_name' => $user->customer?->name,
             'status' => $user->status?->value,
             'is_archived' => $user->isArchived(),
             'has_invalid_email' => $user->hasInvalidArchiveEmail(),
@@ -206,6 +215,9 @@ class UserController extends Controller
             'name' => $validated['name'],
             'email' => $normalizedEmail,
             'role' => $validated['role'],
+            'customer_id' => $validated['role'] === UserRole::Customer->value
+                ? ((int) ($validated['customer_id'] ?? 0) ?: null)
+                : null,
             'status' => $validated['status'],
         ];
 

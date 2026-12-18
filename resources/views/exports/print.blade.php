@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ $title }} — FoodFlow</title>
+    <title>{{ $title }} — PT MAS Supply</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -55,7 +55,7 @@
     </style>
 </head>
 <body class="min-h-screen bg-canvas p-6 font-sans text-ink antialiased"
-      x-data="directSignatureExportApp('{{ $user?->name ?? 'Admin FoodFlow' }}')"
+      x-data="directSignatureExportApp('{{ $user?->name ?? 'Admin PT MAS' }}')"
       x-init="init()">
 
     {{-- Toolbar Aksi Atas (Hanya tampil di layar browser, tersembunyi saat dicetak) --}}
@@ -70,7 +70,7 @@
             </div>
             <div class="flex items-center gap-2.5">
                 <button type="button" @click="autoSign()" class="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-4 py-2 text-small font-medium text-primary shadow-sm transition hover:bg-primary/10">
-                    <span>⚡ Ttd Otomatis</span>
+                    <span>Ttd Otomatis</span>
                 </button>
                 <button type="button" @click="clear()" x-show="hasSigned" class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-muted shadow-sm transition hover:bg-slate-50 hover:text-ink">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -86,10 +86,10 @@
         <div class="mx-auto mt-2 max-w-5xl flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2 text-xs text-ink">
             <span class="flex items-center gap-2">
                 <svg class="h-4 w-4 text-primary shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                <span><strong>Mode Cetak Fleksibel:</strong> Anda dapat menandatangani digital langsung (atau klik <strong>⚡ Ttd Otomatis</strong>), ataupun langsung mencetak dokumen untuk tanda tangan basah (manual pulpen). Nama penanggung jawab dapat diketik bebas.</span>
+                <span><strong>Mode Cetak Fleksibel:</strong> Anda dapat menandatangani digital langsung (atau klik <strong>Ttd Otomatis</strong>), ataupun langsung mencetak dokumen untuk tanda tangan basah (manual pulpen). Nama penanggung jawab dapat diketik bebas.</span>
             </span>
             <span x-show="hasSigned" class="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                <span>✓ Ttd Digital Aktif</span>
+                <span>Ttd Digital Aktif</span>
             </span>
         </div>
     </div>
@@ -101,8 +101,8 @@
             <div class="flex items-center gap-4">
                 <x-brand-logo class="h-12 w-16" />
                 <div>
-                    <h1 class="font-display text-h2 font-bold tracking-tight text-ink">FoodFlow Catering ERP</h1>
-                    <p class="text-small text-muted">Sistem Terintegrasi Manajemen Dapur, Pengadaan, & Logistik Persediaan</p>
+                    <h1 class="font-display text-h2 font-bold tracking-tight text-ink">PT MAS Supply</h1>
+                    <p class="text-small text-muted">Sistem Supply, Pengadaan &amp; Distribusi Bahan Makanan Rumah Sakit</p>
                 </div>
             </div>
             <div class="text-right text-small text-muted">
@@ -151,7 +151,7 @@
         <div class="avoid-break mt-12 flex items-end justify-between border-t border-line pt-6 text-small text-muted">
             <div class="max-w-md">
                 <p class="font-semibold text-ink">Status Dokumen:</p>
-                <p>Dokumen ini diterbitkan secara elektronik oleh Sistem Terintegrasi FoodFlow ERP.</p>
+                <p>Dokumen ini diterbitkan secara elektronik oleh Sistem PT MAS Supply.</p>
                 <p class="mt-1">Integritas data terverifikasi sah berdasarkan riwayat audit sistem pada tanggal {{ $printedAt->translatedFormat('d F Y, H:i') }} WIB.</p>
             </div>
 
@@ -176,7 +176,7 @@
                     {{-- Tombol Aksi Kanvas Langsung --}}
                     <div class="no-print mt-1.5 flex items-center gap-2">
                         <button type="button" @click="autoSign()" class="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition">
-                            <span>⚡ Ttd Otomatis</span>
+                            <span>Ttd Otomatis</span>
                         </button>
                         <button type="button" @click="clear()" x-show="hasSigned" class="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold text-danger-text bg-danger-bg hover:bg-red-100 transition">
                             <span>Hapus</span>
@@ -196,19 +196,19 @@
                            placeholder="Ketik nama penanggung jawab...">
                     <span class="hidden font-semibold text-ink underline print:inline" x-text="signerName || '( ............................................ )'"></span>
                 </div>
-                <p class="mt-1 text-tiny text-muted">{{ ucfirst($user?->role?->value ?? 'Staf Terkait') }} FoodFlow</p>
+                <p class="mt-1 text-tiny text-muted">{{ ucfirst($user?->role?->value ?? 'Staf Terkait') }} PT MAS</p>
             </div>
         </div>
 
         {{-- Catatan Kaki --}}
         <div class="mt-8 border-t border-line/60 pt-4 text-center text-tiny text-muted">
-            <p>FoodFlow Catering ERP &bull; Dokumen Resmi Ekspor Data Master &bull; Halaman 1 dari 1</p>
+            <p>PT MAS Supply &bull; Dokumen Resmi Ekspor Data Master &bull; Halaman 1 dari 1</p>
         </div>
     </div>
 
     {{-- Script Kanvas Tanda Tangan Digital Langsung --}}
     <script>
-    function directSignatureExportApp(defaultSigner = 'Admin FoodFlow') {
+    function directSignatureExportApp(defaultSigner = 'Admin PT MAS') {
         return {
             signerName: defaultSigner,
             hasSigned: false,

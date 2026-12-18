@@ -1,7 +1,7 @@
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 
-const appName = import.meta.env.VITE_APP_NAME || 'FoodFlow';
+const appName = 'PT MAS Supply';
 
 // Aktifkan stylesheet Google Fonts non-blocking tanpa inline onload
 document.querySelectorAll('link[data-async-font]').forEach((link) => {

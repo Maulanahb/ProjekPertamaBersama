@@ -25,6 +25,7 @@ class CustomerController extends Controller
             $search = strtolower($request->string('search')->trim());
             $query->where(function ($q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(city) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(address) LIKE ?', ["%{$search}%"])
@@ -85,7 +86,7 @@ class CustomerController extends Controller
 
         return redirect()
             ->route('customers.index', ['search' => $customer->name])
-            ->with('success', "Data pelanggan \"{$customer->name}\" berhasil ditambahkan.");
+            ->with('success', "Data rumah sakit / klien \"{$customer->name}\" berhasil ditambahkan.");
     }
 
     /**
@@ -125,7 +126,7 @@ class CustomerController extends Controller
 
         return redirect()
             ->route('customers.index', $redirectParams)
-            ->with('success', "Data pelanggan \"{$customer->name}\" berhasil diperbarui.");
+            ->with('success', "Data rumah sakit / klien \"{$customer->name}\" berhasil diperbarui.");
     }
 
     /**
@@ -138,7 +139,7 @@ class CustomerController extends Controller
 
         $statusText = $newStatus ? 'diaktifkan' : 'dinonaktifkan';
 
-        return back()->with('success', "Status pelanggan \"{$customer->name}\" berhasil {$statusText}.");
+        return back()->with('success', "Status rumah sakit / klien \"{$customer->name}\" berhasil {$statusText}.");
     }
 
     /**
@@ -146,20 +147,19 @@ class CustomerController extends Controller
      */
     public function destroy(Customer $customer): RedirectResponse
     {
-        // Periksa apakah pelanggan sudah memiliki pesanan (catering_orders atau orders)
-        $hasCateringOrders = Schema::hasTable('catering_orders')
-            && DB::table('catering_orders')->where('customer_id', $customer->id)->exists();
+        // Periksa apakah rumah sakit/klien sudah memiliki transaksi supply order / invoice
+        $hasSupplyOrders = Schema::hasTable('supply_orders')
+            && DB::table('supply_orders')->where('customer_id', $customer->id)->exists();
 
-        $hasOrders = Schema::hasTable('orders')
-            && DB::table('orders')->where('customer_id', $customer->id)->exists();
+        $hasInvoices = Schema::hasTable('monthly_invoices')
+            && DB::table('monthly_invoices')->where('customer_id', $customer->id)->exists();
 
-        if ($hasCateringOrders || $hasOrders) {
-            // Sesuai BR-02 & UC-26: jangan hapus fisik jika sudah ada transaksi, cukup nonaktifkan
+        if ($hasSupplyOrders || $hasInvoices) {
             $customer->update(['is_active' => false]);
 
             return redirect()
                 ->route('customers.index')
-                ->with('success', "Pelanggan \"{$customer->name}\" telah memiliki riwayat pesanan katering sehingga statusnya dinonaktifkan (data riwayat transaksi tetap terjaga).");
+                ->with('success', "Rumah sakit / klien \"{$customer->name}\" telah memiliki riwayat supply order/invoice sehingga statusnya dinonaktifkan (data riwayat transaksi tetap terjaga).");
         }
 
         $name = $customer->name;
@@ -167,7 +167,7 @@ class CustomerController extends Controller
 
         return redirect()
             ->route('customers.index')
-            ->with('success', "Pelanggan \"{$name}\" berhasil dihapus.");
+            ->with('success', "Rumah sakit / klien \"{$name}\" berhasil dihapus.");
     }
 
     /**
@@ -189,6 +189,9 @@ class CustomerController extends Controller
         return [
             'id' => (int) $customer->getKey(),
             'name' => $customer->name,
+            'city' => $customer->city,
+            'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'manual',
+            'payment_term_days' => (int) ($customer->payment_term_days ?? 30),
             'phone' => $customer->phone,
             'email' => $customer->email,
             'address' => $customer->address,

@@ -119,7 +119,7 @@ export default function AccountRequest({
                         Ajukan Akun Staf
                     </h1>
                     <p className="mt-1 text-sm text-muted">
-                        Lengkapi data berikut. Admin FoodFlow akan meninjau
+                        Lengkapi data berikut. Admin PT MAS akan meninjau
                         permohonan sebelum mengaktifkan akses Anda.
                     </p>
                 </>
@@ -388,7 +388,7 @@ export default function AccountRequest({
                         onChange={(event) =>
                             form.setData('notes', event.target.value)
                         }
-                        placeholder="Contoh: Staf dapur shift pagi atau bagian pengadaan bahan baku"
+                        placeholder="Contoh: Staf gudang shift pagi atau pengiriman rumah sakit"
                         className="w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60 focus:border-primary focus:ring-2 focus:ring-primary/20"
                     />
                 </div>

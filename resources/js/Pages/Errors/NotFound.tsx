@@ -27,14 +27,14 @@ export function ErrorPage({
                     >
                         <img
                             src={logoUrl}
-                            alt="Logo FoodFlow"
+                            alt="Logo PT MAS Supply"
                             width="240"
                             height="115"
                             decoding="async"
                             className="h-8 w-11 object-contain"
                         />
                         <span className="font-display text-lg font-bold tracking-tight text-ink">
-                            FoodFlow
+                            PT MAS Supply
                         </span>
                     </a>
 
@@ -133,7 +133,7 @@ export function ErrorPage({
                 </main>
 
                 <footer className="py-5 text-center text-xs text-muted">
-                    &copy; {new Date().getFullYear()} FoodFlow Katering
+                    &copy; {new Date().getFullYear()} PT MAS Supply
                 </footer>
             </div>
         </>

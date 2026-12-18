@@ -4,21 +4,16 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Daftar Allowlist Route yang Sudah Dimigrasi ke Inertia SPA
+    | Daftar Allowlist Route Inertia SPA — PT MAS Supply System
     |--------------------------------------------------------------------------
-    | Menjadi single source of truth bagi NavigationMenuService dan AppLink.tsx
-    | selama fase coexistence Blade ↔ Inertia. Route di luar daftar ini akan
-    | dinavigasi memakai full browser navigation (<a href>) agar tidak memicu
-    | invalid-response modal Inertia.
     */
     'migrated_routes' => [
-        // Fase 1 — Customers
+        // Master Data
         'customers.index',
         'customers.create',
         'customers.show',
         'customers.edit',
 
-        // Fase 2 — Master Data & Admin
         'suppliers.index',
         'suppliers.create',
         'suppliers.show',
@@ -29,24 +24,14 @@ return [
         'ingredients.show',
         'ingredients.edit',
 
-        'products.index',
-        'products.create',
-        'products.show',
-        'products.edit',
-        'products.recipe.edit',
-
+        // Manajemen Akun
         'admin.users.index',
         'admin.users.create',
         'admin.users.edit',
         'admin.account-requests.index',
         'admin.password-resets.index',
 
-        // Fase 3A — Pesanan, Pengadaan & Inventaris
-        'catering-orders.index',
-        'catering-orders.create',
-        'catering-orders.show',
-        'catering-orders.edit',
-
+        // Pengadaan Vendor & Persediaan Gudang
         'purchase-orders.index',
         'purchase-orders.create',
         'purchase-orders.show',
@@ -59,41 +44,13 @@ return [
         'stock-cards.index',
         'stock-adjustments.create',
 
-        // Fase 3B — Produksi, Permintaan Bahan, Pemakaian & Realisasi
-        'production-plans.index',
-        'production-plans.calendar',
-        'production-plans.create',
-        'production-plans.show',
-        'production-plans.edit',
-        'production-plans.ingredients',
-
-        'material-requests.index',
-        'material-requests.create',
-        'material-requests.show',
-
-        'production-plans.material-usages.show',
-        'production-plans.material-usages.create',
-        'material-returns.index',
-
-        'productions.index',
-        'productions.create',
-        'production-plans.realization.create',
-
-        // Fase 4 — Dashboards, Monitoring & Report Hub
+        // Dashboards & Report Hub
         'dashboard',
         'admin.dashboard',
-        'owner.dashboard',
         'gudang.dashboard',
-        'produksi.dashboard',
-        'owner.production-monitoring.index',
-        'owner.nutrition.index',
-        'owner.reports.index',
         'reports.index',
 
-        // Fase 5 — Auth, Profile, Portal Mitra
-        'welcome',
-        'pages.about-foodflow',
-        'pages.features-foodflow',
+        // Auth & Profile
         'login',
         'password.request',
         'password.reset',
@@ -102,6 +59,22 @@ return [
         'verification.notice',
         'password.confirm',
         'profile.edit',
+
+        // PT MAS Supply, Smart Intake, Portal RS, Invoice & Margin
+        'order-intakes.index',
+        'order-intakes.review',
+        'supply-orders.index',
+        'supply-orders.show',
+        'monthly-invoices.index',
+        'monthly-invoices.show',
+        'admin.margin.index',
+        'portal.dashboard',
+        'portal.catalog',
+        'portal.orders.index',
+        'portal.orders.create',
+        'portal.orders.show',
+        'portal.intakes.review',
+        'portal.invoices.index',
     ],
 
 ];

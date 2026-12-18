@@ -143,7 +143,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
             <PageHeader
                 eyebrow="Pengadaan"
                 title="Buku Kartu Mutasi Stok Bahan Baku"
-                subtitle="Riwayat penerimaan, pengeluaran bahan ke dapur, dan penyesuaian fisik."
+                subtitle="Riwayat penerimaan vendor, pengeluaran pengiriman RS, dan penyesuaian fisik."
                 actions={
                     auth.permissions['stock-adjustments.create'] && (
                         <Button

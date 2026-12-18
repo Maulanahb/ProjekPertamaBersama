@@ -35,6 +35,7 @@ class Ingredient extends Model
         'minimum_stock',
         'current_stock',
         'standard_price',
+        'selling_price',
         'calories',
         'protein',
         'fat',
@@ -54,6 +55,7 @@ class Ingredient extends Model
             'current_stock' => 'decimal:2',
             'minimum_stock' => 'decimal:2',
             'standard_price' => 'decimal:2',
+            'selling_price' => 'decimal:2',
             'calories' => 'decimal:2',
             'protein' => 'decimal:2',
             'fat' => 'decimal:2',
@@ -416,5 +418,63 @@ class Ingredient extends Model
         $amount = rtrim(rtrim(number_format($stock, 2, ',', '.'), '0'), ',');
 
         return "{$amount} {$this->unit}";
+    }
+
+    /**
+     * Harga kontrak khusus rumah sakit untuk bahan ini.
+     *
+     * @return HasMany<CustomerItemPrice, $this>
+     */
+    public function customerPrices(): HasMany
+    {
+        return $this->hasMany(CustomerItemPrice::class, 'ingredient_id');
+    }
+
+    /**
+     * Kamus alias penamaan rumah sakit yang memetakan ke bahan ini.
+     *
+     * @return HasMany<CustomerItemAlias, $this>
+     */
+    public function aliases(): HasMany
+    {
+        return $this->hasMany(CustomerItemAlias::class, 'ingredient_id');
+    }
+
+    /**
+     * Jejak audit perubahan harga beli pasar & harga jual kontrak.
+     *
+     * @return HasMany<IngredientPriceLog, $this>
+     */
+    public function priceLogs(): HasMany
+    {
+        return $this->hasMany(IngredientPriceLog::class, 'ingredient_id');
+    }
+
+    /**
+     * Tentukan harga jual kontrak aktif untuk RS tertentu (fallback ke selling_price dasar PT MAS).
+     */
+    public function resolveContractPriceFor(?int $customerId, ?string $period = null): float
+    {
+        $period ??= now()->format('Y-m');
+
+        if ($customerId !== null) {
+            $override = CustomerItemPrice::query()
+                ->where('customer_id', $customerId)
+                ->where('ingredient_id', $this->id)
+                ->where('is_active', true)
+                ->orderByRaw('CASE WHEN effective_period = ? THEN 0 ELSE 1 END', [$period])
+                ->orderByDesc('effective_period')
+                ->first();
+
+            if ($override !== null) {
+                return (float) $override->contract_price;
+            }
+        }
+
+        if ((float) ($this->selling_price ?? 0) > 0) {
+            return (float) $this->selling_price;
+        }
+
+        return (float) ($this->standard_price ?? 0);
     }
 }

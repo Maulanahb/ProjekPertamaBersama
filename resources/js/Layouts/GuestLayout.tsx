@@ -13,24 +13,24 @@ export interface GuestLayoutProps {
 
 const HIGHLIGHTS = [
     {
-        icon: 'cart',
-        title: 'Pesanan & Komposisi Resep',
-        desc: 'Kalkulasi otomatis kebutuhan bahan baku per porsi menu katering',
+        icon: 'inbox',
+        title: 'Smart PO Multi-Format',
+        desc: 'Terima PO rumah sakit dari PDF, foto, pesan WA, Excel, maupun Portal RS ke 1 database',
     },
     {
-        icon: 'package',
-        title: 'Stok Gudang & PO Supplier',
-        desc: 'Peringatan stok minimum dan alur penerimaan barang dari vendor',
+        icon: 'file',
+        title: 'Nota Harian & Invoice Bulanan',
+        desc: 'Terbitkan Nota Pengiriman per PO dan rekap Invoice bulanan anti-duplikat otomatis',
     },
     {
-        icon: 'clock',
-        title: 'Jadwal & Realisasi Masak',
-        desc: 'Pencatatan hasil olahan dapur dan pemantauan distribusi tepat waktu',
+        icon: 'activity',
+        title: 'Kontrol Harga Pasar & Margin Owner',
+        desc: 'Pantau fluktuasi harga beli pasar vs harga kontrak RS dengan proteksi akses per peran',
     },
 ] as const;
 
 export default function GuestLayout({
-    title = 'Portal Akses Sistem Katering',
+    title = 'Masuk — PT MAS Supply',
     back,
     intro,
     hideAccountRequestFooter = false,
@@ -44,7 +44,6 @@ export default function GuestLayout({
             <Head title={title} />
 
             <div className="min-h-screen lg:grid lg:grid-cols-2">
-                {/* Panel kiri: branding katering operasional */}
                 <aside className="relative hidden min-h-screen overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-blue-900 px-10 py-10 text-white shadow-2xl lg:flex lg:flex-col lg:justify-between lg:px-12 lg:py-10">
                     <div className="relative flex items-center gap-3">
                         <span className="flex h-11 w-14 items-center justify-center rounded-lg border border-white/40 bg-white/95 p-1.5 shadow-sm">
@@ -56,16 +55,16 @@ export default function GuestLayout({
                                 />
                             ) : (
                                 <span className="font-display text-sm font-bold text-primary">
-                                    FF
+                                    MAS
                                 </span>
                             )}
                         </span>
                         <div className="leading-tight">
                             <span className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-white">
-                                FoodFlow
+                                PT MAS Supply
                             </span>
                             <span className="text-xs text-blue-200/70">
-                                Operasional &amp; Dapur Sentral
+                                Supplier Bahan Makanan Rumah Sakit
                             </span>
                         </div>
                     </div>
@@ -73,18 +72,19 @@ export default function GuestLayout({
                     <div className="relative mb-auto mt-8 max-w-lg pb-6 pt-2">
                         <div className="mb-4 inline-flex items-center gap-2 rounded-md border border-blue-400/20 bg-blue-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-blue-300">
                             <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-                            Sistem Operasional Katering
+                            Sistem Supply &amp; Penagihan RS
                         </div>
                         <p className="font-display text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
-                            Kelola pesanan dapur,{' '}
+                            Kelola suplai bahan baku RS,{' '}
                             <span className="text-blue-300">
-                                presisi di setiap porsi.
+                                rapi dari PO hingga invoice.
                             </span>
                         </p>
                         <p className="mt-4 text-sm leading-relaxed text-blue-100/75">
-                            Platform terpadu untuk mengontrol pesanan katering,
-                            kalkulasi komposisi resep, mutasi stok gudang,
-                            hingga realisasi masak dapur harian.
+                            Platform terpadu untuk menampung pesanan bahan segar
+                            dan beku dari berbagai rumah sakit, memverifikasi
+                            pengiriman gudang, hingga memantau laba bersih
+                            harian.
                         </p>
 
                         <ul className="mt-8 space-y-3">
@@ -114,14 +114,13 @@ export default function GuestLayout({
 
                     <div className="relative mt-auto flex items-center justify-between border-t border-white/10 pb-1 pt-4 text-xs text-blue-200/60">
                         <span>
-                            Khusus staf operasional: Admin, Gudang, Dapur, &amp;
-                            Manajemen
+                            Akses peran: Admin &amp; Owner, Gudang, &amp; Portal
+                            Rumah Sakit
                         </span>
-                        <span>Versi 0.1</span>
+                        <span>PT MAS</span>
                     </div>
                 </aside>
 
-                {/* Panel kanan: form */}
                 <main className="flex min-h-screen flex-col bg-canvas">
                     {back && (
                         <div className="flex h-12 shrink-0 items-center border-b border-line/80 bg-white/80 px-6 backdrop-blur-sm">
@@ -131,21 +130,12 @@ export default function GuestLayout({
 
                     <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 sm:py-10">
                         <div className="w-full max-w-md">
-                            {/* Logo untuk layar kecil */}
                             <div className="mb-6 flex items-center gap-3 lg:hidden">
-                                {app.logoUrl ? (
-                                    <img
-                                        src={app.logoUrl}
-                                        alt={app.name}
-                                        className="h-10 w-14 object-contain"
-                                    />
-                                ) : (
-                                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary font-display text-sm font-bold text-white">
-                                        FF
-                                    </span>
-                                )}
+                                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary font-display text-xs font-bold text-white">
+                                    MAS
+                                </span>
                                 <span className="font-display text-2xl font-bold text-ink">
-                                    FoodFlow
+                                    PT MAS Supply
                                 </span>
                             </div>
 
@@ -159,7 +149,7 @@ export default function GuestLayout({
                                 {!hideAccountRequestFooter && (
                                     <p className="flex flex-wrap items-center justify-center gap-x-1.5">
                                         <span>
-                                            Membutuhkan akun staf operasional?
+                                            Membutuhkan akun staf gudang baru?
                                         </span>
                                         <AppLink
                                             href={route(
@@ -173,7 +163,7 @@ export default function GuestLayout({
                                     </p>
                                 )}
                                 <p className="mt-0.5">
-                                    &copy; {currentYear} FoodFlow Katering
+                                    &copy; {currentYear} PT MAS Supply
                                 </p>
                             </div>
                         </div>

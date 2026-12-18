@@ -100,24 +100,14 @@ export default function Login({
 
     return (
         <GuestLayout
-            title="Masuk ke Sistem"
-            back={
-                <AppLink
-                    href={route('welcome')}
-                    routeName="welcome"
-                    className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-slate-600 transition-colors hover:text-primary"
-                >
-                    <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                    <span>Kembali ke Halaman Depan</span>
-                </AppLink>
-            }
+            title="Masuk ke Sistem PT MAS"
             intro={
                 <>
                     <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-                        Masuk ke Sistem
+                        Masuk ke Sistem PT MAS
                     </h1>
                     <p className="mt-1 text-sm text-muted">
-                        Akses dashboard operasional pesanan dan dapur katering.
+                        Portal manajemen supply bahan makanan, intake PO, nota &amp; invoice rumah sakit.
                     </p>
                 </>
             }
@@ -442,8 +432,7 @@ export default function Login({
                     <span>Masuk dengan Akun Google</span>
                 </a>
                 <p className="text-center text-[11px] text-muted">
-                    Khusus akun Google staf yang sudah didaftarkan oleh Admin
-                    FoodFlow.
+                    Khusus akun Google yang sudah didaftarkan oleh Admin PT MAS.
                 </p>
             </form>
         </GuestLayout>

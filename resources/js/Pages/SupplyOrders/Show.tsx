@@ -1,0 +1,238 @@
+import { router } from '@inertiajs/react';
+import { useState, type FormEvent } from 'react';
+import AppLink from '@/Components/Navigation/AppLink';
+import Badge from '@/Components/Ui/Badge';
+import Icon from '@/Components/Ui/Icon';
+import PageHeader from '@/Components/Ui/PageHeader';
+import ErpLayout from '@/Layouts/ErpLayout';
+import type { SupplyOrderItemDetail } from '@/types/ptmas';
+
+interface Props {
+    order: {
+        id: number;
+        order_number: string;
+        nota_number: string | null;
+        customer_name: string;
+        customer_city?: string | null;
+        customer_address?: string | null;
+        external_po_number: string | null;
+        source_type: string;
+        order_date: string;
+        delivery_date: string;
+        status: string;
+        notes: string | null;
+        monthly_invoice_id: number | null;
+        invoice_number: string | null;
+        nota_pdf_url: string | null;
+        total_sell_amount?: number;
+        total_cost_amount?: number;
+        margin_amount?: number;
+        items: SupplyOrderItemDetail[];
+    };
+    canViewFinancials: boolean;
+    canConfirm: boolean;
+    canFulfill: boolean;
+}
+
+function formatRupiah(value: number): string {
+    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
+}
+
+export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, canFulfill }: Props) {
+    const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
+        const init: Record<number, string> = {};
+        for (const item of order.items) {
+            init[item.id] = String(item.delivered_quantity ?? item.quantity);
+        }
+        return init;
+    });
+    const [saving, setSaving] = useState(false);
+
+    const handleConfirm = () => {
+        router.post(`/supply-orders/${order.id}/confirm`);
+    };
+
+    const handleFulfill = (e: FormEvent, nextStatus: 'preparing' | 'delivered') => {
+        e.preventDefault();
+        setSaving(true);
+        router.post(
+            `/supply-orders/${order.id}/fulfill`,
+            {
+                status: nextStatus,
+                items: order.items.map((it) => ({
+                    id: it.id,
+                    delivered_quantity: parseFloat(qtyMap[it.id] ?? String(it.quantity)) || 0,
+                })),
+            },
+            { onFinish: () => setSaving(false) },
+        );
+    };
+
+    return (
+        <ErpLayout title={`Order ${order.order_number}`}>
+            <PageHeader
+                eyebrow={`Order ${order.order_number} · Sumber: ${order.source_type.toUpperCase()}`}
+                title={`${order.customer_name} ${order.customer_city ? `(${order.customer_city})` : ''}`}
+                subtitle={`Tanggal Kirim: ${order.delivery_date} · No. PO RS: ${order.external_po_number || '-'} · Nota: ${order.nota_number || 'Belum terbit'}`}
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        {canConfirm && (
+                            <button
+                                type="button"
+                                onClick={handleConfirm}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                            >
+                                <Icon name="check" className="h-4 w-4" />
+                                Konfirmasi &amp; Terbitkan Nota
+                            </button>
+                        )}
+                        {order.nota_pdf_url && (
+                            <a
+                                href={order.nota_pdf_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                            >
+                                <Icon name="printer" className="h-4 w-4" />
+                                {canViewFinancials ? `Cetak Nota PDF (${order.nota_number})` : 'Cetak Surat Jalan'}
+                            </a>
+                        )}
+                        <AppLink
+                            href="/supply-orders"
+                            routeName="supply-orders.index"
+                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="arrow-left" className="h-3.5 w-3.5" />
+                            Kembali
+                        </AppLink>
+                    </div>
+                }
+            />
+
+            {canViewFinancials ? (
+                <div className="mb-6 grid gap-4 sm:grid-cols-4">
+                    <div className="rounded-xl border border-line bg-white p-4">
+                        <p className="text-xs text-muted">Status Order</p>
+                        <div className="mt-1.5">
+                            <Badge variant={order.status === 'delivered' ? 'success' : 'info'}>{order.status}</Badge>
+                        </div>
+                    </div>
+                    <div className="rounded-xl border border-line bg-white p-4">
+                        <p className="text-xs text-muted">Omzet Kontrak RS</p>
+                        <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(order.total_sell_amount ?? 0)}</p>
+                    </div>
+                    <div className="rounded-xl border border-line bg-white p-4">
+                        <p className="text-xs text-muted">Modal Beli Pasar (Internal)</p>
+                        <p className="mt-1 text-lg font-bold text-ink tabular-nums">{formatRupiah(order.total_cost_amount ?? 0)}</p>
+                    </div>
+                    <div className="rounded-xl border border-line bg-white p-4">
+                        <p className="text-xs text-muted">Gross Margin Order</p>
+                        <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">{formatRupiah(order.margin_amount ?? 0)}</p>
+                    </div>
+                </div>
+            ) : (
+                <div className="mb-5 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
+                    <Icon name="lock" className="h-4 w-4 shrink-0 text-blue-700" />
+                    <span>Mode Staf Gudang: Anda dapat mencatat berat/qty timbang aktual dan menandai pengiriman. Harga beli &amp; margin dikunci hanya untuk Admin/Owner.</span>
+                </div>
+            )}
+
+            <form onSubmit={(e) => handleFulfill(e, 'delivered')} className="rounded-xl border border-line bg-white overflow-hidden">
+                <div className="border-b border-line px-5 py-3.5 flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-ink">Rincian Item &amp; Timbang Aktual ({order.items.length} baris)</h2>
+                    {order.invoice_number && (
+                        <Badge variant="success">Terekap di {order.invoice_number}</Badge>
+                    )}
+                </div>
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[700px] text-left text-sm">
+                        <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
+                            <tr>
+                                <th className="px-4 py-3">Barang</th>
+                                <th className="px-4 py-3 text-right">Qty Pesan</th>
+                                <th className="px-4 py-3 text-right w-36">Qty Timbang Aktual</th>
+                                <th className="px-4 py-3">Satuan</th>
+                                {canViewFinancials && <th className="px-4 py-3 text-right">Harga Kontrak</th>}
+                                {canViewFinancials && <th className="px-4 py-3 text-right">Modal Pasar</th>}
+                                {canViewFinancials && <th className="px-4 py-3 text-right">Subtotal Jual</th>}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                            {order.items.map((item) => (
+                                <tr key={item.id}>
+                                    <td className="px-4 py-2.5">
+                                        <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
+                                        {item.raw_item_name !== item.ingredient_name && (
+                                            <div className="text-[11px] text-muted">Nama PO RS: {item.raw_item_name}</div>
+                                        )}
+                                        {item.has_price_discrepancy && canViewFinancials && item.po_unit_price !== null && (
+                                            <div className="mt-0.5 text-[11px] font-semibold text-amber-700">
+                                                Selisih harga PO ({formatRupiah(item.po_unit_price)}) — memakai harga kontrak
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">{item.quantity}</td>
+                                    <td className="px-4 py-2.5 text-right">
+                                        {canFulfill ? (
+                                            <input
+                                                type="number"
+                                                step="0.001"
+                                                min="0"
+                                                value={qtyMap[item.id] ?? String(item.quantity)}
+                                                onChange={(e) => setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                                                className="w-28 rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums"
+                                            />
+                                        ) : (
+                                            <span className="font-mono font-semibold tabular-nums">
+                                                {item.delivered_quantity ?? '-'}
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td className="px-4 py-2.5 font-mono text-xs">{item.unit}</td>
+                                    {canViewFinancials && (
+                                        <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums">
+                                            {formatRupiah(item.unit_sell_price ?? 0)}
+                                        </td>
+                                    )}
+                                    {canViewFinancials && (
+                                        <td className="px-4 py-2.5 text-right font-mono text-xs text-muted tabular-nums">
+                                            {formatRupiah(item.unit_cost_price ?? 0)}
+                                        </td>
+                                    )}
+                                    {canViewFinancials && (
+                                        <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-ink tabular-nums">
+                                            {formatRupiah(item.subtotal_sell ?? 0)}
+                                        </td>
+                                    )}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+
+                {canFulfill && (
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-5 py-3.5">
+                        {order.status !== 'delivered' && (
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={(e) => handleFulfill(e, 'preparing')}
+                                className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100"
+                            >
+                                Simpan Draft Timbang
+                            </button>
+                        )}
+                        <button
+                            type="submit"
+                            disabled={saving}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                        >
+                            <Icon name="truck" className="h-4 w-4" />
+                            {saving ? 'Menyimpan...' : order.status === 'delivered' ? 'Perbarui Timbang Aktual' : 'Simpan Timbang & Tandai Terkirim'}
+                        </button>
+                    </div>
+                )}
+            </form>
+        </ErpLayout>
+    );
+}

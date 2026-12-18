@@ -34,58 +34,69 @@ interface LookupIngredient {
     minimum_stock: number;
 }
 
-interface LookupProduct {
-    id: number;
-    name: string;
-    category: string | null;
-    selling_price: number;
-}
-
 const QUICK_ACTION_DEFS: QuickActionItem[] = [
     {
-        id: 'create-order',
-        label: 'Buat Pesanan Catering Baru',
-        hint: 'Penjualan',
-        icon: 'cart',
-        routeName: 'catering-orders.create',
-        permission: 'catering-orders.manage',
-        keywords: 'order pesanan baru tambah pelanggan katering',
+        id: 'ptmas-intake',
+        label: 'Intake PO Masuk (PDF / Foto / WA / Excel)',
+        hint: 'PT MAS',
+        icon: 'inbox',
+        routeName: 'order-intakes.index',
+        permission: 'ptmas.intake.manage',
+        keywords: 'intake po pdf foto gambar wa excel upload parser rs',
     },
     {
-        id: 'create-plan',
-        label: 'Buat Rencana Produksi',
-        hint: 'Dapur',
-        icon: 'clock',
-        routeName: 'production-plans.create',
-        permission: 'production-plans.manage',
-        keywords: 'rencana masak jadwal produksi baru',
+        id: 'ptmas-orders',
+        label: 'Order & Nota Pengiriman RS',
+        hint: 'PT MAS',
+        icon: 'cart',
+        routeName: 'supply-orders.index',
+        permission: 'ptmas.orders.view',
+        keywords: 'order nota surat jalan timbang kirim rumah sakit',
+    },
+    {
+        id: 'ptmas-invoices',
+        label: 'Rekap Invoice Bulanan RS',
+        hint: 'Penagihan',
+        icon: 'file',
+        routeName: 'monthly-invoices.index',
+        permission: 'ptmas.invoices.manage',
+        keywords: 'invoice bulanan rekap tagihan tukar faktur',
+    },
+    {
+        id: 'ptmas-margin',
+        label: 'Dashboard Margin & Profit Owner',
+        hint: 'Keuangan',
+        icon: 'activity',
+        routeName: 'admin.margin.index',
+        permission: 'ptmas.margin.view',
+        keywords: 'margin profit laba harga pasar kontrak audit',
+    },
+    {
+        id: 'portal-create-order',
+        label: 'Kirim Pesanan Bahan (Portal RS)',
+        hint: 'Portal RS',
+        icon: 'cart',
+        routeName: 'portal.orders.create',
+        permission: 'portal.access',
+        keywords: 'pesan order upload po katalog repeat order',
     },
     {
         id: 'create-po',
-        label: 'Buat Purchase Order (PO)',
+        label: 'Buat PO Belanja Vendor',
         hint: 'Pengadaan',
         icon: 'file',
         routeName: 'purchase-orders.create',
         permission: 'purchase-orders.manage',
-        keywords: 'po pengadaan beli supplier bahan',
+        keywords: 'po pengadaan beli vendor pasar bahan',
     },
     {
         id: 'create-receipt',
-        label: 'Catat Penerimaan Bahan',
+        label: 'Catat Penerimaan Bahan Vendor',
         hint: 'Pengadaan',
         icon: 'inbox',
         routeName: 'material-receipts.create',
         permission: 'material-receipts.create',
-        keywords: 'penerimaan barang masuk draft gudang',
-    },
-    {
-        id: 'create-request',
-        label: 'Ajukan Permintaan Bahan',
-        hint: 'Permintaan',
-        icon: 'send',
-        routeName: 'material-requests.create',
-        permission: 'material-requests.create',
-        keywords: 'permintaan bahan dapur mr gudang',
+        keywords: 'penerimaan barang masuk draft gudang retur',
     },
     {
         id: 'create-adjustment',
@@ -98,30 +109,21 @@ const QUICK_ACTION_DEFS: QuickActionItem[] = [
     },
     {
         id: 'create-ingredient',
-        label: 'Tambah Bahan Baku Baru',
+        label: 'Tambah Bahan Baku Baru (SKU)',
         hint: 'Master Data',
         icon: 'package',
         routeName: 'ingredients.create',
         permission: 'ingredients.manage',
-        keywords: 'bahan baku baru master gudang',
-    },
-    {
-        id: 'create-product',
-        label: 'Tambah Menu & Nilai Gizi',
-        hint: 'Resep',
-        icon: 'book',
-        routeName: 'products.create',
-        permission: 'products.manage',
-        keywords: 'menu makanan produk resep gizi baru',
+        keywords: 'bahan baku sku baru master katalog',
     },
     {
         id: 'create-customer',
-        label: 'Tambah Pelanggan Baru',
+        label: 'Tambah Rumah Sakit / Klien Baru',
         hint: 'Master Data',
         icon: 'user-plus',
         routeName: 'customers.create',
         permission: 'customers.create',
-        keywords: 'pelanggan customer klien instansi baru',
+        keywords: 'pelanggan rumah sakit customer klien baru',
     },
     {
         id: 'edit-profile',
@@ -139,12 +141,6 @@ const QTY_FMT = new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 2,
 });
 
-const CURRENCY_FMT = new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-});
-
 export default function CommandPalette({
     open,
     onOpenChange,
@@ -153,10 +149,8 @@ export default function CommandPalette({
     const [query, setQuery] = useState('');
     const [loadingLookup, setLoadingLookup] = useState(false);
     const [ingredients, setIngredients] = useState<LookupIngredient[]>([]);
-    const [products, setProducts] = useState<LookupProduct[]>([]);
 
     const canSearchIngredients = Boolean(auth.permissions['ingredients.view']);
-    const canSearchProducts = Boolean(auth.permissions['products.view']);
 
     const navItems = useMemo(
         () =>
@@ -186,7 +180,6 @@ export default function CommandPalette({
         if (!open) {
             setQuery('');
             setIngredients([]);
-            setProducts([]);
             setLoadingLookup(false);
         }
     }, [open]);
@@ -197,12 +190,8 @@ export default function CommandPalette({
         }
 
         const trimmed = query.trim();
-        if (
-            trimmed.length < 2 ||
-            (!canSearchIngredients && !canSearchProducts)
-        ) {
+        if (trimmed.length < 2 || !canSearchIngredients) {
             setIngredients([]);
-            setProducts([]);
             setLoadingLookup(false);
             return;
         }
@@ -211,61 +200,27 @@ export default function CommandPalette({
         const timer = window.setTimeout(async () => {
             setLoadingLookup(true);
             try {
-                const tasks: Promise<void>[] = [];
-
-                if (canSearchIngredients) {
-                    tasks.push(
-                        fetch(
-                            route('lookup.ingredients', {
-                                q: trimmed,
-                                limit: 5,
-                            }),
-                            {
-                                signal: controller.signal,
-                                headers: { Accept: 'application/json' },
-                            },
-                        )
-                            .then((res) => (res.ok ? res.json() : { data: [] }))
-                            .then((json: { data?: LookupIngredient[] }) => {
-                                setIngredients(
-                                    Array.isArray(json.data) ? json.data : [],
-                                );
-                            })
-                            .catch(() => {
-                                if (!controller.signal.aborted) {
-                                    setIngredients([]);
-                                }
-                            }),
-                    );
-                }
-
-                if (canSearchProducts) {
-                    tasks.push(
-                        fetch(
-                            route('lookup.products', {
-                                q: trimmed,
-                                limit: 5,
-                            }),
-                            {
-                                signal: controller.signal,
-                                headers: { Accept: 'application/json' },
-                            },
-                        )
-                            .then((res) => (res.ok ? res.json() : { data: [] }))
-                            .then((json: { data?: LookupProduct[] }) => {
-                                setProducts(
-                                    Array.isArray(json.data) ? json.data : [],
-                                );
-                            })
-                            .catch(() => {
-                                if (!controller.signal.aborted) {
-                                    setProducts([]);
-                                }
-                            }),
-                    );
-                }
-
-                await Promise.all(tasks);
+                await fetch(
+                    route('lookup.ingredients', {
+                        q: trimmed,
+                        limit: 5,
+                    }),
+                    {
+                        signal: controller.signal,
+                        headers: { Accept: 'application/json' },
+                    },
+                )
+                    .then((res) => (res.ok ? res.json() : { data: [] }))
+                    .then((json: { data?: LookupIngredient[] }) => {
+                        setIngredients(
+                            Array.isArray(json.data) ? json.data : [],
+                        );
+                    })
+                    .catch(() => {
+                        if (!controller.signal.aborted) {
+                            setIngredients([]);
+                        }
+                    });
             } finally {
                 if (!controller.signal.aborted) {
                     setLoadingLookup(false);
@@ -277,7 +232,7 @@ export default function CommandPalette({
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [open, query, canSearchIngredients, canSearchProducts]);
+    }, [open, query, canSearchIngredients]);
 
     const navigateTo = (href: string, routeName?: string | null) => {
         onOpenChange(false);
@@ -290,16 +245,16 @@ export default function CommandPalette({
         window.location.assign(href);
     };
 
-    const hasLiveResults = ingredients.length > 0 || products.length > 0;
+    const hasLiveResults = ingredients.length > 0;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-xl overflow-hidden p-0">
                 <DialogTitle className="sr-only">
-                    Pencarian Cepat Navigasi &amp; Data ERP
+                    Pencarian Cepat Navigasi &amp; Data PT MAS
                 </DialogTitle>
                 <DialogDescription className="sr-only">
-                    Ketik nama halaman, aksi cepat, bahan baku, atau menu untuk
+                    Ketik nama halaman, aksi cepat, atau bahan baku SKU untuk
                     berpindah secara instan.
                 </DialogDescription>
 
@@ -312,7 +267,7 @@ export default function CommandPalette({
                         <Command.Input
                             value={query}
                             onValueChange={setQuery}
-                            placeholder="Cari halaman, aksi cepat, bahan baku, atau menu..."
+                            placeholder="Cari halaman, aksi cepat, atau bahan baku (SKU)..."
                             aria-label="Pencarian cepat"
                             className="w-full border-0 bg-transparent p-0 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-0"
                         />
@@ -465,48 +420,13 @@ export default function CommandPalette({
                             </Command.Group>
                         )}
 
-                        {products.length > 0 && (
-                            <Command.Group
-                                heading="Menu & Gizi"
-                                className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
-                            >
-                                {products.map((item) => (
-                                    <Command.Item
-                                        key={`prod-${item.id}`}
-                                        value={`menu ${item.name} ${item.category ?? ''} ${query}`}
-                                        onSelect={() =>
-                                            navigateTo(
-                                                route('products.show', item.id),
-                                                'products.show',
-                                            )
-                                        }
-                                        className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-sm text-ink transition aria-selected:bg-primary/10 aria-selected:text-primary"
-                                    >
-                                        <span className="flex min-w-0 items-center gap-2.5">
-                                            <Icon
-                                                name="book"
-                                                className="h-4 w-4 shrink-0 text-slate-500"
-                                            />
-                                            <span className="truncate font-medium">
-                                                {item.name}
-                                            </span>
-                                        </span>
-                                        <span className="shrink-0 text-xs text-muted">
-                                            {CURRENCY_FMT.format(
-                                                item.selling_price,
-                                            )}
-                                        </span>
-                                    </Command.Item>
-                                ))}
-                            </Command.Group>
-                        )}
                     </Command.List>
 
                     <div className="flex items-center justify-between border-t border-line bg-slate-50/80 px-4 py-2 text-[11px] text-muted">
                         <span>
                             {hasLiveResults
-                                ? 'Menampilkan hasil pencarian langsung bahan & menu'
-                                : 'Ketik minimal 2 huruf untuk mencari bahan baku atau menu'}
+                                ? 'Menampilkan hasil pencarian langsung katalog bahan baku'
+                                : 'Ketik minimal 2 huruf untuk mencari bahan baku (SKU)'}
                         </span>
                         <span className="hidden items-center gap-1 sm:inline-flex">
                             <kbd className="rounded border border-line bg-white px-1 py-0.5 font-mono text-[10px]">

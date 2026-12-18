@@ -19,9 +19,7 @@ class SupplierCrudTest extends TestCase
 
     private User $gudang;
 
-    private User $produksi;
-
-    private User $owner;
+    private User $customerUser;
 
     protected function setUp(): void
     {
@@ -29,8 +27,7 @@ class SupplierCrudTest extends TestCase
 
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $this->produksi = User::factory()->create(['role' => UserRole::Produksi]);
-        $this->owner = User::factory()->create(['role' => UserRole::Owner]);
+        $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
     }
 
     public function test_guests_are_redirected_to_login(): void
@@ -39,11 +36,11 @@ class SupplierCrudTest extends TestCase
         $response->assertRedirect(route('login'));
     }
 
-    public function test_admin_gudang_and_owner_can_view_suppliers_list(): void
+    public function test_admin_and_gudang_can_view_suppliers_list(): void
     {
         Supplier::factory()->count(2)->create();
 
-        foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
+        foreach ([$this->admin, $this->gudang] as $user) {
             $response = $this->actingAs($user)->get(route('suppliers.index'));
             $response->assertOk();
             $response->assertInertia(fn (Assert $page): Assert => $page
@@ -55,9 +52,9 @@ class SupplierCrudTest extends TestCase
         }
     }
 
-    public function test_produksi_cannot_access_suppliers(): void
+    public function test_customer_cannot_access_suppliers(): void
     {
-        $response = $this->actingAs($this->produksi)->get(route('suppliers.index'));
+        $response = $this->actingAs($this->customerUser)->get(route('suppliers.index'));
         $response->assertForbidden();
     }
 
@@ -67,15 +64,14 @@ class SupplierCrudTest extends TestCase
             ->assertInertia(fn (Assert $page): Assert => $page->component('Suppliers/Create'));
 
         $this->actingAs($this->gudang)->get(route('suppliers.create'))->assertForbidden();
-        $this->actingAs($this->produksi)->get(route('suppliers.create'))->assertForbidden();
-        $this->actingAs($this->owner)->get(route('suppliers.create'))->assertForbidden();
+        $this->actingAs($this->customerUser)->get(route('suppliers.create'))->assertForbidden();
     }
 
     public function test_supplier_details_and_edit_form_include_supplier_data(): void
     {
         $supplier = Supplier::factory()->create();
 
-        foreach ([$this->admin, $this->gudang, $this->owner] as $user) {
+        foreach ([$this->admin, $this->gudang] as $user) {
             $this->actingAs($user)->get(route('suppliers.show', $supplier))->assertOk()
                 ->assertInertia(fn (Assert $page): Assert => $page
                     ->component('Suppliers/Show')
@@ -122,8 +118,7 @@ class SupplierCrudTest extends TestCase
         ];
 
         $this->actingAs($this->gudang)->post(route('suppliers.store'), $payload)->assertForbidden();
-        $this->actingAs($this->produksi)->post(route('suppliers.store'), $payload)->assertForbidden();
-        $this->actingAs($this->owner)->post(route('suppliers.store'), $payload)->assertForbidden();
+        $this->actingAs($this->customerUser)->post(route('suppliers.store'), $payload)->assertForbidden();
     }
 
     public function test_admin_can_update_supplier(): void

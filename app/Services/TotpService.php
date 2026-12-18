@@ -83,7 +83,7 @@ class TotpService
      */
     public function getProvisioningUri(User $user, string $secret): string
     {
-        $issuer = (string) config('app.name', 'FoodFlow');
+        $issuer = (string) config('app.name', 'PT MAS Supply');
         $label = rawurlencode($issuer.':'.$user->email);
 
         $query = http_build_query([

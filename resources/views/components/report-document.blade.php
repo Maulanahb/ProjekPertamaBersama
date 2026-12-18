@@ -12,39 +12,32 @@
     $user = auth()->user();
     $roleValue = $user?->role?->value ?? '';
     $signerRoleLabel = match ($roleValue) {
-        'owner' => 'Owner / Manajemen',
-        'admin' => 'Staff Operasional (Admin)',
-        'gudang' => 'Staff Gudang & Persediaan',
-        'produksi' => 'Staff Produksi Dapur',
-        default => 'Petugas FoodFlow',
+        'admin' => 'Admin & Owner PT MAS',
+        'gudang' => 'Staf Gudang & Pengiriman',
+        'customer' => 'Portal Rumah Sakit',
+        default => 'Petugas PT MAS',
     };
     $leftHeading = match ($roleValue) {
-        'gudang' => 'Penanggung Jawab Gudang & Persediaan,',
-        'produksi' => 'Penanggung Jawab Produksi & Dapur,',
-        'admin' => 'Penanggung Jawab Operasional,',
+        'gudang' => 'Penanggung Jawab Gudang & Pengiriman,',
+        'admin' => 'Penanggung Jawab Operasional PT MAS,',
         default => 'Disiapkan Oleh,',
     };
     $leftSub = match ($roleValue) {
-        'gudang' => 'Divisi Gudang & Persediaan',
-        'produksi' => 'Divisi Operasional Masak',
-        'admin' => 'Divisi Administrasi & Operasional',
-        default => 'Tim Operasional FoodFlow',
+        'gudang' => 'Divisi Gudang & Distribusi RS',
+        'admin' => 'Divisi Administrasi & Supply',
+        default => 'Tim Operasional PT MAS',
     };
     $rightHeading = 'Mengetahui & Menyetujui,';
     $rightRoleTitle = match ($roleValue) {
-        'owner' => 'Owner / Manajemen',
-        'admin' => 'Staff Operasional (Admin)',
-        'gudang' => 'Kepala Gudang & Persediaan',
-        'produksi' => 'Kepala Produksi Dapur',
-        default => 'Penanggung Jawab FoodFlow',
+        'admin' => 'Admin & Owner PT MAS',
+        'gudang' => 'Kepala Gudang & Pengiriman',
+        default => 'Manajemen PT MAS',
     };
-    $signerAriaLabel = $roleValue === 'owner'
-        ? 'Nama owner atau direktur operasional'
-        : 'Nama penanggung jawab ' . $signerRoleLabel;
+    $signerAriaLabel = 'Nama penanggung jawab ' . $signerRoleLabel;
     $signerName = $user?->name ?? 'Petugas';
     $printed = $printedAt ?? now(config('app.timezone', 'Asia/Jakarta'));
-    $companyAddress = config('mitra.address', 'Jl. Perintis Kemerdekaan No. 85, Kota Kediri 64127');
-    $companyPhone = config('mitra.phone_display', '0853-3477-2234');
+    $companyAddress = config('mitra.address', 'Malang Raya, Jawa Timur');
+    $companyPhone = config('mitra.phone_display', '0812-3456-7890');
     $resolvedBackUrl = $backUrl ?? (\Illuminate\Support\Facades\Route::has('reports.index') ? route('reports.index') : route('dashboard'));
     $cardCount = count($summaryCards);
     $gridColsClass = $cardCount === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4';
@@ -58,7 +51,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="image/png" href="{{ asset('images/Logo.png') }}">
-    <title>{{ $title }} — FoodFlow</title>
+    <title>{{ $title }} — PT MAS Supply</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -179,16 +172,16 @@
         <div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-start"
              style="background-color: #485d80; border-bottom: 10px solid #b6d7df; padding: 24px 25px; font-family: Arial, sans-serif; color: #ffffff;">
 
-            {{-- Identitas FoodFlow --}}
+            {{-- Identitas PT MAS Supply --}}
             <div>
                 <h1 class="text-3xl font-bold uppercase tracking-wide" style="color: #ffffff;">
-                    FOODFLOW
+                    PT MAS SUPPLY
                 </h1>
                 <p class="mt-1 text-sm font-bold" style="color: #ffffff;">
-                    Catering &amp; Logistics
+                    Hospital Raw-Food Supply &amp; Distribution
                 </p>
                 <p class="mt-4 text-xs" style="color: #e5eaf2;">
-                    Sistem Informasi Manajemen Katering
+                    Sistem Supply &amp; Penagihan Bahan Makanan Rumah Sakit
                 </p>
                 <p class="mt-1 text-xs" style="color: #e5eaf2;">
                     {{ $companyAddress }} | Telp {{ $companyPhone }}

@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#1D4ED8">
     <link rel="icon" type="image/png" href="{{ asset('images/Logo.png') }}">
 
-    <title>Akses Ditolak (403) — {{ config('app.name', 'FoodFlow') }}</title>
+    <title>Akses Ditolak (403) — PT MAS Supply</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +22,7 @@
         <header class="flex h-14 shrink-0 items-center justify-between border-b border-line/80 bg-white/80 px-6 backdrop-blur-sm">
             <a href="{{ auth()->check() ? route('dashboard') : route('welcome') }}" class="inline-flex items-center gap-2.5">
                 <x-brand-logo class="h-8 w-11" />
-                <span class="font-display text-lg font-bold tracking-tight text-ink">FoodFlow</span>
+                <span class="font-display text-lg font-bold tracking-tight text-ink">PT MAS Supply</span>
             </a>
 
             <a href="{{ auth()->check() ? route('dashboard') : route('welcome') }}"
@@ -84,7 +84,7 @@
         </main>
 
         <footer class="py-5 text-center text-xs text-muted">
-            &copy; {{ date('Y') }} FoodFlow Katering
+            &copy; {{ date('Y') }} PT MAS Supply
         </footer>
     </div>
 </body>

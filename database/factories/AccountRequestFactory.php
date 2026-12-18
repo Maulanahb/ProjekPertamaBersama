@@ -22,11 +22,7 @@ class AccountRequestFactory extends Factory
         return [
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
-            'requested_role' => fake()->randomElement([
-                UserRole::Gudang,
-                UserRole::Produksi,
-                UserRole::Admin,
-            ]),
+            'requested_role' => UserRole::Gudang,
             'phone' => fake()->numerify('08##########'),
             'notes' => fake()->sentence(),
             'status' => AccountRequestStatus::Diajukan,

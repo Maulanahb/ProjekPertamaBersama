@@ -80,7 +80,7 @@ class AuthHardeningTest extends TestCase
         $user = User::factory()->create([
             'email' => 'legacy.staff@example.com',
             'password' => Hash::make('short1'),
-            'role' => UserRole::Produksi,
+            'role' => UserRole::Gudang,
             'status' => UserStatus::Aktif,
         ]);
 
@@ -146,13 +146,13 @@ class AuthHardeningTest extends TestCase
     public function test_forgot_password_honeypot_silently_ignores_bot_without_creating_request(): void
     {
         User::factory()->create([
-            'email' => 'staf.dapur@example.com',
-            'role' => UserRole::Produksi,
+            'email' => 'staf.gudang@example.com',
+            'role' => UserRole::Gudang,
             'status' => UserStatus::Aktif,
         ]);
 
         $response = $this->post(route('password.email'), [
-            'email' => 'staf.dapur@example.com',
+            'email' => 'staf.gudang@example.com',
             'website' => 'http://bot.invalid',
         ]);
 
@@ -260,7 +260,7 @@ class AuthHardeningTest extends TestCase
             ->assertInertia(fn (Assert $page): Assert => $page->component('Auth/Login'));
 
         $loginSource = preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('js/Pages/Auth/Login.tsx')));
-        $this->assertStringContainsString('Khusus akun Google staf yang sudah didaftarkan oleh Admin FoodFlow.', (string) $loginSource);
+        $this->assertStringContainsString('Khusus akun Google yang sudah didaftarkan oleh Admin PT MAS.', (string) $loginSource);
 
         // /account-request tidak punya tautan footer dobel dan menjelaskan kebijakan Manajemen/Admin
         $this->get(route('account-request.create'))

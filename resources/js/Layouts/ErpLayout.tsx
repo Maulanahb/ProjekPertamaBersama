@@ -232,7 +232,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                 {app.logoUrl ? (
                                     <img
                                         src={app.logoUrl}
-                                        alt="Logo FoodFlow"
+                                        alt="Logo PT MAS Supply"
                                         className="h-full w-full object-contain"
                                     />
                                 ) : (
@@ -243,10 +243,10 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                             </div>
                             <div className="leading-tight">
                                 <div className="flex items-center gap-1.5 font-display text-base font-bold tracking-tight text-white">
-                                    {app.name}
+                                    PT MAS Supply
                                 </div>
                                 <div className="text-xs text-slate-400">
-                                    Operasional &amp; Dapur
+                                    Supplier Bahan RS
                                 </div>
                             </div>
                         </AppLink>
