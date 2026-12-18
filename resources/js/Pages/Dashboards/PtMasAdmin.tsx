@@ -1,13 +1,72 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import type { ChartConfiguration } from 'chart.js';
-import { useMemo, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import AppLink from '@/Components/Navigation/AppLink';
-import Badge from '@/Components/Ui/Badge';
+import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+
+interface MarketTrendPoint {
+    label: string;
+    buy_price: number;
+    contract_price: number;
+}
+
+interface MarketTrendSeries {
+    ingredient_id: number;
+    name: string;
+    unit: string;
+    contract_price: number;
+    start_buy_price: number;
+    current_buy_price: number;
+    buy_change_pct: number;
+    spread_rp: number;
+    spread_pct: number;
+    margin_alert: 'safe' | 'warning' | 'danger';
+    points: MarketTrendPoint[];
+}
+
+interface TopItemRow {
+    name: string;
+    unit: string;
+    total_qty: number;
+    total_revenue: number;
+    total_cost: number;
+    total_margin: number;
+    margin_pct: number;
+    orders_count: number;
+}
+
+interface FulfillmentDiscrepancy {
+    order_id: number;
+    nota_number: string;
+    customer_name: string;
+    delivery_date: string;
+    item_name: string;
+    unit: string;
+    ordered_qty: number;
+    delivered_qty: number;
+    diff_qty: number;
+    type: 'short_return' | 'over_weight';
+    impact_rp: number;
+    notes: string | null;
+}
+
+interface FulfillmentAnalytics {
+    delivered_lines_count: number;
+    exact_count: number;
+    short_return_count: number;
+    over_count: number;
+    fulfillment_accuracy_pct: number;
+    return_line_rate_pct: number;
+    return_volume_rate_pct: number;
+    total_short_qty: number;
+    short_value_rp: number;
+    discrepancies: FulfillmentDiscrepancy[];
+}
 
 interface Props {
     period: string;
@@ -38,6 +97,9 @@ interface Props {
         sellPrices: number[];
         buyPrices: number[];
     };
+    marketTrendAnalytics: MarketTrendSeries[];
+    topItems: TopItemRow[];
+    fulfillmentAnalytics: FulfillmentAnalytics;
     recentPriceLogs: Array<{
         id: number;
         ingredient_name: string;
@@ -73,8 +135,32 @@ const EXPENSE_LABELS: Record<string, string> = {
     other: 'Lainnya',
 };
 
+const ALERT_META: Record<MarketTrendSeries['margin_alert'], { label: string; variant: BadgeVariant }> = {
+    safe: { label: 'Margin Aman', variant: 'success' },
+    warning: { label: 'Margin Menipis', variant: 'warning' },
+    danger: { label: 'Kritis / Revisi Kontrak', variant: 'danger' },
+};
+
+type TopItemMetric = 'revenue' | 'margin' | 'qty';
+
 function formatRupiah(value: number): string {
     return 'Rp ' + Math.round(value).toLocaleString('id-ID');
+}
+
+function formatCompactRp(value: number): string {
+    const abs = Math.abs(value);
+    if (abs >= 1_000_000) {
+        return 'Rp ' + (value / 1_000_000).toFixed(1).replace('.', ',') + ' jt';
+    }
+    if (abs >= 1_000) {
+        return 'Rp ' + Math.round(value / 1_000).toLocaleString('id-ID') + ' rb';
+    }
+    return formatRupiah(value);
+}
+
+function shortHospitalLabel(name: string, city: string): string {
+    if (name.length <= 22) return name;
+    return city && city !== '-' ? `${name.slice(0, 14).trim()} (${city})` : name.slice(0, 22) + '...';
 }
 
 export default function PtMasAdminDashboard({
@@ -82,11 +168,19 @@ export default function PtMasAdminDashboard({
     summary,
     revenueByHospital,
     priceComparisonChart,
+    marketTrendAnalytics,
+    topItems,
+    fulfillmentAnalytics,
     recentPriceLogs,
     expenses,
     volatileOptions,
 }: Props) {
     const { errors } = usePage().props;
+    const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
+        marketTrendAnalytics[0]?.ingredient_id ?? 0,
+    );
+    const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
+
     const priceForm = useForm({
         ingredient_id: volatileOptions[0] ? String(volatileOptions[0].id) : '',
         new_buy_price: volatileOptions[0] ? String(volatileOptions[0].standard_price) : '',
@@ -100,22 +194,140 @@ export default function PtMasAdminDashboard({
         amount: '',
     });
 
-    const chartConfig = useMemo<ChartConfiguration<'bar'>>(
+    const activeTrend = useMemo(
+        () =>
+            marketTrendAnalytics.find((item) => item.ingredient_id === selectedCommodityId) ??
+            marketTrendAnalytics[0] ??
+            null,
+        [marketTrendAnalytics, selectedCommodityId],
+    );
+
+    // BI Chart #1: Line Chart Time-Series Tren Harga Pasar vs Harga Kontrak
+    const trendLineConfig = useMemo<ChartConfiguration<'line'>>(() => {
+        const points = activeTrend?.points ?? [];
+        const isRisingDanger = (activeTrend?.buy_change_pct ?? 0) > 0;
+
+        return {
+            type: 'line',
+            data: {
+                labels: points.map((p) => p.label),
+                datasets: [
+                    {
+                        label: 'Harga Kontrak RS (Terkunci)',
+                        data: points.map((p) => p.contract_price),
+                        borderColor: '#1D4ED8',
+                        backgroundColor: 'rgba(29, 78, 216, 0.06)',
+                        borderWidth: 2,
+                        borderDash: [6, 4],
+                        pointRadius: 3,
+                        pointBackgroundColor: '#1D4ED8',
+                        tension: 0,
+                        fill: false,
+                    },
+                    {
+                        label: 'Harga Beli Pasar Harian',
+                        data: points.map((p) => p.buy_price),
+                        borderColor: isRisingDanger ? '#E11D48' : '#0891B2',
+                        backgroundColor: isRisingDanger ? 'rgba(225, 29, 72, 0.12)' : 'rgba(8, 145, 178, 0.12)',
+                        borderWidth: 2.5,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: isRisingDanger ? '#E11D48' : '#0891B2',
+                        tension: 0.25,
+                        fill: true,
+                    },
+                ],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { position: 'bottom' },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
+                        },
+                    },
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        ticks: {
+                            callback: (val) => formatCompactRp(Number(val)),
+                        },
+                    },
+                },
+            },
+        };
+    }, [activeTrend]);
+
+    // BI Chart #1b: Snapshot Bar Dual-Pricing Komoditas Utama
+    const dualPricingBarConfig = useMemo<ChartConfiguration<'bar'>>(
         () => ({
             type: 'bar',
             data: {
                 labels: priceComparisonChart.labels,
                 datasets: [
                     {
-                        label: 'Harga Kontrak Jual (RS)',
+                        label: 'Harga Kontrak RS',
                         data: priceComparisonChart.sellPrices,
-                        backgroundColor: 'rgba(29, 78, 216, 0.85)',
+                        backgroundColor: 'rgba(29, 78, 216, 0.86)',
+                        borderRadius: 5,
+                    },
+                    {
+                        label: 'Harga Beli Pasar',
+                        data: priceComparisonChart.buyPrices,
+                        backgroundColor: 'rgba(6, 182, 212, 0.65)',
+                        borderRadius: 5,
+                    },
+                ],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom' },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
+                        },
+                    },
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { callback: (val) => formatCompactRp(Number(val)) },
+                    },
+                },
+            },
+        }),
+        [priceComparisonChart],
+    );
+
+    // BI Chart #2: Grouped Bar Perbandingan Omzet, Modal HPP & Margin per Rumah Sakit
+    const hospitalMarginBarConfig = useMemo<ChartConfiguration<'bar'>>(
+        () => ({
+            type: 'bar',
+            data: {
+                labels: revenueByHospital.map((rs) => shortHospitalLabel(rs.customer_name, rs.city)),
+                datasets: [
+                    {
+                        label: 'Omzet Kontrak',
+                        data: revenueByHospital.map((rs) => rs.revenue),
+                        backgroundColor: 'rgba(37, 99, 235, 0.86)',
                         borderRadius: 6,
                     },
                     {
-                        label: 'Harga Beli Pasar (Internal)',
-                        data: priceComparisonChart.buyPrices,
-                        backgroundColor: 'rgba(14, 165, 233, 0.55)',
+                        label: 'Modal Beli (COGS)',
+                        data: revenueByHospital.map((rs) => rs.cogs),
+                        backgroundColor: 'rgba(148, 163, 184, 0.72)',
+                        borderRadius: 6,
+                    },
+                    {
+                        label: 'Laba Kotor (Margin)',
+                        data: revenueByHospital.map((rs) => rs.margin),
+                        backgroundColor: 'rgba(5, 150, 105, 0.88)',
                         borderRadius: 6,
                     },
                 ],
@@ -125,13 +337,129 @@ export default function PtMasAdminDashboard({
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { position: 'bottom' },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
+                        },
+                    },
                 },
                 scales: {
-                    y: { beginAtZero: true },
+                    y: {
+                        beginAtZero: true,
+                        ticks: { callback: (val) => formatCompactRp(Number(val)) },
+                    },
                 },
             },
         }),
-        [priceComparisonChart],
+        [revenueByHospital],
+    );
+
+    // BI Chart #3: Horizontal Bar Top Item (Omzet / Margin / Volume)
+    const sortedTopItems = useMemo(() => {
+        const copy = [...topItems];
+        if (topItemMetric === 'margin') {
+            copy.sort((a, b) => b.total_margin - a.total_margin);
+        } else if (topItemMetric === 'qty') {
+            copy.sort((a, b) => b.total_qty - a.total_qty);
+        } else {
+            copy.sort((a, b) => b.total_revenue - a.total_revenue);
+        }
+        return copy;
+    }, [topItems, topItemMetric]);
+
+    const topItemsBarConfig = useMemo<ChartConfiguration<'bar'>>(() => {
+        const meta =
+            topItemMetric === 'margin'
+                ? { label: 'Margin Kotor (Rp)', color: 'rgba(5, 150, 105, 0.86)' }
+                : topItemMetric === 'qty'
+                  ? { label: 'Volume Kirim (Unit)', color: 'rgba(8, 145, 178, 0.86)' }
+                  : { label: 'Omzet Kontrak (Rp)', color: 'rgba(29, 78, 216, 0.86)' };
+
+        return {
+            type: 'bar',
+            data: {
+                labels: sortedTopItems.map((it) => `${it.name} (${it.unit})`),
+                datasets: [
+                    {
+                        label: meta.label,
+                        data: sortedTopItems.map((it) =>
+                            topItemMetric === 'margin'
+                                ? it.total_margin
+                                : topItemMetric === 'qty'
+                                  ? it.total_qty
+                                  : it.total_revenue,
+                        ),
+                        backgroundColor: meta.color,
+                        borderRadius: 6,
+                    },
+                ],
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const val = Number(ctx.parsed.x ?? 0);
+                                if (topItemMetric === 'qty') {
+                                    const row = sortedTopItems[ctx.dataIndex];
+                                    return `${val.toLocaleString('id-ID')} ${row?.unit ?? ''}`;
+                                }
+                                return `${meta.label}: ${formatRupiah(val)}`;
+                            },
+                        },
+                    },
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: (val) =>
+                                topItemMetric === 'qty' ? String(val) : formatCompactRp(Number(val)),
+                        },
+                    },
+                },
+            },
+        };
+    }, [sortedTopItems, topItemMetric]);
+
+    // BI Chart #4: Doughnut Rasio Retur & Akurasi Timbang Aktual vs PO
+    const returnDoughnutConfig = useMemo<ChartConfiguration<'doughnut'>>(
+        () => ({
+            type: 'doughnut',
+            data: {
+                labels: ['Sesuai PO (Tepat)', 'Kurang / Retur / Susut', 'Lebih Timbang (Segar)'],
+                datasets: [
+                    {
+                        data: [
+                            fulfillmentAnalytics.exact_count,
+                            fulfillmentAnalytics.short_return_count,
+                            fulfillmentAnalytics.over_count,
+                        ],
+                        backgroundColor: ['#059669', '#E11D48', '#0284C7'],
+                        borderColor: '#FFFFFF',
+                        borderWidth: 2,
+                    },
+                ],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '64%',
+                plugins: {
+                    legend: { position: 'bottom' },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.label}: ${ctx.parsed} baris item`,
+                        },
+                    },
+                },
+            },
+        }),
+        [fulfillmentAnalytics],
     );
 
     const submitMarketPrice = (e: FormEvent) => {
@@ -147,22 +475,24 @@ export default function PtMasAdminDashboard({
         expenseForm.post('/admin/expenses', {
             preserveScroll: true,
             onSuccess: () => {
-                expenseForm.setData('description', '');
-                expenseForm.setData('amount', '');
+                expenseForm.setData((prev) => ({ ...prev, description: '', amount: '' }));
             },
         });
     };
 
+    const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
+
     return (
-        <ErpLayout title="Margin & Profit Owner PT MAS">
+        <ErpLayout title="Margin & Analitik BI Owner PT MAS">
             <PageHeader
-                eyebrow={`Dual-Pricing & Audit Owner · Periode ${period}`}
-                title="Dashboard Margin & Laba Bersih PT MAS"
-                subtitle="Pantau perbandingan Harga Kontrak RS (terkunci) vs Harga Beli Pasar Harian (fluktuatif), beban operasional (manpower/waste), dan audit perubahan harga."
+                eyebrow={`Business Intelligence & Audit Owner · Periode ${period}`}
+                title="Dashboard Margin & Analitik BI PT MAS"
+                subtitle="Pantau laba bersih, tren kenaikan harga pasar vs kontrak RS, kontribusi margin per rumah sakit, top item terlaris, serta rasio retur & akurasi pengiriman."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <input
                             type="month"
+                            aria-label="Filter periode bulan"
                             value={period}
                             onChange={(e) => router.get('/admin/margin', { period: e.target.value })}
                             className="rounded-lg border border-line bg-white px-3 py-1.5 font-mono text-xs text-ink"
@@ -187,10 +517,11 @@ export default function PtMasAdminDashboard({
                 }
             />
 
-            {/* KPI 4 Lapis Finansial */}
             <div className="mb-4">
                 <ErrorSummary errors={{ ...errors, ...priceForm.errors, ...expenseForm.errors }} />
             </div>
+
+            {/* Baris 1: 4 KPI Finansial Utama */}
             <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Kontrak RS</p>
@@ -210,52 +541,362 @@ export default function PtMasAdminDashboard({
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">Estimasi Laba Bersih</p>
                     <p className="mt-1 text-xl font-bold text-emerald-700 tabular-nums">{formatRupiah(summary.net_profit)}</p>
-                    <p className="mt-0.5 text-xs text-emerald-800">Net Margin: {summary.net_margin_pct}%</p>
+                    <p className="mt-0.5 text-xs text-emerald-800">
+                        Net Margin: {summary.net_margin_pct}% · Akurasi Kirim: {fulfillmentAnalytics.fulfillment_accuracy_pct}%
+                    </p>
                 </div>
             </div>
 
-            {/* Chart Perbandingan Kontrak vs Pasar + Breakdown per RS */}
+            {/* Baris 2: BI #1 — Tren Kenaikan Harga Pasar vs Harga Kontrak + Snapshot Dual Pricing */}
             <div className="mb-6 grid gap-6 lg:grid-cols-12">
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-3 flex items-center justify-between">
+                    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                         <div>
-                            <h2 className="text-sm font-bold text-ink">Perbandingan Harga Kontrak RS vs Harga Beli Pasar</h2>
-                            <p className="text-xs text-muted">Komoditas fluktuatif utama — selisih batang adalah margin per satuan.</p>
+                            <h2 className="text-sm font-bold text-ink">Tren Kenaikan Harga Pasar vs Harga Kontrak RS</h2>
+                            <p className="text-xs text-muted">
+                                Pantau pergerakan harga pasar harian terhadap plafon harga kontrak yang terkunci.
+                            </p>
                         </div>
-                        <Badge variant="info">Dual Pricing</Badge>
+                        {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
                     </div>
-                    <div className="h-[260px]">
-                        <ChartCanvas config={chartConfig} ariaLabel="Grafik harga kontrak jual dibanding harga beli pasar" />
+
+                    {marketTrendAnalytics.length > 0 && (
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                            {marketTrendAnalytics.map((item) => {
+                                const isActive = activeTrend?.ingredient_id === item.ingredient_id;
+                                return (
+                                    <button
+                                        key={item.ingredient_id}
+                                        type="button"
+                                        onClick={() => setSelectedCommodityId(item.ingredient_id)}
+                                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                                            isActive
+                                                ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                                                : 'border-line bg-slate-50 text-ink hover:border-blue-300 hover:bg-blue-50/60'
+                                        }`}
+                                    >
+                                        {item.name}
+                                        <span
+                                            className={`ml-1.5 font-mono text-[10px] ${
+                                                isActive
+                                                    ? 'text-blue-100'
+                                                    : item.buy_change_pct > 0
+                                                      ? 'text-red-600'
+                                                      : 'text-emerald-700'
+                                            }`}
+                                        >
+                                            {item.buy_change_pct > 0 ? `+${item.buy_change_pct}%` : `${item.buy_change_pct}%`}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {activeTrend && (
+                        <div className="mb-3 grid grid-cols-3 gap-2 rounded-lg border border-line bg-slate-50/70 p-2.5 text-xs">
+                            <div>
+                                <p className="text-[10px] font-semibold uppercase text-muted">Harga Kontrak</p>
+                                <p className="font-mono font-bold text-blue-700 tabular-nums">
+                                    {formatRupiah(activeTrend.contract_price)}/{activeTrend.unit}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-semibold uppercase text-muted">Pasar Terkini</p>
+                                <p className="font-mono font-bold text-ink tabular-nums">
+                                    {formatRupiah(activeTrend.current_buy_price)}{' '}
+                                    <span className={activeTrend.buy_change_pct > 0 ? 'text-red-600' : 'text-emerald-700'}>
+                                        ({activeTrend.buy_change_pct > 0 ? '+' : ''}
+                                        {activeTrend.buy_change_pct}%)
+                                    </span>
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-semibold uppercase text-muted">Sisa Spread Margin</p>
+                                <p
+                                    className={`font-mono font-bold tabular-nums ${
+                                        activeTrend.margin_alert === 'danger'
+                                            ? 'text-red-600'
+                                            : activeTrend.margin_alert === 'warning'
+                                              ? 'text-amber-700'
+                                              : 'text-emerald-700'
+                                    }`}
+                                >
+                                    {formatRupiah(activeTrend.spread_rp)} ({activeTrend.spread_pct}%)
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="h-[235px]">
+                        <ChartCanvas
+                            config={trendLineConfig}
+                            ariaLabel={`Grafik tren kenaikan harga beli pasar dibanding harga kontrak untuk ${activeTrend?.name ?? 'komoditas utama'}`}
+                        />
                     </div>
                 </div>
 
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-5">
-                    <h2 className="mb-3 text-sm font-bold text-ink">Kontribusi Margin per Rumah Sakit</h2>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-bold text-ink">Snapshot Kontrak vs Pasar</h2>
+                            <p className="text-xs text-muted">Selisih batang menunjukkan margin kotor per satuan.</p>
+                        </div>
+                        <Badge variant="info">Dual Pricing</Badge>
+                    </div>
+                    <div className="h-[310px]">
+                        <ChartCanvas
+                            config={dualPricingBarConfig}
+                            ariaLabel="Grafik batang perbandingan harga kontrak jual dengan harga beli pasar lintas komoditas"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            {/* Baris 3: BI #2 — Perbandingan Margin per Rumah Sakit */}
+            <div className="mb-6 grid gap-6 lg:grid-cols-12">
+                <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-bold text-ink">Perbandingan Omzet, HPP &amp; Margin per Rumah Sakit</h2>
+                            <p className="text-xs text-muted">
+                                Bandingkan performa penjualan dan margin kotor tiap rumah sakit pada periode {period}.
+                            </p>
+                        </div>
+                        <Badge variant="success">{revenueByHospital.length} RS Aktif</Badge>
+                    </div>
+                    {revenueByHospital.length === 0 ? (
+                        <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
+                            Belum ada transaksi pengiriman rumah sakit pada periode {period}.
+                        </div>
+                    ) : (
+                        <div className="h-[260px]">
+                            <ChartCanvas
+                                config={hospitalMarginBarConfig}
+                                ariaLabel="Grafik batang perbandingan omzet, HPP, dan margin per rumah sakit"
+                            />
+                        </div>
+                    )}
+                </div>
+
+                <div className="rounded-xl border border-line bg-white p-5 lg:col-span-5">
+                    <h2 className="mb-3 text-sm font-bold text-ink">Rincian Kontribusi Margin per RS</h2>
                     <div className="space-y-2.5">
                         {revenueByHospital.length === 0 ? (
-                            <p className="py-8 text-center text-xs text-muted">Belum ada transaksi pada periode {period}.</p>
+                            <p className="py-10 text-center text-xs text-muted">Belum ada transaksi pada periode {period}.</p>
                         ) : (
-                            revenueByHospital.map((rs) => (
-                                <div key={rs.customer_id} className="rounded-lg border border-line bg-slate-50/70 p-3">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div>
-                                            <p className="text-sm font-bold text-ink">{rs.customer_name}</p>
-                                            <p className="text-xs text-muted">{rs.city} · {rs.orders_count} pengiriman</p>
+                            revenueByHospital.map((rs) => {
+                                const barWidth = Math.max(4, Math.min(100, rs.margin_pct * 2.5));
+                                return (
+                                    <div key={rs.customer_id} className="rounded-lg border border-line bg-slate-50/70 p-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div>
+                                                <p className="text-xs font-bold text-ink">{rs.customer_name}</p>
+                                                <p className="text-[11px] text-muted">
+                                                    {rs.city} · {rs.orders_count} pengiriman
+                                                </p>
+                                            </div>
+                                            <Badge variant={rs.margin_pct >= 18 ? 'success' : rs.margin_pct >= 12 ? 'warning' : 'danger'}>
+                                                {rs.margin_pct}%
+                                            </Badge>
                                         </div>
-                                        <Badge variant="success">{rs.margin_pct}%</Badge>
+                                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                            <div
+                                                className="h-full rounded-full bg-emerald-600 transition-all"
+                                                style={{ width: `${barWidth}%` }}
+                                            />
+                                        </div>
+                                        <div className="mt-1.5 flex items-center justify-between font-mono text-[11px]">
+                                            <span className="text-muted">Omzet: {formatRupiah(rs.revenue)}</span>
+                                            <span className="font-bold text-emerald-700">Margin: {formatRupiah(rs.margin)}</span>
+                                        </div>
                                     </div>
-                                    <div className="mt-2 flex items-center justify-between font-mono text-xs">
-                                        <span className="text-muted">Omzet: {formatRupiah(rs.revenue)}</span>
-                                        <span className="font-bold text-emerald-700">Margin: {formatRupiah(rs.margin)}</span>
-                                    </div>
-                                </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 </div>
             </div>
 
-            {/* Panel Aksi Admin/Owner: Update Harga Beli Pasar & Catat Beban Operasional */}
+            {/* Baris 4: BI #3 (Top Item) & BI #4 (Rasio Retur & Akurasi Kirim) */}
+            <div className="mb-6 grid gap-6 lg:grid-cols-12">
+                <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-bold text-ink">Top Item Terlaris &amp; Penyumbang Margin</h2>
+                            <p className="text-xs text-muted">
+                                Peringkat bahan makanan berdasarkan omzet kontrak, margin kotor, atau volume kirim.
+                            </p>
+                        </div>
+                        <div className="inline-flex rounded-lg border border-line bg-slate-50 p-0.5 text-xs">
+                            {(
+                                [
+                                    ['revenue', 'Omzet'],
+                                    ['margin', 'Margin'],
+                                    ['qty', 'Volume'],
+                                ] as const
+                            ).map(([key, label]) => (
+                                <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() => setTopItemMetric(key)}
+                                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                                        topItemMetric === key
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-muted hover:text-ink'
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {sortedTopItems.length === 0 ? (
+                        <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
+                            Belum ada item terkirim pada periode {period}.
+                        </div>
+                    ) : (
+                        <>
+                            <div className="h-[250px]">
+                                <ChartCanvas
+                                    config={topItemsBarConfig}
+                                    ariaLabel="Grafik horizontal top item terlaris dan penyumbang margin"
+                                />
+                            </div>
+                            <div className="mt-4 overflow-x-auto border-t border-line pt-3">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                                        <tr>
+                                            <th className="py-1.5 pr-2">Item</th>
+                                            <th className="px-2 py-1.5 text-right">Qty</th>
+                                            <th className="px-2 py-1.5 text-right">Omzet</th>
+                                            <th className="py-1.5 pl-2 text-right">Margin</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-line">
+                                        {sortedTopItems.slice(0, 5).map((item) => (
+                                            <tr key={`${item.name}-${item.unit}`}>
+                                                <td className="py-1.5 pr-2 font-medium text-ink">
+                                                    {item.name}{' '}
+                                                    <span className="font-mono text-[10px] text-muted">({item.orders_count}x order)</span>
+                                                </td>
+                                                <td className="px-2 py-1.5 text-right font-mono tabular-nums text-muted">
+                                                    {item.total_qty.toLocaleString('id-ID')} {item.unit}
+                                                </td>
+                                                <td className="px-2 py-1.5 text-right font-mono tabular-nums text-ink">
+                                                    {formatRupiah(item.total_revenue)}
+                                                </td>
+                                                <td className="py-1.5 pl-2 text-right font-mono font-semibold tabular-nums text-emerald-700">
+                                                    {formatRupiah(item.total_margin)} ({item.margin_pct}%)
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </>
+                    )}
+                </div>
+
+                <div className="rounded-xl border border-line bg-white p-5 lg:col-span-5">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-bold text-ink">Rasio Retur &amp; Akurasi Timbang Kirim</h2>
+                            <p className="text-xs text-muted">
+                                Perbandingan qty PO vs aktual diterima RS pada nota terselesaikan.
+                            </p>
+                        </div>
+                        <Badge
+                            variant={
+                                fulfillmentAnalytics.return_line_rate_pct > 15
+                                    ? 'danger'
+                                    : fulfillmentAnalytics.return_line_rate_pct > 5
+                                      ? 'warning'
+                                      : 'success'
+                            }
+                        >
+                            Retur {fulfillmentAnalytics.return_line_rate_pct}%
+                        </Badge>
+                    </div>
+
+                    <div className="mb-3 grid grid-cols-3 gap-2 rounded-lg border border-line bg-slate-50/70 p-2.5 text-center text-xs">
+                        <div>
+                            <p className="text-[10px] font-semibold uppercase text-muted">Akurasi Kirim</p>
+                            <p className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                                {fulfillmentAnalytics.fulfillment_accuracy_pct}%
+                            </p>
+                        </div>
+                        <div>
+                            <p className="text-[10px] font-semibold uppercase text-muted">Retur Volume</p>
+                            <p className="font-mono text-sm font-bold text-red-600 tabular-nums">
+                                {fulfillmentAnalytics.return_volume_rate_pct}%
+                            </p>
+                        </div>
+                        <div>
+                            <p className="text-[10px] font-semibold uppercase text-muted">Dampak Retur</p>
+                            <p className="font-mono text-sm font-bold text-amber-700 tabular-nums">
+                                {formatCompactRp(fulfillmentAnalytics.short_value_rp)}
+                            </p>
+                        </div>
+                    </div>
+
+                    {fulfillmentAnalytics.delivered_lines_count === 0 ? (
+                        <div className="flex h-[200px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
+                            Belum ada nota berstatus terkirim pada periode {period}.
+                        </div>
+                    ) : (
+                        <div className="h-[205px]">
+                            <ChartCanvas
+                                config={returnDoughnutConfig}
+                                ariaLabel="Grafik donat rasio pengiriman tepat, retur atau kurang kirim, dan lebih timbang"
+                            />
+                        </div>
+                    )}
+
+                    <div className="mt-4 border-t border-line pt-3">
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                            Catatan Selisih &amp; Retur Terbaru ({fulfillmentAnalytics.discrepancies.length})
+                        </p>
+                        {fulfillmentAnalytics.discrepancies.length === 0 ? (
+                            <p className="rounded-lg bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
+                                Seluruh baris pengiriman pada periode ini diterima 100% sesuai qty PO.
+                            </p>
+                        ) : (
+                            <div className="space-y-1.5">
+                                {fulfillmentAnalytics.discrepancies.slice(0, 4).map((d, idx) => (
+                                    <div
+                                        key={`${d.order_id}-${d.item_name}-${idx}`}
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-line bg-slate-50/60 px-2.5 py-2 text-xs"
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="truncate font-semibold text-ink">{d.item_name}</span>
+                                                <Badge variant={d.type === 'short_return' ? 'danger' : 'info'} className="!px-1.5 !py-0 text-[10px]">
+                                                    {d.type === 'short_return' ? 'Retur/Kurang' : 'Lebih Timbang'}
+                                                </Badge>
+                                            </div>
+                                            <p className="truncate text-[11px] text-muted">
+                                                {d.customer_name} · {d.nota_number}
+                                            </p>
+                                        </div>
+                                        <div className="shrink-0 text-right font-mono">
+                                            <div className={d.type === 'short_return' ? 'font-bold text-red-600' : 'font-bold text-sky-700'}>
+                                                {d.diff_qty > 0 ? `+${d.diff_qty}` : d.diff_qty} {d.unit}
+                                            </div>
+                                            <div className="text-[10px] text-muted">
+                                                {d.ordered_qty} -&gt; {d.delivered_qty}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* Baris 5: Panel Aksi Admin/Owner (Update Harga Beli Pasar & Catat Beban Operasional) */}
             <div className="mb-6 grid gap-6 lg:grid-cols-2">
                 <form onSubmit={submitMarketPrice} className="rounded-xl border border-line bg-white p-5 space-y-3">
                     <div className="flex items-center justify-between">
@@ -263,7 +904,7 @@ export default function PtMasAdminDashboard({
                         <Badge variant="warning">Terkunci dari Gudang</Badge>
                     </div>
                     <p className="text-xs text-muted">
-                        Setiap perubahan harga beli pasar langsung tercatat pada Audit Log dan tidak mengubah harga kontrak Nota yang sudah terbit.
+                        Setiap perubahan harga beli pasar langsung memperbarui grafik tren BI, dicatat pada Audit Log, dan tidak mengubah harga kontrak Nota yang sudah terbit.
                     </p>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <div>
@@ -273,8 +914,11 @@ export default function PtMasAdminDashboard({
                                 onChange={(e) => {
                                     const id = e.target.value;
                                     const found = volatileOptions.find((v) => String(v.id) === id);
-                                    priceForm.setData('ingredient_id', id);
-                                    if (found) priceForm.setData('new_buy_price', String(found.standard_price));
+                                    priceForm.setData((prev) => ({
+                                        ...prev,
+                                        ingredient_id: id,
+                                        new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
+                                    }));
                                 }}
                                 className="w-full rounded-lg border border-line bg-white px-3 py-2 text-xs"
                                 required
@@ -382,7 +1026,7 @@ export default function PtMasAdminDashboard({
                 </form>
             </div>
 
-            {/* Tabel Audit Log Perubahan Harga & Daftar Beban */}
+            {/* Baris 6: Tabel Audit Log Perubahan Harga & Daftar Beban */}
             <div className="grid gap-6 lg:grid-cols-12">
                 <div className="rounded-xl border border-line bg-white overflow-x-auto lg:col-span-7">
                     <div className="border-b border-line px-5 py-3.5">
@@ -402,7 +1046,8 @@ export default function PtMasAdminDashboard({
                                 <tr key={log.id}>
                                     <td className="px-4 py-2.5 text-muted whitespace-nowrap">{log.recorded_at}</td>
                                     <td className="px-4 py-2.5 font-semibold text-ink">
-                                        {log.ingredient_name} <span className="font-mono text-[10px] text-muted">({log.unit})</span>
+                                        {log.ingredient_name}{' '}
+                                        <span className="font-mono text-[10px] text-muted">({log.unit})</span>
                                     </td>
                                     <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
                                         {formatRupiah(log.old_price)} -&gt;{' '}
