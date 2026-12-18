@@ -378,6 +378,14 @@ class PtMasDemoSeeder extends Seeder
             $malangDone->update(['monthly_invoice_id' => $invMalang->id]);
             $invMalang->update(['total_amount' => $malangDone->total_sell_amount, 'nota_count' => 1]);
 
+            // 1 Order RS Kasih Ibu Denpasar Bali (delivered, termasuk contoh retur/susut perjalanan cold-chain agar BI Retur hidup)
+            $createOrder('SO-20261215-0005', 'NT-20261215-0005', $customers['Denpasar'], 'XLS-BALI-1215', 'excel', 'delivered', 3, [
+                [$ayam, 45.0, 45.0],
+                [$gurami, 20.0, 20.0],
+                [$sawi, 15.0, 13.5],
+                [$jagungFrozen ?? $brokoli, 18.0, 18.0],
+            ]);
+
             // 1 Order RS Kepanjen berstatus confirmed -> muncul di Antrean Kirim Gudang untuk demo timbang aktual
             $createOrder('SO-20261218-0004', 'NT-20261218-0004', $customers['Kepanjen'], 'WA-KPJ-1218', 'text', 'confirmed', 0, [
                 [$ayam, 25.0, null],
