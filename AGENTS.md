@@ -146,3 +146,56 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Run `vendor/bin/phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
 </laravel-boost-guidelines>
+
+=== pt mas supply (foodflow vol 2) team, architecture & workflow guidelines ===
+
+# PT MAS Supply (FoodFlow Vol 2) — Alur Kerja Tim & Standar Agen AI
+
+Proyek ini adalah transformasi FoodFlow menjadi sistem ERP & Portal Rumah Sakit **PT MAS Supply** menggunakan **Laravel 13 (PHP 8.4) + Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3** (serta Blade + DomPDF/Alpine.js khusus template cetak & PDF).
+
+## 1. Tim FoodFlow Vol 2 & Pembagian Peran
+- **Maulana (`Maulanahb`) & Rachmad Zaki Setyawan (`Zaki`)**: Fullstack (Backend Laravel, Frontend Inertia/React, AI PO Pipeline, BI Margin, Keamanan, Review & Merge PR).
+- **Syafrida Ade (`Syafrida`)**: Database Engine & Dokumenter (skema PostgreSQL/SQLite, migrasi, indeks, dokumentasi sistem).
+- **Mutiara Inayah Maylafaiza (`Mutiara`)**: Quality Assurance & Dokumenter (PHPUnit, E2E/UAT, bug tracker).
+- **Yola Aida (`Yola`)**: Frontend (komponen UI React TS + Tailwind v3, Portal RS, responsivitas).
+
+## 2. Invarian Keamanan & Isolasi 3 Role
+- **`admin`**: Akses penuh ERP, harga beli (`standard_price`), harga kontrak (`selling_price` & `customer_item_prices`), PO vendor, review/approve PO RS, billing, margin BI, dan manajemen user.
+- **`gudang`**: Stok, penerimaan fisik (`material-receipts`), kartu stok, pemenuhan kirim (`supply-orders`). **WAJIB bebas harga beli** (`standard_price`/`unit_price`) di semua props Inertia, ekspor CSV/Excel/Queue, dan print/PDF. Impor CSV master bahan khusus `admin`.
+- **`customer`**: Portal RS terikat `users.customer_id` + status aktif user & RS. **WAJIB bebas `cost_price`/harga beli dan data RS lain**.
+- Seluruh rute auth web & API wajib melewati `EnsureUserIsActive`; pencabutan sesi/token terpusat melalui `UserSessionRevocationService`; login API Sanctum memblokir akun ber-2FA aktif.
+
+## 3. SOP Percabangan Git & Remote Guard (KRITIS)
+- **Zero Direct Work on `main`/`develop`**: Cek `git branch --show-current` sebelum mengedit kode; buat cabang fitur/fix (`feat/...`, `fix/...`, `security/...`).
+- **Remote Guard**: Push & PR cabang PT MAS Supply **HANYA** ke `projek-pertama-bersama` (`Maulanahb/ProjekPertamaBersama`). **DILARANG** push ke `origin` (`pembunuhGila/Foodflow.git`).
+- **Larangan Commit Rahasia/Cache**: Jangan pernah stage/commit `.env`, `.github/context-mode/`, kredensial database/API nyata, atau `graphify-out/`.
+
+## 4. Standar Pipeline AI PO, Ekspor, Queue & Verifikasi
+- **Ekspor & Impor**: Semua ekspor CSV/Excel/Queue wajib melewati `ExportService::neutralizeCsvCell()` / `sanitizeCsvRow()`, streaming `lazyById(100)`, dan impor CSV streaming `fgetcsv` batas 1.000 baris.
+- **Background Queue**: Wajib `$tries = 3`, `$backoff = [10, 60]`, `$timeout = 60`, re-validasi status aktif + role aktor di `handle()`, dan cleanup temp file dalam `try/finally`.
+- **State Machine & Locking**: Mutasi stok dan transisi status PO/penerimaan/order wajib dibungkus `DB::transaction()` + `lockForUpdate()`.
+- **Verifikasi Wajib Sebelum Selesai**:
+  - `php vendor/bin/pint --dirty --format agent`
+  - `npm run typecheck`
+  - `npm run build`
+  - `php artisan test --compact`
+  - `git diff --check`
+  - `graphify update .`
+
+## 5. Perkakas & Workflows Terpasang
+- Rules aktif (Antigravity auto-load; referensi penuh juga berlaku untuk Codex): `.agents/rules/` (`auto-mode.md`, `modern-web-guidance.md`, `diagram-design.md`, `graphify.md`, `lightpanda.md`).
+- Workflows: `.agents/workflows/` (`auto-mode.md`, `modern-web-guidance.md`, `diagram-design.md`, `graphify.md`, `lightpanda.md`).
+- Skills inti (`.agents/skills/` — terdeteksi otomatis oleh **Antigravity & Codex CLI**; tersinkron di `.claude/skills/` untuk Claude Code): `ptmas-supply-dev`, `laravel-owasp-security`, `differential-review`, `insecure-defaults`, `laravel-best-practices`, `testing-best-practices`, `tailwindcss-development`, `deploying-to-cloud`, `infer-conventions`, `ponytail`, `brainstorming`, `writing-plans`, `copywriting`, `frontend-design`, `impeccable`.
+- Hooks Codex: `.codex/hooks.json` (terhubung ke `.agents/skills/impeccable/scripts/impeccable`).
+- Headless web reader: Lightpanda (WSL2 CLI & MCP `lightpanda`) untuk halaman Notion/SPA JS-heavy; Graphify (`graphify-out/graph.json`) untuk kueri arsitektur codebase.
+
+## 6. Protokol Eksekusi Always-On (Berlaku untuk Antigravity & Codex)
+Karena Codex membaca `AGENTS.md` secara otomatis (tanpa auto-load `.agents/rules/`), seluruh aturan berikut **WAJIB** dijalankan di setiap sesi Antigravity maupun Codex:
+- **Auto Skill Routing**: Sebelum menulis kode, cocokkan intent tugas ke `.agents/skills/<nama>/SKILL.md` (`ptmas-supply-dev` untuk alur tim/domain; `laravel-owasp-security` / `differential-review` / `insecure-defaults` untuk auth, role, Inertia props, upload, API, config, & review PR; `laravel-best-practices`, `testing-best-practices`, `tailwindcss-development`, `copywriting`, `impeccable`/`frontend-design`, `diagram-design`), baca `SKILL.md`-nya, lalu umumkan `[Skill: <nama-skill>]` tanpa emoji.
+- **Caveman + Ponytail (`full` default, Always-On)**: Jawab padat tanpa basa-basi (poin/tabel, klikable path, bukti verifikasi nyata). Terapkan `.agents/skills/ponytail/SKILL.md` level `full` otomatis hingga diminta `normal mode`: perubahan terkecil yang tuntas, pakai ulang pola/helper/komponen yang sudah ada, dilarang menambah abstraksi/wrapper/opsi tidak diminta (*deletion beats addition*), dilarang memangkas validasi/keamanan/isolasi 3 role/aksesibilitas/test minimal, dan tutup jawaban eksekusi dengan 1-2 baris apa yang dilewati & risikonya.
+- **Auto-Trigger Bingung / Minta Pilihan (`brainstorming` + `/grill-me`)**: Jika pengguna bingung, ragu, meminta pilihan/rekomendasi (*"bingung mulai"*, *"enaknya gimana?"*, *"pilih mana?"*, *"opsi A atau B?"*), atau spesifikasi masih ambigu: **dilarang langsung coding**; muat `.agents/skills/brainstorming/SKILL.md`, beri 2-3 opsi + 1 rekomendasi utama + maksimal 1-3 pertanyaan terarah; lanjut ke `writing-plans` (`/plan`) bila multi-tahap. Jangan memicu sesi tanya-jawab untuk pertanyaan faktual sederhana atau instruksi eksekusi tegas.
+- **UI, Diagram, Graphify & Lightpanda**: Jalankan `npx.cmd -y modern-web-guidance@latest search/retrieve` PERTAMA sebelum mengubah HTML/CSS/React TSX/Blade UI dan tutup jawaban UI dengan `### Modern Web Guidance`. Gunakan `graphify query` untuk arsitektur & `graphify update .` pasca-ubah kode. Gunakan Lightpanda (`wsl -d Ubuntu -- bash -lc 'lightpanda fetch "<URL>" --dump markdown'`) untuk halaman JS-heavy/Notion.
+- **Zero Default Emojis**: Dilarang menggunakan emoji Unicode pada UI/copy/modal/flash/notifikasi/heading; gunakan `<Icon name="..." />` (React) atau `<x-icon name="..." />` (Blade).
+- **Tata Kelola Rules vs Auto-Sync Dokumentasi Proyek**:
+  - **Rules, workflows, & skills** (`.agents/`, `.claude/`, `.codex/`, `AGENTS.md`, `CLAUDE.md`): boleh diperbarui bila ada kebutuhan baru, **WAJIB konfirmasi pengguna terlebih dahulu**.
+  - **Dokumentasi proyek** (`docs/*`, `README.md`, `DESIGN.md`): **AUTO-SYNC otomatis** dengan diff minimal hanya pada berkas yang sudah ada saat kode berubah (fitur/alur -> `docs/product/requirements.md` & `workflows.md`; role/auth/keamanan -> `docs/architecture/security.md`; arsitektur/AI/queue -> `docs/architecture/overview.md`; migrasi/skema DB -> `docs/architecture/database.md`; `routes/api.php` -> `docs/api/openapi.yaml`; token/layout UI -> `DESIGN.md`; env/setup -> `README.md` & `docs/development/setup.md`). Jangan membuat file docs baru tanpa diminta.
