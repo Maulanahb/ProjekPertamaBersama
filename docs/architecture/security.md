@@ -1,0 +1,55 @@
+# Keamanan PT MAS Supply (FoodFlow Vol 2)
+
+Setiap permintaan harus lolos pemeriksaan identitas, status akun, kewenangan peran dan, untuk rumah sakit (RS), kepemilikan objek. Periksa kembali pembatasan ini pada data Inertia, respons JSON, dokumen, dan pekerjaan antrean.
+
+## Batas akses per peran
+
+| Peran | Kewenangan | Batas data |
+| --- | --- | --- |
+| `admin` | Kelola akun, RS, harga beli dan kontrak, PO vendor, draf penerimaan, persetujuan pesanan, tagihan dan margin. | Konfirmasi atau penolakan fisik penerimaan serta penyesuaian stok menggunakan rute khusus Gudang. |
+| `gudang` | Katalog operasional, kartu stok, pemeriksaan penerimaan, pemenuhan pesanan dan laporan yang diizinkan. | Nilai beli `standard_price`, `unit_price`, biaya per item dan total pembelian tidak boleh tampil di halaman, props, ekspor sinkron, antrean, cetak atau PDF. Impor CSV master bahan khusus Admin. |
+| `customer` | Katalog kontrak, draf PO, pesanan, nota dan tagihan milik RS sendiri. | Ikuti `users.customer_id`. Dilarang mengirim data RS lain, `standard_price`, `cost_price`, `unit_cost_price`, subtotal biaya, total biaya atau margin. |
+
+`IngredientController` mengirim nilai pengganti nol untuk harga katalog Gudang. `MaterialReceiptController` mengirim `canViewPrices=false` dan `unit_price=null` pada detail untuk Gudang. Pengujian harus memeriksa nilai di respons server, termasuk ketika kolom visual tersembunyi.
+
+`PortalController` memeriksa keterikatan pengguna dengan RS aktif. Rute bersama untuk berkas PO, nota dan PDF tagihan membandingkan identitas RS pada objek dengan akun pelanggan. Pada pembuatan pesanan API, server mengambil RS dari akun pelanggan walaupun klien mengirim ID berbeda.
+
+## Identitas dan sesi
+
+- **Sesi web.** `LoginRequest` menormalkan email dan memeriksa kredensial. `User::isActive()` mensyaratkan status `aktif` dan akun yang belum diarsipkan. Tujuan pengalihan diperiksa dengan `canAccessIntendedPath()` dan ID sesi diregenerasi.
+- **Pemeriksaan per rute.** Alias `active` mengarah ke `EnsureUserIsActive` pada API terlindungi, `/dashboard`, profil dan grup autentikasi web yang menggunakannya. Akun nonaktif menerima 403 pada API. Pada web, middleware mengakhiri sesi, memperbarui token CSRF dan memanggil `Inertia::clearHistory()`. Grup ERP dan portal dengan `role` memeriksa status aktif dan daftar peran melalui `EnsureUserHasRole`. Keduanya memiliki jalur penanganan yang berbeda.
+- **Google OAuth.** `SocialiteController` mensyaratkan `email_verified` bernilai boolean `true`, ID Google dan email terisi, serta akun lokal aktif yang sudah terdaftar. Pencarian memakai ID Google lalu email ternormalisasi. Identitas Google yang berbeda tidak boleh menimpa ikatan yang ada.
+- **Dua faktor.** `User::canUseTwoFactor()` membatasi 2FA pada Admin. Rahasia dan kode pemulihan dienkripsi. Login dengan kata sandi atau Google tetap memerlukan tantangan jika 2FA telah dikonfirmasi. Tantangan login dengan kata sandi berlaku lima menit. Setelah verifikasi TOTP enam digit, `Cache::add` menolak penggunaan ulang kombinasi akun dan kode selama 120 detik. Kode pemulihan dikonsumsi sekali dalam transaksi yang mengunci baris pengguna dengan `lockForUpdate()`.
+- **Pencabutan.** `UserSessionRevocationService::revokeAll()` menghapus token Sanctum, membersihkan `remember_token` dan menghapus sesi basis data jika tabel tersedia. Pemanggil dapat mempertahankan sesi saat ini, misalnya saat mengganti kata sandi sendiri. Uji pencabutan ketika peran, status, RS atau kata sandi berubah. Saat keluar dari web, sesi dibatalkan, token CSRF diperbarui dan riwayat Inertia dibersihkan.
+- **Kelangsungan administrasi.** `Admin/UserController` memeriksa keberadaan Admin aktif lain sebelum mengizinkan penurunan peran, penonaktifan atau pengarsipan Admin aktif terakhir.
+
+## Token API dan pembatasan permintaan
+
+Login Sanctum menolak akun nonaktif, RS tanpa profil aktif dan akun dengan 2FA aktif yang mencoba masuk hanya dengan kata sandi. Token berlaku satu hari. Logout API mencabut token saat ini. Rute memakai `auth:sanctum`, `active` dan `throttle:api`. Pemeriksaan `abilities` mewajibkan `ingredients:read` untuk katalog dan `supply-orders:create` untuk membuat pesanan. Lihat [spesifikasi API](../api/openapi.yaml).
+
+Batas berikut berasal dari `AppServiceProvider`. Semua angka berlaku per menit dan batas yang berlaku bersamaan harus dipenuhi seluruhnya.
+
+| Pembatas | Batas |
+| --- | --- |
+| `login` | 5 per email ternormalisasi dan IP, 25 per IP |
+| `password-reset` | 5 per email ternormalisasi dan IP, 10 per IP |
+| `account-request` | 10 per IP |
+| `two-factor` | 5 per akun yang sedang diverifikasi dan IP, 15 per IP |
+| `step-up` | 5 per identitas pengguna dan IP |
+| `api` | 60 per pengguna, dengan IP sebagai cadangan |
+
+## Integritas transaksi dan berkas
+
+`EnsureIdempotency` memesan pasangan unik pengguna dan `Idempotency-Key` sebelum pembuatan pesanan. Kunci kosong atau lebih dari 64 bita setelah pemangkasan menghasilkan 400. Sidik permintaan mencakup metode, jalur dan isi mentah. Permintaan berbeda dengan kunci sama menghasilkan 422. Reservasi yang masih diproses atau tidak dapat diverifikasi menghasilkan 409. Pengulangan yang cocok menerima status dan isi sukses tersimpan dengan `Idempotent-Replayed: true`. Respons gagal yang dikembalikan ke middleware melepaskan reservasi.
+
+`DB::transaction()` dan `lockForUpdate()` melindungi perubahan status PO vendor, keputusan atas penerimaan, penyesuaian stok, persetujuan PO RS dan pemenuhan pesanan. Pemeriksaan status dilakukan terhadap baris terkunci. Penerimaan atas PO yang sudah dibatalkan atau diterima penuh harus gagal tanpa menambah stok. Kuantitas kirim yang sudah ditagih tidak boleh diubah.
+
+- `ExportService::sanitizeCsvRow()` menerapkan `neutralizeCsvCell()` ke setiap sel. Karakter awal berisiko seperti `=`, `+`, `-` dan `@`, termasuk setelah spasi, dinetralkan dengan apostrof. Tab atau carriage return di awal juga diperiksa.
+- Impor master menggunakan `fgetcsv`, mensyaratkan kolom `name` dan `unit` serta membatasi berkas hingga 1.000 baris data tidak kosong di luar header. `ProcessIngredientImport` memeriksa ulang batas dan akses Admin. `ExportDataJob` memeriksa kembali pengguna aktif dan izin harga saat dieksekusi.
+- Modal tanda tangan cetak memakai `sessionStorage` untuk gambar dan penanda waktu di tab terkait. Hindari penyimpanan permanen atau pencatatan isi tanda tangan.
+
+## Perlindungan lingkungan
+
+`SecurityHeadersMiddleware` menetapkan COOP dan CORP ke `same-origin`, `X-Frame-Options` ke `SAMEORIGIN` dan `X-Content-Type-Options` ke `nosniff`. Respons untuk pengguna terautentikasi atau rute `two-factor.*` memakai `private` dan `no-store`. HSTS berlaku di lingkungan produksi dengan `includeSubDomains`.
+
+**Jangan menjalankan `PtMasDemoSeeder` di produksi.** Seeder menolak lingkungan `production` kecuali ada pengesampingan eksplisit. Biarkan `PTMAS_ALLOW_DEMO_SEED` tidak disetel atau bernilai `false`. Periksa [kesiapan produksi](../operations/readiness.md) dan [pengujian keamanan](../quality/testing.md) sebelum rilis.

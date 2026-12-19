@@ -21,6 +21,7 @@ use App\Services\ExportService;
 use App\Services\MaterialReceiptService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -29,37 +30,29 @@ class SecurityWaveAHardeningTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_handoff_and_setup_docs_contain_no_hardcoded_supabase_credentials(): void
+    public function test_project_documentation_excludes_database_credentials_and_obsolete_hosts(): void
     {
-        $docPaths = [
-            base_path('docs/system/PANDUAN_HANDOFF_TIM.md'),
-            base_path('docs/system/PANDUAN_GIT_DAN_DEPENDENCY_MANAGEMENT.md'),
-            base_path('docs/system/PANDUAN_INTEGRASI_FITUR_DAN_SETUP.md'),
-        ];
-
-        foreach ($docPaths as $path) {
-            $contents = (string) file_get_contents($path);
-            $this->assertDoesNotMatchRegularExpression(
-                '/DB_PASSWORD=(?!YOUR_SUPABASE_PASSWORD\b)\S+/',
-                $contents,
-                "Password nyata masih ditemukan di {$path}"
-            );
-            $this->assertDoesNotMatchRegularExpression(
-                '/DB_USERNAME=postgres\.(?!YOUR_PROJECT_ID\b)[a-z0-9]+/i',
-                $contents,
-                "Project ID nyata masih ditemukan di {$path}"
-            );
-            $this->assertDoesNotMatchRegularExpression(
-                '/DB_HOST=aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com/i',
-                $contents,
-                "Host pooler nyata masih ditemukan di {$path}"
-            );
+        $paths = [base_path('README.md'), base_path('DESIGN.md')];
+        foreach (File::allFiles(base_path('docs'), true) as $file) {
+            if (strtolower($file->getExtension()) === 'md') {
+                $paths[] = $file->getPathname();
+            }
         }
 
-        $handoff = (string) file_get_contents(base_path('docs/system/PANDUAN_HANDOFF_TIM.md'));
-        $this->assertStringContainsString('DB_HOST=YOUR_SUPABASE_POOLER_HOST', $handoff);
-        $this->assertStringContainsString('DB_USERNAME=postgres.YOUR_PROJECT_ID', $handoff);
-        $this->assertStringContainsString('DB_PASSWORD=YOUR_SUPABASE_PASSWORD', $handoff);
+        $patterns = [
+            'Kata sandi basis data' => '/\bDB_PASSWORD\h*=\h*["\x27]?(?!YOUR_(?:SUPABASE|LOCAL_PG)_PASSWORD\b|<[^>]+>|\$\{\w+\})[^\s"\x27`]+/i',
+            'Identitas proyek' => '/\b(?:postgres\.|SUPABASE_PROJECT_ID\h*=\h*["\x27]?)(?!YOUR_PROJECT_ID\b)[a-z0-9-]+\b/i',
+            'Host basis data' => '/\b(?:[\w-]+\.pooler\.supabase\.com|[a-z0-9]{20}\.supabase\.(?:co|com))\b/i',
+            'URL koneksi dengan kata sandi' => '/\bpostgres(?:ql)?:\/\/[^\/\s:]+:[^\s@]+@/i',
+            'Domain lama' => '/\bduckdns\.org\b/i',
+        ];
+
+        foreach ($paths as $path) {
+            $contents = File::get($path);
+            foreach ($patterns as $label => $pattern) {
+                $this->assertSame(0, preg_match($pattern, $contents), "{$label} terdeteksi di {$path}");
+            }
+        }
     }
 
     public function test_export_print_view_safely_escapes_user_name_in_alpine_x_data(): void

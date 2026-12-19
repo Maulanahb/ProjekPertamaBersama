@@ -2,8 +2,7 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /gudang/
-Disallow: /produksi/
-Disallow: /owner/
+Disallow: /portal/
 Disallow: /dashboard
 Disallow: /profile
 Disallow: /export/
@@ -15,4 +14,4 @@ Disallow: /reset-password
 Disallow: /account-request
 Disallow: /auth/
 
-Sitemap: https://foodflow-app.duckdns.org/sitemap.xml
+# Tambahkan lokasi peta situs setelah domain resmi PT MAS Supply ditetapkan.

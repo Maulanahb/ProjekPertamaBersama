@@ -11,7 +11,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 class IngredientController extends Controller
 {
     /**
-     * Menampilkan daftar bahan baku (Materi Pertemuan 10 - Langkah 3 & 7).
+     * Menampilkan daftar bahan baku terpaginasi dengan filter dan pengurutan.
      */
     public function index(Request $request): AnonymousResourceCollection
     {
