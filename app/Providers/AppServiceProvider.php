@@ -85,6 +85,10 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('step-up', function (Request $request): Limit {
+            return Limit::perMinute(5)->by(($request->user()?->id ?: 'guest').'|'.$request->ip());
+        });
+
         // Rate Limiter untuk REST API (60 request per menit per user / IP)
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());

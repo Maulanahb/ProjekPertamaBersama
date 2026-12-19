@@ -30,7 +30,7 @@
                     Goreskan tanda tangan pakai mouse, stylus, atau sentuhan jari:
                 </span>
                 <button type="button" @click="usePresetSignature()" class="font-bold text-primary hover:text-primary-dark transition-colors flex items-center gap-1">
-                    <span>⚡ Ttd Otomatis</span>
+                    <span>Ttd Otomatis</span>
                 </button>
             </div>
 
@@ -102,9 +102,11 @@ function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
             this.timestamps.signer1 = '';
             this.timestamps.signer2 = '';
 
-            // Bersihkan sisa penyimpanan sesi lama agar tidak menempel ke dokumen baru
+            // Bersihkan sisa penyimpanan sesi & legacy localStorage agar tidak menempel lintas akun/dokumen
             try {
                 ['signer1', 'signer2'].forEach(k => {
+                    sessionStorage.removeItem(`foodflow_sig_${k}`);
+                    sessionStorage.removeItem(`foodflow_sig_time_${k}`);
                     localStorage.removeItem(`foodflow_sig_${k}`);
                     localStorage.removeItem(`foodflow_sig_time_${k}`);
                 });
@@ -248,10 +250,10 @@ function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
             this.timestamps[this.activeKey] = timeLabel;
 
             try {
-                localStorage.setItem(`foodflow_sig_${this.activeKey}`, dataUrl);
-                localStorage.setItem(`foodflow_sig_time_${this.activeKey}`, timeLabel);
+                sessionStorage.setItem(`foodflow_sig_${this.activeKey}`, dataUrl);
+                sessionStorage.setItem(`foodflow_sig_time_${this.activeKey}`, timeLabel);
             } catch (err) {
-                console.warn('LocalStorage limit exceeded:', err);
+                console.warn('SessionStorage limit exceeded:', err);
             }
 
             this.signModalOpen = false;
@@ -261,6 +263,8 @@ function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
             this.signatures[key] = null;
             this.timestamps[key] = '';
             try {
+                sessionStorage.removeItem(`foodflow_sig_${key}`);
+                sessionStorage.removeItem(`foodflow_sig_time_${key}`);
                 localStorage.removeItem(`foodflow_sig_${key}`);
                 localStorage.removeItem(`foodflow_sig_time_${key}`);
             } catch (err) {}

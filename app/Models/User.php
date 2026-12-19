@@ -234,11 +234,27 @@ class User extends Authenticatable
      */
     public function canAccessIntendedPath(?string $intendedUrl): bool
     {
-        if (empty($intendedUrl)) {
+        if (empty($intendedUrl) || str_starts_with($intendedUrl, '//') || str_contains($intendedUrl, '\\') || preg_match('/[\x00-\x20\x7f]/', $intendedUrl)) {
             return false;
         }
 
-        $path = '/'.ltrim((string) (parse_url($intendedUrl, PHP_URL_PATH) ?? ''), '/');
+        $parts = parse_url($intendedUrl);
+        if ($parts === false || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        if (isset($parts['scheme']) && (! in_array(strtolower($parts['scheme']), ['http', 'https'], true) || empty($parts['host']))) {
+            return false;
+        }
+
+        if (isset($parts['host'])) {
+            $appHost = (string) parse_url(config('app.url'), PHP_URL_HOST);
+            if (strcasecmp($parts['host'], $appHost) !== 0 && strcasecmp($parts['host'], request()->getHost()) !== 0) {
+                return false;
+            }
+        }
+
+        $path = '/'.ltrim($parts['path'] ?? '', '/');
 
         if ($path === '/' || str_starts_with($path, '/login') || str_starts_with($path, '/logout') || str_starts_with($path, '/auth/google') || str_starts_with($path, '/two-factor-challenge')) {
             return false;

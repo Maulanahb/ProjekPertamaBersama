@@ -450,31 +450,31 @@ class Ingredient extends Model
         return $this->hasMany(IngredientPriceLog::class, 'ingredient_id');
     }
 
-    /**
-     * Tentukan harga jual kontrak aktif untuk RS tertentu (fallback ke selling_price dasar PT MAS).
-     */
+    /** @return Builder<CustomerItemPrice> */
+    public static function activeContractPricesFor(int $customerId, string $period): Builder
+    {
+        return CustomerItemPrice::query()
+            ->where('customer_id', $customerId)
+            ->where('is_active', true)
+            ->where(static function (Builder $query) use ($period): void {
+                $query->whereNull('effective_period')->orWhere('effective_period', '<=', $period);
+            })
+            ->orderByRaw('CASE WHEN effective_period IS NULL THEN 1 ELSE 0 END')
+            ->orderByDesc('effective_period');
+    }
+
     public function resolveContractPriceFor(?int $customerId, ?string $period = null): float
     {
-        $period ??= now()->format('Y-m');
-
         if ($customerId !== null) {
-            $override = CustomerItemPrice::query()
-                ->where('customer_id', $customerId)
+            $override = self::activeContractPricesFor($customerId, $period ?? now()->format('Y-m'))
                 ->where('ingredient_id', $this->id)
-                ->where('is_active', true)
-                ->orderByRaw('CASE WHEN effective_period = ? THEN 0 ELSE 1 END', [$period])
-                ->orderByDesc('effective_period')
-                ->first();
+                ->value('contract_price');
 
             if ($override !== null) {
-                return (float) $override->contract_price;
+                return (float) $override;
             }
         }
 
-        if ((float) ($this->selling_price ?? 0) > 0) {
-            return (float) $this->selling_price;
-        }
-
-        return (float) ($this->standard_price ?? 0);
+        return max(0.0, (float) $this->selling_price);
     }
 }

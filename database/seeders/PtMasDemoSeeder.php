@@ -23,6 +23,10 @@ class PtMasDemoSeeder extends Seeder
 {
     public function run(): void
     {
+        if (app()->environment('production') && ! filter_var(env('PTMAS_ALLOW_DEMO_SEED', false), FILTER_VALIDATE_BOOLEAN)) {
+            throw new \RuntimeException('PtMasDemoSeeder diblokir di environment production. Set PTMAS_ALLOW_DEMO_SEED=true secara eksplisit bila benar-benar dibutuhkan.');
+        }
+
         $catalogPath = database_path('seeders/data/pt_mas_catalog_des_2026.json');
         /** @var list<array{no: int, name: string, unit: string, raw_unit: string, category: string, selling_price: float, previous_selling_price: ?float, standard_price: float}> $catalog */
         $catalog = json_decode((string) file_get_contents($catalogPath), true, 512, JSON_THROW_ON_ERROR);

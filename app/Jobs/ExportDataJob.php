@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\User;
 use App\Services\ExportService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,6 +13,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class ExportDataJob implements ShouldQueue
 {
@@ -33,6 +35,27 @@ class ExportDataJob implements ShouldQueue
 
     public function handle(ExportService $exportService): void
     {
+        if ($this->userId === null) {
+            Log::warning("ExportDataJob dibatalkan: userId tidak tersedia untuk modul {$this->module}.");
+
+            return;
+        }
+
+        $actor = User::query()->find($this->userId);
+        if (! $actor || ! $actor->isActive() || ! ($actor->isAdmin() || $actor->isGudang())) {
+            Log::warning("ExportDataJob dibatalkan: aktor #{$this->userId} tidak aktif atau tidak berwenang mengekspor {$this->module}.");
+
+            return;
+        }
+
+        if ($this->module === 'customers' && ! $actor->isAdmin()) {
+            Log::warning("ExportDataJob dibatalkan: aktor #{$this->userId} bukan Admin untuk modul customers.");
+
+            return;
+        }
+
+        $effectiveIncludeBuyPrice = $this->includeBuyPrice && $actor->isAdmin();
+
         Log::info("Worker memulai proses latar belakang ekspor {$this->module} ({$this->format}) untuk user ID {$this->userId}");
 
         $config = match ($this->module) {
@@ -43,8 +66,8 @@ class ExportDataJob implements ShouldQueue
             ],
             'ingredients' => [
                 'query' => $exportService->ingredientQuery($this->search),
-                'headers' => $exportService->ingredientHeaders($this->includeBuyPrice),
-                'mapper' => fn ($i) => $exportService->mapIngredient($i, $this->includeBuyPrice),
+                'headers' => $exportService->ingredientHeaders($effectiveIncludeBuyPrice),
+                'mapper' => fn ($i) => $exportService->mapIngredient($i, $effectiveIncludeBuyPrice),
             ],
             'suppliers' => [
                 'query' => $exportService->supplierQuery($this->search),
@@ -60,7 +83,7 @@ class ExportDataJob implements ShouldQueue
             return;
         }
 
-        $filename = "exports/{$this->module}-".now()->format('Ymd-His').'.csv';
+        $filename = "exports/{$this->module}-".now()->format('Ymd-His').'-'.Str::lower(Str::random(6)).'.csv';
 
         $tempPath = tempnam(sys_get_temp_dir(), 'ptmas_export_');
         if (! $tempPath) {
@@ -69,24 +92,40 @@ class ExportDataJob implements ShouldQueue
             return;
         }
 
-        $handle = fopen($tempPath, 'w');
-        fwrite($handle, "\xEF\xBB\xBF");
-        fputcsv($handle, $config['headers']);
+        $handle = null;
 
-        /** @var Builder $query */
-        $query = $config['query'];
-        $mapper = $config['mapper'];
+        try {
+            $handle = fopen($tempPath, 'w');
+            if ($handle === false) {
+                Log::error("Gagal membuka temporary file untuk ekspor {$this->module}");
 
-        foreach ($query->lazyById(100) as $record) {
-            fputcsv($handle, $mapper($record));
+                return;
+            }
+
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, ExportService::sanitizeCsvRow($config['headers']), ',', '"', '');
+
+            /** @var Builder $query */
+            $query = $config['query'];
+            $mapper = $config['mapper'];
+
+            foreach ($query->lazyById(100) as $record) {
+                fputcsv($handle, ExportService::sanitizeCsvRow($mapper($record)), ',', '"', '');
+            }
+
+            fclose($handle);
+            $handle = null;
+
+            Storage::disk('local')->putFileAs('exports', new File($tempPath), basename($filename));
+
+            Log::info("Worker berhasil menyelesaikan ekspor berkas: {$filename}");
+        } finally {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+
+            @unlink($tempPath);
         }
-
-        fclose($handle);
-
-        Storage::disk('local')->putFileAs('exports', new File($tempPath), basename($filename));
-        @unlink($tempPath);
-
-        Log::info("Worker berhasil menyelesaikan ekspor berkas: {$filename}");
     }
 
     public function failed(\Throwable $exception): void

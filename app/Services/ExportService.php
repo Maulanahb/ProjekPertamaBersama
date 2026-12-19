@@ -19,6 +19,43 @@ class ExportService
     }
 
     /**
+     * Netralkan payload formula spreadsheet (CSV/Excel Formula Injection / DDE) pada nilai sel.
+     */
+    public static function neutralizeCsvCell(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+
+        $string = (string) $value;
+        if ($string === '' || $string === '-') {
+            return $string;
+        }
+
+        $trimmedLeft = ltrim($string, " \t\r\n");
+        $firstChar = $string[0];
+        $firstNonSpace = $trimmedLeft !== '' ? $trimmedLeft[0] : '';
+
+        if (
+            in_array($firstChar, ['=', '+', '-', '@', "\t", "\r"], true)
+            || in_array($firstNonSpace, ['=', '+', '-', '@'], true)
+        ) {
+            return "'".$string;
+        }
+
+        return $string;
+    }
+
+    /**
+     * @param  list<mixed>  $row
+     * @return list<string>
+     */
+    public static function sanitizeCsvRow(array $row): array
+    {
+        return array_map([self::class, 'neutralizeCsvCell'], $row);
+    }
+
+    /**
      * @param  list<string>  $headers
      * @param  iterable<array-key, list<mixed>>  $rows
      */
@@ -35,10 +72,10 @@ class ExportService
         return response()->stream(function () use ($headers, $rows) {
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, $headers, ',', '"', '');
+            fputcsv($handle, self::sanitizeCsvRow($headers), ',', '"', '');
 
             foreach ($rows as $row) {
-                fputcsv($handle, $row, ',', '"', '');
+                fputcsv($handle, self::sanitizeCsvRow($row), ',', '"', '');
             }
 
             fclose($handle);
@@ -54,10 +91,10 @@ class ExportService
         return response()->streamDownload(function () use ($query, $headers, $rowMapper) {
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, $headers, ',', '"', '');
+            fputcsv($handle, self::sanitizeCsvRow($headers), ',', '"', '');
 
             foreach ($query->lazyById(100) as $record) {
-                fputcsv($handle, $rowMapper($record), ',', '"', '');
+                fputcsv($handle, self::sanitizeCsvRow($rowMapper($record)), ',', '"', '');
             }
 
             fclose($handle);

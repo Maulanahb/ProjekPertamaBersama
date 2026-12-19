@@ -8,19 +8,27 @@ use App\Models\SupplyOrder;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class MonthlyInvoiceService
 {
+    public const PERIOD_PATTERN = '/^\d{4}-(0[1-9]|1[0-2])\z/';
+
     /**
      * Gabungkan seluruh Nota yang sudah terkirim/dikonfirmasi dan belum tertagih (monthly_invoice_id IS NULL)
      * untuk 1 RS pada periode YYYY-MM menjadi 1 MonthlyInvoice — menjamin 0 miss & 0 duplikasi.
      */
     public function generateForCustomerPeriod(int $customerId, string $billingPeriod, User $actor, ?string $notes = null): ?MonthlyInvoice
     {
+        if (! preg_match(self::PERIOD_PATTERN, $billingPeriod)) {
+            throw ValidationException::withMessages(['billing_period' => 'Periode penagihan harus berupa bulan yang valid (YYYY-MM).']);
+        }
+
         return DB::transaction(function () use ($customerId, $billingPeriod, $actor, $notes): ?MonthlyInvoice {
             $customer = Customer::query()->findOrFail($customerId);
-            $start = Carbon::createFromFormat('Y-m', $billingPeriod)->startOfMonth()->toDateString();
-            $end = Carbon::createFromFormat('Y-m', $billingPeriod)->endOfMonth()->toDateString();
+            $month = Carbon::createFromFormat('!Y-m', $billingPeriod);
+            $start = $month->toDateString();
+            $end = $month->endOfMonth()->toDateString();
 
             $eligibleOrders = SupplyOrder::query()
                 ->where('customer_id', $customer->id)

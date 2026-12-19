@@ -6,11 +6,14 @@ use App\Enums\PasswordResetStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ProcessPasswordResetRequest;
 use App\Models\PasswordResetRequest;
+use App\Models\User;
+use App\Services\UserSessionRevocationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -72,25 +75,34 @@ class PasswordResetRequestController extends Controller
      * Admin menyetujui dan membuat kata sandi baru untuk pengguna.
      * Sesuai UC-02 Langkah 7 & 8.
      */
-    public function approve(ProcessPasswordResetRequest $request, PasswordResetRequest $passwordReset): RedirectResponse
+    public function approve(ProcessPasswordResetRequest $request, PasswordResetRequest $passwordReset, UserSessionRevocationService $revocation): RedirectResponse
     {
         $validated = $request->validated();
-        $user = $passwordReset->user;
         $isAuto = ($validated['mode'] ?? 'manual') === 'auto';
         $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $validated['password'];
 
-        // Perbarui password user
-        $user->update([
-            'password' => Hash::make($plainPassword),
-        ]);
+        $user = DB::transaction(function () use ($request, $passwordReset, $validated, $isAuto, $plainPassword, $revocation): User {
+            $reset = PasswordResetRequest::query()->lockForUpdate()->findOrFail($passwordReset->id);
+            if (! $reset->isPending()) {
+                throw ValidationException::withMessages(['status' => 'Permintaan pemulihan ini sudah diproses.']);
+            }
 
-        // Perbarui status permohonan menjadi Selesai
-        $passwordReset->update([
-            'status' => PasswordResetStatus::Selesai,
-            'processed_by' => $request->user()->id,
-            'admin_notes' => $validated['notes'] ?? ($isAuto ? 'Kata sandi sementara dibuat otomatis oleh sistem.' : 'Kata sandi baru telah dibuatkan oleh Admin.'),
-            'processed_at' => now(),
-        ]);
+            $user = $reset->user()->lockForUpdate()->first();
+            if (! $user || $user->isArchived()) {
+                throw ValidationException::withMessages(['status' => 'Akun pengguna tidak ditemukan atau telah diarsipkan.']);
+            }
+
+            $user->update(['password' => Hash::make($plainPassword)]);
+            $revocation->revokeAll($user);
+            $reset->update([
+                'status' => PasswordResetStatus::Selesai,
+                'processed_by' => $request->user()->id,
+                'admin_notes' => $validated['notes'] ?? ($isAuto ? 'Kata sandi sementara dibuat otomatis oleh sistem.' : 'Kata sandi baru telah dibuatkan oleh Admin.'),
+                'processed_at' => now(),
+            ]);
+
+            return $user;
+        });
 
         $redirect = redirect()
             ->route('admin.password-resets.index')

@@ -172,11 +172,19 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
     );
 }
 
-export default function Show({ receipt }: { receipt: ReceiptDetail }) {
+export default function Show({
+    receipt,
+    canViewPrices = false,
+}: {
+    receipt: ReceiptDetail;
+    canViewPrices?: boolean;
+}) {
     const { auth, errors } = usePage().props;
     const pending = receipt.status === 'pending_confirmation';
     const canEdit = pending && auth.permissions['material-receipts.create'];
     const canDecide = pending && auth.permissions['material-receipts.confirm'];
+    const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
+    const showPriceColumn = canViewPrices && canViewPo;
     const editButton = (
         <Button
             variant="outline"
@@ -253,7 +261,7 @@ export default function Show({ receipt }: { receipt: ReceiptDetail }) {
                     <dl className="grid gap-5 text-body sm:grid-cols-2 lg:grid-cols-3">
                         <AuditField label="Tanggal Penerimaan">{receipt.receipt_date}</AuditField>
                         <AuditField label="Referensi Purchase Order">
-                            {receipt.purchase_order_id && receipt.po_number ? (
+                            {receipt.purchase_order_id && receipt.po_number && canViewPo ? (
                                 <AppLink
                                     className="text-primary hover:underline"
                                     routeName="purchase-orders.show"
@@ -303,9 +311,11 @@ export default function Show({ receipt }: { receipt: ReceiptDetail }) {
                                         Jumlah
                                     </th>
                                     <th scope="col">Kondisi</th>
-                                    <th scope="col" className="text-right">
-                                        Harga Satuan
-                                    </th>
+                                    {showPriceColumn && (
+                                        <th scope="col" className="text-right">
+                                            Harga Satuan
+                                        </th>
+                                    )}
                                     <th scope="col">Keterangan</th>
                                 </tr>
                             </thead>
@@ -321,9 +331,11 @@ export default function Show({ receipt }: { receipt: ReceiptDetail }) {
                                                 {item.condition_label}
                                             </Badge>
                                         </td>
-                                        <td className="whitespace-nowrap text-right tabular-nums">
-                                            {item.unit_price === null ? '-' : formatRupiah(item.unit_price)}
-                                        </td>
+                                        {showPriceColumn && (
+                                            <td className="whitespace-nowrap text-right tabular-nums">
+                                                {item.unit_price === null ? '-' : formatRupiah(item.unit_price)}
+                                            </td>
+                                        )}
                                         <td className="whitespace-pre-wrap text-small text-muted">
                                             {item.notes ||
                                                 (item.accepted

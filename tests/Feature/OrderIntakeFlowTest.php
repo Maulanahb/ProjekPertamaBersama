@@ -9,9 +9,11 @@ use App\Models\Ingredient;
 use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Services\PtMas\OrderIntakeApprovalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class OrderIntakeFlowTest extends TestCase
@@ -131,6 +133,42 @@ class OrderIntakeFlowTest extends TestCase
         $this->assertEquals((12.5 * 42500) + (4 * 23500), (float) $order->total_sell_amount);
         $this->assertEquals((12.5 * 35500) + (4 * 18500), (float) $order->total_cost_amount);
         $this->assertTrue((bool) $order->items->firstWhere('ingredient_id', $sawi->id)->has_price_discrepancy);
+    }
+
+    public function test_approval_checks_the_persisted_status_even_if_the_intake_was_loaded_before_rejection(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $intake = OrderIntake::query()->create([
+            'customer_id' => Customer::factory()->create()->id,
+            'source_type' => 'text', 'status' => 'needs_review',
+        ]);
+        $this->actingAs($admin)->post(route('order-intakes.reject', $intake))->assertSessionHas('info');
+
+        $this->expectException(ValidationException::class);
+        app(OrderIntakeApprovalService::class)->approve($intake, [
+            'delivery_date' => today()->toDateString(),
+            'items' => [['raw_name' => 'Beras', 'unit' => 'kg', 'quantity' => 1]],
+        ], $admin);
+    }
+
+    public function test_rejected_intake_cannot_be_approved_or_rejected_again(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $intake = OrderIntake::query()->create([
+            'customer_id' => Customer::factory()->create()->id,
+            'source_type' => 'text', 'status' => 'needs_review',
+        ]);
+
+        $this->post(route('order-intakes.reject', $intake), ['notes' => 'Duplikat'])->assertSessionHas('info');
+        $this->post(route('order-intakes.reject', $intake), ['notes' => 'Ubah'])->assertSessionHas('warning');
+        $this->post(route('order-intakes.approve', $intake), [
+            'delivery_date' => now()->toDateString(),
+            'items' => [['raw_name' => 'Beras', 'unit' => 'kg', 'quantity' => 1]],
+        ])->assertSessionHasErrors('status');
+
+        $this->assertSame('rejected', $intake->refresh()->status);
+        $this->assertSame('Duplikat', $intake->notes);
+        $this->assertDatabaseCount('supply_orders', 0);
     }
 
     public function test_admin_can_load_demo_preset_for_four_hospital_formats_without_api_key(): void

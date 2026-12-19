@@ -7,6 +7,7 @@ use App\Models\PasswordResetRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -144,6 +145,38 @@ class PasswordResetTest extends TestCase
         $this->actingAs($gudang)->get(route('admin.password-resets.index'))->assertStatus(403);
     }
 
+    public function test_password_broker_reset_revokes_existing_access(): void
+    {
+        $user = User::factory()->create();
+        $user->createToken('old');
+        $this->post(route('password.store'), [
+            'email' => $user->email,
+            'token' => Password::createToken($user),
+            'password' => 'ReplacedPassword123',
+            'password_confirmation' => 'ReplacedPassword123',
+        ])->assertRedirect(route('login'));
+
+        $this->assertCount(0, $user->tokens);
+        $this->assertNull($user->refresh()->remember_token);
+    }
+
+    public function test_approval_rejects_non_pending_requests_and_archived_users(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $user = User::factory()->gudang()->create();
+        $reset = $user->passwordResetRequests()->create(['email' => $user->email, 'status' => PasswordResetStatus::Gagal]);
+        $url = route('admin.password-resets.approve', $reset);
+        $this->put($url, ['mode' => 'auto'])->assertSessionHasErrors('status');
+
+        $reset->update(['status' => PasswordResetStatus::Diajukan]);
+        $user->update(['email' => 'staff@archive.invalid']);
+        $this->put($url, ['mode' => 'auto'])->assertSessionHasErrors('status');
+        $user->delete();
+        $this->put($url, ['mode' => 'auto'])->assertSessionHasErrors('status');
+        $this->assertTrue($reset->refresh()->isPending());
+        $this->assertTrue(Hash::check('password', $user->refresh()->password));
+    }
+
     public function test_admin_can_approve_password_reset_request_and_update_password(): void
     {
         $admin = User::factory()->admin()->create();
@@ -158,6 +191,7 @@ class PasswordResetTest extends TestCase
             'status' => PasswordResetStatus::Diajukan,
         ]);
 
+        $user->createToken('old');
         $response = $this->actingAs($admin)->put(route('admin.password-resets.approve', $resetRequest), [
             'password' => 'NewPassword123',
             'password_confirmation' => 'NewPassword123',
@@ -176,6 +210,8 @@ class PasswordResetTest extends TestCase
 
         // Verifikasi bahwa user kini dapat login dengan password baru
         $this->assertTrue(Hash::check('NewPassword123', $user->password));
+        $this->assertCount(0, $user->tokens);
+        $this->assertNull($user->remember_token);
 
         // Logout admin agar session bersih sebelum uji coba login user
         $this->post('/logout');

@@ -70,11 +70,11 @@ git pull origin main
 Pastikan file `.env` mengarah ke database Supabase yang sama:
 ```env
 DB_CONNECTION=pgsql
-DB_HOST=aws-0-ap-south-1.pooler.supabase.com
+DB_HOST=YOUR_SUPABASE_POOLER_HOST
 DB_PORT=5432
 DB_DATABASE=postgres
-DB_USERNAME=postgres.lokcpqfttsbjzvfdhimn
-DB_PASSWORD=arsipdunia123
+DB_USERNAME=postgres.YOUR_PROJECT_ID
+DB_PASSWORD=YOUR_SUPABASE_PASSWORD
 DB_SSLMODE=require
 ```
 

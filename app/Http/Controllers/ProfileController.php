@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Models\User;
 use App\Services\TotpService;
+use App\Services\UserSessionRevocationService;
 use BackedEnum;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -102,6 +107,8 @@ class ProfileController extends Controller
 
         if ($user->isDirty('email')) {
             $user->email_verified_at = null;
+            $user->google_id = null;
+            $user->avatar = null;
         }
 
         $user->save();
@@ -112,21 +119,40 @@ class ProfileController extends Controller
     /**
      * Delete the user's account.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request, UserSessionRevocationService $revocation): RedirectResponse
     {
+        $user = $request->user();
+        abort_unless($user->isAdmin(), 403, 'Hanya Admin yang dapat menghapus akun sendiri.');
+
         $request->validateWithBag('userDeletion', [
-            'password' => ['required', 'current_password'],
+            'password' => ['bail', 'required', 'string', 'current_password'],
         ]);
 
-        $user = $request->user();
+        DB::transaction(function () use ($user, $revocation): void {
+            $adminIds = User::notArchived()
+                ->where('role', UserRole::Admin)
+                ->where('status', UserStatus::Aktif)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->pluck('id');
 
-        Auth::logout();
+            abort_unless($adminIds->contains($user->id), 403);
+            if ($adminIds->count() < 2) {
+                throw ValidationException::withMessages([
+                    'password' => 'Akun Admin aktif terakhir tidak dapat dihapus.',
+                ])->errorBag('userDeletion');
+            }
 
-        $user->delete();
+            $user->update(['status' => UserStatus::TidakAktif]);
+            $revocation->revokeAll($user);
+            $user->delete();
+        });
 
+        Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        Inertia::clearHistory();
 
-        return Redirect::to('/');
+        return Redirect::route('welcome');
     }
 }

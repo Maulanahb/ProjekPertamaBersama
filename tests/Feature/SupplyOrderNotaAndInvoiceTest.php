@@ -17,6 +17,69 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_fulfillment_requires_confirmation_and_each_order_item_exactly_once(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $ingredient = Ingredient::factory()->sufficientStock()->create();
+        $order = SupplyOrder::query()->create([
+            'customer_id' => Customer::factory()->create()->id, 'order_number' => 'SO-CHECK',
+            'order_date' => today(), 'delivery_date' => today(), 'status' => 'pending',
+        ]);
+        $line = ['ingredient_id' => $ingredient->id, 'raw_item_name' => $ingredient->name, 'unit' => 'kg', 'quantity' => 2];
+        $first = ['id' => $order->items()->create($line)->id, 'delivered_quantity' => 2];
+        $second = ['id' => $order->items()->create($line)->id, 'delivered_quantity' => 3];
+        $fulfill = route('supply-orders.fulfill', $order);
+        $confirm = route('supply-orders.confirm', $order);
+
+        foreach (['pending', 'cancelled'] as $status) {
+            $order->update(['status' => $status]);
+            $this->post($fulfill, ['status' => 'delivered', 'items' => [$first, $second]])->assertSessionHas('error');
+            $this->assertSame($status, $order->refresh()->status);
+        }
+        $this->post($confirm)->assertSessionHas('warning');
+        $this->assertNull($order->refresh()->nota_number);
+        $order->update(['status' => 'pending']);
+        $this->post($confirm)->assertSessionHas('success');
+        $this->post($confirm)->assertSessionHas('warning');
+        $this->post($fulfill, ['status' => 'delivered', 'items' => [$first, $first]])->assertSessionHasErrors('items.0.id');
+        foreach ([[$first], [$first, ['id' => 9999, 'delivered_quantity' => 1]]] as $items) {
+            $this->post($fulfill, ['status' => 'delivered', 'items' => $items])->assertSessionHas('error');
+        }
+
+        $this->assertSame('confirmed', $order->refresh()->status);
+        $this->assertSame(0, $order->items()->whereNotNull('delivered_quantity')->count());
+        $this->assertEquals(50, $ingredient->refresh()->current_stock);
+        $this->post($fulfill, ['status' => 'delivered', 'items' => [$second, $first]])->assertSessionHas('success');
+        $this->assertEquals(45, $ingredient->refresh()->current_stock);
+    }
+
+    public function test_invoice_rejects_invalid_months_and_preserves_first_payment_time(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $customer = Customer::factory()->create();
+        foreach (['2026-00', '2026-13'] as $invalidPeriod) {
+            $this->post(route('monthly-invoices.generate'), [
+                'customer_id' => $customer->id, 'billing_period' => $invalidPeriod,
+            ])->assertSessionHasErrors('billing_period');
+        }
+
+        $this->travelTo(now()->setDate(2026, 3, 31));
+        SupplyOrder::query()->create([
+            'customer_id' => $customer->id, 'order_number' => 'SO-FEB', 'status' => 'delivered',
+            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-28',
+        ]);
+        $this->post(route('monthly-invoices.generate'), [
+            'customer_id' => $customer->id, 'billing_period' => '2026-02',
+        ])->assertSessionHas('success');
+        $invoice = MonthlyInvoice::query()->sole();
+        $pay = route('monthly-invoices.mark-paid', $invoice);
+        $this->post($pay)->assertSessionHas('success');
+        $firstPayment = $invoice->refresh()->paid_at;
+        $this->travel(1)->day();
+        $this->post($pay)->assertSessionHas('info');
+        $this->assertTrue($firstPayment->equalTo($invoice->refresh()->paid_at));
+    }
+
     public function test_po_confirms_to_nota_pdf_gudang_fulfills_without_seeing_cost_and_monthly_invoice_prevents_duplicates(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
@@ -118,6 +181,8 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertSame(1, $invoice->nota_count);
         $this->assertEquals(round(10.2 * 42500, 2), (float) $invoice->total_amount);
         $this->assertSame($invoice->id, $order->fresh()->monthly_invoice_id);
+        $this->post(route('supply-orders.confirm', $order))->assertSessionHas('warning');
+        $this->assertSame('delivered', $order->refresh()->status);
 
         // 5. Generate kedua pada periode sama -> TIDAK boleh membuat invoice duplikat untuk Nota yang sama!
         $this->actingAs($admin)

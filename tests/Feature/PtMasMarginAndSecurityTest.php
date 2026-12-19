@@ -2,15 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MaterialCondition;
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialReceiptDetail;
 use App\Models\OperationalExpense;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -251,5 +256,120 @@ class PtMasMarginAndSecurityTest extends TestCase
                 ->where('fulfillmentAnalytics.discrepancies.0.type', 'short_return')
                 ->where('fulfillmentAnalytics.discrepancies.0.item_name', 'sawi hijau')
             );
+    }
+
+    public function test_gudang_cannot_see_purchase_prices_on_material_receipt_show_or_print_report(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $gudang = User::factory()->create(['role' => UserRole::Gudang]);
+
+        $ayam = Ingredient::query()->create([
+            'name' => 'ayam dada/paha',
+            'category' => 'Hewani',
+            'unit' => 'kg',
+            'minimum_stock' => 5,
+            'current_stock' => 20,
+            'standard_price' => 36543,
+            'selling_price' => 42500,
+            'is_active' => true,
+        ]);
+
+        $receipt = MaterialReceipt::query()->create([
+            'receipt_number' => 'RCV-SEC-001',
+            'receipt_date' => '2026-12-15',
+            'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id,
+            'received_by' => $gudang->id,
+            'confirmed_by' => $gudang->id,
+            'confirmed_at' => now(),
+        ]);
+
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $receipt->id,
+            'ingredient_id' => $ayam->id,
+            'quantity' => 10,
+            'unit' => 'kg',
+            'unit_price' => 36543,
+            'condition' => MaterialCondition::Baik,
+        ]);
+
+        // Gudang tidak boleh menerima unit_price di halaman detail maupun laporan cetak
+        $gudangShow = $this->actingAs($gudang)
+            ->get(route('material-receipts.show', $receipt))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('MaterialReceipts/Show')
+                ->where('canViewPrices', false)
+                ->where('receipt.details.0.unit_price', null)
+            );
+        $gudangShow->assertDontSee('36543');
+
+        $gudangPrint = $this->actingAs($gudang)
+            ->get(route('reports.material-receipts', ['from_date' => '2026-12-01', 'to_date' => '2026-12-31']))
+            ->assertOk();
+        $gudangPrint->assertDontSee('365.430');
+        $gudangPrint->assertDontSee('Nilai (Rp)');
+
+        // Admin tetap melihat harga pembelian penuh
+        $this->actingAs($admin)
+            ->get(route('material-receipts.show', $receipt))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewPrices', true)
+                ->where('receipt.details.0.unit_price', 36543)
+            );
+    }
+
+    public function test_margin_dashboard_separates_realized_revenue_from_pipeline_and_handles_month_rollover(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 1, 31, 12, 0, 0));
+
+        try {
+            $admin = User::factory()->create(['role' => UserRole::Admin]);
+            $rs = Customer::query()->create(['name' => 'RS Malang', 'email' => 'pipe@rs.test', 'city' => 'Malang', 'is_active' => true]);
+
+            // Order 1: delivered di Feb 2026 -> masuk realisasi
+            SupplyOrder::query()->create([
+                'order_number' => 'SO-FEB-DEL',
+                'nota_number' => 'NT-FEB-DEL',
+                'customer_id' => $rs->id,
+                'source_type' => 'pdf',
+                'order_date' => '2026-02-10',
+                'delivery_date' => '2026-02-11',
+                'status' => 'delivered',
+                'total_sell_amount' => 500000,
+                'total_cost_amount' => 400000,
+                'created_by' => $admin->id,
+            ]);
+
+            // Order 2: confirmed (belum kirim) di Feb 2026 -> masuk pipeline, BUKAN realisasi omzet
+            SupplyOrder::query()->create([
+                'order_number' => 'SO-FEB-PIPE',
+                'nota_number' => 'NT-FEB-PIPE',
+                'customer_id' => $rs->id,
+                'source_type' => 'text',
+                'order_date' => '2026-02-14',
+                'delivery_date' => '2026-02-15',
+                'status' => 'confirmed',
+                'total_sell_amount' => 300000,
+                'total_cost_amount' => 240000,
+                'created_by' => $admin->id,
+            ]);
+
+            $this->actingAs($admin)
+                ->get(route('admin.margin.index', ['period' => '2026-02']))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('period', '2026-02')
+                    ->where('summary.total_revenue', 500000)
+                    ->where('summary.total_cogs', 400000)
+                    ->where('summary.gross_profit', 100000)
+                    ->where('summary.order_count', 1)
+                    ->where('summary.pipeline_order_count', 1)
+                    ->where('summary.pipeline_revenue', 300000)
+                );
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

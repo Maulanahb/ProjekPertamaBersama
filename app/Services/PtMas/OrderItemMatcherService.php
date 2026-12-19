@@ -3,7 +3,6 @@
 namespace App\Services\PtMas;
 
 use App\Models\CustomerItemAlias;
-use App\Models\CustomerItemPrice;
 use App\Models\Ingredient;
 use Illuminate\Support\Collection;
 
@@ -38,12 +37,8 @@ class OrderItemMatcherService
         $ingredients = Ingredient::query()->where('is_active', true)->get();
         $ingredientsById = $ingredients->keyBy('id');
 
-        $contractOverrides = CustomerItemPrice::query()
-            ->where('customer_id', $customerId)
-            ->where('is_active', true)
-            ->orderByRaw('CASE WHEN effective_period = ? THEN 0 ELSE 1 END', [$period])
-            ->orderByDesc('effective_period')
-            ->get()
+        $contractOverrides = Ingredient::activeContractPricesFor($customerId, $period)
+            ->get(['ingredient_id', 'contract_price'])
             ->unique('ingredient_id')
             ->keyBy('ingredient_id');
 
@@ -53,7 +48,7 @@ class OrderItemMatcherService
                 return (float) $override->contract_price;
             }
 
-            return (float) (($ing->selling_price ?? 0) > 0 ? $ing->selling_price : ($ing->standard_price ?? 0));
+            return $ing->resolveContractPriceFor(null);
         };
 
         $aliases = CustomerItemAlias::query()

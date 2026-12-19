@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Models\Customer;
 use App\Models\CustomerItemPrice;
 use App\Models\Ingredient;
@@ -11,12 +12,128 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class CustomerPortalIsolationTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_review_and_submit_keep_original_po_prices_after_removing_a_row(): void
+    {
+        $customer = Customer::factory()->create();
+        $this->actingAs(User::factory()->customer($customer->id)->create());
+        $ingredient = Ingredient::factory()->create(['name' => 'Beras', 'unit' => 'kg', 'selling_price' => 12500]);
+        foreach (['2026-01' => 11000, '2026-03' => 15000] as $period => $price) {
+            CustomerItemPrice::query()->create([
+                'customer_id' => $customer->id, 'ingredient_id' => $ingredient->id,
+                'effective_period' => $period, 'contract_price' => $price, 'is_active' => true,
+            ]);
+        }
+        $line = ['raw_name' => 'Beras', 'unit' => 'kg', 'quantity' => 1];
+        $draft = OrderIntake::query()->create([
+            'customer_id' => $customer->id, 'source_type' => 'text', 'status' => 'customer_draft',
+            'delivery_date' => '2026-02-01',
+            'parsed_payload' => ['items' => [
+                $line + ['po_unit_price' => 11001],
+                $line + ['po_unit_price' => 9000],
+                $line + ['po_unit_price' => 10000],
+            ]],
+        ]);
+        $this->get(route('portal.intakes.review', $draft))->assertInertia(fn (Assert $page) => $page
+            ->where('catalog.0.contract_price', 11000)
+            ->where('matchedItems.2.po_unit_price', 10000)
+            ->missing('matchedItems.2.cost_price'));
+
+        $line['ingredient_id'] = $ingredient->id;
+        $this->post(route('portal.intakes.submit', $draft), [
+            'delivery_date' => '2026-02-01',
+            'items' => [
+                $line + ['source_index' => 0, 'po_unit_price' => 11001],
+                $line + ['source_index' => 2, 'po_unit_price' => 11000],
+                $line + ['source_index' => null],
+            ],
+        ])->assertRedirect(route('portal.dashboard'));
+        $payload = $draft->refresh()->parsed_payload;
+        $this->assertFalse($payload['verified_items'][0]['price_discrepancy']);
+        $this->assertSame(10000, $payload['items'][1]['po_unit_price']);
+        $this->assertSame(10000, $payload['verified_items'][1]['po_unit_price']);
+        $this->assertTrue($payload['verified_items'][1]['price_discrepancy']);
+        $this->assertNull($payload['verified_items'][2]['po_unit_price']);
+        $this->assertFalse($payload['verified_items'][2]['price_discrepancy']);
+        $this->get(route('portal.intakes.review', $draft))->assertInertia(fn (Assert $page) => $page
+            ->where('matchedItems.1.price_discrepancy', true));
+    }
+
+    public function test_inactive_hospital_cannot_use_portal_or_obtain_a_token(): void
+    {
+        $user = User::factory()->customer(Customer::factory()->inactive()->create()->id)->create();
+        $this->postJson(route('api.v1.login'), ['email' => $user->email, 'password' => 'password'])->assertForbidden();
+        $this->actingAs($user)->get(route('portal.dashboard'))->assertForbidden();
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    public function test_api_refuses_inactive_users_and_inactive_hospitals_even_with_order_ability(): void
+    {
+        $inactive = Customer::factory()->inactive()->create();
+        $payload = [
+            'customer_id' => $inactive->id, 'delivery_date' => today()->toDateString(),
+            'items' => [['ingredient_id' => Ingredient::factory()->create()->id, 'quantity' => 1]],
+        ];
+        $users = [
+            User::factory()->customer(Customer::factory()->create()->id)->inactive()->create(),
+            User::factory()->customer($inactive->id)->create(),
+            User::factory()->admin()->create(),
+        ];
+        foreach ($users as $user) {
+            Sanctum::actingAs($user, ['supply-orders:create']);
+            $this->withHeader('Idempotency-Key', 'blocked-'.$user->id)
+                ->postJson(route('api.v1.supply-orders.store'), $payload)->assertForbidden();
+        }
+        $this->assertDatabaseCount('supply_orders', 0);
+    }
+
+    public function test_user_updates_revoke_tokens_when_only_role_or_status_changes(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $user = User::factory()->gudang()->create();
+        $data = ['name' => $user->name, 'email' => $user->email, 'role' => UserRole::Admin->value];
+
+        foreach ([UserStatus::Aktif, UserStatus::TidakAktif] as $status) {
+            $user->createToken('old');
+            $this->put(route('admin.users.update', $user), $data + ['status' => $status->value])->assertSessionHasNoErrors();
+            $this->assertSame(0, $user->tokens()->count());
+        }
+    }
+
+    public function test_reassignment_deactivation_and_archive_revoke_user_access(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $user = User::factory()->customer(Customer::factory()->create()->id)->create();
+        $user->createToken('simrs');
+        $user->createToken('mobile');
+        DB::table('sessions')->insert(['id' => 'old', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time()]);
+        $data = [
+            'name' => 'Staf RS', 'email' => $user->email, 'role' => $user->role->value,
+            'customer_id' => $user->customer_id, 'status' => $user->status->value,
+        ];
+        $this->put(route('admin.users.update', $user), $data)->assertSessionHasNoErrors();
+        $this->assertSame(2, $user->tokens()->count());
+        $data['customer_id'] = Customer::factory()->create()->id;
+        $this->put(route('admin.users.update', $user), $data)->assertSessionHasNoErrors();
+        $this->assertSame(0, $user->tokens()->count());
+        $this->assertDatabaseMissing('sessions', ['id' => 'old']);
+        $this->assertNull($user->refresh()->remember_token);
+
+        $user->createToken('new');
+        $this->patch(route('admin.users.toggle-status', $user))->assertSessionHasNoErrors();
+        $this->assertSame(0, $user->tokens()->count());
+        $user->createToken('legacy');
+        $this->delete(route('admin.users.archive', $user))->assertSessionHasNoErrors();
+        $this->assertSame(0, $user->tokens()->count());
+    }
 
     public function test_customer_can_order_from_catalog_upload_wa_text_and_cannot_access_other_hospital_data(): void
     {

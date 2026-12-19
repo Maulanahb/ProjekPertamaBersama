@@ -79,6 +79,8 @@ interface Props {
         net_profit: number;
         net_margin_pct: number;
         order_count: number;
+        pipeline_order_count?: number;
+        pipeline_revenue?: number;
         pending_intakes: number;
         unbilled_notas: number;
     };
@@ -99,6 +101,11 @@ interface Props {
     };
     marketTrendAnalytics: MarketTrendSeries[];
     topItems: TopItemRow[];
+    topItemsByMetric?: {
+        revenue: TopItemRow[];
+        margin: TopItemRow[];
+        qty: TopItemRow[];
+    };
     fulfillmentAnalytics: FulfillmentAnalytics;
     recentPriceLogs: Array<{
         id: number;
@@ -170,6 +177,7 @@ export default function PtMasAdminDashboard({
     priceComparisonChart,
     marketTrendAnalytics,
     topItems,
+    topItemsByMetric,
     fulfillmentAnalytics,
     recentPriceLogs,
     expenses,
@@ -354,8 +362,11 @@ export default function PtMasAdminDashboard({
         [revenueByHospital],
     );
 
-    // BI Chart #3: Horizontal Bar Top Item (Omzet / Margin / Volume)
+    // BI Chart #3: Horizontal Bar Top Item (terpisah per metrik dari backend sebelum slice top 8)
     const sortedTopItems = useMemo(() => {
+        if (topItemsByMetric) {
+            return topItemsByMetric[topItemMetric] ?? topItems;
+        }
         const copy = [...topItems];
         if (topItemMetric === 'margin') {
             copy.sort((a, b) => b.total_margin - a.total_margin);
@@ -365,7 +376,7 @@ export default function PtMasAdminDashboard({
             copy.sort((a, b) => b.total_revenue - a.total_revenue);
         }
         return copy;
-    }, [topItems, topItemMetric]);
+    }, [topItems, topItemsByMetric, topItemMetric]);
 
     const topItemsBarConfig = useMemo<ChartConfiguration<'bar'>>(() => {
         const meta =
@@ -524,9 +535,14 @@ export default function PtMasAdminDashboard({
             {/* Baris 1: 4 KPI Finansial Utama */}
             <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Kontrak RS</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi RS (Terkirim)</p>
                     <p className="mt-1 text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(summary.total_revenue)}</p>
-                    <p className="mt-0.5 text-xs text-muted">{summary.order_count} transaksi pengiriman periode ini</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                        {summary.order_count} nota terkirim
+                        {(summary.pipeline_order_count ?? 0) > 0
+                            ? ` · Pipeline belum kirim: ${formatCompactRp(summary.pipeline_revenue ?? 0)} (${summary.pipeline_order_count} order)`
+                            : ' periode ini'}
+                    </p>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Modal Beli Pasar (COGS)</p>
@@ -828,9 +844,9 @@ export default function PtMasAdminDashboard({
                             </p>
                         </div>
                         <div>
-                            <p className="text-[10px] font-semibold uppercase text-muted">Retur Volume</p>
+                            <p className="text-[10px] font-semibold uppercase text-muted">Baris Retur</p>
                             <p className="font-mono text-sm font-bold text-red-600 tabular-nums">
-                                {fulfillmentAnalytics.return_volume_rate_pct}%
+                                {fulfillmentAnalytics.return_line_rate_pct}%
                             </p>
                         </div>
                         <div>

@@ -126,6 +126,7 @@ class AuthenticationTest extends TestCase
 
         $this->assertGuest();
         $response->assertRedirect(route('welcome'));
+        $response->assertSessionHas('inertia.clear_history', true);
     }
 
     public function test_user_cannot_access_other_role_dashboard(): void

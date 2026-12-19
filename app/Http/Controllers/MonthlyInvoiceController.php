@@ -84,7 +84,7 @@ class MonthlyInvoiceController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => ['required', 'exists:customers,id'],
-            'billing_period' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'billing_period' => ['required', 'regex:'.MonthlyInvoiceService::PERIOD_PATTERN],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
             'billing_period.regex' => 'Format periode penagihan harus YYYY-MM (contoh: 2026-12).',
@@ -143,10 +143,14 @@ class MonthlyInvoiceController extends Controller
 
     public function markPaid(MonthlyInvoice $monthlyInvoice): RedirectResponse
     {
-        $monthlyInvoice->update([
-            'status' => 'paid',
-            'paid_at' => now(),
-        ]);
+        $updated = MonthlyInvoice::query()
+            ->whereKey($monthlyInvoice->id)
+            ->where('status', '!=', 'paid')
+            ->update(['status' => 'paid', 'paid_at' => now()]);
+
+        if ($updated === 0) {
+            return back()->with('info', "Invoice {$monthlyInvoice->invoice_number} sudah berstatus lunas.");
+        }
 
         return back()->with('success', "Invoice {$monthlyInvoice->invoice_number} ditandai LUNAS.");
     }

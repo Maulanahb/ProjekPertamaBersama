@@ -229,6 +229,7 @@ class ReportController extends Controller
 
         return view('reports.material-receipts-print', [
             'receipts' => $receipts,
+            'canViewPrices' => (bool) $request->user()?->isAdmin(),
             'fromDate' => $fromDate,
             'toDate' => $toDate,
             'printedAt' => $now,

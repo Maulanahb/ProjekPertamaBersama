@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\User;
 use App\Services\IngredientImportService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -12,6 +13,8 @@ use Throwable;
 class ProcessIngredientImport implements ShouldQueue
 {
     use Queueable;
+
+    private const MAX_ROWS = 1000;
 
     /**
      * Konfigurasi ketahanan antrean job (Materi Pertemuan 9 - Langkah 8).
@@ -29,10 +32,25 @@ class ProcessIngredientImport implements ShouldQueue
 
     /**
      * Eksekusi import bahan baku di latar belakang secara idempotent dan per-chunk.
-     * Menggunakan chunking batch transaksi (Materi Pertemuan 9 - Langkah 7 & 8).
+     * Memverifikasi ulang status aktif & role Admin sebelum memproses file yang antre.
      */
     public function handle(): void
     {
+        if ($this->userId === null) {
+            Log::warning('ProcessIngredientImport dibatalkan: userId tidak tersedia.');
+            Storage::delete($this->csvPath);
+
+            return;
+        }
+
+        $actor = User::query()->find($this->userId);
+        if (! $actor || ! $actor->isActive() || ! $actor->isAdmin()) {
+            Log::warning("ProcessIngredientImport dibatalkan: aktor #{$this->userId} tidak aktif atau bukan Admin.");
+            Storage::delete($this->csvPath);
+
+            return;
+        }
+
         $fullPath = Storage::path($this->csvPath);
 
         if (! file_exists($fullPath)) {
@@ -41,24 +59,59 @@ class ProcessIngredientImport implements ShouldQueue
             return;
         }
 
-        $lines = file($fullPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        if (empty($lines)) {
+        $handle = null;
+
+        try {
+            $handle = fopen($fullPath, 'rb');
+            if ($handle === false) {
+                Log::warning("Gagal membuka berkas CSV import: {$fullPath}");
+
+                return;
+            }
+
+            $header = null;
+            $rows = [];
+
+            while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                $isEmptyRow = $row === [null]
+                    || array_filter($row, static fn ($cell): bool => trim((string) $cell) !== '') === [];
+
+                if ($isEmptyRow) {
+                    continue;
+                }
+
+                if ($header === null) {
+                    $header = array_map(
+                        static fn ($h): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)),
+                        $row
+                    );
+
+                    continue;
+                }
+
+                if (count($rows) >= self::MAX_ROWS) {
+                    Log::warning('ProcessIngredientImport dibatalkan: berkas melebihi batas '.self::MAX_ROWS." baris (User ID: {$this->userId}).");
+
+                    return;
+                }
+
+                $rows[] = $row;
+            }
+
+            if ($header === null || $rows === []) {
+                return;
+            }
+
+            $result = app(IngredientImportService::class)->importRows($rows, $header, $this->userId);
+
+            Log::info("ProcessIngredientImport selesai: {$result['created']} baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati (User ID: {$this->userId})");
+        } finally {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+
             Storage::delete($this->csvPath);
-
-            return;
         }
-
-        $rows = array_map('str_getcsv', $lines);
-        $header = array_shift($rows);
-
-        // Bersihkan header dari spasi & BOM
-        $header = array_map(fn ($h) => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)), $header);
-
-        $result = app(IngredientImportService::class)->importRows($rows, $header, $this->userId);
-
-        Storage::delete($this->csvPath);
-
-        Log::info("ProcessIngredientImport selesai: {$result['created']} baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati (User ID: {$this->userId})");
     }
 
     /**

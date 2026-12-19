@@ -51,6 +51,45 @@ class SocialiteAuthenticationTest extends TestCase
         $response->assertRedirect('https://accounts.google.com/o/oauth2/auth');
     }
 
+    public function test_google_callback_requires_explicit_email_verification(): void
+    {
+        $user = User::factory()->create();
+        Socialite::fake('google', SocialiteUser::fake(['email' => $user->email]));
+
+        $this->get(route('auth.google.callback'))->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->assertNull($user->fresh()->google_id);
+    }
+
+    public function test_google_callback_rejects_a_missing_google_id(): void
+    {
+        $user = User::factory()->create();
+        Socialite::fake('google', SocialiteUser::fake([
+            'id' => null,
+            'email' => $user->email,
+            'email_verified' => true,
+        ]));
+
+        $this->get(route('auth.google.callback'))->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->assertNull($user->fresh()->google_id);
+    }
+
+    public function test_google_callback_prefers_linked_identity_over_another_users_email(): void
+    {
+        $other = User::factory()->create();
+        $linked = User::factory()->gudang()->create(['google_id' => 'linked-id']);
+        Socialite::fake('google', SocialiteUser::fake([
+            'id' => $linked->google_id,
+            'email' => $other->email,
+            'email_verified' => true,
+        ]));
+
+        $this->get(route('auth.google.callback'))->assertRedirect(route('gudang.dashboard'));
+        $this->assertAuthenticatedAs($linked);
+        $this->assertNull($other->fresh()->google_id);
+    }
+
     public function test_google_callback_authenticates_existing_active_user(): void
     {
         $user = User::factory()->create([
@@ -61,6 +100,7 @@ class SocialiteAuthenticationTest extends TestCase
         ]);
 
         $googleUser = Mockery::mock(SocialiteUser::class);
+        $googleUser->user = ['email_verified' => true];
         $googleUser->shouldReceive('getId')->andReturn('google-id-12345');
         $googleUser->shouldReceive('getEmail')->andReturn('admin@foodflow.test');
         $googleUser->shouldReceive('getAvatar')->andReturn('https://lh3.googleusercontent.com/avatar.jpg');
@@ -88,6 +128,7 @@ class SocialiteAuthenticationTest extends TestCase
     public function test_google_callback_rejects_unregistered_google_account(): void
     {
         $googleUser = Mockery::mock(SocialiteUser::class);
+        $googleUser->user = ['email_verified' => true];
         $googleUser->shouldReceive('getId')->andReturn('unknown-google-id');
         $googleUser->shouldReceive('getEmail')->andReturn('stranger@gmail.com');
         $googleUser->shouldReceive('getName')->andReturn('Stranger User');
@@ -124,6 +165,7 @@ class SocialiteAuthenticationTest extends TestCase
     public function test_google_unregistered_notice_still_displays_even_if_session_cookie_is_lost(): void
     {
         $googleUser = Mockery::mock(SocialiteUser::class);
+        $googleUser->user = ['email_verified' => true];
         $googleUser->shouldReceive('getId')->andReturn('lost-session-google-id');
         $googleUser->shouldReceive('getEmail')->andReturn('tanpasesi@gmail.com');
         $googleUser->shouldReceive('getName')->andReturn('Tanpa Sesi');
@@ -156,6 +198,7 @@ class SocialiteAuthenticationTest extends TestCase
         ]);
 
         $googleUser = Mockery::mock(SocialiteUser::class);
+        $googleUser->user = ['email_verified' => true];
         $googleUser->shouldReceive('getId')->andReturn('pending-google-id');
         $googleUser->shouldReceive('getEmail')->andReturn('menunggu@gmail.com');
         $googleUser->shouldReceive('getName')->andReturn('Staf Menunggu');
@@ -188,6 +231,7 @@ class SocialiteAuthenticationTest extends TestCase
         ]);
 
         $googleUser = Mockery::mock(SocialiteUser::class);
+        $googleUser->user = ['email_verified' => true];
         $googleUser->shouldReceive('getId')->andReturn('inactive-google-id');
         $googleUser->shouldReceive('getEmail')->andReturn('inactive@foodflow.test');
 

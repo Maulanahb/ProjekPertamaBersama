@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\UserStatus;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -28,7 +29,7 @@ class ProfileTest extends TestCase
 
     public function test_profile_information_can_be_updated(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['google_id' => 'linked', 'avatar' => 'old-avatar']);
 
         $response = $this
             ->actingAs($user)
@@ -46,6 +47,19 @@ class ProfileTest extends TestCase
         $this->assertSame('Test User', $user->name);
         $this->assertSame('test@example.com', $user->email);
         $this->assertNull($user->email_verified_at);
+        $this->assertNull($user->google_id);
+        $this->assertNull($user->avatar);
+    }
+
+    public function test_profile_email_cannot_use_the_archive_domain(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->patch('/profile', [
+            'name' => $user->name,
+            'email' => 'user@archive.invalid',
+        ])->assertSessionHasErrors('email');
+
+        $this->assertSame($user->email, $user->fresh()->email);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void
@@ -66,9 +80,32 @@ class ProfileTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account(): void
+    public function test_non_admins_cannot_delete_their_accounts(): void
     {
-        $user = User::factory()->create();
+        foreach ([User::factory()->gudang()->create(), User::factory()->customer()->create()] as $user) {
+            $this->actingAs($user)->delete('/profile', ['password' => 'password'])->assertForbidden();
+            $this->assertNotSoftDeleted($user);
+        }
+    }
+
+    public function test_last_active_admin_cannot_delete_their_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->admin()->inactive()->create();
+        User::factory()->admin()->create(['email' => 'old@archive.invalid']);
+
+        $this->actingAs($admin)->delete('/profile', ['password' => 'password'])
+            ->assertSessionHasErrorsIn('userDeletion', 'password');
+
+        $this->assertNotSoftDeleted($admin);
+        $this->assertAuthenticatedAs($admin);
+    }
+
+    public function test_admin_can_delete_their_account_when_another_active_admin_exists(): void
+    {
+        User::factory()->admin()->create();
+        $user = User::factory()->admin()->create();
+        $user->createToken('old');
 
         $response = $this
             ->actingAs($user)
@@ -82,6 +119,10 @@ class ProfileTest extends TestCase
 
         $this->assertGuest();
         $this->assertSoftDeleted($user);
+        $this->assertSame(UserStatus::TidakAktif, $user->refresh()->status);
+        $this->assertNull($user->remember_token);
+        $this->assertCount(0, $user->tokens);
+        $response->assertSessionHas('inertia.clear_history', true);
     }
 
     public function test_correct_password_must_be_provided_to_delete_account(): void

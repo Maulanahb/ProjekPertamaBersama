@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\TotpService;
+use App\Services\UserSessionRevocationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class TwoFactorSettingsController extends Controller
 {
@@ -37,7 +39,7 @@ class TwoFactorSettingsController extends Controller
     /**
      * Konfirmasi kode 6 digit pertama dari aplikasi Authenticator untuk mengaktifkan 2FA.
      */
-    public function confirm(Request $request): RedirectResponse
+    public function confirm(Request $request, UserSessionRevocationService $revocation): RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -60,10 +62,13 @@ class TwoFactorSettingsController extends Controller
 
         $recoveryCodes = $this->totp->generateRecoveryCodes();
 
-        $user->forceFill([
-            'two_factor_confirmed_at' => now(),
-            'two_factor_recovery_codes' => $recoveryCodes,
-        ])->save();
+        DB::transaction(function () use ($user, $recoveryCodes, $request, $revocation): void {
+            $user->forceFill([
+                'two_factor_confirmed_at' => now(),
+                'two_factor_recovery_codes' => $recoveryCodes,
+            ])->save();
+            $revocation->revokeAll($user, $request->session()->getId());
+        });
 
         return redirect()->route('profile.edit')
             ->with('two_factor_status', 'Autentikasi dua faktor (2FA) berhasil diaktifkan. Simpan kode pemulihan di tempat yang aman.')
@@ -84,7 +89,7 @@ class TwoFactorSettingsController extends Controller
         }
 
         $request->validateWithBag('twoFactorRecovery', [
-            'current_password' => ['required', 'current_password'],
+            'current_password' => ['bail', 'required', 'string', 'current_password'],
         ], [
             'current_password.required' => 'Kata sandi saat ini wajib diisi untuk membuat ulang kode pemulihan.',
             'current_password.current_password' => 'Kata sandi saat ini tidak sesuai.',
@@ -112,7 +117,7 @@ class TwoFactorSettingsController extends Controller
 
         if ($user->hasTwoFactorEnabled()) {
             $request->validateWithBag('twoFactorDisable', [
-                'current_password' => ['required', 'current_password'],
+                'current_password' => ['bail', 'required', 'string', 'current_password'],
             ], [
                 'current_password.required' => 'Kata sandi saat ini wajib diisi untuk menonaktifkan 2FA.',
                 'current_password.current_password' => 'Kata sandi saat ini tidak sesuai.',

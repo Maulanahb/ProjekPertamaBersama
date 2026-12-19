@@ -360,6 +360,13 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog }: Pro
                                                         </span>
                                                     )}
                                                 </div>
+                                                <input
+                                                    type="text"
+                                                    value={row.notes}
+                                                    onChange={(e) => updateRow(idx, 'notes', e.target.value)}
+                                                    placeholder="Catatan item / potongan (opsional)"
+                                                    className="mt-1.5 w-full rounded border border-line bg-slate-50/70 px-2 py-1 text-[11px] text-ink placeholder:text-muted"
+                                                />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 <select

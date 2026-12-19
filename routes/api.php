@@ -18,7 +18,7 @@ Route::prefix('v1')->group(function () {
         ->name('api.v1.login');
 
     // 2. Endpoint Terproteksi Token Sanctum
-    Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function () {
         Route::post('/logout', [AuthController::class, 'logout'])
             ->name('api.v1.logout');
 
@@ -39,7 +39,7 @@ Route::prefix('v1')->group(function () {
 
 // Alias langsung (/api/login, /api/ingredients, /api/supply-orders)
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
-Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/ingredients', [IngredientController::class, 'index'])->middleware('abilities:ingredients:read');
     Route::post('/supply-orders', [SupplyOrderApiController::class, 'store'])

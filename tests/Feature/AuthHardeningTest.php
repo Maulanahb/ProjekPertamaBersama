@@ -7,7 +7,9 @@ use App\Enums\UserStatus;
 use App\Models\AccountRequest;
 use App\Models\PasswordResetRequest;
 use App\Models\User;
+use App\Services\UserSessionRevocationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Socialite\Contracts\Provider as SocialiteProvider;
@@ -20,6 +22,105 @@ use Tests\TestCase;
 class AuthHardeningTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_inactive_or_archived_sessions_are_invalidated_on_protected_web_routes(): void
+    {
+        $inactive = User::factory()->inactive()->create();
+        $archived = User::factory()->create(['email' => 'staff@archive.invalid']);
+
+        foreach (['/profile' => $inactive, '/dashboard' => $archived, '/confirm-password' => $inactive] as $path => $user) {
+            $this->actingAs($user)->withSession(['private' => true])->get($path)
+                ->assertRedirect(route('login'))->assertSessionHasErrors('email')
+                ->assertSessionMissing('private')->assertSessionHas('inertia.clear_history', true);
+            $this->assertGuest();
+        }
+    }
+
+    public function test_revocation_preserves_only_the_exempt_session_and_unrelated_accounts(): void
+    {
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        foreach (['current' => $user, 'old' => $user, 'other' => $other] as $id => $owner) {
+            DB::table('sessions')->insert(['id' => $id, 'user_id' => $owner->id, 'payload' => '', 'last_activity' => time()]);
+        }
+        $user->createToken('old');
+        $other->createToken('other');
+
+        app(UserSessionRevocationService::class)->revokeAll($user, 'current');
+
+        $this->assertDatabaseMissing('sessions', ['id' => 'old']);
+        $this->assertDatabaseHas('sessions', ['id' => 'other']);
+        $this->assertDatabaseHas('sessions', ['id' => 'current']);
+        $this->assertNull($user->refresh()->remember_token);
+        $this->assertCount(0, $user->tokens);
+        $this->assertCount(1, $other->tokens);
+    }
+
+    public function test_admin_email_change_deactivation_and_archive_revoke_target_access(): void
+    {
+        $this->actingAs($this->createAdmin());
+        $user = User::factory()->gudang()->create();
+        $user->createToken('before-email-change');
+
+        $this->put(route('admin.users.update', $user), [
+            'name' => $user->name,
+            'email' => 'updated@foodflow.test',
+            'role' => $user->role->value,
+            'status' => $user->status->value,
+        ])->assertSessionHasNoErrors();
+        $this->assertCount(0, $user->refresh()->tokens);
+
+        $user->createToken('before-deactivation');
+        $this->patch(route('admin.users.toggle-status', $user))->assertSessionHasNoErrors();
+        $this->assertFalse($user->refresh()->isActive());
+        $this->assertCount(0, $user->tokens);
+
+        $user->createToken('before-archive');
+        $this->delete(route('admin.users.archive', $user))->assertSessionHasNoErrors();
+        $this->assertSoftDeleted($user);
+        $this->assertCount(0, $user->refresh()->tokens);
+    }
+
+    public function test_admin_unlink_and_password_reset_revoke_target_access(): void
+    {
+        $this->actingAs($this->createAdmin());
+        $user = User::factory()->gudang()->create(['google_id' => 'linked']);
+        $user->createToken('before-unlink');
+        $this->patch(route('admin.users.unlink-google', $user))->assertSessionHasNoErrors();
+        $this->assertCount(0, $user->refresh()->tokens);
+
+        $user->createToken('before-reset');
+        $this->put(route('admin.users.reset-password', $user), ['mode' => 'auto'])->assertSessionHasNoErrors();
+        $this->assertCount(0, $user->refresh()->tokens);
+    }
+
+    public function test_sensitive_actions_share_a_five_attempt_limit_per_user_and_ip(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->postJson('/confirm-password', ['password' => ['invalid']])->assertUnprocessable()
+                ->assertJsonValidationErrors('password');
+        }
+        $this->postJson('/confirm-password')->assertTooManyRequests();
+        $this->putJson('/password')->assertTooManyRequests();
+        $this->deleteJson('/profile')->assertTooManyRequests();
+        $this->postJson('/profile/two-factor/confirm')->assertTooManyRequests();
+        $this->postJson('/profile/two-factor/recovery-codes')->assertTooManyRequests();
+        $this->deleteJson('/profile/two-factor')->assertTooManyRequests();
+        $this->actingAs(User::factory()->admin()->create())->postJson('/confirm-password')->assertUnprocessable();
+    }
+
+    public function test_intended_urls_require_a_local_host_and_an_allowed_role(): void
+    {
+        $admin = User::factory()->admin()->make();
+        config(['app.url' => 'https://foodflow.test']);
+        foreach (['//foodflow.test/profile', 'https://other.test/profile', 'ftp://foodflow.test/profile', 'javascript:alert(1)', '/gudang/dashboard', '/\\other.test/profile'] as $url) {
+            $this->assertFalse($admin->canAccessIntendedPath($url), $url);
+        }
+        $this->assertTrue($admin->canAccessIntendedPath('https://FOODFLOW.test/admin/dashboard'));
+        $this->assertTrue($admin->canAccessIntendedPath('http://'.request()->getHost().'/profile'));
+        $this->assertTrue($admin->canAccessIntendedPath('/profile'));
+    }
 
     private function createAdmin(): User
     {

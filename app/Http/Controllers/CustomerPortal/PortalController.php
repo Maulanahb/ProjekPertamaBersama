@@ -4,7 +4,6 @@ namespace App\Http\Controllers\CustomerPortal;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
-use App\Models\CustomerItemPrice;
 use App\Models\Ingredient;
 use App\Models\MonthlyInvoice;
 use App\Models\OrderIntake;
@@ -38,7 +37,12 @@ class PortalController extends Controller
             abort(403, 'Akun Anda tidak terhubung ke profil rumah sakit.');
         }
 
-        return Customer::query()->findOrFail($user->customer_id);
+        $customer = Customer::query()->findOrFail($user->customer_id);
+        if (! $customer->is_active) {
+            abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
+        }
+
+        return $customer;
     }
 
     public function dashboard(Request $request): InertiaResponse
@@ -217,7 +221,7 @@ class PortalController extends Controller
         $catalog = Ingredient::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'category', 'selling_price', 'standard_price'])
+            ->get(['id', 'name', 'unit', 'category', 'selling_price'])
             ->map(fn (Ingredient $i): array => [
                 'id' => $i->id,
                 'name' => $i->name,
@@ -424,13 +428,7 @@ class PortalController extends Controller
         $period = $orderIntake->delivery_date?->format('Y-m') ?? now()->format('Y-m');
         $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
 
-        $contractPrices = CustomerItemPrice::query()
-            ->where('customer_id', $customer->id)
-            ->where('is_active', true)
-            ->where(function ($q) use ($period): void {
-                $q->whereNull('effective_period')->orWhere('effective_period', $period);
-            })
-            ->orderByDesc('effective_period')
+        $contractPrices = Ingredient::activeContractPricesFor($customer->id, $period)
             ->get(['ingredient_id', 'contract_price'])
             ->unique('ingredient_id')
             ->pluck('contract_price', 'ingredient_id');
@@ -448,7 +446,7 @@ class PortalController extends Controller
                 'name' => $i->name,
                 'unit' => $i->unit,
                 'category' => $i->category,
-                'contract_price' => round((float) ($contractPrices[$i->id] ?? $i->selling_price ?? 0), 2),
+                'contract_price' => (float) ($contractPrices[$i->id] ?? $i->resolveContractPriceFor(null)),
             ])
             ->values()
             ->all();
@@ -460,14 +458,15 @@ class PortalController extends Controller
                 /** @var Ingredient|null $ing */
                 $ing = $ingId !== null ? $ingredientMap->get($ingId) : null;
                 $contractPrice = $ing instanceof Ingredient
-                    ? round((float) ($contractPrices[$ing->id] ?? $ing->selling_price ?? 0), 2)
+                    ? (float) ($contractPrices[$ing->id] ?? $ing->resolveContractPriceFor(null))
                     : 0.0;
+                $poUnitPrice = isset($row['po_unit_price']) ? (float) $row['po_unit_price'] : null;
 
                 return [
                     'raw_name' => (string) ($row['raw_name'] ?? ''),
                     'quantity' => round((float) ($row['quantity'] ?? 0), 3),
                     'unit' => (string) ($row['unit'] ?? ($ing?->unit ?? 'pcs')),
-                    'po_unit_price' => isset($row['po_unit_price']) && is_numeric($row['po_unit_price']) ? (float) $row['po_unit_price'] : null,
+                    'po_unit_price' => $poUnitPrice,
                     'ingredient_id' => $ing?->id,
                     'matched_name' => $ing?->name,
                     'matched_unit' => $ing?->unit,
@@ -475,7 +474,7 @@ class PortalController extends Controller
                     'confidence' => $ing instanceof Ingredient ? 1.0 : 0.0,
                     'candidates' => [],
                     'contract_price' => $contractPrice,
-                    'price_discrepancy' => false,
+                    'price_discrepancy' => $poUnitPrice !== null && $contractPrice > 0 && abs($poUnitPrice - $contractPrice) > 1.0,
                     'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? (string) $row['notes'] : null,
                 ];
             })->values()->all();
@@ -527,12 +526,15 @@ class PortalController extends Controller
                 ->with('info', 'PO ini sudah dikirim ke PT MAS dan tidak dapat diubah ulang.');
         }
 
+        $originalItems = array_values($orderIntake->parsed_payload['items'] ?? []);
         $validated = $request->validate([
             'external_po_number' => ['nullable', 'string', 'max:120'],
             'delivery_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.raw_name' => ['required', 'string', 'max:255'],
+            'items.*.source_index' => ['nullable', 'integer', 'distinct:strict', Rule::in(array_keys($originalItems))],
+            'items.*.po_unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.ingredient_id' => [
                 'nullable',
                 Rule::exists('ingredients', 'id')->whereNull('deleted_at')->where('is_active', true),
@@ -554,7 +556,10 @@ class PortalController extends Controller
         $verifiedParsedItems = [];
         $verifiedMatchedItems = [];
 
-        foreach ($validated['items'] as $row) {
+        foreach ($validated['items'] as $index => $row) {
+            $sourceIndex = array_key_exists('source_index', $row) ? $row['source_index'] : $index;
+            $originalPrice = $sourceIndex !== null ? ($originalItems[$sourceIndex]['po_unit_price'] ?? null) : null;
+            $poUnitPrice = $originalPrice !== null ? round((float) $originalPrice, 2) : null;
             $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== '' ? (int) $row['ingredient_id'] : null;
             /** @var Ingredient|null $ing */
             $ing = $ingId !== null ? $ingredients->get($ingId) : null;
@@ -572,7 +577,7 @@ class PortalController extends Controller
                 'raw_name' => $rawName,
                 'quantity' => $qty,
                 'unit' => $unit,
-                'po_unit_price' => $contractPrice > 0 ? $contractPrice : null,
+                'po_unit_price' => $poUnitPrice,
                 'notes' => $itemNotes,
             ];
 
@@ -580,7 +585,7 @@ class PortalController extends Controller
                 'raw_name' => $rawName,
                 'quantity' => $qty,
                 'unit' => $unit,
-                'po_unit_price' => $contractPrice > 0 ? $contractPrice : null,
+                'po_unit_price' => $poUnitPrice,
                 'ingredient_id' => $ing?->id,
                 'matched_name' => $ing?->name,
                 'matched_unit' => $ing?->unit,
@@ -588,7 +593,7 @@ class PortalController extends Controller
                 'confidence' => $ing instanceof Ingredient ? 1.0 : 0.0,
                 'candidates' => [],
                 'contract_price' => $contractPrice,
-                'price_discrepancy' => false,
+                'price_discrepancy' => $poUnitPrice !== null && $contractPrice > 0 && abs($poUnitPrice - $contractPrice) > 1.0,
                 'notes' => $itemNotes,
             ];
         }

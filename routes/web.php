@@ -34,7 +34,7 @@ Route::get('/', function (Request $request): RedirectResponse {
 
 // Redirect generic dashboard ke dashboard sesuai role
 Route::get('/dashboard', [DashboardController::class, 'index'])
-    ->middleware(['auth'])
+    ->middleware(['auth', 'active'])
     ->name('dashboard');
 
 // 1. Admin & Owner PT MAS
@@ -213,10 +213,10 @@ Route::middleware(['auth'])->group(function () {
         ->name('stock-adjustments.store');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->middleware('throttle:step-up')->name('profile.destroy');
 });
 
 // Ekspor Data Excel/CSV & PDF (khusus internal Admin & Gudang)
