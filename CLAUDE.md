@@ -146,3 +146,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Run `vendor/bin/phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
 </laravel-boost-guidelines>
+
+=== pt mas supply (foodflow vol 2) workflow pointer ===
+
+Ikuti juga aturan tim, isolasi 3 role (`admin`, `gudang`, `customer`), Git remote guard (`projek-pertama-bersama` ONLY — jangan push ke `origin`), dan checklist verifikasi penuh (`pint`, `npm run typecheck`, `npm run build`, `php artisan test --compact`, `graphify update .`) yang tertulis di `AGENTS.md`, `.agents/rules/auto-mode.md`, `.agents/workflows/`, dan `.agents/skills/ptmas-supply-dev/SKILL.md`.
