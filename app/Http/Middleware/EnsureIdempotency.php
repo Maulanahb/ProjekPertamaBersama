@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsureIdempotency
 {
     /**
-     * Mencegah pemrosesan ganda pada transaksi penting (Materi Pertemuan 10 - Langkah 8).
+     * Mencegah pemrosesan ganda pada transaksi API penting menggunakan header Idempotency-Key.
      */
     public function handle(Request $request, Closure $next): Response
     {

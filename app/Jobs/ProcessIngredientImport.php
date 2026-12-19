@@ -17,7 +17,7 @@ class ProcessIngredientImport implements ShouldQueue
     private const MAX_ROWS = 1000;
 
     /**
-     * Konfigurasi ketahanan antrean job (Materi Pertemuan 9 - Langkah 8).
+     * Konfigurasi ketahanan antrean job.
      */
     public int $tries = 3;
 

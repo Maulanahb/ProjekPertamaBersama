@@ -33,9 +33,12 @@ export default function Index({
 }: IngredientsIndexProps) {
     const { auth, errors } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
+    const canImport = auth.user?.role === 'admin';
 
     const [searchInput, setSearchInput] = useState(filters.search ?? '');
-    const [importOpen, setImportOpen] = useState(Boolean(errors.csv));
+    const [importOpen, setImportOpen] = useState(
+        canImport && Boolean(errors.csv),
+    );
     const [toggleTarget, setToggleTarget] = useState<Ingredient | null>(null);
     const [toggling, setToggling] = useState(false);
 
@@ -44,10 +47,10 @@ export default function Index({
     }, [filters.search]);
 
     useEffect(() => {
-        if (errors.csv) {
+        if (canImport && errors.csv) {
             setImportOpen(true);
         }
-    }, [errors.csv]);
+    }, [canImport, errors.csv]);
 
     const search = filters.search ?? '';
     const category = filters.category ?? '';
@@ -206,28 +209,28 @@ export default function Index({
                             />
                             <span>PDF</span>
                         </a>
+                        {canImport && (
+                            <button
+                                type="button"
+                                onClick={() => setImportOpen(true)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                                title="Import bahan baku dari berkas CSV"
+                            >
+                                <Icon
+                                    name="inbox"
+                                    className="h-4 w-4 text-primary"
+                                />
+                                <span>Import CSV</span>
+                            </button>
+                        )}
                         {canManage && (
-                            <>
-                                <button
-                                    type="button"
-                                    onClick={() => setImportOpen(true)}
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
-                                    title="Import bahan baku dari berkas CSV"
-                                >
-                                    <Icon
-                                        name="inbox"
-                                        className="h-4 w-4 text-primary"
-                                    />
-                                    <span>Import CSV</span>
-                                </button>
-                                <Button
-                                    href={route('ingredients.create')}
-                                    routeName="ingredients.create"
-                                >
-                                    <Icon name="plus" className="h-4 w-4" />
-                                    Tambah Bahan Baku Baru
-                                </Button>
-                            </>
+                            <Button
+                                href={route('ingredients.create')}
+                                routeName="ingredients.create"
+                            >
+                                <Icon name="plus" className="h-4 w-4" />
+                                Tambah Bahan Baku Baru
+                            </Button>
                         )}
                     </div>
                 }
@@ -632,7 +635,7 @@ export default function Index({
                 </Card>
             </div>
 
-            {canManage && (
+            {canImport && (
                 <ImportModal
                     open={importOpen}
                     onClose={() => setImportOpen(false)}

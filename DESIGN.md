@@ -1,515 +1,116 @@
-# DESIGN.md — FoodFlow UI Design System
+# DESIGN.md — Sistem Desain UI PT MAS Supply
 
-## 1. Purpose and Scope
-
-This file defines the visual and interaction guidelines for the existing FoodFlow Laravel application, with immediate focus on improving the **Master Data Bahan Baku** page.
-
-Use the supplied FoodFlow production-dashboard screenshot as the primary visual reference. The current dashboard's restrained, operational style should carry through to the Bahan Baku page so both screens feel like parts of the same application.
-
-This is a UI improvement for an existing application, not a request to rebuild the product or replace its backend.
-
-## 2. Visual Direction
-
-The interface should feel like a practical, trustworthy operational system used by staff every day.
-
-- Light, cool off-white page background.
-- White content surfaces.
-- Dark navy/charcoal primary text.
-- Muted slate secondary text.
-- Blue for primary actions and links.
-- Thin, pale borders to separate sections.
-- Small, restrained corner radii.
-- Compact but comfortable spacing.
-- Clear table headers and row separators.
-- Small, meaningful status pills.
-- Simple line icons with consistent stroke weight.
-
-Keep the visual language close to the supplied screenshot: quiet, orderly, readable, and data-focused. Do not turn the page into a marketing landing page or a flashy generic SaaS dashboard.
-
-## 3. Design Tokens
-
-Treat these as starting values. Reuse existing project tokens when equivalent ones already exist.
-
-- Page background: `#F8FAFC`
-- Surface: `#FFFFFF`
-- Primary text: `#1F2937`
-- Secondary text: `#64748B`
-- Muted text: `#94A3B8`
-- Border: `#E2E8F0`
-- Subtle table/header background: `#F8FAFC`
-- Primary blue: `#3156A6`
-- Primary blue hover: `#244786`
-- Informational background: `#E8F1FF`
-- Informational text: `#3156A6`
-- Success background: `#E7F8F0`
-- Success text: `#16805D`
-- Warning background: `#FFF3CD`
-- Warning text: `#A96518`
-- Critical background: `#FDE8E8`
-- Critical text: `#B42332`
-
-Status colors must have consistent meaning. Always show a readable status label; never rely on color alone. Avoid using all accent colors at once.
-
-## 4. Typography
-
-- Use the existing application font unless there is a strong reason to change it.
-- Use compact, readable sans-serif typography.
-- Page titles should be clear but not oversized.
-- Section titles should use a modest semibold weight.
-- Supporting descriptions and metadata should be smaller and muted, but still readable.
-- Table headers should be compact, uppercase only if consistent with the current dashboard, and visually quieter than table values.
-- Align quantities and other numeric values consistently.
-- Use tabular numerals for stock quantities when supported by the current font.
-- Avoid excessive bold text, letter spacing, and arbitrary font-size changes.
-
-## 5. Page Layout and Shared Shell
-
-Preserve the existing FoodFlow application shell, including its current sidebar, header, content width, navigation, and responsive behavior.
-
-- Keep the page content aligned with other FoodFlow operational pages.
-- Use a clear page heading with a short, useful description where appropriate.
-- Place the primary action near the page heading, if that action already exists and is permitted.
-- Use consistent spacing between page heading, filters, alerts, and the main table.
-- Use white panels with thin borders rather than heavy shadows.
-- Avoid unnecessary nested cards and excessive empty space.
-- Keep breadcrumbs, account details, dates, and navigation items only when already supported by the application.
-
-Do not redesign unrelated pages or change the shared shell unless required for consistency or responsive behavior.
-
-## 6. Master Data Bahan Baku Page
-
-### Page heading
-
-Use a clear heading such as “Bahan Baku” or the existing page title used by the application. Add a short description only if it helps users understand the page's purpose.
-
-Display the existing primary action (for example, adding a new ingredient) prominently but calmly. Do not add a button unless the route, permissions, and action already exist.
-
-### Summary information
-
-Only display summary metrics if they are useful to staff and can be derived reliably from backend data.
-
-Possible metrics, only when supported:
-- Total active ingredients.
-- Ingredients below minimum stock.
-- Ingredients with depleted stock.
-
-Do not add a row of summary cards just to fill space. If the page is primarily a master-data list and these metrics do not help the workflow, prioritize the filters and table instead. Never invent figures, trends, or percentages.
-
-### Search and filters
-
-Place search and existing filters together in a compact, clearly aligned toolbar above the table.
-
-Use only controls backed by current application functionality, such as:
-- Search by ingredient name or code.
-- Category filter.
-- Active/inactive status filter.
-- Stock status filter, if the backend supports it.
-
-Keep labels and placeholders clear. Preserve existing query parameters, validation, and filter behavior. Do not render decorative controls that do not work.
-
-### Ingredient table
-
-The table is the primary focus of the page. Match the production dashboard's restrained table style.
-
-- Use a pale neutral header row and thin horizontal separators.
-- Keep column labels readable and visually understated.
-- Use consistent row heights and alignment.
-- Give ingredient names the strongest emphasis within each row.
-- Keep secondary identifiers or category information muted and smaller when those fields exist.
-- Right-align numeric quantities where appropriate.
-- Always show the unit for stock quantities.
-- Keep status labels compact and consistent.
-- Align row actions consistently at the end of each row.
-- Avoid unnecessary icons in every cell.
-- Use existing pagination and sorting behavior when available.
-
-The actual columns must be based on existing models, migrations, controller data, and business rules. Candidate fields may include ingredient name, code, category, unit, minimum stock, current stock, status, and actions—but do not assume all of these exist.
-
-On mobile, preserve table readability using the project's existing responsive pattern, horizontal scrolling, or another accessible alternative. Do not cause the entire page to overflow horizontally.
-
-### Stock status
-
-Use the existing backend's stock-status rules. Do not create new thresholds in the view.
-
-When supported, use restrained labels such as “Aman”, “Menipis”, or “Habis”. The displayed label and color must agree with the actual backend calculation. If the application uses different terminology, retain the application's terminology.
-
-## 7. Components and Interaction
-
-### Buttons and links
-- Primary actions use the existing blue accent.
-- Secondary actions use neutral styling.
-- Destructive actions must be distinguishable and confirmed when appropriate.
-- Links should be visually identifiable without being overly decorative.
-- Disabled, loading, success, and error states should be clear where relevant.
-
-### Forms
-- Keep labels visible.
-- Preserve existing server-side validation and error messages.
-- Make validation errors understandable and associated with the relevant field.
-- Preserve existing form submission behavior and permissions.
-
-### Status indicators
-- Use compact, low-saturation status pills similar to those in the production dashboard.
-- Use consistent labels and colors across the application.
-- Do not use a badge when plain text would communicate the information more clearly.
-
-### Icons
-- Reuse the icon library already present in the project.
-- Keep icons simple and consistent.
-- Use icons only when they improve recognition or scanning.
-- Do not add a new icon package without a clear need.
-
-## 8. Anti-Slop Rules
-
-Avoid:
-- Large gradients or colorful decorative backgrounds.
-- Excessive rounded cards, pill-shaped controls, and drop shadows.
-- Four or more summary cards added only for visual effect.
-- Decorative charts unrelated to the page's task.
-- Random icons, emoji, and illustration.
-- Oversized headings and excessive bold text.
-- Repeated badges for ordinary text.
-- Fake notifications, live indicators, activity, or user data.
-- Mock ingredient rows or fabricated stock figures in production UI.
-- Buttons, filters, and links that do not perform a real action.
-- Unnecessary animation or hover effects.
-- Replacing a useful table with cards on desktop without a clear usability reason.
-
-Before adding a UI element, verify that it supports a real task, uses available data, and fits the established FoodFlow visual system.
-
-## 9. Laravel and Backend Compatibility
-
-Inspect the existing code before editing.
-
-Review the relevant:
-- `routes/web.php` and route names.
-- Controller and data passed to the view.
-- Eloquent models and relationships.
-- Database migrations and actual columns.
-- Form requests and validation rules.
-- Authentication, roles, and authorization policies.
-- Blade templates, layouts, and reusable components.
-- Existing CSS framework, JavaScript, and frontend dependencies.
-
-Implementation requirements:
-- Treat the existing backend as the source of truth.
-- Preserve routes, controller behavior, permissions, validation, and business logic.
-- Bind visible values to real backend data.
-- Reuse current queries, relationships, sorting, filters, and pagination where possible.
-- Do not assume a field or relationship exists before inspecting the code.
-- Do not change database schema or business logic solely to match a screenshot.
-- Do not add production-facing mock data.
-- Do not introduce dependencies unless necessary and justified.
-- Keep presentation changes separate from business logic where practical.
-- Do not change unrelated modules.
-
-If a visual element in the reference is not supported by the current backend, omit it rather than faking it. Report any genuine backend gap separately instead of silently implementing a workaround.
-
-## 10. Responsive Behavior
-
-- Desktop: preserve the shared navigation and use the available content width for the table.
-- Tablet: reduce excessive spacing and keep filters usable.
-- Mobile: adapt navigation to the existing responsive pattern, stack toolbar controls where necessary, and keep primary actions accessible.
-- Prevent page-level horizontal overflow.
-- Maintain readable text, visible focus states, and accessible controls at all sizes.
-
-## 11. Implementation Workflow and Verification
-
-1. Inspect the existing Bahan Baku page and its backend data flow.
-2. Identify which elements are already implemented and which are missing.
-3. Reuse the current FoodFlow layout and component patterns.
-4. Update the page styling and layout incrementally.
-5. Preserve current behavior while improving hierarchy, spacing, table readability, and status presentation.
-6. Test the page's existing routes, create/edit flows, search, filters, pagination, and authorization where applicable.
-7. Check desktop and mobile layouts in a browser.
-8. Run relevant existing tests and report any failures honestly.
-
-Do not claim that a feature or visual check passed unless it was actually tested.
-
-## 12. Definition of Done
-
-The Bahan Baku page is ready when:
-- It visually belongs to the same FoodFlow application as the production dashboard.
-- The page is readable, compact, and operationally focused.
-- All displayed data comes from the existing backend.
-- Existing actions, permissions, and validation still work.
-- No fake controls, fabricated data, or unnecessary decorative components remain.
-- The page works at desktop and mobile widths.
-- Relevant tests and browser checks have been performed and their results reported.
-# DESIGN.md — FoodFlow UI Design System
-
-## 1. Purpose and Scope
-
-This file defines the visual and interaction guidelines for the existing FoodFlow Laravel application, with immediate focus on improving the **Master Data Bahan Baku** page.
-
-Use the supplied FoodFlow production-dashboard screenshot as the primary visual reference. The current dashboard's restrained, operational style should carry through to the Bahan Baku page so both screens feel like parts of the same application.
-
-This is a UI improvement for an existing application, not a request to rebuild the product or replace its backend.
-
-## 2. Visual Direction
-
-The interface should feel like a practical, trustworthy operational system used by staff every day.
-
-- Light, cool off-white page background.
-- White content surfaces.
-- Dark navy/charcoal primary text.
-- Muted slate secondary text.
-- Blue for primary actions and links.
-- Thin, pale borders to separate sections.
-- Small, restrained corner radii.
-- Compact but comfortable spacing.
-- Clear table headers and row separators.
-- Small, meaningful status pills.
-- Simple line icons with consistent stroke weight.
-
-Keep the visual language close to the supplied screenshot: quiet, orderly, readable, and data-focused. Do not turn the page into a marketing landing page or a flashy generic SaaS dashboard.
-
-## 3. Design Tokens
-
-Treat these as starting values. Reuse existing project tokens when equivalent ones already exist.
-
-- Page background: `#F8FAFC`
-- Surface: `#FFFFFF`
-- Primary text: `#1F2937`
-- Secondary text: `#64748B`
-- Muted text: `#94A3B8`
-- Border: `#E2E8F0`
-- Subtle table/header background: `#F8FAFC`
-- Primary blue: `#3156A6`
-- Primary blue hover: `#244786`
-- Informational background: `#E8F1FF`
-- Informational text: `#3156A6`
-- Success background: `#E7F8F0`
-- Success text: `#16805D`
-- Warning background: `#FFF3CD`
-- Warning text: `#A96518`
-- Critical background: `#FDE8E8`
-- Critical text: `#B42332`
-
-Status colors must have consistent meaning. Always show a readable status label; never rely on color alone. Avoid using all accent colors at once.
-
-## 4. Typography
-
-- Use the existing application font unless there is a strong reason to change it.
-- Use compact, readable sans-serif typography.
-- Page titles should be clear but not oversized.
-- Section titles should use a modest semibold weight.
-- Supporting descriptions and metadata should be smaller and muted, but still readable.
-- Table headers should be compact, uppercase only if consistent with the current dashboard, and visually quieter than table values.
-- Align quantities and other numeric values consistently.
-- Use tabular numerals for stock quantities when supported by the current font.
-- Avoid excessive bold text, letter spacing, and arbitrary font-size changes.
-
-## 5. Page Layout and Shared Shell
-
-Preserve the existing FoodFlow application shell, including its current sidebar, header, content width, navigation, and responsive behavior.
-
-- Keep the page content aligned with other FoodFlow operational pages.
-- Use a clear page heading with a short, useful description where appropriate.
-- Place the primary action near the page heading, if that action already exists and is permitted.
-- Use consistent spacing between page heading, filters, alerts, and the main table.
-- Use white panels with thin borders rather than heavy shadows.
-- Avoid unnecessary nested cards and excessive empty space.
-- Keep breadcrumbs, account details, dates, and navigation items only when already supported by the application.
-
-Do not redesign unrelated pages or change the shared shell unless required for consistency or responsive behavior.
-
-## 6. Master Data Bahan Baku Page
-
-### Page heading
-
-Use a clear heading such as “Bahan Baku” or the existing page title used by the application. Add a short description only if it helps users understand the page's purpose.
-
-Display the existing primary action (for example, adding a new ingredient) prominently but calmly. Do not add a button unless the route, permissions, and action already exist.
-
-### Summary information
-
-Only display summary metrics if they are useful to staff and can be derived reliably from backend data.
-
-Possible metrics, only when supported:
-- Total active ingredients.
-- Ingredients below minimum stock.
-- Ingredients with depleted stock.
-
-Do not add a row of summary cards just to fill space. If the page is primarily a master-data list and these metrics do not help the workflow, prioritize the filters and table instead. Never invent figures, trends, or percentages.
-
-### Search and filters
-
-Place search and existing filters together in a compact, clearly aligned toolbar above the table.
-
-Use only controls backed by current application functionality, such as:
-- Search by ingredient name or code.
-- Category filter.
-- Active/inactive status filter.
-- Stock status filter, if the backend supports it.
-
-Keep labels and placeholders clear. Preserve existing query parameters, validation, and filter behavior. Do not render decorative controls that do not work.
-
-### Ingredient table
-
-The table is the primary focus of the page. Match the production dashboard's restrained table style.
-
-- Use a pale neutral header row and thin horizontal separators.
-- Keep column labels readable and visually understated.
-- Use consistent row heights and alignment.
-- Give ingredient names the strongest emphasis within each row.
-- Keep secondary identifiers or category information muted and smaller when those fields exist.
-- Right-align numeric quantities where appropriate.
-- Always show the unit for stock quantities.
-- Keep status labels compact and consistent.
-- Align row actions consistently at the end of each row.
-- Avoid unnecessary icons in every cell.
-- Use existing pagination and sorting behavior when available.
-
-The actual columns must be based on existing models, migrations, controller data, and business rules. Candidate fields may include ingredient name, code, category, unit, minimum stock, current stock, status, and actions—but do not assume all of these exist.
-
-On mobile, preserve table readability using the project's existing responsive pattern, horizontal scrolling, or another accessible alternative. Do not cause the entire page to overflow horizontally.
-
-### Stock status
-
-Use the existing backend's stock-status rules. Do not create new thresholds in the view.
-
-When supported, use restrained labels such as “Aman”, “Menipis”, or “Habis”. The displayed label and color must agree with the actual backend calculation. If the application uses different terminology, retain the application's terminology.
-
-## 7. Components and Interaction
-
-### Buttons and links
-- Primary actions use the existing blue accent.
-- Secondary actions use neutral styling.
-- Destructive actions must be distinguishable and confirmed when appropriate.
-- Links should be visually identifiable without being overly decorative.
-- Disabled, loading, success, and error states should be clear where relevant.
-
-### Forms
-- Keep labels visible.
-- Preserve existing server-side validation and error messages.
-- Make validation errors understandable and associated with the relevant field.
-- Preserve existing form submission behavior and permissions.
-
-### Status indicators
-- Use compact, low-saturation status pills similar to those in the production dashboard.
-- Use consistent labels and colors across the application.
-- Do not use a badge when plain text would communicate the information more clearly.
-
-### Icons
-- Reuse the icon library already present in the project.
-- Keep icons simple and consistent.
-- Use icons only when they improve recognition or scanning.
-- Do not add a new icon package without a clear need.
-
-## 8. Anti-Slop Rules
-
-Avoid:
-- Large gradients or colorful decorative backgrounds.
-- Excessive rounded cards, pill-shaped controls, and drop shadows.
-- Four or more summary cards added only for visual effect.
-- Decorative charts unrelated to the page's task.
-- Random icons, emoji, and illustration.
-- Oversized headings and excessive bold text.
-- Repeated badges for ordinary text.
-- Fake notifications, live indicators, activity, or user data.
-- Mock ingredient rows or fabricated stock figures in production UI.
-- Buttons, filters, and links that do not perform a real action.
-- Unnecessary animation or hover effects.
-- Replacing a useful table with cards on desktop without a clear usability reason.
-
-Before adding a UI element, verify that it supports a real task, uses available data, and fits the established FoodFlow visual system.
-
-## 9. Laravel and Backend Compatibility
-
-Inspect the existing code before editing.
-
-Review the relevant:
-- `routes/web.php` and route names.
-- Controller and data passed to the view.
-- Eloquent models and relationships.
-- Database migrations and actual columns.
-- Form requests and validation rules.
-- Authentication, roles, and authorization policies.
-- Blade templates, layouts, and reusable components.
-- Existing CSS framework, JavaScript, and frontend dependencies.
-
-Implementation requirements:
-- Treat the existing backend as the source of truth.
-- Preserve routes, controller behavior, permissions, validation, and business logic.
-- Bind visible values to real backend data.
-- Reuse current queries, relationships, sorting, filters, and pagination where possible.
-- Do not assume a field or relationship exists before inspecting the code.
-- Do not change database schema or business logic solely to match a screenshot.
-- Do not add production-facing mock data.
-- Do not introduce dependencies unless necessary and justified.
-- Keep presentation changes separate from business logic where practical.
-- Do not change unrelated modules.
-
-If a visual element in the reference is not supported by the current backend, omit it rather than faking it. Report any genuine backend gap separately instead of silently implementing a workaround.
-
-## 10. Responsive Behavior
-
-- Desktop: preserve the shared navigation and use the available content width for the table.
-- Tablet: reduce excessive spacing and keep filters usable.
-- Mobile: adapt navigation to the existing responsive pattern, stack toolbar controls where necessary, and keep primary actions accessible.
-- Prevent page-level horizontal overflow.
-- Maintain readable text, visible focus states, and accessible controls at all sizes.
-
-## 11. Implementation Workflow and Verification
-
-1. Inspect the existing Bahan Baku page and its backend data flow.
-2. Identify which elements are already implemented and which are missing.
-3. Reuse the current FoodFlow layout and component patterns.
-4. Update the page styling and layout incrementally.
-5. Preserve current behavior while improving hierarchy, spacing, table readability, and status presentation.
-6. Test the page's existing routes, create/edit flows, search, filters, pagination, and authorization where applicable.
-7. Check desktop and mobile layouts in a browser.
-8. Run relevant existing tests and report any failures honestly.
-
-Do not claim that a feature or visual check passed unless it was actually tested.
-
-## 12. Definition of Done
-
-The Bahan Baku page is ready when:
-- It visually belongs to the same FoodFlow application as the production dashboard.
-- The page is readable, compact, and operationally focused.
-- All displayed data comes from the existing backend.
-- Existing actions, permissions, and validation still work.
-- No fake controls, fabricated data, or unnecessary decorative components remain.
-- The page works at desktop and mobile widths.
-- Relevant tests and browser checks have been performed and their results reported.
+Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Inertia, serta tampilan cetak/PDF untuk aplikasi **PT MAS Supply (FoodFlow Vol 2)**. Seluruh token di bawah disinkronkan langsung dengan [tailwind.config.js](tailwind.config.js), [resources/css/app.css](resources/css/app.css), dan [resources/js/Layouts/ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx).
 
 ---
 
-## 13. Referensi Token Desain
-- **Primary Blue**: `theme('colors.blue.600')` ← didefinisikan di `tailwind.config.js`.
-- **Background Page**: `var(--color-bg-page)` ← didefinisikan di `resources/css/tokens.css`.
-- **Surface**: `#FFFFFF` (langsung karena putih standar).
-- **Primary Text**: `#1F2937` ← `text-gray-800` di Tailwind.
-- **Secondary Text**: `#64748B` ← `text-gray-500`.
-- **Border**: `#E2E8F0` ← `border-gray-200`.
-> **Catatan**: Jika token‑token di atas belum ada, tambahkan ke `tailwind.config.js` atau `resources/css/tokens.css` dan jalankan `npm run dev`/`npm run build`.
+## 1. Arah Visual & Prinsip Desain
 
-## 14. Komponen UI yang Digunakan
-| Komponen | Path | Cara Pakai |
-|----------|------|-----------|
-| AntiSlopButton | `resources/js/components/AntiSlopButton.vue` | `<AntiSlopButton @tap="openCreateModal">Tambah Bahan</AntiSlopButton>` |
-| StatusPill | `resources/js/components/StatusPill.vue` | `<StatusPill :type="row.status">{{ row.statusLabel }}</StatusPill>` |
-| PageHeader | `resources/views/components/page-header.blade.php` | `@include('components.page-header', ['title' => 'Bahan Baku'])` |
-> **Pastikan** komponen‑komponen tersebut memang ada di repo sebelum menambahkan referensi.
+Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan rumah sakit yang tenang, presisi, mudah dipindai, dan bebas elemen dekoratif berlebihan:
 
-## 15. Lokasi Gambar & Asset
-- Simpan screenshot & wireframe di `public/images/design/` (contoh: `public/images/design/anti-slop-home.png`).
-- Tambahkan path pada markdown dengan link relatif, misalnya `![Home screenshot](../images/design/anti-slop-home.png)`.
-
-## 16. Checklist Pengujian (contoh perintah)
-```bash
-# Pastikan filter, pagination, dan otorisasi berfungsi
-php artisan test --filter=BahanBakuPageTest
-# Jalankan semua tes UI (Laravel Dusk) jika tersedia
-php artisan dusk --filter=BahanBaku
-```
-- Verifikasi bahwa **semua elemen UI** ter‑render dengan data nyata (tidak ada placeholder).
-- Pastikan **warna kontras** ≥ 4.5:1 (bisa pakai `npm run lint:css` atau tools seperti `axe`).
-- Pastikan **ukuran tap target** ≥ 48 dp pada perangkat seluler.
-
-## 17. Versi Dokumen & Log Perubahan
-**Versi:** 1.1 – 2026‑10‑28 – Menambahkan referensi token, daftar komponen, lokasi asset, checklist pengujian, dan header versi.
+- **Permukaan terang dan kontras tinggi**: latar kanvas sejuk (`#F8FAFC`), kartu putih bersih (`#FFFFFF`), teks utama gelap (`#0F172A`), dan garis pemisah tipis (`#E2E8F0`).
+- **Aksi primer konsisten**: Royal Sapphire (`#1D4ED8`) dan Cobalt (`#2563EB`) khusus untuk CTA utama, tautan aktif, dan indikator fokus.
+- **Kepadatan data operasional**: tabel menjadi elemen utama halaman daftar/review; angka kuantitas, stok, harga, dan margin wajib rata kanan dengan `tabular-nums`.
+- **Bebas emoji default**: seluruh ikon menggunakan `<Icon name="..." />` (Lucide React) pada halaman SPA atau `<x-icon name="..." />` pada template cetak Blade. Dilarang memakai emoji Unicode di tombol, label, modal, flash message, atau PDF.
 
 ---
+
+## 2. Token Desain (`tailwind.config.js` & `resources/css/app.css`)
+
+### Palet Warna
+
+| Peran | Token Tailwind | Nilai Hex | Penggunaan |
+|---|---|---|---|
+| Primary | `primary` | `#1D4ED8` | Tombol primer, fokus, link aktif |
+| Primary Dark | `primary-dark` | `#1E40AF` | Fokus aksesibel & aksen gelap |
+| Primary Container | `primary-container` | `#2563EB` | Hover tombol primer, ring input |
+| Primary Soft | `primary-soft` | `#DBEAFE` | Sorotan lembut & latar badge info |
+| Secondary / Accent | `secondary` / `accent` | `#0284C7` / `#06B6D4` | Aksen sekunder & seri grafik BI |
+| Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
+| Ink | `ink` | `#0F172A` | Teks utama & judul |
+| Muted | `muted` | `#64748B` | Label sekunder & metadata |
+| Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
+| Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
+| Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
+| Warning | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#FDE68A` / `#B45309` | Menunggu verifikasi, stok menipis, draft |
+| Danger | `danger-bg` / `danger-border` / `danger-text` | `#FEF2F2` / `#FECACA` / `#B91C1C` | Ditolak, dibatalkan, stok habis, error |
+| Info | `info-bg` / `info-border` / `info-text` | `#EFF6FF` / `#BFDBFE` / `#1D4ED8` | Diproses, informasi sistem, status AI |
+
+Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan warna saja.
+
+### Tipografi
+
+- **Display / Heading (`font-display`)**: `Plus Jakarta Sans` (fallback `Jakarta Fallback`, sans-serif)
+- **Body / Tabel (`font-sans`)**: `Inter` (fallback `Inter Fallback`, sans-serif)
+- **Skala Tipografi**:
+  - `text-h1`: `32px / 40px` (`-0.02em`, `600`) — judul halaman utama
+  - `text-h2`: `22px / 28px` (`-0.01em`, `600`) — judul seksi
+  - `text-h3`: `18px / 24px` (`-0.005em`, `600`) — sub-seksi / kartu
+  - `text-body`: `14px / 20px` — isi teks & sel tabel standar
+  - `text-small`: `13px / 18px` — metadata, filter, & catatan
+  - `text-label`: `12px / 16px` (`0.06em`, `700`) — chip status & header tabel ringkas
+- **Angka**: semua tabel & nominal (`kg`, `pcs`, `Rp`, `%`) memakai `font-variant-numeric: tabular-nums` (`.tabular`).
+
+### Radius & Elevasi
+
+- `rounded-card`: `16px`, `rounded-input` / `rounded-btn`: `8px`
+- `shadow-card`, `shadow-popover`, `shadow-modal`, `shadow-glow` (gunakan elevasi lembut dan border `border-line`, hindari bayangan berat bertumpuk).
+
+---
+
+## 3. Arsitektur Layout & Shell Bersama
+
+Aplikasi menggunakan **Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3**:
+
+- **Shell Terautentikasi**: [ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx)
+  - Sidebar kiri tetap (desktop) & drawer responsif (mobile/tablet) dengan navigasi berbasis role (`admin`, `gudang`, `customer` Portal RS).
+  - Topbar menampilkan tanggal lokal (`id-ID`), tombol *Command Palette* (`Ctrl+K` melalui [CommandPalette.tsx](resources/js/Components/Navigation/CommandPalette.tsx)), serta identitas pengguna & aksi logout.
+  - Flash notification terpusat via [FlashAlert.tsx](resources/js/Components/Feedback/FlashAlert.tsx).
+- **Shell Tamu / Auth**: [GuestLayout.tsx](resources/js/Layouts/GuestLayout.tsx) untuk login, lupa kata sandi, 2FA challenge, dan pengajuan akun.
+- **Template Cetak & PDF (Blade)**: khusus keluaran cetak browser (`window.print()`) dan DomPDF di `resources/views/pdf/` (`ptmas-nota.blade.php`, `ptmas-invoice.blade.php`), `resources/views/exports/` (`print.blade.php`, `pdf.blade.php`), dan `resources/views/reports/`. Gunakan kelas `.no-print` untuk toolbar layar dan `@media print` untuk tata letak kertas A4.
+
+---
+
+## 4. Katalog Komponen React Inti (`resources/js/Components/`)
+
+Gunakan ulang komponen berikut sebelum membuat elemen baru:
+
+- **UI Dasar (`Components/Ui/`)**: `Button`, `Badge`, `Card`, `Combobox`, `Dialog` (berbasis Radix UI Dialog), `Icon` (Lucide React), `PageHeader`.
+- **Tabel & Filter (`Components/Tables/`)**: `FilterBar`, `SortableHeader`, `RowActionButton`, `Pagination`. Selalu bungkus tabel dalam `.table-region` atau kontainer `overflow-x-auto` agar viewport `1024px–1279px` dan mobile tidak overflow horizontal.
+- **Form (`Components/Forms/`)**: `FormInputs` (label selalu terlihat, border `border-slate-300`, ring fokus `primary-container/20`, error validasi terikat ke field).
+- **Feedback (`Components/Feedback/`)**: `ConfirmDialog` (wajib untuk aksi destruktif/perubahan status kritis), `ErrorSummary`, `FlashAlert`, `LogoutDialog`.
+- **Analitik (`Components/Charts/`)**: `ChartCanvas` (wrapper Chart.js untuk Dashboard Margin BI di [PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)).
+
+---
+
+## 5. Pola Khusus Dua Portal
+
+1. **Internal ERP (Admin & Gudang)**:
+   - Prioritaskan kejelasan tabel, filter status, dan tombol aksi yang sesuai izin (`auth.permissions`).
+   - Jangan pernah merender kolom harga beli (`standard_price`/`unit_price`) atau tombol kelola PO vendor bagi role `gudang`.
+   - Split-screen review intake ([OrderIntakes/Review.tsx](resources/js/Pages/OrderIntakes/Review.tsx)) menampilkan dokumen asli di panel kiri dan tabel pemetaan item + catatan di panel kanan.
+2. **Portal Rumah Sakit (`CustomerPortal/*`)**:
+   - Alur pengiriman PO memakai indikator progres 2 langkah (`1. Unggah / Tempel PO` -> `2. Crosscheck & Revisi Tabel` -> `3. Diverifikasi Admin PT MAS`) pada [CreateOrder.tsx](resources/js/Pages/CustomerPortal/CreateOrder.tsx) dan [ReviewIntake.tsx](resources/js/Pages/CustomerPortal/ReviewIntake.tsx).
+   - Hanya tampilkan **Harga Kontrak**; jangan tampilkan informasi HPP/harga beli internal PT MAS.
+
+---
+
+## 6. Standar Aksesibilitas, Responsivitas & Anti-Slop
+
+- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), dialog mendukung tombol `Escape` dan focus trap (Radix Dialog).
+- **Reduced Motion**: patuhi `@media (prefers-reduced-motion: reduce)` yang sudah tersedia di `resources/css/app.css`.
+- **Responsivitas**: uji pada desktop (`>=1280px`), laptop kompak (`1024px–1279px`, padding tabel otomatis dikompakkan oleh `.table-region`), tablet (`768px`), dan mobile (`360px–430px`).
+- **Anti-Slop**:
+  - Jangan membuat metrik, badge, atau tombol dekoratif tanpa dukungan backend nyata.
+  - Jangan menumpuk kartu statistik berlebihan pada halaman master data yang fokusnya tabel.
+  - Jangan mengganti tabel operasional desktop menjadi daftar kartu tanpa alasan kegunaan yang jelas.
+
+---
+
+## 7. Verifikasi Perubahan UI
+
+Setiap perubahan pada `resources/js/` atau `resources/css/` wajib melalui:
+1. Cek panduan web modern (`modern-web-guidance`) sebelum membangun komponen UI baru.
+2. `npm run typecheck` (0 error TypeScript).
+3. `npm run build` (build Vite bersih).
+4. Uji fitur Inertia (`php artisan test --compact`) serta pengecekan tampilan desktop & mobile.

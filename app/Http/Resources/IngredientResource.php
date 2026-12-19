@@ -12,7 +12,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class IngredientResource extends JsonResource
 {
     /**
-     * Transform the resource into an array (Materi Pertemuan 10 - Langkah 3).
+     * Transform the resource into an array.
      *
      * @return array<string, mixed>
      */

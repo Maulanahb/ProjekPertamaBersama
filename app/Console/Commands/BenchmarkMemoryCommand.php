@@ -20,7 +20,7 @@ class BenchmarkMemoryCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Uji perbandingan pemakaian memori RAM antara get() vs lazyById() (Materi Pertemuan 9 - Langkah 4)';
+    protected $description = 'Uji perbandingan pemakaian memori RAM antara get() vs lazyById()';
 
     /**
      * Execute the console command.
@@ -28,7 +28,7 @@ class BenchmarkMemoryCommand extends Command
     public function handle(): int
     {
         $this->info('========================================================================');
-        $this->info('  Pengukuran Pemakaian Memori RAM: get() vs lazyById() (Pertemuan 9)');
+        $this->info('  Pengukuran Pemakaian Memori RAM: get() vs lazyById()');
         $this->info('========================================================================');
 
         $connection = $this->option('connection');
@@ -41,7 +41,7 @@ class BenchmarkMemoryCommand extends Command
             $count = $query->count();
         } catch (Throwable $e) {
             $this->warn("Koneksi database default tidak dapat dijangkau ({$e->getMessage()}).");
-            $this->line('Menggunakan simulasi benchmark in-memory untuk demonstrasi Pertemuan 9...');
+            $this->line('Menggunakan simulasi benchmark in-memory untuk perbandingan memori...');
             $this->runSimulation();
 
             return self::SUCCESS;

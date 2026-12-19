@@ -1,0 +1,161 @@
+# Panduan Setup Pengembangan Lokal — PT MAS Supply
+
+Panduan ini menyiapkan lingkungan lokal yang seragam bagi seluruh pengembang **PT MAS Supply (FoodFlow Vol 2)** pada Windows (Laragon/PowerShell), macOS, maupun Linux.
+
+---
+
+## 1. Prasyarat Sistem
+
+- **PHP**: `8.4` (ekstensi aktif: `pdo_sqlite`, `pdo_pgsql`, `mbstring`, `xml`, `ctype`, `fileinfo`, `bcmath`, `intl`, `zip`)
+- **Composer**: `2.x`
+- **Node.js & npm**: Node `20+ LTS`
+- **Git**: `2.40+`
+- **Opsional**:
+  - PostgreSQL `16+` (jika ingin menguji langsung dengan PostgreSQL lokal selain SQLite default)
+  - Python `3.11+` + `pytest` + `playwright` (jika menjalankan pengujian E2E browser)
+
+---
+
+## 2. Clone & Konfigurasi Remote Resmi
+
+```bash
+git clone https://github.com/Maulanahb/ProjekPertamaBersama.git pt-mas-supply
+cd pt-mas-supply
+```
+
+Jika repositori lokal memiliki lebih dari satu remote, pastikan remote proyek PT MAS Supply mengarah ke `Maulanahb/ProjekPertamaBersama`:
+
+```bash
+git remote -v
+```
+
+> Jangan pernah melakukan push perubahan PT MAS Supply ke remote repositori lain di luar `Maulanahb/ProjekPertamaBersama`.
+
+---
+
+## 3. Instalasi Dependensi & Konfigurasi `.env`
+
+```bash
+composer install
+npm install
+cp .env.example .env
+php artisan key:generate
+```
+
+### Konfigurasi Database Lokal
+
+Secara default [`.env.example`](../../.env.example) menggunakan **SQLite** agar langsung jalan tanpa server DB tambahan:
+
+```env
+DB_CONNECTION=sqlite
+SESSION_SECURE_COOKIE=false
+```
+
+Buat berkas SQLite kosong sebelum migrasi:
+
+```powershell
+# PowerShell (Windows)
+New-Item -ItemType File -Path database\database.sqlite -Force
+```
+
+```bash
+# macOS / Linux / Git Bash
+touch database/database.sqlite
+```
+
+Jika ingin menggunakan **PostgreSQL lokal**, ubah blok DB pada `.env` (jangan pernah memasukkan kredensial produksi/cloud nyata ke dokumen atau Git):
+
+```env
+DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_DATABASE=ptmas_supply
+DB_USERNAME=YOUR_LOCAL_PG_USER
+DB_PASSWORD=YOUR_LOCAL_PG_PASSWORD
+```
+
+### Konfigurasi AI PO Parser (Gemini Flash Lite — Opsional)
+
+Tanpa `GEMINI_API_KEY`, aplikasi tetap berjalan normal (input katalog, Excel/CSV, teks WA, dan preview dokumen split-screen aktif). Untuk mengaktifkan ekstraksi otomatis dari **Foto & PDF PO**, buat API key di Google AI Studio lalu isi di `.env` lokal:
+
+```env
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-flash-lite-latest
+```
+
+### Konfigurasi Google OAuth (Opsional)
+
+```env
+GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET=YOUR_GOOGLE_CLIENT_SECRET
+GOOGLE_REDIRECT_URI="${APP_URL}/auth/google/callback"
+```
+
+---
+
+## 4. Migrasi & Seed Data Demo PT MAS Supply
+
+```bash
+php artisan migrate:fresh
+php artisan db:seed --class=PtMasDemoSeeder
+```
+
+`PtMasDemoSeeder` bersifat idempoten dan menyiapkan 4 rumah sakit klien, katalog bahan, harga kontrak & alias, contoh intake/supply order, serta 4 akun uji (password seluruhnya: `password123`):
+
+| Role | Email | Keterangan |
+|---|---|---|
+| Admin | `admin@ptmas.test` | Akses penuh ERP & Margin BI |
+| Gudang | `gudang@ptmas.test` | Stok, penerimaan fisik, pemenuhan kirim (bebas harga beli) |
+| Customer (RS) | `customer@rsmalang.test` | Portal RSUD Dr. Saiful Anwar Malang |
+| Customer (RS) | `customer@rspasuruan.test` | Portal RSUD Bangil Pasuruan |
+
+> Catatan keamanan: `PtMasDemoSeeder` otomatis menolak berjalan saat `APP_ENV=production` kecuali `PTMAS_ALLOW_DEMO_SEED=true` ditetapkan secara eksplisit.
+
+---
+
+## 5. Menjalankan Aplikasi & Build Frontend
+
+Mode pengembangan (hot reload Vite + Laravel server):
+
+```bash
+# Terminal 1
+php artisan serve
+
+# Terminal 2
+npm run dev
+```
+
+Atau jalankan build aset produksi terlebih dahulu:
+
+```bash
+npm run build
+php artisan serve
+```
+
+### Queue Worker & Scheduler Lokal (Opsional saat menguji ekspor/impor antrean)
+
+```bash
+php artisan queue:work --tries=3 --timeout=60
+php artisan schedule:list
+```
+
+---
+
+## 6. Verifikasi Instalasi
+
+Pastikan seluruh pemeriksaan dasar lulus sebelum mulai mengembangkan fitur:
+
+```bash
+php vendor/bin/pint --dirty --format agent
+npm run typecheck
+npm run build
+php artisan test --compact
+```
+
+---
+
+## 7. Masalah Umum & Solusi Cepat
+
+- **"Unable to locate file in Vite manifest"**: jalankan `npm run build` atau nyalakan `npm run dev`.
+- **Session / CSRF 419 di lokal HTTP**: pastikan `SESSION_SECURE_COOKIE=false` dan `APP_URL=http://localhost:8000` (sesuai URL yang dibuka di browser), lalu jalankan `php artisan optimize:clear`.
+- **Ekstraksi Foto/PDF menampilkan info manual fallback**: periksa apakah `GEMINI_API_KEY` terisi valid di `.env` lokal dan jalankan `php artisan config:clear`.

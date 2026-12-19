@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: API PT MAS Supply (FoodFlow Vol 2)
+  version: 1.0.0
+  description: |
+    Kirim Accept application/json dan gunakan token Bearer Sanctum setelah login.
+    Alias tanpa versi tersedia untuk POST /api/login, POST /api/logout,
+    GET /api/ingredients dan POST /api/supply-orders. Detail bahan hanya tersedia di v1.
+    Batas rute terlindungi adalah 60 permintaan per menit per pengguna, atau per IP
+    jika identitas pengguna tidak tersedia.
+security:
+  - sanctum: []
+paths:
+  /api/v1/login:
+    post:
+      operationId: login
+      summary: Terbitkan token untuk satu hari
+      description: |
+        Batas per menit adalah 5 permintaan per kombinasi email dan IP serta 25 per IP.
+        Admin dan Gudang mendapat ingredients:read, ingredients:write dan stocks:adjust.
+        Admin juga mendapat supply-orders:create. Akun RS hanya mendapat supply-orders:create.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, format: password, writeOnly: true, minLength: 1}
+      responses:
+        '200':
+          description: Token diterbitkan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, token_type, expires_at, user]
+                properties:
+                  token: {type: string}
+                  token_type: {type: string, enum: [Bearer]}
+                  expires_at: {type: string, format: date-time}
+                  user:
+                    type: object
+                    required: [id, name, email, role]
+                    properties:
+                      id: {type: integer}
+                      name: {type: string}
+                      email: {type: string, format: email}
+                      role: {type: string, enum: [admin, gudang, customer]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403':
+          description: Akun nonaktif, 2FA aktif, atau profil RS tidak tersedia atau nonaktif.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /api/v1/logout:
+    post:
+      operationId: logout
+      summary: Cabut token yang digunakan untuk permintaan ini
+      responses:
+        '200':
+          description: Token dicabut.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+              example: {message: Logout berhasil.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /api/v1/ingredients:
+    get:
+      operationId: listIngredients
+      summary: Cari bahan aktif
+      description: Memerlukan kemampuan ingredients:read.
+      parameters:
+        - name: q
+          in: query
+          description: Cari sebagian nama atau kategori tanpa membedakan huruf besar dan kecil.
+          schema: {type: string, maxLength: 100}
+        - name: category
+          in: query
+          description: Filter kategori dengan nilai yang sama persis.
+          schema: {type: string, maxLength: 100}
+        - name: sort
+          in: query
+          schema:
+            type: string
+            default: name
+            enum: [name, '-name', current_stock, '-current_stock', created_at, '-created_at']
+        - name: per_page
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 15}
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+      responses:
+        '200':
+          description: Satu halaman katalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, links, meta]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/Ingredient'}
+                  links:
+                    type: object
+                    properties:
+                      first: {type: string}
+                      last: {type: string}
+                      prev: {type: string, nullable: true}
+                      next: {type: string, nullable: true}
+                  meta:
+                    type: object
+                    properties:
+                      current_page: {type: integer}
+                      from: {type: integer, nullable: true}
+                      last_page: {type: integer}
+                      links: {type: array, items: {type: object}}
+                      path: {type: string}
+                      per_page: {type: integer}
+                      to: {type: integer, nullable: true}
+                      total: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /api/v1/ingredients/{ingredient}:
+    get:
+      operationId: showIngredient
+      summary: Ambil satu bahan berdasarkan ID
+      description: Memerlukan kemampuan ingredients:read. Pencarian berdasarkan ID tidak memfilter status aktif.
+      parameters:
+        - name: ingredient
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        '200':
+          description: Detail bahan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Ingredient'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: Bahan tidak ditemukan.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /api/v1/supply-orders:
+    post:
+      operationId: createSupplyOrder
+      summary: Buat pesanan untuk RS aktif
+      description: |
+        Memerlukan kemampuan supply-orders:create dan peran admin atau customer.
+        Admin wajib mengirim customer_id. Untuk customer, server memakai RS yang terikat
+        pada akun dan mengabaikan customer_id dari klien. Harga dihitung oleh server.
+        Untuk mengulang permintaan, gunakan pengguna, kunci, metode, jalur dan isi mentah
+        yang sama persis. Mengganti alias jalur atau spasi JSON mengubah sidik permintaan.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Gunakan 1 sampai 64 karakter ASCII unik per pengguna. Server membatasi 64 bita setelah trim.
+          schema: {type: string, minLength: 1, maxLength: 64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delivery_date, items]
+              properties:
+                customer_id:
+                  type: integer
+                  description: Wajib untuk Admin. RS harus aktif dan belum dihapus.
+                external_po_number: {type: string, nullable: true, maxLength: 120}
+                delivery_date: {type: string, format: date}
+                notes: {type: string, nullable: true, maxLength: 1000}
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [ingredient_id, quantity]
+                    properties:
+                      ingredient_id: {type: integer, description: ID bahan aktif yang belum dihapus.}
+                      quantity: {type: number, minimum: 0, exclusiveMinimum: true, description: Dibulatkan ke tiga desimal.}
+                      notes: {type: string, nullable: true, maxLength: 500}
+      responses:
+        '201':
+          description: Pesanan tersimpan atau respons sukses sebelumnya diputar ulang.
+          headers:
+            Idempotent-Replayed:
+              description: Hanya dikirim saat pemutaran ulang.
+              schema: {type: string, enum: ['true']}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [id, order_number, customer_id, external_po_number, delivery_date, status, total_sell_amount, items_count]
+                    properties:
+                      id: {type: integer}
+                      order_number: {type: string}
+                      customer_id: {type: integer}
+                      external_po_number: {type: string, nullable: true}
+                      delivery_date: {type: string, format: date}
+                      status: {type: string, enum: [pending]}
+                      total_sell_amount: {type: number}
+                      items_count: {type: integer}
+        '400':
+          description: Idempotency-Key tidak ada, kosong, atau terlalu panjang.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: Permintaan masih diproses atau reservasi kunci gagal diverifikasi.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+components:
+  securitySchemes:
+    sanctum:
+      type: http
+      scheme: bearer
+      description: Token pribadi Laravel Sanctum. Kirim melalui header Authorization.
+  schemas:
+    Ingredient:
+      type: object
+      required: [id, name, category, unit, current_stock, minimum_stock, is_low_stock, price_per_unit, notes, is_active]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        category: {type: string}
+        unit: {type: string}
+        current_stock: {type: number}
+        minimum_stock: {type: number}
+        is_low_stock: {type: boolean}
+        price_per_unit: {type: number, nullable: true}
+        notes: {type: string, nullable: true}
+        is_active: {type: boolean}
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
+  responses:
+    Unauthorized:
+      description: Kredensial salah atau token tidak tersedia, tidak valid, atau kedaluwarsa.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Message'}
+    Forbidden:
+      description: Akun atau RS tidak aktif, peran ditolak, atau kemampuan token tidak memadai.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Message'}
+    Invalid:
+      description: Validasi gagal, identitas RS tidak tersedia, atau kunci dipakai untuk permintaan berbeda.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: {type: string}
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items: {type: string}
+    RateLimit:
+      description: Batas permintaan terlampaui.
+      headers:
+        Retry-After:
+          description: Waktu tunggu dalam detik.
+          schema: {type: integer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Message'}

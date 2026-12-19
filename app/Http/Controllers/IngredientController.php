@@ -358,7 +358,7 @@ class IngredientController extends Controller
     }
 
     /**
-     * Import master data bahan baku dari berkas CSV (Materi Pertemuan 9 - Langkah 7 & 8).
+     * Import master data bahan baku dari berkas CSV secara streaming (maksimal 1.000 baris).
      * Aman diulang (idempotent) dan mendukung pemrosesan latar belakang via queue.
      */
     public function import(Request $request): RedirectResponse

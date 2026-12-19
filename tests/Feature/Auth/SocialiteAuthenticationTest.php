@@ -39,7 +39,7 @@ class SocialiteAuthenticationTest extends TestCase
     {
         config(['services.google.client_id' => 'test-client-id']);
         config(['services.google.client_secret' => 'test-client-secret']);
-        config(['services.google.redirect' => 'https://foodflow-app.duckdns.org/auth/google/callback']);
+        config(['services.google.redirect' => 'https://app.ptmas.test/auth/google/callback']);
 
         $provider = Mockery::mock('Laravel\Socialite\Two\GoogleProvider');
         $provider->shouldReceive('redirect')->once()->andReturn(redirect('https://accounts.google.com/o/oauth2/auth'));
