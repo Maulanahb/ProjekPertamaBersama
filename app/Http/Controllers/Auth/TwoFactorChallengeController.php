@@ -8,6 +8,8 @@ use App\Services\TotpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -55,7 +57,7 @@ class TwoFactorChallengeController extends Controller
             'recovery_code' => ['nullable', 'string', 'max:32'],
         ]);
 
-        $code = trim((string) ($validated['code'] ?? ''));
+        $code = preg_replace('/\s+/', '', $validated['code'] ?? '') ?? '';
         $recoveryCode = strtoupper(trim((string) ($validated['recovery_code'] ?? '')));
 
         if ($code === '' && $recoveryCode === '') {
@@ -64,38 +66,16 @@ class TwoFactorChallengeController extends Controller
             ]);
         }
 
-        $verified = false;
-        $usedRecoveryCode = false;
-
-        if ($code !== '') {
-            $verified = $this->totp->verifyCode((string) $user->two_factor_secret, $code);
-        } elseif ($recoveryCode !== '') {
-            $codes = is_array($user->two_factor_recovery_codes) ? $user->two_factor_recovery_codes : [];
-            $remaining = [];
-
-            foreach ($codes as $storedCode) {
-                if (! $verified && hash_equals(strtoupper((string) $storedCode), $recoveryCode)) {
-                    $verified = true;
-                    $usedRecoveryCode = true;
-
-                    continue;
-                }
-                $remaining[] = $storedCode;
+        $usedRecoveryCode = $code === '';
+        if ($usedRecoveryCode) {
+            $user = $this->consumeRecoveryCode($user, $recoveryCode);
+            if (! $user) {
+                return back()->withErrors(['recovery_code' => 'Kode pemulihan tidak valid atau sudah pernah digunakan.']);
             }
-
-            if ($verified) {
-                $user->forceFill([
-                    'two_factor_recovery_codes' => array_values($remaining),
-                ])->save();
-            }
-        }
-
-        if (! $verified) {
-            return back()->withErrors([
-                $recoveryCode !== '' ? 'recovery_code' : 'code' => $recoveryCode !== ''
-                    ? 'Kode pemulihan tidak valid atau sudah pernah digunakan.'
-                    : 'Kode autentikasi 6 digit tidak valid atau sudah kedaluwarsa.',
-            ]);
+        } elseif (! $this->totp->verifyCode((string) $user->two_factor_secret, $code)) {
+            return back()->withErrors(['code' => 'Kode autentikasi 6 digit tidak valid atau sudah kedaluwarsa.']);
+        } elseif (! Cache::add("totp:used:{$user->id}:{$code}", true, 120)) {
+            return back()->withErrors(['code' => 'Kode autentikasi sudah digunakan. Tunggu kode berikutnya.']);
         }
 
         $intended = (string) $request->session()->get('two_factor.login.intended', '');
@@ -126,6 +106,28 @@ class TwoFactorChallengeController extends Controller
         $this->clearChallengeSession($request);
 
         return redirect()->route('login');
+    }
+
+    private function consumeRecoveryCode(User $user, string $recoveryCode): ?User
+    {
+        return DB::transaction(function () use ($user, $recoveryCode): ?User {
+            $lockedUser = User::query()->lockForUpdate()->find($user->id);
+            if (! $lockedUser || ! $lockedUser->isActive() || ! $lockedUser->hasTwoFactorEnabled()) {
+                return null;
+            }
+
+            $codes = $lockedUser->two_factor_recovery_codes ?? [];
+            foreach ($codes as $index => $storedCode) {
+                if (hash_equals(strtoupper($storedCode), $recoveryCode)) {
+                    unset($codes[$index]);
+                    $lockedUser->forceFill(['two_factor_recovery_codes' => array_values($codes)])->save();
+
+                    return $lockedUser;
+                }
+            }
+
+            return null;
+        });
     }
 
     private function resolvePendingUser(Request $request): ?User

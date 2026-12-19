@@ -89,16 +89,18 @@ class SocialiteController extends Controller
             }
 
             $rawGoogleUser = is_array($googleUser->user ?? null) ? $googleUser->user : [];
-            if (array_key_exists('email_verified', $rawGoogleUser) && $rawGoogleUser['email_verified'] !== true) {
+            if (($rawGoogleUser['email_verified'] ?? false) !== true) {
                 return $this->redirectToLoginWithError('Akun Google Anda belum terverifikasi emailnya. Silakan verifikasi akun Google terlebih dahulu.');
             }
 
             $normalizedEmail = Str::lower(trim((string) $googleUser->getEmail()));
+            $googleId = trim((string) $googleUser->getId());
+            if ($googleId === '' || $normalizedEmail === '') {
+                return $this->redirectToLoginWithError('Identitas akun Google tidak lengkap.');
+            }
 
-            // 2. Cari user di sistem PT MAS: berdasarkan google_id atau email
-            $user = User::where('google_id', $googleUser->getId())
-                ->orWhere('email', $normalizedEmail)
-                ->first();
+            $user = User::where('google_id', $googleId)->first()
+                ?? User::where('email', $normalizedEmail)->first();
 
             // 3. Hanya akun yang sudah didaftarkan oleh Admin yang memiliki izin masuk (pesan seragam, tidak membocorkan status pending).
             if (! $user) {
@@ -125,7 +127,7 @@ class SocialiteController extends Controller
             }
 
             // 4. Cegah penimpaan google_id yang sudah terikat pada identitas Google berbeda
-            if (! empty($user->google_id) && $user->google_id !== $googleUser->getId()) {
+            if (! empty($user->google_id) && $user->google_id !== $googleId) {
                 return $this->redirectToLoginWithError('Akun ini sudah terhubung dengan identitas Google lain. Silakan hubungi Administrator PT MAS.');
             }
 
@@ -136,7 +138,7 @@ class SocialiteController extends Controller
 
             // 6. Tautkan google_id (hanya jika belum terisi) dan perbarui avatar
             $user->update([
-                'google_id' => $user->google_id ?: $googleUser->getId(),
+                'google_id' => $user->google_id ?: $googleId,
                 'avatar' => $googleUser->getAvatar() ?? $user->avatar,
             ]);
 

@@ -148,7 +148,7 @@ Berkas `.env` memuat rahasia dapur sistem:
 1. Jika repositori bersifat publik (atau akun pengembang diretas), pihak luar dapat langsung mengambil alih basis data dan membobol data pelanggan.
 2. Setiap lingkungan memiliki konfigurasi berbeda:
    - Di lokal pengembang: `APP_ENV=local`, `APP_DEBUG=true`, `DB_HOST=127.0.0.1`
-   - Di server AWS: `APP_ENV=production`, `APP_DEBUG=false`, `DB_HOST=aws-0-ap-south-1.pooler.supabase.com`
+   - Di server AWS: `APP_ENV=production`, `APP_DEBUG=false`, `DB_HOST=YOUR_SUPABASE_POOLER_HOST`
 3. Sebagai gantinya, Git hanya melacak [`.env.example`](file:///c:/laragon/www/Foodflow/.env.example) yang berisi template nama-nama variabel kosong tanpa nilai rahasia.
 
 ---

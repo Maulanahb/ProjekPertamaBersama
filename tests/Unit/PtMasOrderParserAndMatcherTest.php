@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\Customer;
 use App\Models\CustomerItemAlias;
+use App\Models\CustomerItemPrice;
 use App\Models\Ingredient;
 use App\Services\PtMas\GeminiOrderParser;
 use App\Services\PtMas\LocalTextOrderParser;
@@ -53,15 +54,24 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $zip->open($xlsxPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
         $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>ITEM</t></si><si><t>QTY</t></si><si><t>SATUAN</t></si><si><t>bawang merah</t></si><si><t>kg</t></si></sst>');
-        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2"><v>3.5</v></c><c r="C2" t="s"><v>4</v></c></row></sheetData></worksheet>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', <<<'XML'
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+              <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="inlineStr"><is><t>Harga</t></is></c></row>
+              <row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2"><v>1.250</v></c><c r="C2" t="s"><v>4</v></c><c r="D2" t="n"><v>2.125</v></c></row>
+              <row r="3"><c r="A3" t="s"><v>3</v></c><c r="B3" t="inlineStr"><is><t>1,5</t></is></c><c r="D3" t="inlineStr"><is><t>1.250</t></is></c></row>
+            </sheetData></worksheet>
+            XML);
         $zip->close();
 
         $xlsxResult = $parser->parse($xlsxPath, 'excel');
         @unlink($xlsxPath);
 
-        $this->assertCount(1, $xlsxResult['items']);
+        $this->assertCount(2, $xlsxResult['items']);
         $this->assertSame('bawang merah', $xlsxResult['items'][0]['raw_name']);
-        $this->assertEquals(3.5, $xlsxResult['items'][0]['quantity']);
+        $this->assertEquals(1.25, $xlsxResult['items'][0]['quantity']);
+        $this->assertEquals(2.13, $xlsxResult['items'][0]['po_unit_price']);
+        $this->assertEquals(1.5, $xlsxResult['items'][1]['quantity']);
+        $this->assertEquals(1250, $xlsxResult['items'][1]['po_unit_price']);
         $this->assertSame('kg', $xlsxResult['items'][0]['unit']);
     }
 
@@ -144,6 +154,29 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertTrue($matched[1]['price_discrepancy']);
         $this->assertEquals(23500.0, $matched[1]['contract_price']);
         $this->assertEquals(18500.0, $matched[1]['cost_price']);
+    }
+
+    public function test_contracts_apply_from_their_period_and_never_fall_back_to_cost(): void
+    {
+        $customer = Customer::factory()->create();
+        $ingredient = Ingredient::factory()->create(['standard_price' => 7000, 'selling_price' => 0]);
+        $matcher = new OrderItemMatcherService;
+        $rows = [['raw_name' => $ingredient->name, 'unit' => $ingredient->unit, 'quantity' => 1]];
+
+        foreach (['2026-02' => 9500, '2026-04' => 9900] as $period => $price) {
+            CustomerItemPrice::query()->create([
+                'customer_id' => $customer->id, 'ingredient_id' => $ingredient->id,
+                'effective_period' => $period, 'contract_price' => $price, 'is_active' => true,
+            ]);
+        }
+
+        $this->assertSame(0.0, $ingredient->resolveContractPriceFor(null));
+        foreach (['2026-01' => 0.0, '2026-02' => 9500.0, '2026-03' => 9500.0, '2026-04' => 9900.0] as $period => $expected) {
+            $this->assertSame($expected, $ingredient->resolveContractPriceFor($customer->id, $period));
+            $matched = $matcher->matchItems($customer->id, $rows, $period)[0];
+            $this->assertSame($expected, $matched['contract_price']);
+            $this->assertSame($expected, $matched['candidates'][0]['contract_price']);
+        }
     }
 
     public function test_gemini_parser_extracts_structured_json_and_falls_back_safely_when_offline(): void

@@ -136,7 +136,7 @@ class SupplyOrderController extends Controller
         return Inertia::render('SupplyOrders/Show', [
             'order' => $orderPayload,
             'canViewFinancials' => $canViewFinancials,
-            'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending',
+            'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
             'canFulfill' => ($user->isGudang() || $user->isAdmin())
                 && $supplyOrder->monthly_invoice_id === null
                 && in_array($supplyOrder->status, ['confirmed', 'preparing', 'delivered'], true),
@@ -148,14 +148,21 @@ class SupplyOrderController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        $supplyOrder->update([
-            'status' => 'confirmed',
-            'nota_number' => $supplyOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
-            'confirmed_by' => $actor->id,
-            'confirmed_at' => now(),
-        ]);
+        return DB::transaction(function () use ($supplyOrder, $actor): RedirectResponse {
+            $lockedOrder = SupplyOrder::query()->lockForUpdate()->findOrFail($supplyOrder->id);
+            if ($lockedOrder->status !== 'pending' || $lockedOrder->monthly_invoice_id !== null) {
+                return back()->with('warning', 'Hanya order yang menunggu konfirmasi dan belum ditagih yang dapat dikonfirmasi.');
+            }
 
-        return back()->with('success', "Order {$supplyOrder->order_number} dikonfirmasi dengan nomor Nota {$supplyOrder->nota_number}.");
+            $lockedOrder->update([
+                'status' => 'confirmed',
+                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
+                'confirmed_by' => $actor->id,
+                'confirmed_at' => now(),
+            ]);
+
+            return back()->with('success', "Order {$lockedOrder->order_number} dikonfirmasi dengan nomor Nota {$lockedOrder->nota_number}.");
+        });
     }
 
     /**
@@ -166,7 +173,7 @@ class SupplyOrderController extends Controller
         $validated = $request->validate([
             'status' => ['required', 'in:preparing,delivered'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.id' => ['required', 'integer'],
+            'items.*.id' => ['required', 'integer', 'distinct'],
             'items.*.delivered_quantity' => ['required', 'numeric', 'min:0'],
         ]);
 
@@ -181,8 +188,18 @@ class SupplyOrderController extends Controller
                 return 'Order ini sudah masuk Invoice Bulanan sehingga qty kirim tidak dapat diubah lagi.';
             }
 
+            if (! in_array($lockedOrder->status, ['confirmed', 'preparing', 'delivered'], true)) {
+                return 'Hanya order yang sudah dikonfirmasi dan tidak dibatalkan yang dapat diproses.';
+            }
+
             if ($lockedOrder->status === 'delivered' && $validated['status'] === 'preparing') {
                 return 'Order yang sudah berstatus Terkirim tidak dapat dikembalikan ke status draft timbang.';
+            }
+
+            $itemsMap = $lockedOrder->items()->lockForUpdate()->get()->keyBy('id');
+            $submittedIds = array_map('intval', array_column($validated['items'], 'id'));
+            if (count($submittedIds) !== $itemsMap->count() || array_diff($itemsMap->keys()->all(), $submittedIds) !== []) {
+                return 'Setiap barang pada order ini wajib disertakan tepat satu kali.';
             }
 
             $alreadyDeducted = IngredientStockTransaction::query()
@@ -190,14 +207,9 @@ class SupplyOrderController extends Controller
                 ->where('reference_id', $lockedOrder->id)
                 ->exists();
 
-            $itemsMap = $lockedOrder->items()->get()->keyBy('id');
-
             foreach ($validated['items'] as $row) {
-                /** @var SupplyOrderItem|null $item */
-                $item = $itemsMap->get((int) $row['id']);
-                if (! $item instanceof SupplyOrderItem) {
-                    continue;
-                }
+                /** @var SupplyOrderItem $item */
+                $item = $itemsMap[(int) $row['id']];
 
                 $previousDelivered = $item->delivered_quantity !== null ? (float) $item->delivered_quantity : 0.0;
                 $deliveredQty = round((float) $row['delivered_quantity'], 3);

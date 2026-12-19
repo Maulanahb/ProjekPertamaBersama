@@ -373,24 +373,64 @@ class IngredientController extends Controller
             'csv.max' => 'Ukuran berkas maksimal 5 MB.',
         ]);
 
-        $lines = file($request->file('csv')->getRealPath(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        if (empty($lines)) {
+        $realPath = $request->file('csv')->getRealPath();
+        $handle = $realPath ? fopen($realPath, 'rb') : false;
+
+        if ($handle === false) {
+            return back()->withErrors(['csv' => 'Berkas CSV tidak dapat dibaca.']);
+        }
+
+        $isQueued = $request->boolean('queue');
+        $header = null;
+        $rows = [];
+        $rowCount = 0;
+        $exceededLimit = false;
+
+        try {
+            while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                $isEmptyRow = $row === [null]
+                    || array_filter($row, static fn ($cell): bool => trim((string) $cell) !== '') === [];
+
+                if ($isEmptyRow) {
+                    continue;
+                }
+
+                if ($header === null) {
+                    $header = array_map(
+                        static fn ($h): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)),
+                        $row
+                    );
+
+                    if (! in_array('name', $header, true) || ! in_array('unit', $header, true)) {
+                        return back()->withErrors(['csv' => 'Header berkas CSV wajib memuat minimal kolom name dan unit.']);
+                    }
+
+                    continue;
+                }
+
+                $rowCount++;
+                if ($rowCount > $maxRows) {
+                    $exceededLimit = true;
+                    break;
+                }
+
+                if (! $isQueued) {
+                    $rows[] = $row;
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        if ($header === null || $rowCount === 0) {
             return back()->withErrors(['csv' => 'Berkas CSV kosong atau tidak memiliki baris data.']);
         }
 
-        $rows = array_map('str_getcsv', $lines);
-        $header = array_shift($rows);
-        $header = array_map(fn ($h): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $h)), $header);
-
-        if (! in_array('name', $header, true) || ! in_array('unit', $header, true)) {
-            return back()->withErrors(['csv' => 'Header berkas CSV wajib memuat minimal kolom name dan unit.']);
-        }
-
-        if (count($rows) > $maxRows) {
+        if ($exceededLimit) {
             return back()->withErrors(['csv' => "Jumlah baris data melebihi batas maksimal {$maxRows} baris per unggahan."]);
         }
 
-        if ($request->boolean('queue')) {
+        if ($isQueued) {
             $path = $request->file('csv')->store('imports');
             ProcessIngredientImport::dispatch($path, (int) auth()->id());
 
@@ -419,6 +459,7 @@ class IngredientController extends Controller
      *     current_stock: float,
      *     minimum_stock: float,
      *     standard_price: float,
+     *     selling_price: float,
      *     notes: string|null,
      *     is_active: bool,
      *     is_out_of_stock: bool,
@@ -429,6 +470,8 @@ class IngredientController extends Controller
      */
     private function serializeIngredient(Ingredient $ingredient): array
     {
+        $isAdmin = (bool) auth()->user()?->isAdmin();
+
         return [
             'id' => (int) $ingredient->getKey(),
             'name' => $ingredient->name,
@@ -437,7 +480,8 @@ class IngredientController extends Controller
             'unit' => $ingredient->unit,
             'current_stock' => (float) ($ingredient->current_stock ?? 0),
             'minimum_stock' => (float) ($ingredient->minimum_stock ?? 0),
-            'standard_price' => auth()->user()?->isAdmin() ? (float) ($ingredient->standard_price ?? 0) : 0.0,
+            'standard_price' => $isAdmin ? (float) ($ingredient->standard_price ?? 0) : 0.0,
+            'selling_price' => $isAdmin ? (float) ($ingredient->selling_price ?? 0) : 0.0,
             'notes' => $ingredient->notes,
             'is_active' => $ingredient->isActive(),
             'is_out_of_stock' => $ingredient->isOutOfStock(),

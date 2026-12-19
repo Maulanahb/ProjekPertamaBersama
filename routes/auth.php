@@ -67,7 +67,7 @@ Route::middleware('guest')->group(function () {
         ->name('two-factor.cancel');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)
         ->name('verification.notice');
 
@@ -82,19 +82,24 @@ Route::middleware('auth')->group(function () {
     Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
         ->name('password.confirm');
 
-    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
+    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store'])
+        ->middleware('throttle:step-up');
 
     Route::put('password', [PasswordController::class, 'update'])
+        ->middleware('throttle:step-up')
         ->name('password.update');
 
     // Pengaturan Autentikasi Dua Faktor (khusus Admin & Owner)
     Route::post('profile/two-factor/enable', [TwoFactorSettingsController::class, 'enable'])
         ->name('profile.two-factor.enable');
     Route::post('profile/two-factor/confirm', [TwoFactorSettingsController::class, 'confirm'])
+        ->middleware('throttle:step-up')
         ->name('profile.two-factor.confirm');
     Route::post('profile/two-factor/recovery-codes', [TwoFactorSettingsController::class, 'regenerateRecoveryCodes'])
+        ->middleware('throttle:step-up')
         ->name('profile.two-factor.recovery-codes');
     Route::delete('profile/two-factor', [TwoFactorSettingsController::class, 'destroy'])
+        ->middleware('throttle:step-up')
         ->name('profile.two-factor.destroy');
 
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])

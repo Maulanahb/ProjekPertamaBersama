@@ -300,8 +300,10 @@ class MaterialReceiptController extends Controller
     /**
      * Menampilkan detail penerimaan bahan, audit trail, dan aksi konfirmasi/penolakan.
      */
-    public function show(MaterialReceipt $materialReceipt): InertiaResponse
+    public function show(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
+        $canViewPrices = (bool) $request->user()?->isAdmin();
+
         $materialReceipt->load([
             'purchaseOrder.vendor',
             'supplier',
@@ -314,6 +316,7 @@ class MaterialReceiptController extends Controller
         ]);
 
         return Inertia::render('MaterialReceipts/Show', [
+            'canViewPrices' => $canViewPrices,
             'receipt' => [
                 ...$this->receiptHeader($materialReceipt),
                 'notes' => $materialReceipt->notes,
@@ -330,7 +333,7 @@ class MaterialReceiptController extends Controller
                     'ingredient_name' => $detail->resolvedIngredientName(),
                     'quantity' => (float) $detail->quantity,
                     'unit' => $detail->unit,
-                    'unit_price' => $detail->unit_price !== null ? (float) $detail->unit_price : null,
+                    'unit_price' => $canViewPrices && $detail->unit_price !== null ? (float) $detail->unit_price : null,
                     'condition_label' => $detail->condition->label(),
                     'accepted' => $detail->condition->isAccepted(),
                     'notes' => $detail->notes,

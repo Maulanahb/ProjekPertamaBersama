@@ -44,7 +44,7 @@ export interface MatchedIntakeItem {
     candidates: MatchedIntakeCandidate[];
     po_unit_price: number | null;
     contract_price: number;
-    cost_price: number;
+    cost_price?: number;
     price_discrepancy: boolean;
     notes: string | null;
 }

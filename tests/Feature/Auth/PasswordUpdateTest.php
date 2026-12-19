@@ -14,6 +14,9 @@ class PasswordUpdateTest extends TestCase
     public function test_password_can_be_updated(): void
     {
         $user = User::factory()->create();
+        $user->createToken('old');
+        $this->withSession(['marker' => 'retained']);
+        $sessionId = session()->getId();
 
         $response = $this
             ->actingAs($user)
@@ -29,6 +32,11 @@ class PasswordUpdateTest extends TestCase
             ->assertRedirect('/profile');
 
         $this->assertTrue(Hash::check('NewPassword1', $user->refresh()->password));
+        $this->assertCount(0, $user->tokens);
+        $this->assertNull($user->remember_token);
+        $this->assertNotSame($sessionId, session()->getId());
+        $response->assertSessionHas('marker', 'retained');
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_correct_password_must_be_provided_to_update_password(): void

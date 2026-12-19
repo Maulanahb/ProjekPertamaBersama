@@ -10,6 +10,7 @@ use App\Models\SupplyOrderItem;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class OrderIntakeApprovalService
 {
@@ -38,8 +39,10 @@ class OrderIntakeApprovalService
             /** @var OrderIntake $lockedIntake */
             $lockedIntake = OrderIntake::query()->lockForUpdate()->findOrFail($intake->id);
 
-            if ($lockedIntake->status === 'approved' && $lockedIntake->supply_order_id !== null) {
-                return SupplyOrder::with(['customer', 'items.ingredient'])->findOrFail($lockedIntake->supply_order_id);
+            if ($lockedIntake->status !== 'needs_review') {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya PO yang menunggu verifikasi Admin yang dapat disetujui.',
+                ]);
             }
 
             $ingredientIds = collect($payload['items'])

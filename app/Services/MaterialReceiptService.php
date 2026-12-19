@@ -183,6 +183,33 @@ class MaterialReceiptService
                 ]);
             }
 
+            /** @var PurchaseOrder|null $lockedPo */
+            $lockedPo = null;
+            if ($locked->purchase_order_id !== null) {
+                $lockedPo = PurchaseOrder::query()
+                    ->where('id', $locked->purchase_order_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $lockedPo) {
+                    throw ValidationException::withMessages([
+                        'purchase_order_id' => 'Purchase Order terkait penerimaan ini tidak ditemukan.',
+                    ]);
+                }
+
+                if ($lockedPo->status === PurchaseOrderStatus::Cancelled) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Penerimaan bahan tidak dapat dikonfirmasi karena Purchase Order terkait sudah dibatalkan.',
+                    ]);
+                }
+
+                if ($lockedPo->status === PurchaseOrderStatus::Received) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Purchase Order terkait sudah berstatus Diterima Penuh dan tidak dapat menerima konfirmasi tambahan.',
+                    ]);
+                }
+            }
+
             $locked->load([
                 'purchaseOrder.vendor',
                 'purchaseOrder.details',
@@ -243,17 +270,17 @@ class MaterialReceiptService
                 'po_number_snapshot' => $poNumber,
             ]);
 
-            if ($locked->purchase_order_id) {
-                $po = PurchaseOrder::with(['details', 'materialReceipts.details'])->find($locked->purchase_order_id);
-                if ($po && $po->status !== PurchaseOrderStatus::Cancelled) {
-                    if ($po->details->isEmpty()) {
-                        $po->update(['status' => PurchaseOrderStatus::Received]);
+            if ($lockedPo !== null) {
+                $lockedPo->refresh()->load(['details', 'materialReceipts.details']);
+                if ($lockedPo->status !== PurchaseOrderStatus::Cancelled) {
+                    if ($lockedPo->details->isEmpty()) {
+                        $lockedPo->update(['status' => PurchaseOrderStatus::Received]);
                     } else {
-                        $progress = $po->receiptProgress();
+                        $progress = $lockedPo->receiptProgress();
                         $newStatus = $progress['is_fully_received']
                             ? PurchaseOrderStatus::Received
                             : PurchaseOrderStatus::PartiallyReceived;
-                        $po->update(['status' => $newStatus]);
+                        $lockedPo->update(['status' => $newStatus]);
                     }
                 }
             }

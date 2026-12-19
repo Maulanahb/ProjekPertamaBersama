@@ -9,6 +9,7 @@ export interface Ingredient {
     current_stock: number;
     minimum_stock: number;
     standard_price: number;
+    selling_price?: number;
     notes: string | null;
     is_active: boolean;
     is_out_of_stock: boolean;

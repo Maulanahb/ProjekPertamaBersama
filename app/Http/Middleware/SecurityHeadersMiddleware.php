@@ -20,7 +20,8 @@ class SecurityHeadersMiddleware
         $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-        $response->headers->set('X-XSS-Protection', '1; mode=block');
+        $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin');
+        $response->headers->set('Cross-Origin-Resource-Policy', 'same-origin');
 
         // Mencegah browser menyimpan halaman sensitif terautentikasi di cache / bfcache (tombol Back setelah logout)
         if ($request->user() !== null || $request->routeIs('two-factor.*')) {

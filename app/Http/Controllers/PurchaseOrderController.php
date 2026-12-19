@@ -299,30 +299,70 @@ class PurchaseOrderController extends Controller
 
     public function updateStatus(Request $request, PurchaseOrder $purchaseOrder): RedirectResponse
     {
-        if (in_array($purchaseOrder->status, [PurchaseOrderStatus::Received, PurchaseOrderStatus::Cancelled], true)) {
-            return redirect()
-                ->back()
-                ->with('error', 'Purchase Order yang sudah diterima atau dibatalkan tidak dapat diubah statusnya lagi.');
-        }
-
         $validated = $request->validate([
             'status' => ['required', 'string', Rule::enum(PurchaseOrderStatus::class)],
         ]);
 
-        if (in_array($validated['status'], [PurchaseOrderStatus::Received->value, PurchaseOrderStatus::PartiallyReceived->value], true)
-            && ! $purchaseOrder->materialReceipts()->confirmed()->exists()) {
+        $targetStatus = PurchaseOrderStatus::from($validated['status']);
+
+        $outcome = DB::transaction(function () use ($purchaseOrder, $targetStatus): array {
+            /** @var PurchaseOrder $lockedPo */
+            $lockedPo = PurchaseOrder::query()
+                ->where('id', $purchaseOrder->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (in_array($lockedPo->status, [PurchaseOrderStatus::Received, PurchaseOrderStatus::Cancelled], true)) {
+                return [
+                    'ok' => false,
+                    'message' => 'Purchase Order yang sudah diterima atau dibatalkan tidak dapat diubah statusnya lagi.',
+                ];
+            }
+
+            if (in_array($targetStatus, [PurchaseOrderStatus::Received, PurchaseOrderStatus::PartiallyReceived], true)
+                && ! $lockedPo->materialReceipts()->confirmed()->exists()) {
+                return [
+                    'ok' => false,
+                    'message' => 'Status PO tidak dapat diubah menjadi Diterima Sebagian atau Diterima secara manual sebelum ada Penerimaan Bahan yang sudah dikonfirmasi Gudang.',
+                ];
+            }
+
+            if ($targetStatus === PurchaseOrderStatus::Received
+                && $lockedPo->details()->exists()
+                && ! $lockedPo->receiptProgress()['is_fully_received']) {
+                return [
+                    'ok' => false,
+                    'message' => 'Status PO tidak dapat diubah menjadi Diterima Penuh sebelum seluruh kuantitas item terpenuhi melalui Penerimaan Bahan yang dikonfirmasi Gudang.',
+                ];
+            }
+
+            if ($targetStatus === PurchaseOrderStatus::Cancelled
+                && $lockedPo->materialReceipts()->confirmed()->exists()) {
+                return [
+                    'ok' => false,
+                    'message' => 'Purchase Order yang sudah memiliki Penerimaan Bahan terkonfirmasi tidak dapat dibatalkan.',
+                ];
+            }
+
+            $lockedPo->update([
+                'status' => $targetStatus->value,
+            ]);
+
+            return [
+                'ok' => true,
+                'message' => "Status Purchase Order {$lockedPo->order_number} berhasil diubah menjadi {$targetStatus->label()}.",
+            ];
+        });
+
+        if (! $outcome['ok']) {
             return redirect()
                 ->back()
-                ->with('error', 'Status PO tidak dapat diubah menjadi Diterima Sebagian atau Diterima secara manual sebelum ada Penerimaan Bahan yang sudah dikonfirmasi Gudang.');
+                ->with('error', $outcome['message']);
         }
-
-        $purchaseOrder->update([
-            'status' => $validated['status'],
-        ]);
 
         return redirect()
             ->back()
-            ->with('success', "Status Purchase Order {$purchaseOrder->order_number} berhasil diubah menjadi {$purchaseOrder->status->label()}.");
+            ->with('success', $outcome['message']);
     }
 
     /**

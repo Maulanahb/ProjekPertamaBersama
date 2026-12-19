@@ -137,6 +137,16 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                 </div>
             )}
 
+            {order.notes && (
+                <div className="mb-5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
+                    <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <div>
+                        <span className="font-bold">Catatan Pengiriman Order: </span>
+                        <span className="whitespace-pre-wrap">{order.notes}</span>
+                    </div>
+                </div>
+            )}
+
             <form onSubmit={(e) => handleFulfill(e, 'delivered')} className="rounded-xl border border-line bg-white overflow-hidden">
                 <div className="border-b border-line px-5 py-3.5 flex items-center justify-between">
                     <h2 className="text-sm font-bold text-ink">Rincian Item &amp; Timbang Aktual ({order.items.length} baris)</h2>
@@ -164,6 +174,11 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                                         <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
                                         {item.raw_item_name !== item.ingredient_name && (
                                             <div className="text-[11px] text-muted">Nama PO RS: {item.raw_item_name}</div>
+                                        )}
+                                        {item.notes && (
+                                            <div className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
+                                                Catatan: {item.notes}
+                                            </div>
                                         )}
                                         {item.has_price_discrepancy && canViewFinancials && item.po_unit_price !== null && (
                                             <div className="mt-0.5 text-[11px] font-semibold text-amber-700">

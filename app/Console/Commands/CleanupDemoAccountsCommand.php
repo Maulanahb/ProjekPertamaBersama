@@ -34,6 +34,12 @@ class CleanupDemoAccountsCommand extends Command
         'demo.produksi@foodflow.test',
         'demo.owner@foodflow.test',
         'demo.inactive@foodflow.test',
+        'admin@ptmas.test',
+        'gudang@ptmas.test',
+        'rsmalang@ptmas.test',
+        'rskepanjen@ptmas.test',
+        'rspasuruan@ptmas.test',
+        'rsbali@ptmas.test',
     ];
 
     /** @var array<string, list<string>> */
@@ -45,9 +51,14 @@ class CleanupDemoAccountsCommand extends Command
         'production_plans' => ['created_by'],
         'productions' => ['created_by'],
         'material_requests' => ['requested_by', 'verified_by'],
-        'material_receipts' => ['received_by'],
+        'material_receipts' => ['created_by', 'confirmed_by', 'received_by'],
         'ingredient_stock_transactions' => ['created_by'],
         'production_material_usages' => ['created_by'],
+        'order_intakes' => ['created_by', 'reviewed_by'],
+        'supply_orders' => ['created_by', 'confirmed_by', 'fulfilled_by'],
+        'monthly_invoices' => ['created_by', 'paid_by'],
+        'operational_expenses' => ['created_by'],
+        'ingredient_price_logs' => ['recorded_by'],
     ];
 
     public function handle(): int
@@ -57,7 +68,8 @@ class CleanupDemoAccountsCommand extends Command
 
         $query = User::withTrashed()->where(function ($q) use ($hasIsDemoColumn): void {
             $q->whereIn('email', self::KNOWN_DEMO_EMAILS)
-                ->orWhere('email', 'LIKE', 'demo.%@foodflow.test');
+                ->orWhere('email', 'LIKE', 'demo.%@foodflow.test')
+                ->orWhere('email', 'LIKE', '%@ptmas.test');
 
             if ($hasIsDemoColumn) {
                 $q->orWhere('is_demo', true);

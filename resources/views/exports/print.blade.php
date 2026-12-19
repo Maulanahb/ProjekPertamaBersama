@@ -55,7 +55,7 @@
     </style>
 </head>
 <body class="min-h-screen bg-canvas p-6 font-sans text-ink antialiased"
-      x-data="directSignatureExportApp('{{ $user?->name ?? 'Admin PT MAS' }}')"
+      x-data="directSignatureExportApp(@js($user?->name ?? 'Admin PT MAS'))"
       x-init="init()">
 
     {{-- Toolbar Aksi Atas (Hanya tampil di layar browser, tersembunyi saat dicetak) --}}

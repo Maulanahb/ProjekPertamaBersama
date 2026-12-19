@@ -27,9 +27,11 @@ const quantity = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 function PendingOrders({
     orders,
     canCreate,
+    canViewPo,
 }: {
     orders: ReceiptsIndexProps['pendingPurchaseOrders'];
     canCreate: boolean;
+    canViewPo: boolean;
 }) {
     if (!orders.length) {
         return null;
@@ -46,13 +48,15 @@ function PendingOrders({
                         PO yang masih dipesan atau baru diterima sebagian.
                     </p>
                 </div>
-                <AppLink
-                    routeName="purchase-orders.index"
-                    href={route('purchase-orders.index')}
-                    className="inline-flex items-center gap-2 text-small font-medium text-primary"
-                >
-                    Lihat Semua PO <Icon name="arrow" className="h-4 w-4" />
-                </AppLink>
+                {canViewPo && (
+                    <AppLink
+                        routeName="purchase-orders.index"
+                        href={route('purchase-orders.index')}
+                        className="inline-flex items-center gap-2 text-small font-medium text-primary"
+                    >
+                        Lihat Semua PO <Icon name="arrow" className="h-4 w-4" />
+                    </AppLink>
+                )}
             </div>
             <div
                 tabIndex={0}
@@ -110,12 +114,14 @@ function PendingOrders({
                                                 })}
                                             />
                                         )}
-                                        <RowActionButton
-                                            icon="eye"
-                                            label={`Detail PO ${po.order_number}`}
-                                            routeName="purchase-orders.show"
-                                            href={route('purchase-orders.show', po.id)}
-                                        />
+                                        {canViewPo && (
+                                            <RowActionButton
+                                                icon="eye"
+                                                label={`Detail PO ${po.order_number}`}
+                                                routeName="purchase-orders.show"
+                                                href={route('purchase-orders.show', po.id)}
+                                            />
+                                        )}
                                     </div>
                                 </td>
                             </tr>
@@ -136,6 +142,8 @@ export default function Index({
     const { auth } = usePage().props;
     const canCreate = auth.permissions['material-receipts.create'];
     const canConfirm = auth.permissions['material-receipts.confirm'];
+    const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
+    const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
     const filterBar = useRef<HTMLDivElement>(null);
     const orderSelect = useRef<HTMLSelectElement>(null);
     const submitFilters = () => filterBar.current?.querySelector('form')?.requestSubmit();
@@ -175,7 +183,7 @@ export default function Index({
                                 <Icon name="plus" className="h-4 w-4" /> Catat Penerimaan Bahan
                             </Button>
                         )}
-                        {canConfirm && (
+                        {canManagePo && (
                             <Button
                                 variant="outline"
                                 routeName="purchase-orders.create"
@@ -189,7 +197,11 @@ export default function Index({
             />
             <div className="space-y-5">
                 <FlashAlert />
-                <PendingOrders orders={pendingPurchaseOrders} canCreate={canCreate} />
+                <PendingOrders
+                    orders={pendingPurchaseOrders}
+                    canCreate={canCreate}
+                    canViewPo={canViewPo}
+                />
                 <div ref={filterBar}>
                     <FilterBar
                         search={filters.search}

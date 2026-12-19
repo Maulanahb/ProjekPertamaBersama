@@ -63,7 +63,7 @@ class SpreadsheetOrderParser
         for ($i = $headerIdx + 1, $len = count($rows); $i < $len; $i++) {
             $row = $rows[$i];
             $rawName = trim((string) ($row[$colMap['name']] ?? ''));
-            $rawQty = trim((string) ($row[$colMap['qty']] ?? ''));
+            $rawQty = $row[$colMap['qty']] ?? '';
 
             if ($rawName === '' || $rawQty === '') {
                 continue;
@@ -79,7 +79,7 @@ class SpreadsheetOrderParser
                 : 'pcs';
 
             $price = $colMap['price'] !== null
-                ? $this->parseNumber((string) ($row[$colMap['price']] ?? ''))
+                ? $this->parseNumber($row[$colMap['price']] ?? '')
                 : null;
 
             $notes = $colMap['notes'] !== null
@@ -141,7 +141,7 @@ class SpreadsheetOrderParser
     /**
      * Pembaca .xlsx murni PHP menggunakan ZipArchive + SimpleXML tanpa dependensi eksternal.
      *
-     * @return list<list<string>>
+     * @return list<list<string|float>>
      */
     private function readXlsxRows(string $filePath): array
     {
@@ -202,7 +202,9 @@ class SpreadsheetOrderParser
                     $val = (string) ($cell->v ?? '');
                 }
 
-                $rowArray[$colIdx] = trim($val);
+                $rowArray[$colIdx] = ($type === '' || $type === 'n') && is_numeric($val)
+                    ? (float) $val
+                    : trim($val);
             }
 
             if ($rowArray !== []) {
@@ -231,14 +233,14 @@ class SpreadsheetOrderParser
     }
 
     /**
-     * @param  list<string>  $row
+     * @param  list<string|float>  $row
      * @return array{name: ?int, qty: ?int, unit: ?int, price: ?int, notes: ?int}
      */
     private function detectColumns(array $row): array
     {
         $map = ['name' => null, 'qty' => null, 'unit' => null, 'price' => null, 'notes' => null];
         foreach ($row as $idx => $cell) {
-            $h = strtolower(trim($cell));
+            $h = strtolower(trim((string) $cell));
             if ($h === '') {
                 continue;
             }
@@ -258,8 +260,12 @@ class SpreadsheetOrderParser
         return $map;
     }
 
-    private function parseNumber(string $raw): ?float
+    private function parseNumber(string|float $raw): ?float
     {
+        if (is_float($raw)) {
+            return is_finite($raw) ? $raw : null;
+        }
+
         $clean = trim(str_replace(['Rp', 'rp', 'IDR', ' '], '', $raw));
         if ($clean === '') {
             return null;

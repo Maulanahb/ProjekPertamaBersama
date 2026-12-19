@@ -15,13 +15,13 @@ class EnsureIdempotency
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $key = $request->header('Idempotency-Key');
-        if (! $key) {
-            return response()->json(['message' => 'Header Idempotency-Key wajib diisi.'], 400);
+        $key = trim((string) $request->header('Idempotency-Key', ''));
+        if ($key === '' || strlen($key) > 64) {
+            return response()->json(['message' => 'Header Idempotency-Key wajib diisi (maksimal 64 karakter).'], 400);
         }
 
         $userId = $request->user()?->id ?? 0;
-        $hash = hash('sha256', $request->getContent());
+        $hash = hash('sha256', $request->method().'|'.$request->path().'|'.$request->getContent());
 
         try {
             // Reservasi key: jika sudah ada, unique constraint menolak dan masuk ke catch

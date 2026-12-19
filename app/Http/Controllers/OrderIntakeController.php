@@ -12,6 +12,7 @@ use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\OrderItemMatcherService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -396,24 +397,27 @@ class OrderIntakeController extends Controller
 
     public function reject(Request $request, OrderIntake $orderIntake): RedirectResponse
     {
-        if ($orderIntake->status === 'customer_draft') {
-            abort(404, 'Draft PO ini masih dalam tahap crosscheck oleh pihak rumah sakit.');
-        }
+        return DB::transaction(function () use ($request, $orderIntake): RedirectResponse {
+            $lockedIntake = OrderIntake::query()->lockForUpdate()->findOrFail($orderIntake->id);
+            if ($lockedIntake->status === 'customer_draft') {
+                abort(404, 'Draft PO ini masih dalam tahap crosscheck oleh pihak rumah sakit.');
+            }
 
-        if ($orderIntake->status === 'approved') {
+            if ($lockedIntake->status !== 'needs_review') {
+                return redirect()
+                    ->route('order-intakes.review', $lockedIntake)
+                    ->with('warning', 'Hanya PO yang menunggu verifikasi Admin yang dapat ditolak.');
+            }
+
+            $lockedIntake->update([
+                'status' => 'rejected',
+                'notes' => trim((string) $request->input('notes', $lockedIntake->notes ?? 'Ditolak saat review')),
+            ]);
+
             return redirect()
-                ->route('order-intakes.review', $orderIntake)
-                ->with('warning', 'Draft intake yang sudah disetujui menjadi Order tidak dapat ditolak kembali.');
-        }
-
-        $orderIntake->update([
-            'status' => 'rejected',
-            'notes' => trim((string) $request->input('notes', $orderIntake->notes ?? 'Ditolak saat review')),
-        ]);
-
-        return redirect()
-            ->route('order-intakes.index')
-            ->with('info', 'Draft intake ditolak dan diarsipkan.');
+                ->route('order-intakes.index')
+                ->with('info', 'Draft intake ditolak dan diarsipkan.');
+        });
     }
 
     public function file(Request $request, OrderIntake $orderIntake): StreamedResponse

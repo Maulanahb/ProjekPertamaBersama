@@ -207,7 +207,7 @@ FoodFlow menggunakan PostgreSQL Supabase Cloud untuk memastikan integritas data.
 
 ```env
 DB_CONNECTION=pgsql
-DB_HOST=aws-0-ap-south-1.pooler.supabase.com
+DB_HOST=YOUR_SUPABASE_POOLER_HOST
 DB_PORT=5432
 DB_DATABASE=postgres
 DB_USERNAME=postgres.YOUR_PROJECT_ID

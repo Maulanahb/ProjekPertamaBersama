@@ -20,23 +20,29 @@ class MarginAnalyticsService
      */
     public function summary(?string $period = null): array
     {
-        $resolvedPeriod = ($period && preg_match('/^\d{4}-\d{2}$/', $period))
+        $resolvedPeriod = ($period && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period))
             ? $period
             : now()->format('Y-m');
 
-        $start = Carbon::createFromFormat('Y-m', $resolvedPeriod)->startOfMonth()->toDateString();
-        $end = Carbon::createFromFormat('Y-m', $resolvedPeriod)->endOfMonth()->toDateString();
+        $periodDate = Carbon::createFromFormat('!Y-m', $resolvedPeriod);
+        $start = $periodDate->copy()->startOfMonth()->toDateString();
+        $end = $periodDate->copy()->endOfMonth()->toDateString();
 
-        $orders = SupplyOrder::query()
+        $allActiveOrders = SupplyOrder::query()
             ->with(['customer:id,name,city', 'items.ingredient:id,name,unit'])
             ->where('status', '!=', 'cancelled')
             ->whereDate('delivery_date', '>=', $start)
             ->whereDate('delivery_date', '<=', $end)
             ->get();
 
+        // Pisahkan realisasi keuangan (delivered) dari order pipeline (pending/confirmed/preparing) agar konsisten dengan Invoice Bulanan
+        $orders = $allActiveOrders->where('status', 'delivered')->values();
+        $pipelineOrders = $allActiveOrders->whereIn('status', ['pending', 'confirmed', 'preparing'])->values();
+
         $totalRevenue = round((float) $orders->sum('total_sell_amount'), 2);
         $totalCogs = round((float) $orders->sum('total_cost_amount'), 2);
         $grossProfit = round($totalRevenue - $totalCogs, 2);
+        $pipelineRevenue = round((float) $pipelineOrders->sum('total_sell_amount'), 2);
 
         $expenses = OperationalExpense::query()
             ->whereDate('expense_date', '>=', $start)
@@ -105,8 +111,9 @@ class MarginAnalyticsService
 
         $marketTrendAnalytics = $this->buildMarketTrendAnalytics($watchedItems->all());
 
-        // BI #3: Top 8 Item Terlaris (Omzet, Margin, & Volume)
-        $topItems = $this->buildTopItemsAnalytics($orders->all());
+        // BI #3: Top 8 Item Terlaris (dihitung terpisah per metrik sebelum dipotong top 8)
+        $topItemsByMetric = $this->buildTopItemsByMetric($orders->all());
+        $topItems = $topItemsByMetric['revenue'];
 
         // BI #4: Analisis Rasio Retur & Akurasi Timbang Pengiriman
         $fulfillmentAnalytics = $this->buildFulfillmentReturnAnalytics($orders->all());
@@ -166,13 +173,16 @@ class MarginAnalyticsService
                 'net_profit' => $netProfit,
                 'net_margin_pct' => $netMarginPct,
                 'order_count' => $orders->count(),
+                'pipeline_order_count' => $pipelineOrders->count(),
+                'pipeline_revenue' => $pipelineRevenue,
                 'pending_intakes' => OrderIntake::query()->where('status', 'needs_review')->count(),
-                'unbilled_notas' => SupplyOrder::query()->whereNull('monthly_invoice_id')->whereIn('status', ['confirmed', 'preparing', 'delivered'])->count(),
+                'unbilled_notas' => SupplyOrder::query()->whereNull('monthly_invoice_id')->where('status', 'delivered')->count(),
             ],
             'revenueByHospital' => $revenueByHospital,
             'priceComparisonChart' => $priceComparisonChart,
             'marketTrendAnalytics' => $marketTrendAnalytics,
             'topItems' => $topItems,
+            'topItemsByMetric' => $topItemsByMetric,
             'fulfillmentAnalytics' => $fulfillmentAnalytics,
             'recentPriceLogs' => $recentPriceLogs,
             'expenses' => $expensesList,
@@ -268,12 +278,12 @@ class MarginAnalyticsService
     }
 
     /**
-     * Agregasi top 8 komoditas berdasarkan omzet kontrak, margin kotor, dan total volume kirim.
+     * Agregasi top 8 komoditas terpisah per metrik (omzet kontrak, margin kotor, dan volume kirim).
      *
      * @param  list<SupplyOrder>  $orders
-     * @return list<array<string, mixed>>
+     * @return array{revenue: list<array<string, mixed>>, margin: list<array<string, mixed>>, qty: list<array<string, mixed>>}
      */
-    private function buildTopItemsAnalytics(array $orders): array
+    private function buildTopItemsByMetric(array $orders): array
     {
         $buckets = [];
 
@@ -321,9 +331,20 @@ class MarginAnalyticsService
             ];
         }
 
-        usort($rows, static fn (array $a, array $b): int => $b['total_revenue'] <=> $a['total_revenue']);
+        $byRevenue = $rows;
+        usort($byRevenue, static fn (array $a, array $b): int => $b['total_revenue'] <=> $a['total_revenue']);
 
-        return array_slice($rows, 0, 8);
+        $byMargin = $rows;
+        usort($byMargin, static fn (array $a, array $b): int => $b['total_margin'] <=> $a['total_margin']);
+
+        $byQty = $rows;
+        usort($byQty, static fn (array $a, array $b): int => $b['total_qty'] <=> $a['total_qty']);
+
+        return [
+            'revenue' => array_slice($byRevenue, 0, 8),
+            'margin' => array_slice($byMargin, 0, 8),
+            'qty' => array_slice($byQty, 0, 8),
+        ];
     }
 
     /**
@@ -406,8 +427,9 @@ class MarginAnalyticsService
         }
 
         $totalDeliveredLines = $exactCount + $shortReturnCount + $overCount;
-        $fulfillmentAccuracyPct = $totalOrderedQty > 0
-            ? round(min(100.0, ($totalDeliveredQty / $totalOrderedQty) * 100), 1)
+        // Akurasi berbasis baris pengiriman agar tidak mencampur satuan berbeda (kg + ikat + pcs)
+        $fulfillmentAccuracyPct = $totalDeliveredLines > 0
+            ? round((($exactCount + $overCount) / $totalDeliveredLines) * 100, 1)
             : 100.0;
         $returnLineRatePct = $totalDeliveredLines > 0
             ? round(($shortReturnCount / $totalDeliveredLines) * 100, 1)

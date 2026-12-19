@@ -95,6 +95,10 @@ export default function IngredientForm({
             isEdit && ingredient.standard_price > 0
                 ? String(ingredient.standard_price)
                 : '',
+        selling_price:
+            isEdit && (ingredient.selling_price ?? 0) > 0
+                ? String(ingredient.selling_price)
+                : '',
         notes: ingredient?.notes ?? '',
         is_active: isEdit ? ingredient.is_active : true,
     });
@@ -373,35 +377,60 @@ export default function IngredientForm({
                         )}
 
                         {canManagePrices && (
-                            <div className="md:col-span-2">
-                                <FormField
-                                    htmlFor="standard_price"
-                                    label="Estimasi Harga Beli per Satuan (Rp) (Opsional)"
-                                    error={errors.standard_price}
-                                >
-                                    <TextInput
-                                        id="standard_price"
-                                        type="number"
-                                        step="1"
-                                        min="0"
-                                        name="standard_price"
-                                        value={data.standard_price}
-                                        onChange={(e) =>
-                                            setData(
-                                                'standard_price',
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="Contoh: 15000"
-                                    />
-                                    <p className="mt-1 text-small text-muted">
-                                        Harga acuan standar bahan baku per satuan
-                                        unit. Otomatis mengisi perkiraan harga saat
-                                        membuat Purchase Order (tetap dapat
-                                        disesuaikan per PO).
-                                    </p>
-                                </FormField>
-                            </div>
+                            <>
+                                <div>
+                                    <FormField
+                                        htmlFor="standard_price"
+                                        label="Harga Beli Pasar / Modal (Rp)"
+                                        error={errors.standard_price}
+                                    >
+                                        <TextInput
+                                            id="standard_price"
+                                            type="number"
+                                            step="1"
+                                            min="0"
+                                            name="standard_price"
+                                            value={data.standard_price}
+                                            onChange={(e) =>
+                                                setData(
+                                                    'standard_price',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="Contoh: 35000"
+                                        />
+                                        <p className="mt-1 text-small text-muted">
+                                            Harga beli internal PT MAS (terkunci dari Gudang &amp; Customer RS).
+                                        </p>
+                                    </FormField>
+                                </div>
+                                <div>
+                                    <FormField
+                                        htmlFor="selling_price"
+                                        label="Harga Jual Kontrak Dasar RS (Rp)"
+                                        error={errors.selling_price}
+                                    >
+                                        <TextInput
+                                            id="selling_price"
+                                            type="number"
+                                            step="1"
+                                            min="0"
+                                            name="selling_price"
+                                            value={data.selling_price}
+                                            onChange={(e) =>
+                                                setData(
+                                                    'selling_price',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="Contoh: 42500"
+                                        />
+                                        <p className="mt-1 text-small text-muted">
+                                            Harga jual standar ke RS apabila belum ada tarif kontrak khusus per RS.
+                                        </p>
+                                    </FormField>
+                                </div>
+                            </>
                         )}
 
                         <div className="md:col-span-2">

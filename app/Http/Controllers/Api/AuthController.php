@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -20,7 +21,7 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::where('email', $credentials['email'])->first();
+        $user = User::where('email', Str::lower(trim($credentials['email'])))->first();
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             return response()->json([
@@ -34,7 +35,17 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if ($user->hasTwoFactorEnabled()) {
+            return response()->json([
+                'message' => 'Akun dengan autentikasi dua faktor (2FA) tidak dapat login API hanya dengan kata sandi.',
+            ], 403);
+        }
+
         if ($user->isCustomer()) {
+            if (! $user->customer?->is_active) {
+                return response()->json(['message' => 'Profil rumah sakit tidak tersedia atau nonaktif.'], 403);
+            }
+
             $abilities = ['supply-orders:create'];
         } else {
             $abilities = ['ingredients:read'];

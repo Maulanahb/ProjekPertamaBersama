@@ -23,6 +23,7 @@ class ProfileUpdateRequest extends FormRequest
                 'string',
                 'lowercase',
                 'email',
+                'doesnt_end_with:.invalid',
                 'max:255',
                 Rule::unique(User::class)->ignore($this->user()->id),
             ],

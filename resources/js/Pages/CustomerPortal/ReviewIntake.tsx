@@ -38,6 +38,8 @@ interface Props {
 }
 
 interface EditableRow {
+    readonly source_index?: number;
+    readonly po_unit_price?: number | null;
     raw_name: string;
     ingredient_id: number | null;
     unit: string;
@@ -50,6 +52,13 @@ interface EditableRow {
 function formatRupiah(value: number): string {
     return 'Rp ' + Math.round(value).toLocaleString('id-ID');
 }
+
+const INTAKE_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
+    customer_draft: { label: 'Draft — Belum Dikirim ke PT MAS', variant: 'warning' },
+    needs_review: { label: 'Sudah Dikirim ke Admin PT MAS', variant: 'info' },
+    approved: { label: 'Sudah Disetujui Menjadi Order', variant: 'success' },
+    rejected: { label: 'Ditolak Admin PT MAS', variant: 'danger' },
+};
 
 const MATCH_BADGE: Record<MatchedIntakeItem['match_status'], { label: string; variant: BadgeVariant }> = {
     exact_alias: { label: 'Cocok Alias RS', variant: 'success' },
@@ -69,6 +78,7 @@ const PARSER_LABEL: Record<string, string> = {
 export default function CustomerReviewIntake({ intake, matchedItems, catalog }: Props) {
     const { errors } = usePage().props;
     const isEditable = intake.status === 'customer_draft';
+    const statusBadge = INTAKE_BADGE[intake.status] ?? INTAKE_BADGE.needs_review;
     const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
@@ -86,7 +96,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
 
     const [rows, setRows] = useState<EditableRow[]>(() =>
         matchedItems.length > 0
-            ? matchedItems.map((m) => ({
+            ? matchedItems.map((m, index) => ({
+                  source_index: index,
+                  po_unit_price: m.po_unit_price,
                   raw_name: m.raw_name,
                   ingredient_id: m.ingredient_id,
                   unit: m.matched_unit ?? m.unit,
@@ -178,6 +190,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                 items: rows
                     .filter((r) => r.raw_name.trim() !== '' && (parseFloat(r.quantity) || 0) > 0)
                     .map((r) => ({
+                        source_index: r.source_index ?? null,
+                        po_unit_price: r.po_unit_price ?? null,
                         raw_name: r.raw_name.trim(),
                         ingredient_id: r.ingredient_id,
                         unit: r.unit.trim() || 'pcs',
@@ -249,13 +263,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                     3. Diverifikasi Admin PT MAS
                 </span>
                 <span className="ml-auto">
-                    <Badge variant={isEditable ? 'warning' : intake.status === 'approved' ? 'success' : 'info'}>
-                        {isEditable
-                            ? 'Draft — Belum Dikirim ke PT MAS'
-                            : intake.status === 'approved'
-                              ? 'Sudah Disetujui Menjadi Order'
-                              : 'Sudah Dikirim ke Admin PT MAS'}
-                    </Badge>
+                    <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
                 </span>
             </div>
 

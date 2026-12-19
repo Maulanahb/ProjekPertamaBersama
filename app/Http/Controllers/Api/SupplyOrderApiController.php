@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
@@ -19,6 +20,10 @@ class SupplyOrderApiController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+
+        if (! $user->isActive()) {
+            abort(403, 'Akun dinonaktifkan oleh administrator.');
+        }
 
         if (! $user->isCustomer() && ! $user->isAdmin()) {
             abort(403, 'Akses Ditolak: Hanya akun Portal RS atau Admin yang diizinkan membuat supply order melalui API.');
@@ -51,6 +56,10 @@ class SupplyOrderApiController extends Controller
             return response()->json([
                 'message' => 'customer_id wajib ditentukan atau akun harus terikat ke profil rumah sakit.',
             ], 422);
+        }
+
+        if (! Customer::query()->whereKey($customerId)->where('is_active', true)->exists()) {
+            abort(403, 'Profil rumah sakit tidak tersedia atau nonaktif.');
         }
 
         $period = Carbon::parse($validated['delivery_date'])->format('Y-m');

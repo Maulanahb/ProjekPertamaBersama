@@ -10,13 +10,13 @@ use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\Customer;
 use App\Models\User;
+use App\Services\UserSessionRevocationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -24,6 +24,8 @@ use Inertia\Response as InertiaResponse;
 
 class UserController extends Controller
 {
+    public function __construct(private readonly UserSessionRevocationService $revocation) {}
+
     /**
      * Tampilkan daftar pengguna dengan tab Aktif (default), Nonaktif, Terarsip, dan Semua.
      * Sesuai UC-22: Mengelola Data Pengguna dan Hak Akses.
@@ -226,7 +228,12 @@ class UserController extends Controller
             $payload['avatar'] = null;
         }
 
-        $user->update($payload);
+        DB::transaction(function () use ($user, $payload): void {
+            $user->update($payload);
+            if ($user->wasChanged(['email', 'role', 'customer_id', 'status'])) {
+                $this->revocation->revokeAll($user);
+            }
+        });
 
         $message = ($emailChanged && $hadGoogleLink)
             ? "Data pengguna {$user->name} berhasil diperbarui. Tautan Google SSO lama dilepas otomatis karena alamat email berubah."
@@ -248,10 +255,10 @@ class UserController extends Controller
             return back()->with('status', "Akun {$user->name} belum tertaut ke Google SSO.");
         }
 
-        $user->update([
-            'google_id' => null,
-            'avatar' => null,
-        ]);
+        DB::transaction(function () use ($user): void {
+            $user->update(['google_id' => null, 'avatar' => null]);
+            $this->revocation->revokeAll($user);
+        });
 
         return redirect()
             ->route('admin.users.edit', $user)
@@ -286,7 +293,10 @@ class UserController extends Controller
             ]);
         }
 
-        $user->update(['status' => $newStatus]);
+        DB::transaction(function () use ($user, $newStatus): void {
+            $user->update(['status' => $newStatus]);
+            $this->revocation->revokeAll($user);
+        });
 
         Log::info('admin.user.status_toggled', [
             'actor_id' => $request->user()->id,
@@ -336,20 +346,10 @@ class UserController extends Controller
         $reason = trim((string) ($validated['archive_reason'] ?? ''));
 
         DB::transaction(function () use ($user, $request, $reason): void {
-            // Cabut seluruh API token (Sanctum) jika ada
-            if (method_exists($user, 'tokens')) {
-                $user->tokens()->delete();
-            }
+            $this->revocation->revokeAll($user);
 
-            // Cabut seluruh sesi database aktif untuk akun ini jika tabel sessions tersedia
-            if (Schema::hasTable('sessions')) {
-                DB::table('sessions')->where('user_id', $user->id)->delete();
-            }
-
-            // Pastikan status Nonaktif, remember_token dicabut, dan metadata arsip tersimpan
             $user->forceFill([
                 'status' => UserStatus::TidakAktif,
-                'remember_token' => null,
                 'archived_by' => $request->user()->id,
                 'archive_reason' => $reason !== '' ? $reason : null,
             ])->save();
@@ -456,9 +456,10 @@ class UserController extends Controller
         $isAuto = $request->input('mode') === 'auto';
         $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $request->validated('password');
 
-        $user->update([
-            'password' => Hash::make($plainPassword),
-        ]);
+        DB::transaction(function () use ($user, $plainPassword): void {
+            $user->update(['password' => Hash::make($plainPassword)]);
+            $this->revocation->revokeAll($user);
+        });
 
         $redirect = redirect()
             ->route('admin.users.index')

@@ -73,6 +73,7 @@ class TwoFactorAuthenticationTest extends TestCase
             ->assertSessionHasErrors('code', null, 'twoFactorConfirm');
 
         // 3. Konfirmasi dengan kode TOTP valid
+        $admin->createToken('pre-2fa');
         $validCode = $totp->getCode((string) $admin->two_factor_secret);
         $confirmResponse = $this->actingAs($admin)
             ->post(route('profile.two-factor.confirm'), ['code' => $validCode]);
@@ -82,6 +83,8 @@ class TwoFactorAuthenticationTest extends TestCase
 
         $admin->refresh();
         $this->assertTrue($admin->hasTwoFactorEnabled());
+        $this->assertCount(0, $admin->tokens);
+        $this->assertNull($admin->remember_token);
         $this->assertCount(8, $admin->two_factor_recovery_codes);
 
         // 4. Logout lalu login ulang -> harus tertahan di tantangan 2FA
@@ -117,6 +120,13 @@ class TwoFactorAuthenticationTest extends TestCase
             ->assertRedirect(route('admin.dashboard', absolute: false));
 
         $this->assertAuthenticatedAs($admin);
+
+        $this->post(route('logout'));
+        $this->post(route('login'), ['email' => $admin->email, 'password' => 'AdminStrong2026'])
+            ->assertRedirect(route('two-factor.challenge'));
+        $this->post(route('two-factor.verify'), ['code' => implode(' ', str_split($freshCode, 3))])
+            ->assertSessionHasErrors(['code' => 'Kode autentikasi sudah digunakan. Tunggu kode berikutnya.']);
+        $this->assertGuest();
     }
 
     public function test_admin_with_two_factor_enabled_requires_challenge_on_google_sso_and_can_use_recovery_code_once(): void
@@ -160,6 +170,11 @@ class TwoFactorAuthenticationTest extends TestCase
         $admin->refresh();
         $this->assertCount(3, $admin->two_factor_recovery_codes);
         $this->assertNotContains($usedCode, $admin->two_factor_recovery_codes);
+        $this->post(route('logout'));
+        $this->withSession(['two_factor.login.id' => $admin->id, 'two_factor.login.expires_at' => now()->addMinute()->timestamp])
+            ->post(route('two-factor.verify'), ['recovery_code' => $usedCode])
+            ->assertSessionHasErrors('recovery_code');
+        $this->assertGuest();
     }
 
     public function test_admin_can_regenerate_recovery_codes_and_disable_two_factor_with_password(): void

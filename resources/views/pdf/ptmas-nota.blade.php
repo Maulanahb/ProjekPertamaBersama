@@ -89,6 +89,12 @@
         </tbody>
     </table>
 
+    @if (!empty($order->notes))
+        <div style="margin-top: 10px; padding: 7px 9px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 9px;">
+            <strong>Catatan Pengiriman:</strong> {{ $order->notes }}
+        </div>
+    @endif
+
     <table class="sign-table">
         <tr>
             <td><div class="sign-line">Admin PT MAS</div></td>

@@ -34,7 +34,7 @@ class ApiTest extends TestCase
     public function test_login_success_and_returns_sanctum_token(): void
     {
         $response = $this->postJson('/api/v1/login', [
-            'email' => 'admin@ptmas.test',
+            'email' => ' ADMIN@ptmas.test ',
             'password' => 'password',
         ]);
 
@@ -45,6 +45,29 @@ class ApiTest extends TestCase
                 'expires_at',
                 'user' => ['id', 'name', 'email', 'role'],
             ]);
+    }
+
+    public function test_password_only_login_cannot_issue_tokens_for_two_factor_accounts(): void
+    {
+        $this->admin->forceFill(['two_factor_secret' => 'secret', 'two_factor_confirmed_at' => now()])->save();
+
+        foreach (['/api/login', '/api/v1/login'] as $path) {
+            $this->postJson($path, ['email' => $this->admin->email, 'password' => 'password'])
+                ->assertForbidden()
+                ->assertJsonPath('message', 'Akun dengan autentikasi dua faktor (2FA) tidak dapat login API hanya dengan kata sandi.');
+        }
+        $this->assertCount(0, $this->admin->tokens);
+    }
+
+    public function test_inactive_accounts_cannot_use_existing_tokens_on_either_api_prefix(): void
+    {
+        $token = $this->admin->createToken('existing', ['ingredients:read'])->plainTextToken;
+        $this->admin->update(['status' => UserStatus::TidakAktif]);
+
+        foreach (['/api/ingredients', '/api/v1/ingredients'] as $path) {
+            $this->withToken($token)->get($path)->assertForbidden()
+                ->assertJsonPath('message', 'Akun Anda sedang nonaktif atau diarsipkan.');
+        }
     }
 
     public function test_login_with_invalid_credentials_returns_401(): void
@@ -102,7 +125,7 @@ class ApiTest extends TestCase
 
         $this->postJson('/api/v1/supply-orders', $payload)
             ->assertStatus(400)
-            ->assertJsonPath('message', 'Header Idempotency-Key wajib diisi.');
+            ->assertJsonPath('message', 'Header Idempotency-Key wajib diisi (maksimal 64 karakter).');
 
         $key = (string) Str::uuid();
         $first = $this->withHeaders(['Idempotency-Key' => $key])
