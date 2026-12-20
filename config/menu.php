@@ -14,6 +14,7 @@ return [
             ['label' => 'Dashboard & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Order & Penagihan RS', 'items' => [
+            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
             ['label' => 'Order & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
             ['label' => 'Invoice Bulanan', 'route' => ['monthly-invoices.index'], 'icon' => 'file'],

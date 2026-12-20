@@ -12,20 +12,20 @@ import ErpLayout from '@/Layouts/ErpLayout';
 interface MarketTrendPoint {
     label: string;
     buy_price: number;
-    contract_price: number;
+    contract_price: number | null;
 }
 
 interface MarketTrendSeries {
     ingredient_id: number;
     name: string;
     unit: string;
-    contract_price: number;
+    contract_price: number | null;
     start_buy_price: number;
     current_buy_price: number;
     buy_change_pct: number;
-    spread_rp: number;
-    spread_pct: number;
-    margin_alert: 'safe' | 'warning' | 'danger';
+    spread_rp: number | null;
+    spread_pct: number | null;
+    margin_alert: 'unpriced' | 'safe' | 'warning' | 'danger';
     points: MarketTrendPoint[];
 }
 
@@ -96,7 +96,7 @@ interface Props {
     }>;
     priceComparisonChart: {
         labels: string[];
-        sellPrices: number[];
+        sellPrices: (number | null)[];
         buyPrices: number[];
     };
     marketTrendAnalytics: MarketTrendSeries[];
@@ -131,7 +131,7 @@ interface Props {
         name: string;
         unit: string;
         standard_price: number;
-        selling_price: number;
+        selling_price: number | null;
     }>;
 }
 
@@ -143,6 +143,7 @@ const EXPENSE_LABELS: Record<string, string> = {
 };
 
 const ALERT_META: Record<MarketTrendSeries['margin_alert'], { label: string; variant: BadgeVariant }> = {
+    unpriced: { label: 'Harga belum tersedia', variant: 'info' },
     safe: { label: 'Margin Aman', variant: 'success' },
     warning: { label: 'Margin Menipis', variant: 'warning' },
     danger: { label: 'Kritis / Revisi Kontrak', variant: 'danger' },
@@ -495,6 +496,7 @@ export default function PtMasAdminDashboard({
 
     return (
         <ErpLayout title="Margin & Analitik BI Owner PT MAS">
+            <a href="/admin/price-periods" className="mb-4 inline-block rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white">Kelola periode harga jual</a>
             <PageHeader
                 eyebrow={`Business Intelligence & Audit Owner · Periode ${period}`}
                 title="Dashboard Margin & Analitik BI PT MAS"
@@ -614,7 +616,7 @@ export default function PtMasAdminDashboard({
                             <div>
                                 <p className="text-[10px] font-semibold uppercase text-muted">Harga Kontrak</p>
                                 <p className="font-mono font-bold text-blue-700 tabular-nums">
-                                    {formatRupiah(activeTrend.contract_price)}/{activeTrend.unit}
+                                    {activeTrend.contract_price === null ? 'Belum tersedia' : `${formatRupiah(activeTrend.contract_price)}/${activeTrend.unit}`}
                                 </p>
                             </div>
                             <div>
@@ -638,7 +640,7 @@ export default function PtMasAdminDashboard({
                                               : 'text-emerald-700'
                                     }`}
                                 >
-                                    {formatRupiah(activeTrend.spread_rp)} ({activeTrend.spread_pct}%)
+                                    {activeTrend.spread_rp === null ? '—' : `${formatRupiah(activeTrend.spread_rp)} (${activeTrend.spread_pct}%)`}
                                 </p>
                             </div>
                         </div>

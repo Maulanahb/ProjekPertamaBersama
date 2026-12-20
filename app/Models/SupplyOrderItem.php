@@ -9,6 +9,7 @@ class SupplyOrderItem extends Model
 {
     protected $fillable = [
         'supply_order_id',
+        'price_period_id',
         'ingredient_id',
         'raw_item_name',
         'unit',

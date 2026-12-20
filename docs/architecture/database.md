@@ -1,5 +1,9 @@
 # Kamus data PT MAS Supply (FoodFlow Vol 2)
 
+## FR-01 — Periode harga jual
+
+`price_periods` menyimpan batas inklusif `starts_on` dan `ends_on`, pembuat, waktu publikasi (kosong untuk draf), serta `prices` berupa JSON dengan kunci ID bahan dan nilai nama, satuan serta harga jual. Publikasi dikunci dalam transaksi untuk mencegah periode terbit bertumpuk. Baris `supply_order_items` menyimpan `price_period_id` dan harga transaksi. Referensi periode kosong untuk data lama.
+
 Nama tabel di bawah mengikuti migrasi dalam `database/migrations` dan pemetaan Eloquent di `app/Models`. Migrasi `2026_12_18_000001_add_pt_mas_supply_tables.php` menambahkan kontrak RS, pengolahan PO, pengiriman, penagihan, dan analisis biaya pada skema persediaan.
 
 ## Tabel Operasional Aktif PT MAS Supply
@@ -52,7 +56,7 @@ erDiagram
 | --- | --- |
 | `users` | `email`, `password`, `role`, `status`, `customer_id` opsional, `google_id`, `two_factor_secret`, `two_factor_recovery_codes`, `two_factor_confirmed_at`, `deleted_at`. Peran `admin`, `gudang`, `customer`. Status `aktif` atau `tidak_aktif`. |
 | `customers` | Profil RS dengan `name`, `email`, `phone`, `address`, `city`, `preferred_intake_channel`, `payment_term_days` dan `is_active`. Identitas RS membatasi data portal. |
-| `ingredients` | SKU dengan `name`, `category`, `unit`, `current_stock`, `minimum_stock`, `is_active`, `standard_price` untuk harga beli dan `selling_price` untuk harga jual dasar. |
+| `ingredients` | SKU dengan `name`, `category`, `unit`, `current_stock`, `minimum_stock`, `is_active`, `standard_price` untuk harga beli dan `selling_price` sebagai data lama untuk inisialisasi draf pertama. |
 | `customer_item_prices` | `contract_price` desimal (14,2), `is_active`. Kombinasi `customer_id`, `ingredient_id` dan `effective_period` unik. Periode menggunakan `YYYY-MM`. |
 | `customer_item_aliases` | `alias_name`, `normalized_alias`, `unit_hint`, `ingredient_id` dan `created_by`. Indeks `customer_id` bersama `normalized_alias` mendukung pencarian per RS. |
 | `ingredient_price_logs` | `ingredient_id`, `price_type`, `old_price`, `new_price`, `changed_by`, `reason` dan `recorded_at`. Analisis pasar memfilter `buy_market`. |
