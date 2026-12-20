@@ -84,7 +84,9 @@ class OrderIntakeApprovalService
                 }
                 $sellPrice = $pricing->price($ingredient->id, $unit);
 
-                $costPrice = $ingredient instanceof Ingredient ? round((float) ($ingredient->standard_price ?? 0), 2) : 0.0;
+                $resolvedCost = $ingredient instanceof Ingredient ? $ingredient->resolvePilotUnitCost() : null;
+                $costPrice = $resolvedCost !== null ? round($resolvedCost, 2) : 0.0;
+                $costSnapshot = $resolvedCost !== null ? round($resolvedCost, 4) : null;
                 $poPrice = isset($row['po_unit_price']) && $row['po_unit_price'] !== null && (float) $row['po_unit_price'] > 0
                     ? round((float) $row['po_unit_price'], 2)
                     : null;
@@ -101,8 +103,10 @@ class OrderIntakeApprovalService
                     'po_unit_price' => $poPrice,
                     'unit_sell_price' => $sellPrice,
                     'unit_cost_price' => $costPrice,
+                    'unit_cost_snapshot' => $costSnapshot,
                     'subtotal_sell' => round($qty * $sellPrice, 2),
-                    'subtotal_cost' => round($qty * $costPrice, 2),
+                    'subtotal_cost' => round($qty * ($costSnapshot ?? 0.0), 2),
+                    'is_cost_complete' => $resolvedCost !== null,
                     'has_price_discrepancy' => $hasDiscrepancy,
                     'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
                 ]);

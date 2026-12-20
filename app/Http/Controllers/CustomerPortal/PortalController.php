@@ -327,7 +327,9 @@ class PortalController extends Controller
                 $ing = $ingredients->get((int) $row['ingredient_id']);
                 $qty = round((float) $row['quantity'], 3);
                 $sellPrice = $pricing->price($ing->id, $ing->unit);
-                $costPrice = round((float) ($ing->standard_price ?? 0), 2);
+                $resolvedCost = $ing->resolvePilotUnitCost();
+                $costPrice = $resolvedCost !== null ? round($resolvedCost, 2) : 0.0;
+                $costSnapshot = $resolvedCost !== null ? round($resolvedCost, 4) : null;
 
                 SupplyOrderItem::create([
                     'supply_order_id' => $order->id,
@@ -338,8 +340,10 @@ class PortalController extends Controller
                     'quantity' => $qty,
                     'unit_sell_price' => $sellPrice,
                     'unit_cost_price' => $costPrice,
+                    'unit_cost_snapshot' => $costSnapshot,
                     'subtotal_sell' => round($qty * $sellPrice, 2),
-                    'subtotal_cost' => round($qty * $costPrice, 2),
+                    'subtotal_cost' => round($qty * ($costSnapshot ?? 0.0), 2),
+                    'is_cost_complete' => $resolvedCost !== null,
                     'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
                 ]);
             }

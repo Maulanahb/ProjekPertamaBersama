@@ -35,6 +35,9 @@ class Ingredient extends Model
         'minimum_stock',
         'current_stock',
         'standard_price',
+        'average_unit_cost',
+        'inventory_value',
+        'cost_incomplete',
         'selling_price',
         'calories',
         'protein',
@@ -55,6 +58,9 @@ class Ingredient extends Model
             'current_stock' => 'decimal:2',
             'minimum_stock' => 'decimal:2',
             'standard_price' => 'decimal:2',
+            'average_unit_cost' => 'decimal:4',
+            'inventory_value' => 'decimal:2',
+            'cost_incomplete' => 'boolean',
             'selling_price' => 'decimal:2',
             'calories' => 'decimal:2',
             'protein' => 'decimal:2',
@@ -361,6 +367,26 @@ class Ingredient extends Model
         $cost = $costs[$this->id] ?? null;
 
         return ($cost !== null && $cost > 0) ? (float) $cost : null;
+    }
+
+    /**
+     * Biaya satuan pilot HPP (tidak fallback ke standard_price bila biaya persediaan belum tervaluasi).
+     */
+    public function resolvePilotUnitCost(): ?float
+    {
+        if ($this->cost_incomplete) {
+            return null;
+        }
+
+        if ($this->average_unit_cost !== null) {
+            return (float) $this->average_unit_cost;
+        }
+
+        if ($this->inventory_value !== null && (float) ($this->current_stock ?? 0) > 0.0001) {
+            return round((float) $this->inventory_value / (float) $this->current_stock, 4);
+        }
+
+        return null;
     }
 
     /**

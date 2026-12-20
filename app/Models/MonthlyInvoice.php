@@ -140,6 +140,28 @@ class MonthlyInvoice extends Model
         return round((float) $this->total_amount - (float) ($this->adjustment_amount ?? 0), 2);
     }
 
+    /**
+     * Rekonstruksi nominal tagihan historis pada akhir tanggal tertentu dengan membalik koreksi sesudahnya.
+     */
+    public function historicalTotalAsOf(string $endDate): float
+    {
+        $amount = (float) $this->total_amount;
+        $tz = (string) config('app.timezone');
+
+        foreach (is_array($this->audit_trail) ? $this->audit_trail : [] as $entry) {
+            if (($entry['type'] ?? null) !== 'correction' || ! isset($entry['delta_amount'], $entry['at'])) {
+                continue;
+            }
+
+            $corrDate = Carbon::parse((string) $entry['at'])->timezone($tz)->toDateString();
+            if ($corrDate > $endDate) {
+                $amount -= (float) $entry['delta_amount'];
+            }
+        }
+
+        return max(0.0, round($amount, 2));
+    }
+
     public function isOverdue(?Carbon $asOf = null): bool
     {
         if (! $this->isReceivable() || $this->due_date === null) {

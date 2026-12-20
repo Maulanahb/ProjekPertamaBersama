@@ -110,6 +110,8 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             'minimum_stock' => 10,
             'current_stock' => 100,
             'standard_price' => 35000,
+            'average_unit_cost' => 35000,
+            'inventory_value' => 3500000,
             'selling_price' => 42500,
             'is_active' => true,
         ]);

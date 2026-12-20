@@ -78,6 +78,8 @@ class OrderIntakeFlowTest extends TestCase
             'minimum_stock' => 10,
             'current_stock' => 40,
             'standard_price' => 35500,
+            'average_unit_cost' => 35500,
+            'inventory_value' => 1420000,
             'selling_price' => 42500,
             'is_active' => true,
         ]);
@@ -89,6 +91,8 @@ class OrderIntakeFlowTest extends TestCase
             'minimum_stock' => 5,
             'current_stock' => 20,
             'standard_price' => 18500,
+            'average_unit_cost' => 18500,
+            'inventory_value' => 370000,
             'selling_price' => 23500,
             'is_active' => true,
         ]);

@@ -276,9 +276,35 @@ class StockCardController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
-            $ingredient->update([
+            $stockUpdates = [
                 'current_stock' => $physicalCount,
-            ]);
+            ];
+
+            if ($physicalCount <= 0.0001) {
+                $stockUpdates['inventory_value'] = 0.0;
+                $stockUpdates['average_unit_cost'] = null;
+                $stockUpdates['cost_incomplete'] = false;
+            } elseif (abs($difference) > 0.0001) {
+                if ($difference > 0 || $ingredient->cost_incomplete) {
+                    $stockUpdates['inventory_value'] = null;
+                    $stockUpdates['average_unit_cost'] = null;
+                    $stockUpdates['cost_incomplete'] = true;
+                } else {
+                    $unitCost = $ingredient->average_unit_cost !== null
+                        ? (float) $ingredient->average_unit_cost
+                        : ($ingredient->inventory_value !== null && $currentStock > 0.0001
+                            ? (float) $ingredient->inventory_value / $currentStock
+                            : null);
+
+                    if ($unitCost !== null) {
+                        $newVal = round($physicalCount * $unitCost, 2);
+                        $stockUpdates['inventory_value'] = $newVal;
+                        $stockUpdates['average_unit_cost'] = round($newVal / $physicalCount, 4);
+                    }
+                }
+            }
+
+            $ingredient->update($stockUpdates);
 
             return [$ingredient, $currentStock, $physicalCount, $difference];
         });

@@ -1,0 +1,208 @@
+import { useState, type FormEvent } from 'react';
+import AppLink from '@/Components/Navigation/AppLink';
+import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
+import Card from '@/Components/Ui/Card';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/Components/Ui/Dialog';
+import type { PurchasePriceAnalytics, PurchasePriceRiskItem } from '@/types/ptmas';
+
+const linkStyle = 'font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
+
+function price(value: number | null) {
+    return value === null ? 'Belum tersedia' : `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+}
+
+function PurchaseTransactions({ item }: { item: PurchasePriceRiskItem }) {
+    const titleId = `purchase-transactions-${item.ingredient_id}`;
+
+    return (
+        <>
+            <div className="flex items-start justify-between gap-3">
+                <DialogTitle><span id={titleId}>Pembelian {item.name} ({item.unit})</span></DialogTitle>
+                <DialogClose asChild><Button type="button" size="sm" variant="outline">Tutup</Button></DialogClose>
+            </div>
+            <DialogDescription>
+                Seluruh transaksi pembelian terverifikasi. Pilih nomor penerimaan untuk melihat dokumen sumber.
+            </DialogDescription>
+            {item.same_day_order_ambiguous && item.same_day_order_note && (
+                <p className="mt-3 rounded-lg bg-warning-bg p-3 text-sm text-warning-text">{item.same_day_order_note}</p>
+            )}
+            {item.transactions.length === 0 ? (
+                <p className="mt-4 text-sm text-muted">Belum ada pembelian terverifikasi untuk barang ini.</p>
+            ) : (
+                <div role="region" tabIndex={0} aria-labelledby={titleId} className="mt-4 max-h-[60vh] overflow-x-auto rounded-lg border border-line">
+                    <table className="w-full text-left text-sm tabular-nums text-ink">
+                        <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
+                            <tr>
+                                <th scope="col" className="p-3">Penerimaan</th>
+                                <th scope="col" className="p-3">Pemasok</th>
+                                <th scope="col" className="p-3 text-right">Jumlah</th>
+                                <th scope="col" className="p-3 text-right">Harga Satuan</th>
+                                <th scope="col" className="p-3 text-right">Harga per {item.unit}</th>
+                                <th scope="col" className="p-3 text-right">Nilai Pembelian</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                            {item.transactions.map((transaction, index) => (
+                                <tr key={`${transaction.receipt_id}-${index}`}>
+                                    <th scope="row" className="p-3">
+                                        <AppLink href={transaction.receipt_url} className={linkStyle}>{transaction.receipt_number}</AppLink>
+                                        <p className="whitespace-nowrap text-xs font-normal text-muted">Beli {transaction.purchase_date ?? transaction.receipt_date}</p>
+                                        {transaction.purchase_date && transaction.purchase_date !== transaction.receipt_date && (
+                                            <p className="whitespace-nowrap text-xs font-normal text-muted">Diterima {transaction.receipt_date}</p>
+                                        )}
+                                        {transaction.confirmed_at && <p className="text-xs font-normal text-muted">Dikonfirmasi {transaction.confirmed_at}</p>}
+                                    </th>
+                                    <td className="p-3">{transaction.supplier_name}</td>
+                                    <td className="whitespace-nowrap p-3 text-right">{transaction.quantity.toLocaleString('id-ID')} {transaction.unit}</td>
+                                    <td className="whitespace-nowrap p-3 text-right">{price(transaction.unit_price)}</td>
+                                    <td className="whitespace-nowrap p-3 text-right">
+                                        {transaction.comparable ? price(transaction.normalized_unit_price) : 'Satuan tidak sebanding'}
+                                    </td>
+                                    <td className="whitespace-nowrap p-3 text-right">{price(transaction.total_value)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </>
+    );
+}
+
+function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
+    const latest = item.transactions[0];
+    const showMargin = item.risk_margin_pct !== null && item.active_sell_price !== null && item.active_sell_price > 0
+        && item.latest_buy_price !== null
+        && !['zero_sell_price', 'missing_sell_price', 'missing_buy_data', 'unit_mismatch'].includes(item.indicator_code);
+
+    return (
+        <tr>
+            <th scope="row" className="min-w-36 p-3">
+                {item.name}
+                <span className="block text-xs font-normal text-muted">{item.unit}</span>
+            </th>
+            <td className="p-3 text-right">
+                <span className="whitespace-nowrap">{price(item.active_sell_price)}</span>
+                {item.active_sell_price !== null && item.active_sell_unit && <p className="text-xs text-muted">per {item.active_sell_unit}</p>}
+                {item.active_price_period_label && <p className="text-xs text-muted">{item.active_price_period_label}</p>}
+            </td>
+            <td className="min-w-44 p-3 text-right">
+                <div className="font-semibold">
+                    {price(item.latest_buy_price)}
+                    {latest && !latest.comparable && <span className="text-xs"> / {latest.unit}</span>}
+                </div>
+                <div className="text-xs text-muted">
+                    <p>{item.latest_buy_date}</p>
+                    <p>{item.latest_supplier_name}</p>
+                    {item.latest_receipt_url && (
+                        <AppLink href={item.latest_receipt_url} className={linkStyle}>
+                            {item.latest_receipt_number ?? 'Lihat penerimaan'}
+                        </AppLink>
+                    )}
+                    {item.same_day_order_ambiguous && item.same_day_order_note && (
+                        <p className="mt-1 text-warning-text">{item.same_day_order_note}</p>
+                    )}
+                </div>
+            </td>
+            <td className="whitespace-nowrap p-3 text-right">{price(item.min_buy_price)}</td>
+            <td className="whitespace-nowrap p-3 text-right">{price(item.max_buy_price)}</td>
+            <td className="whitespace-nowrap p-3 text-right font-semibold">{price(item.weighted_avg_buy_price)}</td>
+            <td className="whitespace-nowrap p-3 text-right">{item.period_transaction_count} / {item.total_transaction_count}</td>
+            <td className="min-w-36 p-3 text-right">
+                <Badge variant={item.indicator_variant}>{item.indicator_label}</Badge>
+                {showMargin && <p className="mt-1 font-semibold">{item.risk_margin_pct?.toLocaleString('id-ID')}%</p>}
+            </td>
+            <td className="p-3">
+                <Dialog>
+                    <DialogTrigger asChild>
+                        <Button type="button" size="sm" variant="secondary" aria-label={`Rincian pembelian ${item.name}`}>Rincian</Button>
+                    </DialogTrigger>
+                    <DialogContent className="max-w-6xl">
+                        <PurchaseTransactions item={item} />
+                    </DialogContent>
+                </Dialog>
+            </td>
+        </tr>
+    );
+}
+
+const emptyFilters = { query: '', indicator: '' };
+
+export default function PurchasePriceRiskPanel({ analytics }: { analytics: PurchasePriceAnalytics }) {
+    const [filters, setFilters] = useState(emptyFilters);
+    const indicators = new Map(analytics.items.map((item) => [item.indicator_code, item.indicator_label]));
+    const items = analytics.items.filter((item) =>
+        (!filters.indicator || item.indicator_code === filters.indicator)
+        && item.name.toLocaleLowerCase('id-ID').includes(filters.query),
+    );
+
+    function applyFilters(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        setFilters({
+            query: String(form.get('query') ?? '').trim().toLocaleLowerCase('id-ID'),
+            indicator: String(form.get('indicator') ?? ''),
+        });
+    }
+
+    return (
+        <Card className="mb-6 min-w-0">
+            <h2 id="purchase-risk-title" className="font-display text-h3 text-ink">Analisis Risiko Harga Beli</h2>
+            <p className="mt-1 text-sm text-ink">
+                Harga jual aktif per {analytics.active_price_as_of} · Periode {analytics.active_price_period_label ?? 'Belum tersedia'}
+            </p>
+            <p className="mt-1 text-sm text-muted">
+                Harga minimum, maksimum, dan rata-rata tertimbang hanya mencakup pembelian dengan satuan yang sebanding pada bulan laporan.
+                Indikator risiko tidak mengubah harga jual periode berjalan secara otomatis.
+            </p>
+            <search aria-label="Filter komoditas">
+                <form aria-labelledby="purchase-risk-title" onSubmit={applyFilters} className="my-4 flex flex-wrap items-end gap-3">
+                    <div className="min-w-0 flex-1 basis-52">
+                        <label htmlFor="purchase-query" className="mb-1 block text-xs font-semibold text-ink">Nama komoditas</label>
+                        <input id="purchase-query" name="query" type="search" autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-line text-sm" />
+                    </div>
+                    <div className="min-w-0 flex-1 basis-52">
+                        <label htmlFor="purchase-indicator" className="mb-1 block text-xs font-semibold text-ink">Indikator risiko</label>
+                        <select id="purchase-indicator" name="indicator" className="w-full rounded-lg border-line text-sm">
+                            <option value="">Semua indikator</option>
+                            {Array.from(indicators, ([code, label]) => <option key={code} value={code}>{label}</option>)}
+                        </select>
+                    </div>
+                    <Button type="submit">Terapkan</Button>
+                    <Button type="button" variant="outline" onClick={(event) => {
+                        event.currentTarget.form?.reset();
+                        setFilters(emptyFilters);
+                    }}>Reset</Button>
+                </form>
+            </search>
+            <p role="status" className="mb-2 text-xs text-muted">
+                {!analytics.items.length ? 'Belum ada komoditas untuk dianalisis.' :
+                    !items.length ? 'Tidak ada komoditas yang sesuai. Ubah atau reset filter.' :
+                    `Menampilkan ${items.length} dari ${analytics.items.length} komoditas.`}
+            </p>
+            {items.length > 0 && (
+                <div role="region" aria-labelledby="purchase-risk-title" tabIndex={0} className="max-h-[65vh] overflow-x-auto rounded-lg border border-line">
+                    <table className="w-full text-left text-sm tabular-nums text-ink">
+                        <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
+                            <tr>
+                                <th scope="col" className="p-3">Barang &amp; Satuan</th>
+                                <th scope="col" className="p-3 text-right">Harga Jual Aktif</th>
+                                <th scope="col" className="p-3 text-right">Beli Terakhir &amp; Tanggal</th>
+                                <th scope="col" className="p-3 text-right">Min</th>
+                                <th scope="col" className="p-3 text-right">Maks</th>
+                                <th scope="col" className="p-3 text-right">Rata-rata Tertimbang</th>
+                                <th scope="col" className="p-3 text-right">Jumlah Transaksi (periode / total)</th>
+                                <th scope="col" className="p-3 text-right">Indikator Risiko</th>
+                                <th scope="col" className="p-3">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                            {items.map((item) => <RiskRow key={item.ingredient_id} item={item} />)}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </Card>
+    );
+}

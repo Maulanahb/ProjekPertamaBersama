@@ -18,8 +18,10 @@ class SupplyOrderItem extends Model
         'po_unit_price',
         'unit_sell_price',
         'unit_cost_price',
+        'unit_cost_snapshot',
         'subtotal_sell',
         'subtotal_cost',
+        'is_cost_complete',
         'has_price_discrepancy',
         'notes',
     ];
@@ -32,8 +34,10 @@ class SupplyOrderItem extends Model
             'po_unit_price' => 'decimal:2',
             'unit_sell_price' => 'decimal:2',
             'unit_cost_price' => 'decimal:2',
+            'unit_cost_snapshot' => 'decimal:4',
             'subtotal_sell' => 'decimal:2',
             'subtotal_cost' => 'decimal:2',
+            'is_cost_complete' => 'boolean',
             'has_price_discrepancy' => 'boolean',
         ];
     }
@@ -43,6 +47,28 @@ class SupplyOrderItem extends Model
         return $this->delivered_quantity !== null
             ? (float) $this->delivered_quantity
             : (float) $this->quantity;
+    }
+
+    public function resolvedUnitCost(): ?float
+    {
+        if (! (bool) ($this->is_cost_complete ?? true)) {
+            return null;
+        }
+
+        if ($this->unit_cost_snapshot !== null) {
+            return (float) $this->unit_cost_snapshot;
+        }
+
+        return (float) $this->unit_cost_price > 0 ? (float) $this->unit_cost_price : null;
+    }
+
+    public function hasCompleteCost(): bool
+    {
+        if ($this->effectiveQuantity() <= 0.0001) {
+            return true;
+        }
+
+        return $this->resolvedUnitCost() !== null;
     }
 
     public function supplyOrder(): BelongsTo

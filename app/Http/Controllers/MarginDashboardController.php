@@ -62,8 +62,8 @@ class MarginDashboardController extends Controller
     public function storeExpense(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'expense_date' => ['required', 'date'],
-            'category' => ['required', 'in:manpower,waste,transport,other'],
+            'expense_date' => ['required', 'date_format:Y-m-d'],
+            'category' => ['required', 'in:shipping,manpower,waste,transport,other'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0'],
         ]);
@@ -79,6 +79,6 @@ class MarginDashboardController extends Controller
             'created_by' => $actor->id,
         ]);
 
-        return back()->with('success', 'Beban operasional berhasil dicatat ke perhitungan laba bersih.');
+        return back()->with('success', 'Beban operasional berhasil dicatat ke estimasi laba operasional usaha.');
     }
 }

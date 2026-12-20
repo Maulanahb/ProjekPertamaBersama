@@ -70,9 +70,10 @@ export interface SupplyOrderSummaryRow {
     delivery_date: string;
     status: 'pending' | 'confirmed' | 'preparing' | 'delivered' | 'cancelled' | string;
     items_count: number;
+    is_cost_complete?: boolean;
     total_sell_amount?: number;
-    total_cost_amount?: number;
-    margin_amount?: number;
+    total_cost_amount?: number | null;
+    margin_amount?: number | null;
     monthly_invoice_id: number | null;
     invoice_number?: string | null;
 }
@@ -89,8 +90,9 @@ export interface SupplyOrderItemDetail {
     po_unit_price: number | null;
     unit_sell_price?: number;
     subtotal_sell?: number;
-    unit_cost_price?: number;
-    subtotal_cost?: number;
+    unit_cost_price?: number | null;
+    subtotal_cost?: number | null;
+    is_cost_complete?: boolean;
     has_price_discrepancy: boolean;
     notes: string | null;
 }
@@ -175,4 +177,200 @@ export interface MonthlyInvoiceAuditEvent {
     received_amount?: number;
     expected_amount?: number;
     diff?: number;
+}
+
+export interface TimeReconciliationSummary {
+    period: string;
+    period_start: string;
+    period_end: string;
+    realized_revenue: number;
+    realized_orders_count: number;
+    cash_in_total: number;
+    cash_in_count: number;
+    period_end_receivables_total: number;
+    period_end_receivables_count: number;
+    period_purchases_total: number;
+    period_purchases_count: number;
+    purchases_missing_price_count: number;
+    purchases_fallback_receipt_date_count?: number;
+    purchases_date_basis_note?: string | null;
+    operational_expenses_total: number;
+    operational_expenses_count: number;
+}
+
+export interface OwnerReportNotaTrace {
+    order_id: number;
+    nota_number: string;
+    order_number: string;
+    external_po_number: string | null;
+    realization_date: string;
+    order_date: string;
+    qty?: number;
+    unit?: string;
+    customer_name?: string;
+    revenue: number;
+    estimated_cogs: number | null;
+    estimated_gross_profit: number | null;
+    is_cost_complete: boolean;
+    order_url: string;
+    nota_pdf_url: string | null;
+    intake_url: string | null;
+}
+
+export interface OwnerReportHospitalItemBreakdown {
+    item_key: string;
+    ingredient_id: number | null;
+    name: string;
+    unit: string;
+    qty: number;
+    revenue: number;
+    estimated_cogs: number | null;
+    estimated_gross_profit: number | null;
+    estimated_gross_margin_pct: number | null;
+    is_cost_complete: boolean;
+    incomplete_lines_count: number;
+}
+
+export interface OwnerReportHospitalRow {
+    customer_id: number;
+    customer_name: string;
+    city: string;
+    orders_count: number;
+    revenue: number;
+    estimated_cogs: number | null;
+    known_cogs: number;
+    estimated_gross_profit: number | null;
+    estimated_gross_margin_pct: number | null;
+    is_cost_complete: boolean;
+    incomplete_lines_count: number;
+    items: OwnerReportHospitalItemBreakdown[];
+    notas: OwnerReportNotaTrace[];
+}
+
+export interface OwnerReportItemHospitalBreakdown {
+    customer_id: number;
+    customer_name: string;
+    city: string;
+    orders_count: number;
+    qty: number;
+    revenue: number;
+    estimated_cogs: number | null;
+    estimated_gross_profit: number | null;
+    estimated_gross_margin_pct: number | null;
+    is_cost_complete: boolean;
+    incomplete_lines_count: number;
+}
+
+export interface OwnerReportPurchaseSource {
+    receipt_id: number;
+    receipt_number: string;
+    purchase_date?: string;
+    receipt_date: string;
+    supplier_name: string;
+    quantity: number;
+    unit: string;
+    unit_price: number | null;
+    receipt_url: string;
+}
+
+export interface OwnerReportItemRow {
+    item_key: string;
+    ingredient_id: number | null;
+    name: string;
+    unit: string;
+    qty: number;
+    orders_count: number;
+    revenue: number;
+    estimated_cogs: number | null;
+    known_cogs: number;
+    estimated_gross_profit: number | null;
+    estimated_gross_margin_pct: number | null;
+    is_cost_complete: boolean;
+    incomplete_lines_count: number;
+    hospitals: OwnerReportItemHospitalBreakdown[];
+    notas: OwnerReportNotaTrace[];
+    physical_allocation_available?: boolean;
+    physical_allocation_note?: string | null;
+    purchase_sources: OwnerReportPurchaseSource[];
+}
+
+export interface OwnerFinancialReport {
+    hpp_method_label: string;
+    business: {
+        total_revenue: number;
+        estimated_cogs: number | null;
+        known_cogs: number;
+        estimated_gross_profit: number | null;
+        estimated_gross_margin_pct: number | null;
+        operational_expenses: number;
+        estimated_operating_profit: number | null;
+        estimated_operating_margin_pct: number | null;
+        is_cost_complete: boolean;
+        incomplete_lines_count: number;
+        incomplete_revenue: number;
+        orders_count: number;
+    };
+    by_hospital: OwnerReportHospitalRow[];
+    by_item: OwnerReportItemRow[];
+}
+
+export type PurchasePriceRiskCode =
+    | 'safe'
+    | 'caution'
+    | 'alert'
+    | 'zero_margin'
+    | 'loss'
+    | 'zero_sell_price'
+    | 'missing_sell_price'
+    | 'missing_buy_data'
+    | 'unit_mismatch';
+
+export interface PurchasePriceTransaction {
+    receipt_id: number;
+    receipt_number: string;
+    purchase_date?: string;
+    receipt_date: string;
+    confirmed_at: string | null;
+    supplier_name: string;
+    quantity: number;
+    unit: string;
+    unit_price: number;
+    comparable: boolean;
+    normalized_unit_price: number | null;
+    total_value: number;
+    receipt_url: string;
+}
+
+export interface PurchasePriceRiskItem {
+    ingredient_id: number;
+    name: string;
+    unit: string;
+    active_sell_price: number | null;
+    active_sell_unit: string | null;
+    active_price_period_label: string | null;
+    latest_buy_price: number | null;
+    latest_buy_date: string | null;
+    latest_receipt_id: number | null;
+    latest_receipt_number: string | null;
+    latest_supplier_name: string | null;
+    latest_receipt_url: string | null;
+    min_buy_price: number | null;
+    max_buy_price: number | null;
+    weighted_avg_buy_price: number | null;
+    period_transaction_count: number;
+    total_transaction_count: number;
+    same_day_order_ambiguous: boolean;
+    same_day_order_note: string | null;
+    spread_rp: number | null;
+    risk_margin_pct: number | null;
+    indicator_code: PurchasePriceRiskCode;
+    indicator_label: string;
+    indicator_variant: 'success' | 'info' | 'warning' | 'danger' | 'neutral';
+    transactions: PurchasePriceTransaction[];
+}
+
+export interface PurchasePriceAnalytics {
+    active_price_as_of: string;
+    active_price_period_label: string | null;
+    items: PurchasePriceRiskItem[];
 }

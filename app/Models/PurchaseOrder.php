@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\MaterialCondition;
 use App\Enums\PurchaseOrderStatus;
+use App\Services\PtMas\UnitNormalizer;
+use App\Services\UnitConverter;
 use Database\Factories\PurchaseOrderFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -96,13 +98,16 @@ class PurchaseOrder extends Model
      */
     public function receiptProgress(): array
     {
-        $this->loadMissing(['details', 'materialReceipts.details']);
+        $this->loadMissing(['details.ingredient:id,unit', 'materialReceipts.details']);
 
+        $converter = app(UnitConverter::class);
         $items = [];
+        $targetUnits = [];
         foreach ($this->details as $detail) {
             $ingId = (int) $detail->ingredient_id;
             if (! isset($items[$ingId])) {
                 $items[$ingId] = ['ordered' => 0.0, 'accepted' => 0.0, 'rejected' => 0.0, 'remaining' => 0.0];
+                $targetUnits[$ingId] = (string) ($detail->unit ?: ($detail->ingredient?->unit ?? ''));
             }
             $items[$ingId]['ordered'] += (float) $detail->quantity;
         }
@@ -118,6 +123,16 @@ class PurchaseOrder extends Model
                     $items[$ingId] = ['ordered' => 0.0, 'accepted' => 0.0, 'rejected' => 0.0, 'remaining' => 0.0];
                 }
                 $qty = (float) $rDetail->quantity;
+                $targetUnit = $targetUnits[$ingId] ?? '';
+                if ($targetUnit !== '' && $rDetail->unit !== null && $rDetail->unit !== '') {
+                    $sameUnit = UnitNormalizer::normalize((string) $rDetail->unit) === UnitNormalizer::normalize($targetUnit);
+                    if (! $sameUnit) {
+                        $converted = $converter->convert($qty, (string) $rDetail->unit, $targetUnit);
+                        if ($converted !== null) {
+                            $qty = round($converted, 4);
+                        }
+                    }
+                }
                 if ($rDetail->condition instanceof MaterialCondition && $rDetail->condition->isAccepted()) {
                     $items[$ingId]['accepted'] += $qty;
                 } else {

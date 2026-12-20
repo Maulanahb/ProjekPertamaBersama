@@ -31,6 +31,10 @@ class SupplyOrderController extends Controller
             ->latest('delivery_date')
             ->latest('id');
 
+        if ($canViewFinancials) {
+            $query->with('items:id,supply_order_id,quantity,delivered_quantity,unit_cost_price,unit_cost_snapshot,subtotal_cost,is_cost_complete');
+        }
+
         if ($status !== '' && in_array($status, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
             $query->where('status', $status);
         }
@@ -56,9 +60,14 @@ class SupplyOrderController extends Controller
             if ($canViewFinancials) {
                 $sell = (float) $o->total_sell_amount;
                 $cost = (float) $o->total_cost_amount;
+                $orderComplete = $o->items->isEmpty()
+                    ? ($sell <= 0.001 || $cost > 0.001)
+                    : $o->items->every(static fn (SupplyOrderItem $item): bool => $item->hasCompleteCost());
+
+                $row['is_cost_complete'] = $orderComplete;
                 $row['total_sell_amount'] = $sell;
-                $row['total_cost_amount'] = $cost;
-                $row['margin_amount'] = round($sell - $cost, 2);
+                $row['total_cost_amount'] = $orderComplete ? $cost : null;
+                $row['margin_amount'] = $orderComplete ? round($sell - $cost, 2) : null;
             }
 
             return $row;
@@ -130,10 +139,12 @@ class SupplyOrderController extends Controller
                 ];
 
                 if ($canViewFinancials) {
+                    $itemComplete = $it->hasCompleteCost();
+                    $itemRow['is_cost_complete'] = $itemComplete;
                     $itemRow['unit_sell_price'] = (float) $it->unit_sell_price;
                     $itemRow['subtotal_sell'] = (float) $it->subtotal_sell;
-                    $itemRow['unit_cost_price'] = (float) $it->unit_cost_price;
-                    $itemRow['subtotal_cost'] = (float) $it->subtotal_cost;
+                    $itemRow['unit_cost_price'] = $itemComplete ? $it->resolvedUnitCost() : null;
+                    $itemRow['subtotal_cost'] = $itemComplete ? (float) $it->subtotal_cost : null;
                 }
 
                 return $itemRow;
@@ -141,9 +152,16 @@ class SupplyOrderController extends Controller
         ];
 
         if ($canViewFinancials) {
-            $orderPayload['total_sell_amount'] = (float) $supplyOrder->total_sell_amount;
-            $orderPayload['total_cost_amount'] = (float) $supplyOrder->total_cost_amount;
-            $orderPayload['margin_amount'] = round((float) $supplyOrder->total_sell_amount - (float) $supplyOrder->total_cost_amount, 2);
+            $sell = (float) $supplyOrder->total_sell_amount;
+            $cost = (float) $supplyOrder->total_cost_amount;
+            $orderComplete = $supplyOrder->items->isEmpty()
+                ? ($sell <= 0.001 || $cost > 0.001)
+                : $supplyOrder->items->every(static fn (SupplyOrderItem $item): bool => $item->hasCompleteCost());
+
+            $orderPayload['is_cost_complete'] = $orderComplete;
+            $orderPayload['total_sell_amount'] = $sell;
+            $orderPayload['total_cost_amount'] = $orderComplete ? $cost : null;
+            $orderPayload['margin_amount'] = $orderComplete ? round($sell - $cost, 2) : null;
         }
 
         return Inertia::render('SupplyOrders/Show', [
@@ -221,6 +239,22 @@ class SupplyOrderController extends Controller
                 ->where('reference_id', $lockedOrder->id)
                 ->exists();
 
+            if ($validated['status'] === 'delivered') {
+                foreach ($validated['items'] as $row) {
+                    /** @var SupplyOrderItem $checkItem */
+                    $checkItem = $itemsMap[(int) $row['id']];
+                    if ($checkItem->ingredient_id === null) {
+                        continue;
+                    }
+                    $previousDelivered = $checkItem->delivered_quantity !== null ? (float) $checkItem->delivered_quantity : 0.0;
+                    $deliveredQty = round((float) $row['delivered_quantity'], 3);
+                    $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
+                    if (abs($delta) > 0 && abs($delta - round($delta, 2)) > 1e-9) {
+                        return "Perubahan jumlah kirim ({$delta} {$checkItem->unit}) melampaui presisi 2 desimal saldo stok. Gunakan kelipatan minimal 0,01 {$checkItem->unit}.";
+                    }
+                }
+            }
+
             foreach ($validated['items'] as $row) {
                 /** @var SupplyOrderItem $item */
                 $item = $itemsMap[(int) $row['id']];
@@ -228,22 +262,61 @@ class SupplyOrderController extends Controller
                 $previousDelivered = $item->delivered_quantity !== null ? (float) $item->delivered_quantity : 0.0;
                 $deliveredQty = round((float) $row['delivered_quantity'], 3);
                 $sellPrice = (float) $item->unit_sell_price;
-                $costPrice = (float) $item->unit_cost_price;
-
-                $item->update([
-                    'delivered_quantity' => $deliveredQty,
-                    'subtotal_sell' => round($deliveredQty * $sellPrice, 2),
-                    'subtotal_cost' => round($deliveredQty * $costPrice, 2),
-                ]);
+                $existingResolvedCost = $item->resolvedUnitCost();
+                $exitUnitCost = $existingResolvedCost;
+                $isCostComplete = $deliveredQty <= 0.0001 || $exitUnitCost !== null;
+                $preserveExistingCost = false;
 
                 if ($validated['status'] === 'delivered' && $item->ingredient_id !== null) {
                     $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
+                    $ingredient = Ingredient::query()->lockForUpdate()->find($item->ingredient_id);
 
-                    if (abs($delta) > 0.0001) {
-                        $ingredient = Ingredient::query()->lockForUpdate()->find($item->ingredient_id);
-                        if ($ingredient instanceof Ingredient) {
-                            $newStock = max(0.0, round((float) $ingredient->current_stock - $delta, 2));
-                            $ingredient->update(['current_stock' => $newStock]);
+                    if ($ingredient instanceof Ingredient) {
+                        if (! $alreadyDeducted) {
+                            $exitUnitCost = $ingredient->resolvePilotUnitCost();
+                            $isCostComplete = $deliveredQty <= 0.0001 || $exitUnitCost !== null;
+                        } elseif (abs($delta) <= 0.0001) {
+                            $preserveExistingCost = true;
+                        }
+
+                        if (abs($delta) > 0.0001) {
+                            $prevStock = max(0.0, (float) ($ingredient->current_stock ?? 0));
+                            $newStock = max(0.0, round($prevStock - $delta, 2));
+                            $stockUpdates = ['current_stock' => $newStock];
+
+                            if ($newStock <= 0.0001) {
+                                $stockUpdates['inventory_value'] = 0.0;
+                                $stockUpdates['average_unit_cost'] = null;
+                                $stockUpdates['cost_incomplete'] = false;
+                            } elseif ($ingredient->cost_incomplete || $exitUnitCost === null) {
+                                $stockUpdates['inventory_value'] = null;
+                                $stockUpdates['average_unit_cost'] = null;
+                                $stockUpdates['cost_incomplete'] = true;
+                            } else {
+                                $prevVal = $ingredient->inventory_value !== null
+                                    ? (float) $ingredient->inventory_value
+                                    : ($ingredient->average_unit_cost !== null ? round($prevStock * (float) $ingredient->average_unit_cost, 2) : null);
+
+                                if ($prevVal !== null) {
+                                    $rawNewVal = round($prevVal - round($delta * $exitUnitCost, 2), 2);
+                                    if ($rawNewVal < -0.005) {
+                                        $stockUpdates['inventory_value'] = null;
+                                        $stockUpdates['average_unit_cost'] = null;
+                                        $stockUpdates['cost_incomplete'] = true;
+                                    } else {
+                                        $newVal = max(0.0, $rawNewVal);
+                                        $stockUpdates['inventory_value'] = $newVal;
+                                        $stockUpdates['average_unit_cost'] = round($newVal / $newStock, 4);
+                                        $stockUpdates['cost_incomplete'] = false;
+                                    }
+                                } elseif ($delta < 0) {
+                                    $stockUpdates['inventory_value'] = null;
+                                    $stockUpdates['average_unit_cost'] = null;
+                                    $stockUpdates['cost_incomplete'] = true;
+                                }
+                            }
+
+                            $ingredient->update($stockUpdates);
 
                             IngredientStockTransaction::create([
                                 'ingredient_id' => $ingredient->id,
@@ -260,6 +333,20 @@ class SupplyOrderController extends Controller
                         }
                     }
                 }
+
+                $itemUpdates = [
+                    'delivered_quantity' => $deliveredQty,
+                    'subtotal_sell' => round($deliveredQty * $sellPrice, 2),
+                ];
+
+                if (! $preserveExistingCost) {
+                    $itemUpdates['unit_cost_snapshot'] = $exitUnitCost !== null ? round($exitUnitCost, 4) : null;
+                    $itemUpdates['unit_cost_price'] = $exitUnitCost !== null ? round($exitUnitCost, 2) : 0.0;
+                    $itemUpdates['subtotal_cost'] = $exitUnitCost !== null ? round($deliveredQty * $exitUnitCost, 2) : 0.0;
+                    $itemUpdates['is_cost_complete'] = $isCostComplete;
+                }
+
+                $item->update($itemUpdates);
             }
 
             $lockedOrder->update([
@@ -284,8 +371,15 @@ class SupplyOrderController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        if ($user->isCustomer() && (int) $user->customer_id !== (int) $supplyOrder->customer_id) {
-            abort(403, 'Akses Ditolak: Nota ini milik rumah sakit lain.');
+        if ($user->isCustomer()) {
+            $supplyOrder->loadMissing('customer:id,is_active');
+            if (! ($supplyOrder->customer?->is_active ?? false)) {
+                abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
+            }
+
+            if ((int) $user->customer_id !== (int) $supplyOrder->customer_id) {
+                abort(403, 'Akses Ditolak: Nota ini milik rumah sakit lain.');
+            }
         }
 
         if (empty($supplyOrder->nota_number)) {

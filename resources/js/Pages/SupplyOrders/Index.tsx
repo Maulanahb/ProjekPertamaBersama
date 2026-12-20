@@ -153,7 +153,9 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                         )}
                                         {canViewFinancials && (
                                             <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums">
-                                                {formatRupiah(order.margin_amount ?? 0)}
+                                                {order.is_cost_complete === false || order.margin_amount === null || order.margin_amount === undefined
+                                                    ? 'Belum lengkap'
+                                                    : formatRupiah(order.margin_amount)}
                                             </td>
                                         )}
                                         <td className="px-4 py-3">

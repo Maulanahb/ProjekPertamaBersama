@@ -39,7 +39,7 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
     ->name('dashboard');
 
 // 1. Admin & Owner PT MAS
-Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'admin'])->name('dashboard');
 
     // Manajemen Pengguna (3 Peran PT MAS: Admin & Owner, Gudang, Portal RS)
@@ -177,7 +177,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 });
 
 // Penerimaan Bahan Baku dari Vendor & Konfirmasi Fisik Gudang
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('material-receipts.index');
@@ -208,7 +208,7 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // Kartu Mutasi Stok Bahan & Stock Opname Fisik (Tulis khusus Gudang; Admin monitoring)
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/stock-cards', [StockCardController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('stock-cards.index');
@@ -253,7 +253,7 @@ Route::middleware(['auth', 'role:admin,customer'])
     ->name('order-intakes.file');
 
 // 2. Supply Orders & Nota Pengiriman (Admin + Gudang fulfillment; Nota PDF juga diakses Customer pemilik)
-Route::middleware(['auth', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {
     Route::get('/', [SupplyOrderController::class, 'index'])->name('index');
     Route::get('/{supplyOrder}', [SupplyOrderController::class, 'show'])->name('show');
     Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])->name('fulfill');
@@ -266,7 +266,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->group(function () {
         ->name('supply-orders.billing-dispute');
 });
 
-Route::middleware(['auth', 'role:admin,gudang,customer'])
+Route::middleware(['auth', 'active', 'role:admin,gudang,customer'])
     ->get('/supply-orders/{supplyOrder}/nota-pdf', [SupplyOrderController::class, 'notaPdf'])
     ->name('supply-orders.nota-pdf');
 
