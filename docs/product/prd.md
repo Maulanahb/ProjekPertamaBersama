@@ -1,6 +1,6 @@
 # PRD PT MAS Supply
 
-**Versi 1.3 · 20 Desember 2026 · Draf untuk validasi bersama mitra**
+**Versi 1.4 · 20 Desember 2026 · Draf untuk validasi bersama mitra**
 
 Dokumen ini menjelaskan perilaku produk yang dituju. Untuk membandingkannya dengan aplikasi saat ini, lihat [alur operasional](workflows.md). Prioritas dan kriteria uji di bawah merupakan usulan tim untuk pembahasan MVP.
 
@@ -56,7 +56,7 @@ Setiap kode turunan menjelaskan satu perilaku yang dapat diuji. Rincian operasio
 
 ### FR-01 · Daftar harga dan penawaran
 
-Menetapkan satu sumber harga untuk seluruh RS. Owner/Admin mengelola harga. Customer hanya menerima daftar yang diterbitkan.
+Admin mengelola harga jual seluruh RS melalui menu **Harga Jual**. Form bahan baku tidak memiliki harga jual terpisah. Nilai lama hanya boleh menjadi usulan draf pertama. Harga beli aktual tetap dicatat terpisah. Customer hanya menerima daftar yang diterbitkan.
 
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
@@ -64,8 +64,8 @@ Menetapkan satu sumber harga untuk seluruh RS. Owner/Admin mengelola harga. Cust
 | FR-01.02 | Buat periode | Masukkan tanggal awal dan akhir. Keduanya termasuk dalam masa berlaku. Tolak akhir sebelum awal. Contoh periode 1–7 Januari dan 8–14 Januari tidak bertabrakan. Periode kedua yang mulai tanggal 7 bertabrakan. |
 | FR-01.03 | Salin dan ubah | Pilih periode sumber. Salin harga per barang dan satuan ke draf independen. Tampilkan harga lama, harga baru dan selisih. Bedakan kolom kosong dari nilai nol. Simpan draf tanpa mengubah penawaran yang sudah aktif. |
 | FR-01.04 | Publikasi | Periksa konflik tanggal saat mengaktifkan. Jika gagal, tampilkan periode yang bentrok dan pertahankan draf. PDF berisi periode, nama barang, satuan dan harga jual. Jangan sertakan modal, margin atau data transaksi RS lain. |
-| FR-01.05 | Pencarian harga PO | Gunakan tanggal pemesanan asli untuk mencari periode berlaku dan harga barang. Waktu unggah, persetujuan dan pengiriman tidak menggantikan tanggal tersebut. Simpan referensi periode dan nilai yang dipakai agar cetak ulang tetap konsisten. |
-| FR-01.06 | Jeda periode | Jika tanggal PO tidak tercakup, gunakan periode terbit terakhir yang sudah berakhir sebelum tanggal PO. Abaikan draf dan periode mendatang. Sebelum awal periode pertama, tampilkan harga master sebagai referensi. |
+| FR-01.05 | Pencarian harga PO | Gunakan tanggal pemesanan asli untuk mencari periode berlaku dan harga barang. Ikuti FR-02.02 untuk menentukan tanggal pemesanan. Tanggal persetujuan dan pengiriman tidak menggantikannya. Simpan referensi periode dan nilai yang dipakai agar cetak ulang tetap konsisten. |
+| FR-01.06 | Jeda periode | Jika tanggal PO tidak tercakup, gunakan periode terbit terakhir yang sudah berakhir sebelum tanggal PO. Abaikan draf dan periode mendatang. Tanpa periode terbit pada atau sebelum tanggal PO, simpan pengajuan dokumen atau teks sebagai draf. Tahan persetujuan, pemesanan langsung dari katalog dan pembuatan order API sampai tersedia harga. Jangan mengambil harga dari periode mendatang, harga beli atau tarif lama per RS. |
 
 Owner membuat periode mingguan, bulanan, atau rentang khusus di web. Owner dapat menyalin periode sebelumnya, mengedit hanya barang yang berubah, meninjau selisih, dan menerbitkan daftar harga atau surat penawaran PDF. Semua RS memakai daftar yang sama. Ongkir dicatat terpisah sebagai biaya operasional.
 
@@ -78,13 +78,13 @@ Mengubah dokumen menjadi draf yang dapat diperiksa. Customer memeriksa unggahann
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
 | FR-02.01 | Identitas dan sumber | Portal mengambil RS dari akun. Untuk WA, Admin memilih RS dan menyimpan pesan atau berkas asal. Nama dalam dokumen yang berbeda dari RS terpilih harus ditandai untuk diperiksa. AI tidak boleh memindahkan pesanan antar-RS. |
-| FR-02.02 | Data kepala PO | Tampilkan RS, nomor PO sistem yang dibuat otomatis sejak awal pengajuan portal, nomor eksternal hasil ekstraksi jika ada (khusus review Admin), tanggal pesan dan tanggal kirim secara terpisah. Customer hanya memilih tanggal kirim. Sistem mencatat tanggal PO saat customer mengonfirmasi pengajuan. Untuk PO manual dan simulasi, sistem memakai tanggal pembuatan. Untuk dokumen atau WA, gunakan tanggal pada sumber. Admin dapat mengoreksi tanggal PO saat review. Tanggal persetujuan dicatat terpisah. Jangan mengarang nomor eksternal atau memakai hari ini saat tanggal tidak terbaca. Minta pengguna melengkapi tanggal yang dibutuhkan sebelum persetujuan. |
+| FR-02.02 | Data kepala PO | Tampilkan RS, nomor PO sistem yang dibuat otomatis sejak awal pengajuan portal, nomor eksternal hasil ekstraksi jika ada (khusus review Admin), tanggal pesan dan tanggal kirim secara terpisah. Customer hanya memilih tanggal kirim. Sistem mencatat tanggal PO saat customer mengonfirmasi pengajuan. Untuk PO manual dan simulasi, sistem memakai tanggal pembuatan. Untuk dokumen atau WA yang dimasukkan Admin, gunakan tanggal pada sumber. Jika tidak terbaca, gunakan tanggal penerimaan yang tercatat saat draf dibuat. Admin dapat mengoreksi tanggal PO saat review. Tanggal persetujuan dicatat terpisah. Jangan mengarang nomor eksternal. Tanggal kirim tetap wajib sebelum persetujuan. |
 | FR-02.03 | Rincian barang | Pertahankan teks asli, usulan barang master, jumlah, satuan, harga pada dokumen bila tercantum, dan catatan. Tampilkan satu baris per rincian. Jangan menggabungkan baris bernama mirip sebelum validasi. Harga dokumen hanya pembanding terhadap FR-01. |
 | FR-02.04 | Koreksi dan input manual | Pengguna dapat menambah baris terlewat, memperbaiki nilai atau menghapus hasil baca ganda dari draf. Pertahankan sumber asli. Jika AI hanya membaca sebagian, jangan membuang koreksi yang sudah dilakukan. Admin dapat mulai manual tanpa menunggu AI. |
 | FR-02.05 | Pemeriksaan akhir | Tandai sumber identik atau nomor PO yang pernah digunakan oleh RS yang sama. Tawarkan pemeriksaan terhadap PO terdahulu. Jangan otomatis menghapus pengajuan karena kemungkinan revisi. Tahan persetujuan bila tidak ada baris valid, jumlah tidak positif, barang ambigu, satuan tidak sesuai atau harga belum tersedia. |
 | FR-02.06 | Keputusan | Konfirmasi customer hanya mengirim draf kepada Admin. Persetujuan membuat satu pesanan Confirmed dan satu draf nota. Penolakan tidak menambah belanja, stok, omzet atau tagihan. Pengulangan klik tidak membuat pesanan kedua. |
-| FR-02.07 | Penyesuaian bahan baku | Admin dapat menyaring baris bermasalah, memeriksa padanan, atau membuat bahan baku baru dari review PO. Harga dokumen hanya usulan. Konfirmasi Admin menambahkan barang dan harga untuk semua RS pada periode PO tanpa mengubah harga lama. Pencarian katalog memprioritaskan kandidat untuk barang belum terpetakan. Layar review tidak menyimpan alias baru. |
-| FR-02.08 | Konfirmasi harga pengganti | Customer dapat mengajukan PO dengan estimasi. Admin memeriksa sumber harga lalu menyetujui secara eksplisit atau memperbarui daftar harga dan memuat ulang. Perubahan sumber membatalkan konfirmasi sebelumnya. Barang tanpa harga tetap perlu dilengkapi. |
+| FR-02.07 | Penyesuaian bahan baku | Admin dapat menyaring baris bermasalah, memeriksa padanan, atau membuat bahan baku baru dari review PO. Harga dokumen hanya usulan. Sebagai pengecualian, Admin dapat menambahkan barang baru dan harga pertamanya pada periode yang mencakup tanggal PO. Harga lama tidak berubah. Saat ada jeda, jangan mengubah periode yang telah berakhir. Terbitkan periode untuk tanggal PO sebelum menambah barang. Pencarian katalog memprioritaskan kandidat untuk barang belum terpetakan. Layar review tidak menyimpan alias baru. |
+| FR-02.08 | Persetujuan harga | Tampilkan sumber harga saat memakai periode sebelumnya. Satu klik persetujuan PO sekaligus menyetujui harga tanpa checkbox tambahan. Jika sumber harga draf berubah sebelum persetujuan, minta pemeriksaan ulang. Order katalog dan API menyimpan harga saat dibuat. Transaksi lama tidak dihitung ulang. |
 | FR-02.09 | Satuan dan pemetaan customer | Pertahankan satuan dari sumber. Jika kosong, customer wajib melengkapinya sebelum mengirim. Satuan katalog hanya saran. Tampilkan status Terpetakan atau Belum terpetakan serta ringkasan yang bisa difilter. Barang tanpa padanan boleh dikirim untuk diperiksa Admin. |
 
 RS dapat mengirim PDF, Excel, CSV, foto, atau teks melalui portal. Jika pesanan datang melalui WhatsApp, Admin memilih RS lalu mengunggah berkas atau menempelkan pesan. Portal tidak mewajibkan pemilihan barang dari katalog.
@@ -217,6 +217,8 @@ Owner/Admin memeriksa perubahan harga, transaksi dan biaya. Semua nilai harus da
 Tampilkan harga beli terakhir, minimum, maksimum, rata-rata, tren historis, serta perbandingan dengan harga jual aktif per barang dan satuan. Gunakan data pembelian aktual. Jika data kosong, tampilkan “Belum ada data”. Indikator tidak mengubah harga otomatis.
 
 Usulan indikator awal memakai selisih harga satuan dibagi harga jual. Aman mulai 15%, Perhatian mulai 10% hingga di bawah 15%, Waspada mulai 0% hingga di bawah 10%, dan Merugi di bawah 0%. Jika harga jual nol atau data tidak lengkap, jangan hitung persentase. Indikator ini belum memperhitungkan HPP lengkap.
+
+Grafik perbandingan memakai harga jual terbit pada akhir bulan yang dipilih atau hari ini jika lebih awal. Tanpa harga terbit, tampilkan “Belum tersedia”. Laporan transaksi tetap memakai harga saat transaksi.
 
 Owner dapat melihat omzet, estimasi HPP, laba kotor dan margin per periode untuk seluruh usaha, per RS, dan per barang. Setiap angka dapat ditelusuri ke nota, PO dan alokasi pembelian. Tampilkan uang masuk, piutang, pembelian, biaya operasional termasuk ongkir, dan laba operasional usaha secara terpisah. Jangan membagi biaya bersama ke RS atau barang sebelum dasar pembagiannya disepakati.
 

@@ -1,5 +1,21 @@
 # Alur Operasional & Use Cases — PT MAS Supply
 
+## FR-02 · Pemeriksaan PO
+
+Dari portal, sistem menampilkan nomor PO otomatis sebelum unggahan atau input pesan. Nomor RS yang terbaca dari dokumen atau pesan disimpan untuk Admin tanpa perlu diisi customer. Tanggal kirim wajib diisi sebelum ekstraksi. Portal menampilkan estimasi harga hari ini. Sistem menetapkan tanggal PO saat customer mengonfirmasi pengajuan, termasuk bila draf dibuat pada hari sebelumnya. Admin dapat mengoreksi tanggal saat review. Jika tanggal di luar periode terbit, portal menampilkan estimasi periode terakhir sebelum tanggal PO, atau menunda estimasi bila belum ada periode yang dapat dipakai.
+
+Admin memilih RS dan mengunggah sumber, menempel pesan, atau memilih Input manual. Di portal, akun menentukan RS dan konfirmasi customer hanya mengirim draf untuk ditinjau Admin. Perbedaan nama RS yang terbaca dan kemungkinan duplikasi menjadi peringatan untuk Admin. Periksa PO terdahulu sebelum memutuskan apakah dokumen merupakan revisi.
+
+Pada draf manual, Admin dapat menempel satu pesan WhatsApp dan memilih **Baca dengan Gemini**. Pesan dikirim ke Gemini. Hasil baca ditambahkan ke tabel tanpa mengganti baris yang sudah diketik. Periksa kemungkinan baris ganda. Pesan dan hasil ekstraksi tersimpan pada draf. Koreksi manual di layar baru tersimpan saat persetujuan. Jika pembacaan gagal, coba lagi atau lanjutkan secara manual.
+
+Customer wajib mengisi satuan yang tidak tercantum pada sumber. Pemilihan barang hanya menyarankan satuan dan tidak mengubah isian. Barang belum terpetakan tetap dapat dikirim kepada Admin. Ringkasan di atas tabel dapat menyaring baris yang perlu diperiksa.
+
+Pada kolom SKU Katalog, ketik potongan nama barang atau kategori lalu pilih barang sesuai satuan. Pencarian mengabaikan huruf besar dan kecil. Jika tidak ada teks yang cocok, daftar hasil kosong. Customer dapat menyerahkan item yang belum cocok kepada Admin.
+
+Gunakan **Tampilkan yang bermasalah** untuk meninjau padanan, satuan, jumlah dan harga. Untuk barang belum terpetakan, buka pencarian katalog. Kandidat terdekat muncul di bagian atas daftar. Admin memeriksa harga usulan dan memilih **Simpan dan gunakan**. Barang langsung masuk master dan harga ditambahkan hanya ke periode tanggal PO untuk semua RS, termasuk pada cetak ulang penawaran. Penambahan ini memerlukan periode yang mencakup tanggal PO. Penolakan PO tidak membatalkan penambahan ini. Pemetaan dari layar review hanya berlaku untuk PO ini. Alias lama tetap dipakai untuk mencocokkan barang.
+
+PO manual dan simulasi memakai tanggal pembuatan. PO dari dokumen atau WA memakai tanggal yang terbaca atau tanggal penerimaan draf jika kosong. Gunakan **Koreksi** bila tanggal keliru. Persetujuan dicatat terpisah. Tanggal PO menentukan periode harga. Pilih barang master aktif untuk setiap baris, lengkapi jumlah positif dan cocokkan satuan. Harga dokumen hanya pembanding. Persetujuan menghasilkan satu pesanan terkonfirmasi dan nomor nota. Penolakan tidak membuat pesanan.
+
 Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta transisi status pada sistem **PT MAS Supply (FoodFlow Vol 2)**. Kebutuhan bisnis tingkat tinggi / PRD dikelola terpisah oleh PM.
 
 ---
@@ -34,7 +50,8 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 
 ### B. Master Rumah Sakit, Harga Kontrak & Alias (`customers`, `customer_item_prices`, `customer_item_aliases`)
 - Setiap RS klien memiliki profil kontak, kota, kanal PO utama (`image`, `pdf`, `excel`, `text`, `manual`), termin pembayaran (`payment_term_days`), dan status aktif.
-- Harga jual per RS ditentukan oleh `customer_item_prices` (berdasarkan rentang tanggal berlaku) dengan fallback ke `ingredients.selling_price` — **tidak pernah jatuh ke `standard_price` (harga beli pasar)**.
+- Di **Harga Jual**, buat draf, periksa harga dan terbitkan. Nilai lama hanya membantu pengisian draf pertama. Ubah harga berikutnya melalui periode baru. Semua RS memakai daftar yang sama.
+- Saat ada jeda, tampilkan harga periode terbit sebelumnya dan setujui bersama PO. Jika tidak ada periode sebelumnya, dokumen dan pesan tetap bisa diajukan, tetapi persetujuan dan pesanan langsung harus menunggu harga terbit. Barang tanpa harga atau satuan berbeda tetap memblokir persetujuan. Pesanan katalog dan API mempertahankan harga saat pengajuan.
 - Penamaan barang berbeda antar-RS (mis. *"Ikan Dori Fil"*, *"Ayam Potong 10"*) dipetakan melalui `customer_item_aliases` agar ekstraksi PO otomatis langsung mengenali SKU katalog internal.
 
 ### C. Master Vendor / Pasar (`vendors`, model `Supplier`)
