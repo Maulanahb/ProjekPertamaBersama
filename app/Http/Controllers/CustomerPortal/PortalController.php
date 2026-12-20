@@ -12,6 +12,7 @@ use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\OrderItemMatcherService;
+use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\PricePeriodService;
 use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Http\JsonResponse;
@@ -716,6 +717,7 @@ class PortalController extends Controller
         $supplyOrder->load(['items.ingredient:id,name,unit', 'monthlyInvoice:id,invoice_number']);
 
         return Inertia::render('CustomerPortal/OrderShow', [
+            'revision' => app(OrderRevisionService::class)->view($supplyOrder, false),
             'order' => [
                 'id' => $supplyOrder->id,
                 'order_number' => $supplyOrder->order_number,

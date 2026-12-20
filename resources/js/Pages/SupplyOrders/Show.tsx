@@ -1,3 +1,4 @@
+import OrderRevision from '@/Components/Forms/OrderRevision';
 import { router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -110,6 +111,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                     </div>
                 }
             />
+            <OrderRevision orderId={order.id} />
 
             {canViewFinancials ? (
                 <div className="mb-6 grid gap-4 sm:grid-cols-4">

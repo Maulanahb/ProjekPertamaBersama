@@ -7,6 +7,7 @@ use App\Models\IngredientStockTransaction;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\PtMas\OrderRevisionService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,8 @@ class SupplyOrderController extends Controller
         $query = SupplyOrder::query()
             ->with(['customer:id,name,city', 'monthlyInvoice:id,invoice_number'])
             ->withCount('items')
+            ->addSelect(['pending_revision_id' => DB::table('order_revisions')->select('id')->whereColumn('supply_order_id', 'supply_orders.id')->where('status', 'pending')->limit(1)])
+            ->when($canViewFinancials, fn ($query) => $query->orderByRaw('CASE WHEN EXISTS (SELECT 1 FROM order_revisions WHERE supply_order_id = supply_orders.id AND status = ?) THEN 0 ELSE 1 END', ['pending']))
             ->latest('delivery_date')
             ->latest('id');
 
@@ -38,6 +41,7 @@ class SupplyOrderController extends Controller
             $row = [
                 'id' => $o->id,
                 'order_number' => $o->order_number,
+                'has_pending_revision' => $canViewFinancials && $o->pending_revision_id !== null,
                 'nota_number' => $o->nota_number,
                 'customer_id' => $o->customer_id,
                 'customer_name' => $o->customer?->name ?? '-',
@@ -146,6 +150,7 @@ class SupplyOrderController extends Controller
         }
 
         return Inertia::render('SupplyOrders/Show', [
+            'revision' => $canViewFinancials ? app(OrderRevisionService::class)->view($supplyOrder, true) : null,
             'order' => $orderPayload,
             'canViewFinancials' => $canViewFinancials,
             'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
@@ -197,6 +202,9 @@ class SupplyOrderController extends Controller
             /** @var SupplyOrder $lockedOrder */
             $lockedOrder = SupplyOrder::query()->lockForUpdate()->findOrFail($supplyOrder->id);
 
+            if ($validated['status'] === 'delivered' && app(OrderRevisionService::class)->history($lockedOrder)->where('status', 'pending')->exists()) {
+                return 'Admin perlu memutuskan revisi terlebih dahulu.';
+            }
             if ($lockedOrder->monthly_invoice_id !== null) {
                 return 'Order ini sudah masuk Invoice Bulanan sehingga qty kirim tidak dapat diubah lagi.';
             }

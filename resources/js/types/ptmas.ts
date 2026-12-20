@@ -58,6 +58,7 @@ export interface CatalogSkuOption {
 }
 
 export interface SupplyOrderSummaryRow {
+    has_pending_revision: boolean;
     id: number;
     order_number: string;
     nota_number: string | null;

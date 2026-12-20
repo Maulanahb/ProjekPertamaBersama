@@ -1,4 +1,4 @@
-# PRD PT MAS Supply
+   # PRD PT MAS Supply
 
 **Versi 1.4 · 20 Desember 2026 · Draf untuk validasi bersama mitra**
 
@@ -99,6 +99,8 @@ RS dapat mengirim PDF, Excel, CSV, foto, atau teks melalui portal. Jika pesanan 
 ### FR-03 · Revisi mendadak
 
 Menjaga bukti perubahan dan memastikan hanya versi yang disetujui memengaruhi pekerjaan tim.
+
+**Status implementasi FR-03.05** — Detail pesanan menampilkan selisih kebutuhan sebelum alokasi. Perhitungan kekurangan bersih dan pelepasan cadangan menunggu pencatatan alokasi per PO di FR-04/05. Nomor nota pada tahap Confirmed dianggap nomor draf. Revisi dikunci saat Delivered atau sudah masuk invoice.
 
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|

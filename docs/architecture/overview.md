@@ -1,5 +1,7 @@
 # Arsitektur PT MAS Supply (FoodFlow Vol 2)
 
+Untuk revisi WhatsApp, Admin dapat mengirim teks pesan dan baris PO (ID, nama, satuan, jumlah) ke Gemini. Server memeriksa bentuk respons, ID, satuan dan jumlah sebelum menampilkan usulan. Interpretasi tidak menulis data. Jika gagal, Admin tetap dapat mengisi perubahan manual. Persetujuan menghitung ulang perubahan dari data yang dikunci.
+
 PT MAS Supply menghubungkan pengadaan bahan dari vendor, persediaan gudang, pemenuhan pesanan rumah sakit (RS), dan penagihan. Satu aplikasi Laravel melayani ERP internal, Portal RS, serta integrasi sistem informasi rumah sakit (SIMRS).
 
 ## Batas komponen

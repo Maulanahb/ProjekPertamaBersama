@@ -6,6 +6,10 @@
 
 Nama tabel di bawah mengikuti migrasi dalam `database/migrations` dan pemetaan Eloquent di `app/Models`. Migrasi `2026_12_18_000001_add_pt_mas_supply_tables.php` menambahkan kontrak RS, pengolahan PO, pengiriman, penagihan, dan analisis biaya pada skema persediaan.
 
+## FR-03 — Riwayat revisi
+
+`order_revisions` menyimpan ID pesanan, versi asal, sumber, pesan, perubahan JSON per baris, pengaju, keputusan, alasan, pemutus dan waktu. Versi aktif = 1 + jumlah persetujuan. Pengajuan dan keputusan mengunci pesanan dalam transaksi. Pembatalan baris mempertahankan nilai awal dalam riwayat.
+
 ## Tabel Operasional Aktif PT MAS Supply
 
 Ada dua perbedaan penting antara istilah bisnis dan penyimpanan fisik.

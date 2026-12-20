@@ -1,3 +1,4 @@
+import OrderRevision from '@/Components/Forms/OrderRevision';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
@@ -71,6 +72,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                     </div>
                 }
             />
+            <OrderRevision orderId={order.id} />
 
             <div className="mb-5 grid gap-4 sm:grid-cols-3">
                 <div className="rounded-xl border border-line bg-white p-4">

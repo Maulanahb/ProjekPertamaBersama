@@ -13,6 +13,7 @@ use App\Http\Controllers\MarginDashboardController;
 use App\Http\Controllers\MaterialReceiptController;
 use App\Http\Controllers\MonthlyInvoiceController;
 use App\Http\Controllers\OrderIntakeController;
+use App\Http\Controllers\OrderRevisionController;
 use App\Http\Controllers\Owner\ReportController;
 use App\Http\Controllers\PricePeriodController;
 use App\Http\Controllers\ProfileController;
@@ -253,6 +254,12 @@ Route::middleware(['auth', 'role:admin,customer'])
     ->name('order-intakes.file');
 
 // 2. Supply Orders & Nota Pengiriman (Admin + Gudang fulfillment; Nota PDF juga diakses Customer pemilik)
+Route::middleware(['auth', 'role:admin,customer'])->post('/supply-orders/{supplyOrder}/revisions', [OrderRevisionController::class, 'store'])->name('revisions.store');
+Route::middleware(['auth', 'role:admin'])->prefix('supply-orders/{supplyOrder}/revisions')->group(function (): void {
+    Route::post('/interpret', [OrderRevisionController::class, 'interpret'])->middleware('throttle:10,1')->name('revisions.interpret');
+    Route::post('/{revision}/{decision}', [OrderRevisionController::class, 'decide'])->whereNumber('revision')->whereIn('decision', ['approve', 'reject'])->name('revisions.decide');
+});
+
 Route::middleware(['auth', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {
     Route::get('/', [SupplyOrderController::class, 'index'])->name('index');
     Route::get('/{supplyOrder}', [SupplyOrderController::class, 'show'])->name('show');

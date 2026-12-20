@@ -20,6 +20,13 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 
 ---
 
+## FR-03 · Revisi pesanan
+
+1. Buka detail pesanan dan periksa RS, tanggal kirim, nomor PO dan versi. RS mengajukan melalui portal. Admin dapat menyalin pesan WhatsApp sebagai bukti dan mengisi perubahan manual atau meminta bantuan Gemini.
+2. Pilih tambah, kurangi, ubah jadi atau batalkan barang. Periksa satuan, jumlah akhir dan selisih nilai. Tambahkan barang baru secara manual dari katalog periode asal. Minimal satu barang harus tersisa.
+3. Satu pengajuan menunggu keputusan per pesanan. Admin memilih Setujui revisi atau mengisi alasan lalu memilih Tolak. Keputusan tersimpan di riwayat. Hanya persetujuan yang mengubah versi dan total PO. Periksa kembali angka realisasi untuk baris yang berubah.
+4. Selesaikan pengajuan sebelum menandai Delivered. Selisih jumlah pesanan belum memperhitungkan cadangan dan pembelian.
+
 ## 1. Matriks Akses Modul per Role
 
 | Modul / Alur | Admin | Gudang | Customer (Portal RS) |
