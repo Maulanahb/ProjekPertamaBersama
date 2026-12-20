@@ -94,7 +94,7 @@ class PtMasDemoSeeder extends Seeder
         $admin = User::withTrashed()->updateOrCreate(
             ['email' => 'admin@ptmas.test'],
             [
-                'name' => 'Pak Iwan (Admin & Owner PT MAS)',
+                'name' => 'Pak Iwan (Admin & Pemilik PT MAS)',
                 'password' => Hash::make('password123'),
                 'role' => UserRole::Admin,
                 'customer_id' => null,

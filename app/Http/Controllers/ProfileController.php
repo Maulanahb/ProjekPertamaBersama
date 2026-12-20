@@ -34,7 +34,7 @@ class ProfileController extends Controller
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Owner PT MAS',
+            'admin' => 'Admin & Pemilik PT MAS',
             'gudang' => 'Staf Gudang & Pengiriman',
             'customer' => 'Portal Rumah Sakit',
         ][$roleValue] ?? ucfirst($roleValue);

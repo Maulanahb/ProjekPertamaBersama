@@ -25,7 +25,7 @@ enum UserRole: string
     public function label(): string
     {
         return match ($this) {
-            self::Admin => 'Admin & Owner PT MAS',
+            self::Admin => 'Admin & Pemilik PT MAS',
             self::Gudang => 'Staf Gudang & Pengiriman',
             self::Customer => 'Portal Rumah Sakit',
         };

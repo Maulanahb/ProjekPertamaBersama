@@ -32,11 +32,12 @@ export default function CustomerCreateOrder({ poNumber, today, customer, catalog
     const defaultTab: OrderTab =
         customer.preferred_intake_channel === 'text' ? 'text' : 'file';
     const [tab, setTab] = useState<OrderTab>(defaultTab);
-    const [deliveryDate, setDeliveryDate] = useState(() => {
+    const defaultDeliveryDate = useMemo(() => {
         const base = new Date(`${todayIso}T00:00:00Z`);
         base.setUTCDate(base.getUTCDate() + 1);
         return base.toISOString().slice(0, 10);
-    });
+    }, [todayIso]);
+    const [deliveryDate, setDeliveryDate] = useState(defaultDeliveryDate);
     const [notes, setNotes] = useState('');
     const [catalogRows, setCatalogRows] = useState<Array<{ ingredient_id: string; quantity: string; notes: string }>>([
         { ingredient_id: '', quantity: '1', notes: '' },
@@ -51,11 +52,16 @@ export default function CustomerCreateOrder({ poNumber, today, customer, catalog
         notes: string;
     }>({
         source_type: defaultTab === 'text' ? 'text' : 'excel',
-        delivery_date: '',
+        delivery_date: defaultDeliveryDate,
         raw_text: '',
         file: null,
         notes: '',
     });
+
+    const syncDeliveryDate = (iso: string) => {
+        setDeliveryDate(iso);
+        intakeForm.setData('delivery_date', iso);
+    };
 
     const skuOptions = useMemo(() => [
         ...catalog.map(sku => {
@@ -217,13 +223,10 @@ export default function CustomerCreateOrder({ poNumber, today, customer, catalog
                         <div>
                             <label htmlFor="file-date" className="mb-1 block text-xs font-semibold text-ink">
                                 Tanggal Kirim *
-                                {intakeForm.data.delivery_date && (
-                                    <span className="ml-2 font-normal text-muted">{` (${formatCompactDate(intakeForm.data.delivery_date)})`}</span>
-                                )}
                             </label>
                             <DateInput id="file-date" required min={todayIso}
-                                value={intakeForm.data.delivery_date}
-                                onChange={(iso) => intakeForm.setData('delivery_date', iso)}
+                                value={deliveryDate}
+                                onChange={syncDeliveryDate}
                                 className="w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                         </div>
@@ -281,13 +284,10 @@ export default function CustomerCreateOrder({ poNumber, today, customer, catalog
                         <div>
                             <label htmlFor="text-date" className="mb-1 block text-xs font-semibold text-ink">
                                 Tanggal Kirim *
-                                {intakeForm.data.delivery_date && (
-                                    <span className="ml-2 font-normal text-muted">{` (${formatCompactDate(intakeForm.data.delivery_date)})`}</span>
-                                )}
                             </label>
                             <DateInput id="text-date" required min={todayIso}
-                                value={intakeForm.data.delivery_date}
-                                onChange={(iso) => intakeForm.setData('delivery_date', iso)}
+                                value={deliveryDate}
+                                onChange={syncDeliveryDate}
                                 className="w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                         </div>
@@ -313,14 +313,11 @@ export default function CustomerCreateOrder({ poNumber, today, customer, catalog
                         <div className="grid flex-1 gap-3 sm:grid-cols-2">
                             <div>
                                 <label htmlFor="catalog-date" className="mb-1 block text-xs font-semibold text-ink">
-                                    Tanggal Kirim
-                                    {deliveryDate && (
-                                        <span className="ml-2 font-normal text-muted">{` (${formatCompactDate(deliveryDate)})`}</span>
-                                    )}
+                                    Tanggal Kirim *
                                 </label>
                                 <DateInput id="catalog-date" min={todayIso}
                                     value={deliveryDate}
-                                    onChange={setDeliveryDate}
+                                    onChange={syncDeliveryDate}
                                     required
                                     className="w-full rounded-lg border border-line px-3 py-1.5 text-sm"
                                 />
