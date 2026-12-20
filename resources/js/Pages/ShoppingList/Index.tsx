@@ -7,12 +7,19 @@ type Line = { id: number; sku: number | null; name: string; unit: string; quanti
 type Order = { id: number; po: string; number: string; rs: string; date: string; lines: Line[]; changes: {name: string; delta: number; unit: string}[] };
 type Source = { id: number; sku: number; name: string; receipt: string; date: string; unit: string; remaining: number; earlier: boolean; destinations: {id: number; order_number: string; quantity: number}[] };
 type Props = { rows: Order[]; today: string; tomorrow: string; from: string; to: string; all: boolean; sources: Source[]; admin: boolean };
-const button = 'rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-blue-50 disabled:opacity-50';
-const active = 'rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white';
+const button = 'rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50';
+const active = 'rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
 const fmt = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 const date = (s: string) => s.slice(0,10).split('-').reverse().join('/');
 const label = (o: Order) => o.rs + ' · ' + o.po + (o.number === o.po ? '' : ' · ' + o.number);
 const left = (line: Line) => Math.round((line.quantity-line.reserved)*1000)/1000;
+const formatItemUnit = (name: string, unit: string) => {
+    const cleanName = name.trim();
+    const cleanUnit = unit.trim();
+    return cleanUnit && cleanName.toLowerCase().endsWith(cleanUnit.toLowerCase()) ? cleanName : `${cleanName} · ${cleanUnit}`;
+};
+const remainingText = (value: number, unit: string, prefix = 'Sisa') =>
+    value < 0 ? `Alokasi berlebih ${fmt(Math.abs(value))} ${unit}` : `${prefix} ${fmt(value)} ${unit}`;
 
 function Stock({ line, order }: { line: Line; order: Order }) {
     const [open, setOpen] = useState(false);
@@ -75,7 +82,7 @@ function Allocation({ sources, chosen, rows }: Pick<Props,'sources'|'rows'> & {c
         <a href="/material-receipts/create" className="font-semibold text-blue-700">Catat pembelian</a>
         <select className={button+' my-2 block w-full'} aria-label="Nota pembelian" value={id} onChange={e=>{setId(e.target.value);setManual({});setError('');}}>
             <option value="">Pilih nota dan barang</option>
-            {sources.map(s=><option key={s.id} value={s.id}>{date(s.date)} · {s.receipt} · {s.name} · Sisa {fmt(s.remaining)} {s.unit}</option>)}
+            {sources.map(s=><option key={s.id} value={s.id}>{date(s.date)} · {s.receipt} · {s.name} · {remainingText(s.remaining, s.unit)}</option>)}
         </select>
         {source && <form className="space-y-3" onSubmit={e=>{
             e.preventDefault();setBusy(true);
@@ -92,9 +99,9 @@ function Allocation({ sources, chosen, rows }: Pick<Props,'sources'|'rows'> & {c
                     <span>{date(order.date)} · {label(order)} · Kurang {fmt(need)} {line.unit}</span>
                     <input type="number" className={button+' w-28'} required min="0" max={need} step="0.001" value={manual[line.id]??entries[i].qty}
                         onChange={e=>setManual({...manual,[line.id]:e.target.value})}/>
-                    <span>Sisa {fmt(need-entries[i].qty)} {line.unit}</span>
+                    <span className={need - entries[i].qty < 0 ? 'font-semibold text-red-700' : undefined}>{remainingText(need - entries[i].qty, line.unit)}</span>
                 </label>)}
-                <p>Alokasi {fmt(total)} dari {fmt(limit)} {source.unit} tersedia · Sisa nota {fmt(source.remaining-total)} {source.unit}</p>
+                <p>Alokasi {fmt(total)} dari {fmt(limit)} {source.unit} tersedia · <span className={source.remaining - total < 0 ? 'font-semibold text-red-700' : undefined}>{remainingText(source.remaining - total, source.unit, 'Sisa nota')}</span></p>
                 <button className={active} disabled={busy || total<=0 || total>limit}>Simpan pembagian</button>
             </>}
             {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -183,7 +190,7 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
             <div className="divide-y divide-line rounded-xl border border-line bg-white">
                 {items.map(({parts,line,day,need,reserved,remaining})=><article key={line.id} className="break-inside-avoid p-4 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div><h2 className="font-semibold text-ink">{line.name} · {line.unit}</h2>
+                        <div><h2 className="font-semibold text-ink">{formatItemUnit(line.name, line.unit)}</h2>
                             <p className="text-xs text-slate-600">{date(day)} {day<today?'· Terlambat':''} · {line.sku ? '#'+line.sku : 'Belum terpetakan'}</p></div>
                         <div className="flex flex-wrap gap-4 tabular-nums"><span>Butuh {fmt(need)}</span><span>Cadangan {fmt(reserved)}</span>
                             <strong className={remaining?'text-blue-700':'text-green-700'}>Beli {fmt(remaining)} {line.unit}</strong></div>
@@ -194,11 +201,11 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                         {parts.map(p=><div className="mt-2 border-t border-line py-2" key={p.line.id}>
                             <p className="font-medium">{label(p.order)}</p>
                             {sources.flatMap(s=>s.destinations.filter(d=>d.id===p.line.id).map((d,i)=><p key={s.id+'-'+i}>{s.receipt} · {fmt(Number(d.quantity))} {s.unit}</p>))}
-                            <p>Pesan {fmt(p.line.quantity)} · Cadangan {fmt(p.line.reserved)} · Sisa {fmt(left(p.line))} {line.unit}</p>
+                            <p>Pesan {fmt(p.line.quantity)} · Cadangan {fmt(p.line.reserved)} · <span className={left(p.line) < 0 ? 'font-semibold text-red-700' : undefined}>{remainingText(left(p.line), line.unit)}</span></p>
                             <Stock order={p.order} line={p.line} />
                         </div>)}
                     </details>
-                    <div className="hidden print:block">{parts.map(p=><p key={p.line.id}>{label(p.order)} · Sisa {fmt(left(p.line))} {line.unit}</p>)}</div>
+                    <div className="hidden print:block">{parts.map(p=><p key={p.line.id}>{label(p.order)} · {remainingText(left(p.line), line.unit)}</p>)}</div>
                 </article>)}
             </div>
         </>}

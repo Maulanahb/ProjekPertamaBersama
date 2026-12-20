@@ -1,4 +1,5 @@
 import OrderRevision from '@/Components/Forms/OrderRevision';
+import { DateInput } from '@/Components/Forms/FormInputs';
 import { router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -176,9 +177,9 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
             )}
 
             <form onSubmit={(e) => handleFulfill(e, 'delivered')} className="rounded-xl border border-line bg-white overflow-hidden">
-                {order.status === 'delivered' ? <p className="p-4 text-sm">Tanggal realisasi · {order.realization_date ?? 'Belum tercatat'}</p> : canFulfill && (
+                {order.status === 'delivered' ? <p className="p-4 text-sm">Tanggal realisasi · {order.realization_date ? formatCompactDate(order.realization_date) : 'Belum tercatat'}</p> : canFulfill && (
                     <div className="flex flex-wrap items-center gap-4 border-b border-line p-4 text-sm">
-                        <label>Tanggal realisasi kirim <input type="date" required max={order.today} value={realization} onChange={e=>setRealization(e.target.value)} className="rounded-lg border-line" /></label>
+                        <label className="flex flex-wrap items-center gap-2">Tanggal realisasi kirim <DateInput required max={order.today} value={realization} onChange={setRealization} className="w-44" /></label>
                         <button type="button" className="font-semibold text-blue-700" onClick={()=>setQtyMap(Object.fromEntries(order.items.map(item=>[item.id,String(item.quantity)])))}>Isi sesuai PO</button>
                         <a href="/shopping-list" className="text-blue-700">Periksa daftar belanja</a>
                     </div>

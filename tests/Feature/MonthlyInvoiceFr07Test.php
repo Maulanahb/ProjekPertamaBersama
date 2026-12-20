@@ -146,6 +146,7 @@ class MonthlyInvoiceFr07Test extends TestCase
                 ->where('selection.already_billed_count', 1)
                 ->where('selection.disputed_count', 1)
                 ->where('selection.not_delivered_count', 1)
+                ->where('selection.orders.3.reason', 'Pesanan masih berstatus Siap Disiapkan, belum berstatus Terkirim.')
                 ->where('selection.orders.4.id', $eligible->id)
             );
     }

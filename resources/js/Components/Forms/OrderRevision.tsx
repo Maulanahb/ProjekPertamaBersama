@@ -2,6 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import Combobox from '@/Components/Ui/Combobox';
 import { getCsrfToken } from '@/lib/navigation';
+import { formatCompactDateTime } from '@/lib/units';
 
 const actions = { add: 'Tambah', subtract: 'Kurangi', set: 'Ubah jadi', cancel: 'Batalkan barang' };
 const statuses = { pending: 'Menunggu persetujuan', approved: 'Disetujui', rejected: 'Ditolak' };
@@ -136,7 +137,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
             </form>
         </details>}
         {data.history.map(entry => <details key={entry.id} open={entry.status === 'pending'} className="border-t border-line pt-3">
-            <summary className="cursor-pointer font-medium">{statuses[entry.status]} · Versi asal {entry.version} · {entry.source === 'wa' ? 'WhatsApp' : 'Portal'} · {entry.created_at}</summary>
+            <summary className="cursor-pointer font-medium">{statuses[entry.status]} · Versi asal {entry.version} · {entry.source === 'wa' ? 'WhatsApp' : 'Portal'} · {formatCompactDateTime(entry.created_at)}</summary>
             <p className="my-3 whitespace-pre-wrap break-words">{entry.message}</p>
             <Comparison rows={entry.changes} />
             {entry.reason && <p className="mt-2">Alasan penolakan: {entry.reason}</p>}

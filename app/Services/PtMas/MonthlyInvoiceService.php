@@ -161,7 +161,8 @@ class MonthlyInvoiceService
             } elseif ($order->status !== 'delivered') {
                 $category = 'not_delivered';
                 $categoryLabel = 'Belum Terkirim';
-                $reason = "Pesanan masih berstatus {$order->status}, belum berstatus delivered.";
+                $statusLabel = $this->supplyOrderStatusLabel((string) $order->status);
+                $reason = "Pesanan masih berstatus {$statusLabel}, belum berstatus Terkirim.";
             } else {
                 $category = 'eligible';
                 $categoryLabel = 'Siap Ditagih';
@@ -558,7 +559,8 @@ class MonthlyInvoiceService
                 if ((int) $order->customer_id !== (int) $locked->customer_id) {
                     $invalidReasons[] = "Nota {$label} bukan milik rumah sakit pada invoice ini.";
                 } elseif ($order->status !== 'delivered') {
-                    $invalidReasons[] = "Nota {$label} belum berstatus delivered (status saat ini: {$order->status}).";
+                    $statusLabel = $this->supplyOrderStatusLabel((string) $order->status);
+                    $invalidReasons[] = "Nota {$label} belum berstatus Terkirim (status saat ini: {$statusLabel}).";
                 } elseif ($order->isBillingDisputed()) {
                     $invalidReasons[] = "Nota {$label} masih berselisih: {$order->billing_dispute_reason}.";
                 } elseif ($order->realizationDate()->format('Y-m') !== $locked->billing_period) {
@@ -978,5 +980,17 @@ class MonthlyInvoiceService
             'path' => $path,
             'name' => $safeName,
         ];
+    }
+
+    private function supplyOrderStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'pending' => 'Menunggu Konfirmasi',
+            'confirmed' => 'Siap Disiapkan',
+            'preparing' => 'Sedang Disiapkan',
+            'delivered' => 'Terkirim',
+            'cancelled' => 'Dibatalkan',
+            default => $status,
+        };
     }
 }
