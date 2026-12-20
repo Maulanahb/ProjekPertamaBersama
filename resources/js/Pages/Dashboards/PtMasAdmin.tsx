@@ -1117,143 +1117,184 @@ export default function PtMasAdminDashboard({
                 >
             {purchasePriceAnalytics && <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />}
 
-            {/* Baris 5: Panel Aksi Admin/Pemilik (Perbarui Harga Beli Pasar & Catat Beban Operasional) */}
-            <div className="mb-6 grid gap-6 lg:grid-cols-2">
-                <form aria-labelledby="market-price-title" method="post" action="/admin/market-prices" onSubmit={submitMarketPrice} className="rounded-xl border border-line bg-white p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                        <h2 id="market-price-title" className="text-sm font-bold text-ink">Perbarui Harga Beli Pasar Harian (Khusus Admin/Pemilik)</h2>
+            {/* Baris 5: Panel Aksi Admin/Pemilik (Disclosure agar tab tetap ringkas) */}
+            <div className="mb-6 grid gap-4 lg:grid-cols-2">
+                <details
+                    open={
+                        priceForm.hasErrors ||
+                        ['ingredient_id', 'new_buy_price', 'reason'].some((k) =>
+                            Boolean((errors as Record<string, string | undefined>)[k]),
+                        )
+                    }
+                    className="rounded-xl border border-line bg-white"
+                >
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
+                        <span className="flex items-center gap-2">
+                            <Icon name="lock" className="h-4 w-4 text-primary" />
+                            <span>Perbarui Harga Beli Pasar Harian</span>
+                        </span>
                         <Badge variant="warning">Terkunci dari Gudang</Badge>
-                    </div>
-                    <p className="text-xs text-muted">
-                        Setiap perubahan harga beli pasar langsung memperbarui grafik tren BI, dicatat pada Riwayat Audit, dan tidak mengubah harga kontrak Nota yang sudah terbit.
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <label htmlFor="admin-ingredient_id" className="mb-1 block text-xs font-semibold text-ink">Komoditas / Bahan</label>
-                            <select
-                                id="admin-ingredient_id"
-                                name="ingredient_id"
-                                value={priceForm.data.ingredient_id}
-                                onChange={(e) => {
-                                    const id = e.target.value;
-                                    const found = volatileOptions.find((v) => String(v.id) === id);
-                                    priceForm.setData((prev) => ({
-                                        ...prev,
-                                        ingredient_id: id,
-                                        new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
-                                    }));
-                                }}
-                                className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
-                                required
-                            >
-                                {volatileOptions.map((item) => (
-                                    <option key={item.id} value={item.id}>
-                                        {item.name} ({item.unit}) — Beli: {formatRupiah(item.standard_price)}
-                                    </option>
-                                ))}
-                            </select>
+                    </summary>
+                    <form
+                        aria-label="Perbarui Harga Beli Pasar Harian"
+                        method="post"
+                        action="/admin/market-prices"
+                        onSubmit={submitMarketPrice}
+                        className="space-y-3 border-t border-line p-5"
+                    >
+                        <p className="text-xs text-muted">
+                            Setiap perubahan harga beli pasar langsung memperbarui grafik tren BI, dicatat pada Riwayat Audit, dan tidak mengubah harga kontrak Nota yang sudah terbit.
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label htmlFor="admin-ingredient_id" className="mb-1 block text-xs font-semibold text-ink">Komoditas / Bahan</label>
+                                <select
+                                    id="admin-ingredient_id"
+                                    name="ingredient_id"
+                                    value={priceForm.data.ingredient_id}
+                                    onChange={(e) => {
+                                        const id = e.target.value;
+                                        const found = volatileOptions.find((v) => String(v.id) === id);
+                                        priceForm.setData((prev) => ({
+                                            ...prev,
+                                            ingredient_id: id,
+                                            new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
+                                        }));
+                                    }}
+                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                                    required
+                                >
+                                    {volatileOptions.map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                            {item.name} ({item.unit}) — Beli: {formatRupiah(item.standard_price)}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label htmlFor="admin-new_buy_price" className="mb-1 block text-xs font-semibold text-ink">Harga Beli Pasar Baru (Rp)</label>
+                                <input
+                                    id="admin-new_buy_price"
+                                    name="new_buy_price"
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={priceForm.data.new_buy_price}
+                                    onChange={(e) => priceForm.setData('new_buy_price', e.target.value)}
+                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
+                                    required
+                                />
+                            </div>
                         </div>
                         <div>
-                            <label htmlFor="admin-new_buy_price" className="mb-1 block text-xs font-semibold text-ink">Harga Beli Pasar Baru (Rp)</label>
+                            <label htmlFor="admin-reason" className="mb-1 block text-xs font-semibold text-ink">Alasan / Sumber Pasar</label>
                             <input
-                                id="admin-new_buy_price"
-                                name="new_buy_price"
-                                type="number"
-                                min="0"
-                                step="1"
-                                value={priceForm.data.new_buy_price}
-                                onChange={(e) => priceForm.setData('new_buy_price', e.target.value)}
-                                className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
-                                required
-                            />
-                        </div>
-                    </div>
-                    <div>
-                        <label htmlFor="admin-reason" className="mb-1 block text-xs font-semibold text-ink">Alasan / Sumber Pasar</label>
-                        <input
-                            id="admin-reason"
-                            name="reason"
-                            type="text"
-                            value={priceForm.data.reason}
-                            onChange={(e) => priceForm.setData('reason', e.target.value)}
-                            placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
-                            className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
-                        />
-                    </div>
-                    <Button type="submit" disabled={priceForm.processing}>
-                        <Icon name="lock" className="h-3.5 w-3.5" />
-                        Simpan Harga Beli &amp; Catat Audit
-                    </Button>
-                </form>
-
-                <form aria-labelledby="expenses-title" method="post" action="/admin/expenses" onSubmit={submitExpense} className="rounded-xl border border-line bg-white p-5 space-y-3">
-                    <h2 id="expenses-title" className="text-sm font-bold text-ink">Catat Beban Operasional</h2>
-                    <p className="text-xs text-muted">
-                        Jangan catat ulang biaya pembelian yang sudah masuk nilai persediaan. Biaya bersama dicatat di tingkat usaha.
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <label htmlFor="admin-expense_date" className="mb-1 block text-xs font-semibold text-ink">Tanggal</label>
-                            <DateInput
-                                id="admin-expense_date"
-                                name="expense_date"
-                                value={expenseForm.data.expense_date}
-                                onChange={(iso) => expenseForm.setData('expense_date', iso)}
-                                className="px-3 py-2 text-xs"
-                                required
-                            />
-                        </div>
-                        <div>
-                            <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">Kategori Beban</label>
-                            <select
-                                id="admin-category"
-                                name="category"
-                                value={expenseForm.data.category}
-                                onChange={(e) => expenseForm.setData('category', e.target.value)}
-                                className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
-                            >
-                                <option value="manpower">Tenaga Kerja / Sortir</option>
-                                <option value="waste">Susut / Bahan Rusak</option>
-                                <option value="transport">Armada / Pendingin</option>
-                                <option value="shipping">Ongkir / Pengiriman</option>
-                                <option value="other">Operasional Lainnya</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                            <label htmlFor="admin-description" className="mb-1 block text-xs font-semibold text-ink">Keterangan</label>
-                            <input
-                                id="admin-description"
-                                name="description"
+                                id="admin-reason"
+                                name="reason"
                                 type="text"
-                                value={expenseForm.data.description}
-                                onChange={(e) => expenseForm.setData('description', e.target.value)}
-                                placeholder="Mis. Upah packing harian / BBM kirim Bali"
+                                value={priceForm.data.reason}
+                                onChange={(e) => priceForm.setData('reason', e.target.value)}
+                                placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
                                 className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
-                                required
                             />
                         </div>
-                        <div>
-                            <label htmlFor="admin-amount" className="mb-1 block text-xs font-semibold text-ink">Nominal (Rp)</label>
-                            <input
-                                id="admin-amount"
-                                name="amount"
-                                type="number"
-                                min="1"
-                                step="1"
-                                value={expenseForm.data.amount}
-                                onChange={(e) => expenseForm.setData('amount', e.target.value)}
-                                className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
-                                required
-                            />
+                        <Button type="submit" disabled={priceForm.processing}>
+                            <Icon name="lock" className="h-3.5 w-3.5" />
+                            <span>Simpan Harga Beli &amp; Catat Audit</span>
+                        </Button>
+                    </form>
+                </details>
+
+                <details
+                    open={
+                        expenseForm.hasErrors ||
+                        ['expense_date', 'category', 'description', 'amount'].some((k) =>
+                            Boolean((errors as Record<string, string | undefined>)[k]),
+                        )
+                    }
+                    className="rounded-xl border border-line bg-white"
+                >
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
+                        <span className="flex items-center gap-2">
+                            <Icon name="plus" className="h-4 w-4 text-primary" />
+                            <span>Catat Beban Operasional</span>
+                        </span>
+                        <span className="text-xs font-medium text-primary">Buka formulir</span>
+                    </summary>
+                    <form
+                        aria-label="Catat Beban Operasional"
+                        method="post"
+                        action="/admin/expenses"
+                        onSubmit={submitExpense}
+                        className="space-y-3 border-t border-line p-5"
+                    >
+                        <p className="text-xs text-muted">
+                            Jangan catat ulang biaya pembelian yang sudah masuk nilai persediaan. Biaya bersama dicatat di tingkat usaha.
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label htmlFor="admin-expense_date" className="mb-1 block text-xs font-semibold text-ink">Tanggal</label>
+                                <DateInput
+                                    id="admin-expense_date"
+                                    name="expense_date"
+                                    value={expenseForm.data.expense_date}
+                                    onChange={(iso) => expenseForm.setData('expense_date', iso)}
+                                    className="px-3 py-2 text-xs"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">Kategori Beban</label>
+                                <select
+                                    id="admin-category"
+                                    name="category"
+                                    value={expenseForm.data.category}
+                                    onChange={(e) => expenseForm.setData('category', e.target.value)}
+                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                                >
+                                    <option value="manpower">Tenaga Kerja / Sortir</option>
+                                    <option value="waste">Susut / Bahan Rusak</option>
+                                    <option value="transport">Armada / Pendingin</option>
+                                    <option value="shipping">Ongkir / Pengiriman</option>
+                                    <option value="other">Operasional Lainnya</option>
+                                </select>
+                            </div>
                         </div>
-                    </div>
-                    <Button type="submit" disabled={expenseForm.processing}>
-                        <Icon name="plus" className="h-3.5 w-3.5" />
-                        Simpan Beban Operasional
-                    </Button>
-                </form>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <div className="sm:col-span-2">
+                                <label htmlFor="admin-description" className="mb-1 block text-xs font-semibold text-ink">Keterangan</label>
+                                <input
+                                    id="admin-description"
+                                    name="description"
+                                    type="text"
+                                    value={expenseForm.data.description}
+                                    onChange={(e) => expenseForm.setData('description', e.target.value)}
+                                    placeholder="Mis. Upah packing harian / BBM kirim Bali"
+                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="admin-amount" className="mb-1 block text-xs font-semibold text-ink">Nominal (Rp)</label>
+                                <input
+                                    id="admin-amount"
+                                    name="amount"
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={expenseForm.data.amount}
+                                    onChange={(e) => expenseForm.setData('amount', e.target.value)}
+                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
+                                    required
+                                />
+                            </div>
+                        </div>
+                        <Button type="submit" disabled={expenseForm.processing}>
+                            <Icon name="plus" className="h-3.5 w-3.5" />
+                            <span>Simpan Beban Operasional</span>
+                        </Button>
+                    </form>
+                </details>
             </div>
 
             {/* Baris 6: Tabel Riwayat Audit Perubahan Harga & Daftar Beban */}

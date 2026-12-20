@@ -12,7 +12,7 @@
     $user = auth()->user();
     $roleValue = $user?->role?->value ?? '';
     $signerRoleLabel = match ($roleValue) {
-        'admin' => 'Admin & Owner PT MAS',
+        'admin' => 'Admin & Pemilik PT MAS',
         'gudang' => 'Staf Gudang & Pengiriman',
         'customer' => 'Portal Rumah Sakit',
         default => 'Petugas PT MAS',
@@ -29,7 +29,7 @@
     };
     $rightHeading = 'Mengetahui & Menyetujui,';
     $rightRoleTitle = match ($roleValue) {
-        'admin' => 'Admin & Owner PT MAS',
+        'admin' => 'Admin & Pemilik PT MAS',
         'gudang' => 'Kepala Gudang & Pengiriman',
         default => 'Manajemen PT MAS',
     };

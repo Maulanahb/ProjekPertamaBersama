@@ -133,7 +133,7 @@ export function ErrorPage({
                 </main>
 
                 <footer className="py-5 text-center text-xs text-muted">
-                    &copy; {new Date().getFullYear()} PT MAS Supply
+                    {`© ${new Date().getFullYear()} PT MAS Supply`}
                 </footer>
             </div>
         </>

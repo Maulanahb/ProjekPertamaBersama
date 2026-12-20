@@ -163,7 +163,7 @@ export default function GuestLayout({
                                     </p>
                                 )}
                                 <p className="mt-0.5">
-                                    &copy; {currentYear} PT MAS Supply
+                                    {`© ${currentYear} PT MAS Supply`}
                                 </p>
                             </div>
                         </div>
