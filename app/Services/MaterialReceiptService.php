@@ -40,6 +40,7 @@ class MaterialReceiptService
             );
 
             $receipt = MaterialReceipt::create([
+                'purchase_review' => $this->purchaseReview($data),
                 'purchase_order_id' => $meta['po_id'],
                 'supplier_id' => $meta['supplier_id'],
                 'supplier_name_snapshot' => $meta['supplier_name_snapshot'],
@@ -110,6 +111,7 @@ class MaterialReceiptService
                 'po_number_snapshot' => $meta['po_number_snapshot'],
                 'receipt_date' => $receiptDate->format('Y-m-d'),
                 'purchase_date' => $purchaseDate,
+                'purchase_review' => $this->purchaseReview($data),
                 'notes' => $data['notes'] ?? null,
             ]);
 
@@ -459,7 +461,7 @@ class MaterialReceiptService
         $supplierId = $po?->vendor_id
             ?? (! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null);
 
-        $supplierName = null;
+        $supplierName = $data['shop'] ?? null;
         if ($po && $po->vendor) {
             $supplierName = $po->vendor->name;
         } elseif ($supplierId !== null) {
@@ -616,17 +618,30 @@ class MaterialReceiptService
         return $rows;
     }
 
-    /**
-     * @param  list<array{
-     *     ingredient_id: int,
-     *     ingredient_name_snapshot: string,
-     *     quantity: float,
-     *     unit: string,
-     *     unit_price: float|null,
-     *     condition: MaterialCondition,
-     *     notes: string|null
-     * }>  $rows
-     */
+    private function purchaseReview(array $data): array
+    {
+        $rows = [];
+        $total = 0;
+        $difference = false;
+        foreach ($data['items'] as $index => $row) {
+            $received = round((float) ($row['good_quantity'] ?? $row['quantity'] ?? 0) + (float) ($row['damaged_quantity'] ?? 0), 3);
+            $bought = (float) ($row['bought'] ?? $received);
+            if ($bought < $received || (isset($row['bought']) && ! isset($row['unit_price']))) {
+                throw ValidationException::withMessages(["items.$index.bought" => 'Periksa harga beli dan jumlah nota. Jumlah nota tidak boleh kurang dari jumlah diterima.']);
+            }
+            $subtotal = round($bought * ($row['unit_price'] ?? 0), 2);
+            $total += $subtotal;
+            $difference = $difference || (isset($row['written']) && round($row['written'], 2) != $subtotal);
+            $rows[] = ['ingredient_id' => $row['ingredient_id'], 'bought' => $bought, 'short' => round($bought - $received, 3), 'written' => $row['written'] ?? null, 'subtotal' => $subtotal];
+        }
+        $difference = $difference || (isset($data['invoice_total']) && round($data['invoice_total'], 2) != round($total, 2));
+        if ($difference && empty($data['checked_difference'])) {
+            throw ValidationException::withMessages(['invoice_total' => 'Periksa dan konfirmasi selisih nota sebelum menyimpan.']);
+        }
+
+        return ['source' => $data['source'] ?? 'manual', 'total' => $data['invoice_total'] ?? null, 'rows' => $rows, 'difference' => $difference];
+    }
+
     private function persistDetailRows(MaterialReceipt $receipt, array $rows): void
     {
         foreach ($rows as $row) {

@@ -209,6 +209,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                                 <tr key={item.id}>
                                     <td className="px-4 py-2.5">
                                         <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
+                                        {item.sources?.map((s,i)=><p key={i} className="text-xs text-muted">Nota {s.receipt_number} · {s.quantity} {item.unit}</p>)}
                                         {canFulfill && order.status !== 'delivered' && <div className="text-xs text-slate-600">
                                             Tersedia {item.available_quantity} · Cadangan PO {item.reserved_quantity} · Kurang {Math.max(0, Number((item.quantity - (item.available_quantity ?? 0)).toFixed(3)))} {item.unit}
                                         </div>}

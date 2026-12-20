@@ -112,6 +112,11 @@ class SupplyOrderController extends Controller
         $supplyOrder->load(['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number']);
 
         $reservedElsewhere = SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id);
+        $sources = DB::table('receipt_allocations as a')
+            ->join('material_receipt_details as d', 'd.id', '=', 'a.material_receipt_detail_id')
+            ->join('material_receipts as r', 'r.id', '=', 'd.material_receipt_id')
+            ->whereIn('a.supply_order_item_id', $supplyOrder->items->modelKeys())
+            ->get(['a.supply_order_item_id', 'a.quantity', 'r.receipt_number'])->groupBy('supply_order_item_id');
         $orderPayload = [
             'today' => today()->toDateString(),
             'realization_date' => $supplyOrder->delivered_at?->toDateString(),
@@ -131,9 +136,10 @@ class SupplyOrderController extends Controller
             'notes' => $supplyOrder->notes,
             'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
             'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
-            'nota_pdf_url' => $supplyOrder->nota_number ? route('supply-orders.nota-pdf', $supplyOrder) : null,
-            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $reservedElsewhere): array {
+            'nota_pdf_url' => $supplyOrder->nota_number && $supplyOrder->status !== 'cancelled' ? route('supply-orders.nota-pdf', $supplyOrder) : null,
+            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $reservedElsewhere, $sources): array {
                 $itemRow = [
+                    'sources' => $sources->get($it->id, collect())->values(),
                     'reserved_quantity' => (float) $it->reserved_quantity,
                     'available_quantity' => max(0, round((float) $it->ingredient?->current_stock - ($reservedElsewhere[$it->ingredient_id] ?? 0), 3)),
                     'id' => $it->id,
@@ -222,6 +228,7 @@ class SupplyOrderController extends Controller
             if (! $revisions->editable($order) || $revisions->history($order)->where('status', 'pending')->exists()) {
                 return back()->with('error', 'Pesanan sudah terkunci atau masih memiliki pengajuan revisi.');
             }
+            DB::table('receipt_allocations')->whereIn('supply_order_item_id', $order->items()->select('id'))->delete();
             $order->items()->update(['reserved_quantity' => 0]);
             $order->status = 'cancelled';
             $order->cancelled_at = now();
@@ -563,6 +570,13 @@ class SupplyOrderController extends Controller
             }
 
             $firstDelivery = $validated['status'] === 'delivered' && $lockedOrder->status !== 'delivered';
+            if ($firstDelivery) {
+                foreach ($rowsWithDelta as $row) {
+                    if ($row['delivered_qty'] < $row['item']->reserved_quantity) {
+                        $row['item']->trimReceiptAllocations($row['delivered_qty']);
+                    }
+                }
+            }
             $lockedOrder->update([
                 'status' => $validated['status'],
                 'delivered_by' => $firstDelivery ? $actor->id : $lockedOrder->delivered_by,
@@ -601,7 +615,7 @@ class SupplyOrderController extends Controller
             }
         }
 
-        if (empty($supplyOrder->nota_number)) {
+        if ($supplyOrder->status === 'cancelled' || empty($supplyOrder->nota_number)) {
             abort(404, 'Nota belum diterbitkan. Konfirmasi order terlebih dahulu.');
         }
 

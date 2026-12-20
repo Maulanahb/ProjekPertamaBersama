@@ -18,6 +18,7 @@ use App\Http\Controllers\Owner\ReportController;
 use App\Http\Controllers\PricePeriodController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\ReceiptAllocationController;
 use App\Http\Controllers\ShoppingListController;
 use App\Http\Controllers\StockCardController;
 use App\Http\Controllers\SupplierController;
@@ -265,6 +266,11 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('supply-orders/{supp
 Route::middleware(['auth', 'active', 'role:admin,gudang'])->group(function (): void {
     Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
+});
+
+Route::middleware(['auth', 'active', 'role:admin'])->group(function (): void {
+    Route::post('/shopping-list/allocate', [ReceiptAllocationController::class, 'store'])->name('shopping-list.allocate');
+    Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
 });
 
 Route::middleware(['auth', 'active', 'role:admin'])->post('/supply-orders/{supplyOrder}/cancel', [SupplyOrderController::class, 'cancel'])->name('supply-orders.cancel');

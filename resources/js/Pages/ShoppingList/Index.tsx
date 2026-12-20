@@ -5,7 +5,8 @@ import PageHeader from '@/Components/Ui/PageHeader';
 
 type Line = { id: number; sku: number | null; name: string; unit: string; quantity: number; reserved: number; free: number; incoming: string | null };
 type Order = { id: number; po: string; number: string; rs: string; date: string; lines: Line[]; changes: {name: string; delta: number; unit: string}[] };
-type Props = { rows: Order[]; today: string; tomorrow: string; from: string; to: string; all: boolean };
+type Source = { id: number; sku: number; name: string; receipt: string; date: string; unit: string; remaining: number; earlier: boolean; destinations: {id: number; order_number: string; quantity: number}[] };
+type Props = { rows: Order[]; today: string; tomorrow: string; from: string; to: string; all: boolean; sources: Source[]; admin: boolean };
 const button = 'rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-blue-50 disabled:opacity-50';
 const active = 'rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white';
 const fmt = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
@@ -44,7 +45,64 @@ function Stock({ line, order }: { line: Line; order: Order }) {
     </div>;
 }
 
-export default function ShoppingList({ rows, today, tomorrow, from, to, all }: Props) {
+function Allocation({ sources, chosen, rows }: Pick<Props,'sources'|'rows'> & {chosen: Order[]}) {
+    const [id,setId]=useState('');
+    const [manual,setManual]=useState<Record<number,string>>({});
+    const [busy,setBusy]=useState(false);
+    const [error,setError]=useState('');
+    const source=sources.find(s=>String(s.id)===id);
+    const eligible=(l: Line)=>l.sku===source?.sku && l.unit===source?.unit && left(l)>0;
+    const parts=chosen.flatMap(order=>order.lines.filter(eligible).map(line=>({order,line})));
+    const limit=Math.min(source?.remaining??0,parts[0]?.line.free??0);
+    const days=new Map<string,number>();
+    for(const p of parts) days.set(p.order.date,(days.get(p.order.date)??0)+left(p.line));
+    let balance=limit;
+    const preview=parts.map(({order,line})=>{
+        const need=left(line);
+        return {order,line,need};
+    });
+    const proposals=new Map<string,boolean>();
+    for(const [day,total] of days){
+        proposals.set(day,Number(total.toFixed(3))<=balance);
+        balance=Math.max(0,Number((balance-total).toFixed(3)));
+    }
+    const entries=preview.map(({order,line,need})=>({order:order.id,id:line.id,open:need,qty:Number(manual[line.id]??(proposals.get(order.date)?need:0))}));
+    const total=Number(entries.reduce((n,r)=>n+r.qty,0).toFixed(3));
+    const earlier=source?.earlier || rows.some(o=>o.date<parts[0]?.order.date && !chosen.includes(o) && o.lines.some(eligible));
+    return <details className="mb-4 rounded-xl border border-line bg-white p-4 text-sm print:hidden">
+        <summary className="cursor-pointer font-semibold text-blue-700">Alokasi pembelian · {sources.filter(s=>s.remaining>0).length} baris nota bersisa</summary>
+        <p className="my-2">Hanya penerimaan layak yang dikonfirmasi gudang. Jumlah dibatasi saldo bebas bersama.</p>
+        <a href="/material-receipts/create" className="font-semibold text-blue-700">Catat pembelian</a>
+        <select className={button+' my-2 block w-full'} aria-label="Nota pembelian" value={id} onChange={e=>{setId(e.target.value);setManual({});setError('');}}>
+            <option value="">Pilih nota dan barang</option>
+            {sources.map(s=><option key={s.id} value={s.id}>{date(s.date)} · {s.receipt} · {s.name} · Sisa {fmt(s.remaining)} {s.unit}</option>)}
+        </select>
+        {source && <form className="space-y-3" onSubmit={e=>{
+            e.preventDefault();setBusy(true);
+            router.post('/shopping-list/allocate',{detail:source.id,remaining:source.remaining,rows:entries},{
+                preserveScroll:true,onError:errors=>setError(String(Object.values(errors)[0])),
+                onSuccess:()=>{setManual({});setError('');setId('');},onFinish:()=>setBusy(false),
+            });
+        }}>
+            {source.destinations.map((d,i)=><p key={i}>Sudah dialokasikan ke {d.order_number} · {fmt(Number(d.quantity))} {source.unit}</p>)}
+            {earlier && <p role="alert" className="text-amber-800">Ada PO lebih awal di luar pilihan. Pilihan Anda tetap dipertahankan.</p>}
+            {!parts.length ? <p>Tidak ada kebutuhan yang cocok pada PO terpilih.</p> : <>
+                <p>Prioritas tanggal kirim terdekat. Jika stok kurang untuk satu tanggal, bagi manual pada tanggal tersebut.</p>
+                {preview.map(({order,line,need},i)=><label key={line.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                    <span>{date(order.date)} · {label(order)} · Kurang {fmt(need)} {line.unit}</span>
+                    <input type="number" className={button+' w-28'} required min="0" max={need} step="0.001" value={manual[line.id]??entries[i].qty}
+                        onChange={e=>setManual({...manual,[line.id]:e.target.value})}/>
+                    <span>Sisa {fmt(need-entries[i].qty)} {line.unit}</span>
+                </label>)}
+                <p>Alokasi {fmt(total)} dari {fmt(limit)} {source.unit} tersedia · Sisa nota {fmt(source.remaining-total)} {source.unit}</p>
+                <button className={active} disabled={busy || total<=0 || total>limit}>Simpan pembagian</button>
+            </>}
+            {error && <p role="alert" className="text-red-700">{error}</p>}
+        </form>}
+    </details>;
+}
+
+export default function ShoppingList({ rows, today, tomorrow, from, to, all, sources, admin }: Props) {
     const [single, setSingle] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState(rows.map(o => o.id));
@@ -115,6 +173,7 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all }: P
                 </label>)}
             </div>
         </section>
+        {admin && <Allocation key={chosen.map(o=>o.id).join(',')} sources={sources} chosen={chosen} rows={rows}/>}
         {chosen.filter(o=>o.changes.length).map(o=><p key={o.id} className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
             Revisi terakhir · {label(o)} · {o.changes.map(c=>c.name+' '+(c.delta>0?'+':'')+fmt(c.delta)+' '+c.unit).join(', ')}
         </p>)}
@@ -134,6 +193,7 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all }: P
                         <summary className="cursor-pointer font-medium text-blue-700">Rincian PO dan stok ({parts.length})</summary>
                         {parts.map(p=><div className="mt-2 border-t border-line py-2" key={p.line.id}>
                             <p className="font-medium">{label(p.order)}</p>
+                            {sources.flatMap(s=>s.destinations.filter(d=>d.id===p.line.id).map((d,i)=><p key={s.id+'-'+i}>{s.receipt} · {fmt(Number(d.quantity))} {s.unit}</p>))}
                             <p>Pesan {fmt(p.line.quantity)} · Cadangan {fmt(p.line.reserved)} · Sisa {fmt(left(p.line))} {line.unit}</p>
                             <Stock order={p.order} line={p.line} />
                         </div>)}

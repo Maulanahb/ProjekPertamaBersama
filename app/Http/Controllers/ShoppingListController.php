@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\MaterialReceiptDetail;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Services\PtMas\UnitNormalizer;
@@ -27,7 +28,9 @@ class ShoppingListController extends Controller
             ->when(! $all, fn ($q) => $q->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to))
             ->with(['customer:id,name', 'items.ingredient:id,name,unit,current_stock,is_active', 'intake'])
             ->orderBy('delivery_date')->orderBy('id')->get();
-        $ids = $orders->pluck('items')->flatten()->pluck('ingredient_id')->filter()->unique()->all();
+        $items = $orders->pluck('items')->flatten();
+        $lineIds = $items->pluck('id')->flip();
+        $ids = $items->pluck('ingredient_id')->filter()->unique()->all();
         $reserved = SupplyOrderItem::reservations($ids);
         $incoming = IngredientStockTransaction::whereIn('ingredient_id', $ids)->where('transaction_type', 'in')
             ->selectRaw('ingredient_id, MAX(transaction_date) as last_date')->groupBy('ingredient_id')->pluck('last_date', 'ingredient_id');
@@ -52,7 +55,34 @@ class ShoppingListController extends Controller
                 'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes), 'lines' => $lines];
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all') + ['tomorrow' => today()->addDay()->toDateString()]);
+        $sources = [];
+        $admin = $request->user()->isAdmin();
+        if ($admin) {
+            $earlier = $all ? collect() : SupplyOrderItem::query()
+                ->join('supply_orders as orders', 'orders.id', '=', 'supply_order_items.supply_order_id')
+                ->whereNull('orders.deleted_at')->whereIn('orders.status', ['confirmed', 'preparing'])
+                ->whereDate('orders.delivery_date', '<', $from)->whereColumn('quantity', '>', 'reserved_quantity')
+                ->get(['ingredient_id', 'unit'])->mapWithKeys(fn ($row) => [$row->ingredient_id.'|'.UnitNormalizer::normalize($row->unit) => true]);
+            $details = MaterialReceiptDetail::where('condition', 'baik')
+                ->whereHas('receipt', fn ($q) => $q->where('status', 'confirmed'))
+                ->with('receipt:id,receipt_number,purchase_date,receipt_date')->latest('id')->get();
+            $links = DB::table('receipt_allocations as a')->join('supply_order_items as i', 'i.id', '=', 'a.supply_order_item_id')
+                ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                ->get(['a.material_receipt_detail_id', 'a.quantity', 'o.order_number', 'i.id'])->groupBy('material_receipt_detail_id');
+            foreach ($details as $detail) {
+                $destinations = $links->get($detail->id, collect());
+                $remaining = round($detail->quantity - $destinations->sum('quantity'), 3);
+                if ($remaining <= 0 && ! $destinations->contains(fn ($d) => $lineIds->has($d->id))) {
+                    continue;
+                }
+                $sources[] = ['id' => $detail->id, 'sku' => $detail->ingredient_id, 'name' => $detail->ingredient_name_snapshot,
+                    'earlier' => $earlier->has($detail->ingredient_id.'|'.UnitNormalizer::normalize($detail->unit)),
+                    'unit' => UnitNormalizer::normalize($detail->unit), 'remaining' => $remaining, 'receipt' => $detail->receipt->receipt_number,
+                    'date' => ($detail->receipt->purchase_date ?? $detail->receipt->receipt_date)->toDateString(), 'destinations' => $destinations->values()];
+            }
+        }
+
+        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse
@@ -74,10 +104,13 @@ class ShoppingListController extends Controller
             if ($data['free'] != $free || $data['needed'] != $item->quantity || $data['reserved'] != $item->reserved_quantity || $qty > min($item->quantity, round($free + $item->reserved_quantity, 3))) {
                 throw ValidationException::withMessages(['stock' => "Saldo bebas saat ini {$free} {$item->unit}. Periksa kembali kebutuhan dan konfirmasi ulang."]);
             }
+            if ($qty < $item->reserved_quantity) {
+                $item->trimReceiptAllocations($qty);
+            }
             $item->reserved_quantity = $qty;
             $item->save();
         });
 
-        return back()->with('success','Cadangan diperbarui. Saldo fisik tetap sampai realisasi.');
+        return back()->with('success', 'Cadangan diperbarui. Saldo fisik tetap sampai realisasi.');
     }
 }

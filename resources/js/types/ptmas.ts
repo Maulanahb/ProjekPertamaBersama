@@ -80,6 +80,7 @@ export interface SupplyOrderSummaryRow {
 }
 
 export interface SupplyOrderItemDetail {
+    sources?: {receipt_number:string;quantity:number}[];
     available_quantity?: number;
     reserved_quantity?: number;
     id: number;

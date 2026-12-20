@@ -33,6 +33,13 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 2. Buka rincian barang. Stok bebas merupakan saldo bersama setelah cadangan seluruh PO aktif, termasuk di luar filter. Periksa fisik sebelum mengonfirmasi jumlah cadangan. Isi nol untuk melepasnya. Abaikan tidak menyimpan perubahan.
 3. Cetak atau unduh TXT sesuai pilihan. Hanya konfirmasi cadangan mengubah sisa belanja. Pengurangan fisik terjadi saat Delivered. Persetujuan revisi dapat mengurangi atau melepas cadangan.
 
+## FR-05 · Pembelian dan alokasi
+
+1. Admin membuka Daftar Belanja → Alokasi pembelian → Catat pembelian. Isi manual atau baca foto/PDF dengan Gemini. Periksa nama, satuan, jumlah dibeli, jumlah layak, rusak, harga beli dan selisih nota. Nama toko opsional. Hasil AI tetap draf sampai disimpan.
+2. Gudang memeriksa penerimaan. Hanya barang layak yang dikonfirmasi menambah saldo. Kekurangan terhadap nota = dibeli − layak − rusak.
+3. Admin memilih PO di Daftar Belanja dan memilih baris nota. Tanggal paling awal diprioritaskan. Jika tidak cukup untuk satu tanggal, bagi manual. Periksa sisa dan simpan. Saldo fisik tidak berkurang saat alokasi.
+4. Detail penerimaan menampilkan tujuan dan jumlah belum dialokasikan. Detail PO menunjukkan asal nota. Sisa nota adalah kuantitas tanpa tautan PO dan tetap dibatasi saldo gudang bebas saat dialokasikan.
+
 ## FR-06 · Realisasi pengiriman
 
 Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi jumlah. Tanggal realisasi diisi hari ini dan bisa disesuaikan sebelum konfirmasi pertama. Nota draf menunjukkan jadwal. Nota final dan invoice menggunakan realisasi. Admin dapat membatalkan sebelum realisasi dengan alasan setelah menyelesaikan revisi tertunda. Pembatalan melepas cadangan tanpa menghapus pembelian.
