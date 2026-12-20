@@ -193,6 +193,13 @@ class MonthlyInvoiceController extends Controller
         $today = today();
         $hasPaymentProof = $monthlyInvoice->payment_proof_path !== null
             && Storage::disk('local')->exists($monthlyInvoice->payment_proof_path);
+        $hasEligibleAttachedOrder = $monthlyInvoice->supplyOrders->contains(
+            static fn (SupplyOrder $order): bool => (int) $order->customer_id === (int) $monthlyInvoice->customer_id
+                && $order->realizationDate()->format('Y-m') === $monthlyInvoice->billing_period
+                && $order->status === 'delivered'
+                && ! $order->isBillingDisputed()
+        );
+        $canDiscardDraft = $monthlyInvoice->isDraft() && ! $hasEligibleAttachedOrder;
 
         return Inertia::render('MonthlyInvoices/Show', [
             'invoice' => [
@@ -208,6 +215,7 @@ class MonthlyInvoiceController extends Controller
                 'payment_term_days' => $monthlyInvoice->resolvedPaymentTermDays(),
                 'status' => $monthlyInvoice->status,
                 'status_label' => $monthlyInvoice->statusLabel(),
+                'can_discard_draft' => $canDiscardDraft,
                 'nota_subtotal' => $monthlyInvoice->notaSubtotal(),
                 'adjustment_amount' => round((float) ($monthlyInvoice->adjustment_amount ?? 0), 2),
                 'total_amount' => round((float) $monthlyInvoice->total_amount, 2),
@@ -274,6 +282,17 @@ class MonthlyInvoiceController extends Controller
         }
 
         return back()->with('success', "Draf diperbarui: {$result['added_count']} nota ditambahkan, {$result['removed_count']} nota dilepas.");
+    }
+
+    public function discardDraft(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->discardDraft($monthlyInvoice, $actor);
+
+        return redirect()
+            ->route('monthly-invoices.index')
+            ->with('success', "Draf {$result['invoice_number']} dibuang dan {$result['detached_count']} nota dilepas kembali.");
     }
 
     public function issue(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
@@ -376,9 +395,16 @@ class MonthlyInvoiceController extends Controller
             $downloadName .= '.'.$storedExt;
         }
 
-        return Storage::disk('local')->response($monthlyInvoice->payment_proof_path, $downloadName, [
+        $headers = [
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ];
+
+        if ($storedExt === 'pdf') {
+            return Storage::disk('local')->download($monthlyInvoice->payment_proof_path, $downloadName, $headers);
+        }
+
+        return Storage::disk('local')->response($monthlyInvoice->payment_proof_path, $downloadName, $headers);
     }
 
     public function markPaid(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse

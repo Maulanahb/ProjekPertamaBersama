@@ -239,7 +239,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                             <p className="text-xs text-muted">Siap ditagih dari {selection.eligible_count} nota</p>
                             <p className="text-xl font-bold tabular-nums text-primary">{formatRupiah(selection.eligible_total)}</p>
                         </div>
-                        <FormField htmlFor="draft-notes" label="Catatan draf (opsional)" error={errors.notes}>
+                        <FormField htmlFor="draft-notes" label="Catatan internal draf — tidak tercetak di PDF (opsional)" error={errors.notes}>
                             <TextInput id="draft-notes" name="notes" maxLength={1000} />
                         </FormField>
                         <Button type="submit" className="min-h-11" loading={processing}

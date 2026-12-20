@@ -11,6 +11,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -457,6 +458,82 @@ class MonthlyInvoiceService
     }
 
     /**
+     * Buang draf invoice yang tidak lagi memiliki nota layak (melepaskan semua nota terkait secara atomik).
+     *
+     * @return array{invoice_number: string, detached_count: int}
+     */
+    public function discardDraft(MonthlyInvoice $monthlyInvoice, User $actor): array
+    {
+        $proofPath = null;
+
+        $result = DB::transaction(function () use ($monthlyInvoice, $actor, &$proofPath): array {
+            $customerId = (int) MonthlyInvoice::query()->whereKey($monthlyInvoice->id)->value('customer_id');
+            if ($customerId <= 0) {
+                abort(404);
+            }
+
+            Customer::query()->lockForUpdate()->findOrFail($customerId);
+            $locked = MonthlyInvoice::query()->lockForUpdate()->findOrFail($monthlyInvoice->id);
+
+            if (! $locked->isDraft()) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Hanya invoice berstatus Draf yang dapat dibuang.',
+                ]);
+            }
+
+            $attachedOrders = SupplyOrder::query()
+                ->where('monthly_invoice_id', $locked->id)
+                ->lockForUpdate()
+                ->get();
+
+            $hasEligibleOrder = $attachedOrders->contains(static function (SupplyOrder $order) use ($locked): bool {
+                return (int) $order->customer_id === (int) $locked->customer_id
+                    && $order->realizationDate()->format('Y-m') === $locked->billing_period
+                    && $order->status === 'delivered'
+                    && ! $order->isBillingDisputed();
+            });
+
+            if ($hasEligibleOrder) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Draf masih memiliki nota yang layak ditagih. Gunakan Rekap Ulang Draf untuk menyinkronkan nota.',
+                ]);
+            }
+
+            $detachedCount = $attachedOrders->count();
+            if ($detachedCount > 0) {
+                SupplyOrder::query()
+                    ->where('monthly_invoice_id', $locked->id)
+                    ->update(['monthly_invoice_id' => null]);
+            }
+
+            $invoiceNumber = $locked->invoice_number;
+            $invoiceId = $locked->id;
+            $proofPath = $locked->payment_proof_path;
+
+            $locked->delete();
+
+            Log::info('monthly_invoice.draft_discarded', [
+                'actor_id' => $actor->id,
+                'monthly_invoice_id' => $invoiceId,
+                'invoice_number' => $invoiceNumber,
+                'customer_id' => $customerId,
+                'detached_count' => $detachedCount,
+            ]);
+
+            return [
+                'invoice_number' => $invoiceNumber,
+                'detached_count' => $detachedCount,
+            ];
+        });
+
+        if ($proofPath !== null) {
+            Storage::disk('local')->delete($proofPath);
+        }
+
+        return $result;
+    }
+
+    /**
      * Terbitkan draf menjadi invoice final (piutang timbul satu kali setelah validasi ulang tiap nota).
      *
      * @return array{invoice: MonthlyInvoice, changed: bool}
@@ -665,6 +742,10 @@ class MonthlyInvoiceService
                 $locked = MonthlyInvoice::query()->lockForUpdate()->findOrFail($monthlyInvoice->id);
                 if ($locked->isDraft()) {
                     throw ValidationException::withMessages(['invoice' => 'Terbitkan invoice terlebih dahulu sebelum melampirkan bukti transfer.']);
+                }
+
+                if ($locked->isPaid()) {
+                    throw ValidationException::withMessages(['invoice' => 'Invoice yang sudah Lunas tidak dapat diubah bukti pembayarannya.']);
                 }
 
                 $oldPath = $locked->payment_proof_path;

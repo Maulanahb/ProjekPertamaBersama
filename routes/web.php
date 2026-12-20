@@ -276,6 +276,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('monthly-invoices')-
     Route::post('/generate', [MonthlyInvoiceController::class, 'generate'])->name('generate');
     Route::get('/{monthlyInvoice}', [MonthlyInvoiceController::class, 'show'])->name('show');
     Route::post('/{monthlyInvoice}/refresh-draft', [MonthlyInvoiceController::class, 'refreshDraft'])->name('refresh-draft');
+    Route::delete('/{monthlyInvoice}/draft', [MonthlyInvoiceController::class, 'discardDraft'])->name('discard-draft');
     Route::post('/{monthlyInvoice}/issue', [MonthlyInvoiceController::class, 'issue'])->name('issue');
     Route::post('/{monthlyInvoice}/mark-sent', [MonthlyInvoiceController::class, 'markSent'])->name('mark-sent');
     Route::post('/{monthlyInvoice}/corrections', [MonthlyInvoiceController::class, 'storeCorrection'])->name('corrections.store');

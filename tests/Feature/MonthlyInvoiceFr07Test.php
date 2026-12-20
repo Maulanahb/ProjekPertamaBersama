@@ -558,4 +558,143 @@ class MonthlyInvoiceFr07Test extends TestCase
         $this->assertStringNotContainsString('175000', $rendered);
         $this->assertStringNotContainsString('transfer-rs.jpg', $rendered);
     }
+
+    public function test_payment_proof_security_headers_and_paid_invoice_proof_immutability(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now()->setDate(2026, 4, 10)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Proof Guard', 'payment_term_days' => 14, 'is_active' => true]);
+
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-PF-01', 'nota_number' => 'NT-PF-01', 'customer_id' => $rs->id,
+            'source_type' => 'portal', 'order_date' => '2026-03-10', 'delivery_date' => '2026-03-12',
+            'delivered_at' => '2026-03-12 09:00:00', 'status' => 'delivered',
+            'total_sell_amount' => 250000, 'total_cost_amount' => 180000, 'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03', 'notes' => 'Catatan internal rahasia',
+        ])->assertRedirect();
+        $invoice = MonthlyInvoice::query()->sole();
+
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $invoice), [
+            'issue_date' => '2026-03-31',
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-sent', $invoice))->assertSessionHas('success');
+
+        // 1. Bukti PDF wajib diunduh sebagai attachment + header CSP sandbox & nosniff
+        $pdfProof = UploadedFile::fake()->create('bukti-transfer.pdf', 30, 'application/pdf');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $invoice), [
+            'payment_proof' => $pdfProof,
+        ])->assertSessionHas('info');
+
+        $pdfDownload = $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $invoice))->assertOk();
+        $this->assertStringContainsString('attachment', strtolower((string) $pdfDownload->headers->get('Content-Disposition')));
+        $this->assertStringContainsString('.pdf', (string) $pdfDownload->headers->get('Content-Disposition'));
+        $this->assertSame('nosniff', $pdfDownload->headers->get('X-Content-Type-Options'));
+        $this->assertSame("default-src 'none'; sandbox", $pdfDownload->headers->get('Content-Security-Policy'));
+
+        // 2. Bukti gambar tetap inline dengan CSP sandbox & nosniff
+        $imgProof = UploadedFile::fake()->create('bukti-transfer.png', 20, 'image/png');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $invoice), [
+            'payment_proof' => $imgProof,
+        ])->assertSessionHas('info');
+
+        $imgResponse = $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $invoice))->assertOk();
+        $this->assertStringContainsString('inline', strtolower((string) $imgResponse->headers->get('Content-Disposition')));
+        $this->assertSame('nosniff', $imgResponse->headers->get('X-Content-Type-Options'));
+        $this->assertSame("default-src 'none'; sandbox", $imgResponse->headers->get('Content-Security-Policy'));
+
+        // 3. Setelah Lunas, unggah bukti ulang ditolak 422, bukti & audit lama tidak berubah, file baru dibersihkan
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
+            'paid_date' => '2026-04-10', 'paid_amount' => 250000,
+        ])->assertSessionHas('success');
+
+        $paidInvoice = $invoice->fresh();
+        $originalPath = $paidInvoice->payment_proof_path;
+        $originalAuditCount = count($paidInvoice->audit_trail ?? []);
+
+        $newProof = UploadedFile::fake()->create('timpa-bukti.pdf', 25, 'application/pdf');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $paidInvoice), [
+            'payment_proof' => $newProof,
+        ])->assertSessionHasErrors('invoice');
+
+        $paidInvoice->refresh();
+        $this->assertSame($originalPath, $paidInvoice->payment_proof_path);
+        $this->assertCount($originalAuditCount, $paidInvoice->audit_trail ?? []);
+        $this->assertSame([$originalPath], Storage::disk('local')->allFiles('payment-proofs'));
+    }
+
+    public function test_discard_draft_detaches_disputed_orders_and_blocks_eligible_or_final_invoices(): void
+    {
+        $this->travelTo(now()->setDate(2026, 4, 1)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Discard Draft', 'payment_term_days' => 14, 'is_active' => true]);
+        $customerUser = User::factory()->customer($rs->id)->create();
+
+        $order = SupplyOrder::query()->create([
+            'order_number' => 'SO-DISC-01', 'nota_number' => 'NT-DISC-01', 'customer_id' => $rs->id,
+            'source_type' => 'portal', 'order_date' => '2026-03-10', 'delivery_date' => '2026-03-12',
+            'delivered_at' => '2026-03-12 09:00:00', 'status' => 'delivered',
+            'total_sell_amount' => 180000, 'total_cost_amount' => 120000, 'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03',
+        ])->assertRedirect();
+        $draft = MonthlyInvoice::query()->sole();
+
+        // 1. Draf masih punya nota layak -> can_discard_draft = false & ditolak
+        $this->actingAs($admin)->get(route('monthly-invoices.show', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', false));
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $draft))
+            ->assertSessionHasErrors('invoice');
+        $this->assertDatabaseHas('monthly_invoices', ['id' => $draft->id]);
+
+        // 2. Gudang & Customer selalu ditolak 403
+        $this->actingAs($gudang)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
+        $this->actingAs($customerUser)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
+
+        // 3. Tandai satu-satunya nota berselisih -> refreshDraft tetap tolak, can_discard_draft = true, discardDraft lepas nota & hapus draf
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $order), [
+            'billing_dispute_reason' => 'Selisih berat timbang 2 kg',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))
+            ->assertSessionHasErrors('invoice');
+
+        $this->actingAs($admin)->get(route('monthly-invoices.show', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', true));
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $draft))
+            ->assertRedirect(route('monthly-invoices.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('monthly_invoices', ['id' => $draft->id]);
+        $order->refresh();
+        $this->assertNull($order->monthly_invoice_id);
+        $this->assertSame('NT-DISC-01', $order->nota_number);
+        $this->assertSame('Selisih berat timbang 2 kg', $order->billing_dispute_reason);
+
+        // 4. Invoice final tidak pernah bisa dibuang lewat discard-draft
+        $order->update(['billing_dispute_reason' => null]);
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03',
+        ])->assertRedirect();
+        $finalInv = MonthlyInvoice::query()->sole();
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $finalInv), [
+            'issue_date' => '2026-03-31',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $finalInv))
+            ->assertSessionHasErrors('invoice');
+        $this->assertDatabaseHas('monthly_invoices', ['id' => $finalInv->id]);
+    }
 }

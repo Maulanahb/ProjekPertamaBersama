@@ -1,5 +1,6 @@
-import { Form, useForm, usePage } from '@inertiajs/react';
+import { Form, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
+import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -12,6 +13,7 @@ import ErpLayout from '@/Layouts/ErpLayout';
 import type { MonthlyInvoiceAuditEvent, MonthlyInvoiceRow } from '@/types/ptmas';
 
 interface Invoice extends MonthlyInvoiceRow {
+    can_discard_draft?: boolean;
     customer_address?: string | null;
     issued_at?: string | null;
     issued_by_name?: string | null;
@@ -70,17 +72,40 @@ const steps = [
 
 function InvoiceActions({ invoice, today }: Props) {
     const base = `/monthly-invoices/${invoice.id}`;
+    const [confirmDiscard, setConfirmDiscard] = useState(false);
+    const [discarding, setDiscarding] = useState(false);
 
     if (invoice.status === 'draft') {
+        const discardDraft = () => {
+            if (discarding || !invoice.can_discard_draft) {
+                return;
+            }
+
+            setDiscarding(true);
+            router.delete(`${base}/draft`, {
+                onFinish: () => {
+                    setDiscarding(false);
+                    setConfirmDiscard(false);
+                },
+            });
+        };
+
         return (
             <Card className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 id="issue-heading" className="text-h3 text-ink">Penerbitan Invoice</h2>
-                    <Form method="post" action={`${base}/refresh-draft`} aria-label="Rekap ulang draf">
-                        {({ processing }) => (
-                            <Button type="submit" variant="outline" loading={processing}>Rekap Ulang Draf</Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Form method="post" action={`${base}/refresh-draft`} aria-label="Rekap ulang draf">
+                            {({ processing }) => (
+                                <Button type="submit" variant="outline" loading={processing}>Rekap Ulang Draf</Button>
+                            )}
+                        </Form>
+                        {invoice.can_discard_draft && (
+                            <Button variant="danger" aria-haspopup="dialog" loading={discarding} onClick={() => setConfirmDiscard(true)}>
+                                <Icon name="trash" className="h-4 w-4" /> Buang Draf
+                            </Button>
                         )}
-                    </Form>
+                    </div>
                 </div>
                 <Form method="post" action={`${base}/issue`} aria-labelledby="issue-heading">
                     {({ processing, errors }) => (
@@ -88,13 +113,28 @@ function InvoiceActions({ invoice, today }: Props) {
                             <FormField htmlFor="issue-date" label="Tanggal terbit" required error={errors.issue_date}>
                                 <TextInput id="issue-date" name="issue_date" type="date" required defaultValue={invoice.issue_date || today} />
                             </FormField>
-                            <FormField htmlFor="issue-notes" label="Catatan (opsional)" error={errors.notes}>
+                            <FormField htmlFor="issue-notes" label="Catatan internal — tidak tercetak di PDF (opsional)" error={errors.notes}>
                                 <TextInput id="issue-notes" name="notes" maxLength={1000} defaultValue={invoice.notes ?? ''} />
                             </FormField>
                             <Button type="submit" className="min-h-11" loading={processing}>Terbitkan Invoice</Button>
                         </div>
                     )}
                 </Form>
+                {invoice.can_discard_draft && (
+                    <ConfirmDialog
+                        open={confirmDiscard}
+                        loading={discarding}
+                        tone="danger"
+                        eyebrow="Hapus Draf Invoice"
+                        title="Buang draf invoice ini?"
+                        subjectLabel="Nomor Draf"
+                        subject={invoice.invoice_number}
+                        message="Semua nota di dalam draf akan dilepas agar dapat ditindaklanjuti atau ditagih ulang setelah selisih selesai. Draf ini akan dihapus permanen."
+                        confirmLabel="Ya, Buang Draf"
+                        onCancel={() => setConfirmDiscard(false)}
+                        onConfirm={discardDraft}
+                    />
+                )}
             </Card>
         );
     }
@@ -466,7 +506,11 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                         {invoice.paid_date && <p>Dibayar {invoice.paid_date}</p>}
                     </Card>
                 </div>
-                {!draft && invoice.notes && <p className="break-words text-sm"><strong>Catatan invoice</strong> {invoice.notes}</p>}
+                {!draft && invoice.notes && (
+                    <p className="break-words text-sm">
+                        <strong>Catatan internal Admin (tidak tercetak di PDF RS)</strong> {invoice.notes}
+                    </p>
+                )}
                 <InvoiceActions invoice={invoice} today={today} />
                 <InvoiceOrders invoice={invoice} />
                 {!draft && <PaymentPanel invoice={invoice} today={today} />}
