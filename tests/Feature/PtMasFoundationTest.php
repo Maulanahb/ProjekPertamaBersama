@@ -35,6 +35,18 @@ class PtMasFoundationTest extends TestCase
         $sawiHijau = Ingredient::query()->where('name', 'sawi hijau')->first();
         $this->assertNotNull($sawiHijau);
         $this->assertEquals(23500.0, (float) $sawiHijau->selling_price);
+        $this->assertEquals((float) $sawiHijau->standard_price, (float) $sawiHijau->average_unit_cost);
+        $this->assertEquals(
+            round((float) $sawiHijau->current_stock * (float) $sawiHijau->standard_price, 2),
+            (float) $sawiHijau->inventory_value,
+        );
+        $this->assertFalse((bool) $sawiHijau->cost_incomplete);
+        $this->assertDatabaseHas('supply_order_items', [
+            'is_cost_complete' => true,
+        ]);
+        $this->assertDatabaseMissing('supply_order_items', [
+            'unit_cost_snapshot' => null,
+        ]);
 
         $customerUser = User::query()->where('email', 'customer@rsmalang.test')->first();
         $this->assertNotNull($customerUser);

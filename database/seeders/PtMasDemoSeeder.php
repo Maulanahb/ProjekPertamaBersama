@@ -169,6 +169,9 @@ class PtMasDemoSeeder extends Seeder
                     'minimum_stock' => 10.0,
                     'current_stock' => $stockBase,
                     'standard_price' => $row['standard_price'],
+                    'average_unit_cost' => $row['standard_price'] > 0 ? round((float) $row['standard_price'], 4) : null,
+                    'inventory_value' => $row['standard_price'] > 0 ? round($stockBase * (float) $row['standard_price'], 2) : null,
+                    'cost_incomplete' => $row['standard_price'] <= 0,
                     'selling_price' => $row['selling_price'],
                     'notes' => 'Katalog PT MAS DES 2026 (#'.$row['no'].', satuan asli: '.$row['raw_unit'].')',
                     'is_active' => true,
@@ -464,6 +467,8 @@ class PtMasDemoSeeder extends Seeder
                         'delivered_quantity' => $delQty,
                         'unit_sell_price' => $sell,
                         'unit_cost_price' => $cost,
+                        'unit_cost_snapshot' => $cost > 0 ? round($cost, 4) : null,
+                        'is_cost_complete' => $cost > 0,
                         'subtotal_sell' => round($eff * $sell, 2),
                         'subtotal_cost' => round($eff * $cost, 2),
                     ]);
