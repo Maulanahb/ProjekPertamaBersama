@@ -1110,4 +1110,171 @@ class OwnerAnalyticsFr08Test extends TestCase
         $rs->update(['is_active' => false]);
         $this->actingAs($customer)->get(route('supply-orders.nota-pdf', $order))->assertForbidden();
     }
+
+    public function test_fulfill_resolves_per_item_cost_on_zero_to_positive_and_blocks_over_stock_atomically(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Fulfill Guard']);
+        $vendor = Supplier::query()->create(['name' => 'Vendor Guard', 'is_active' => true]);
+        $receiptService = app(MaterialReceiptService::class);
+
+        // #1A: Multi-item order — Item A siap kirim (5 kg), Item B awalnya 0 kg (stok 0 / avg null)
+        $ingA = Ingredient::query()->create([
+            'name' => 'Item A Guard', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10,
+            'standard_price' => 20000, 'average_unit_cost' => 20000, 'inventory_value' => 200000, 'is_active' => true,
+        ]);
+        $ingB = Ingredient::query()->create([
+            'name' => 'Item B Guard', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 0, 'average_unit_cost' => null, 'inventory_value' => 0, 'is_active' => true,
+        ]);
+
+        $order = SupplyOrder::query()->create([
+            'order_number' => 'SO-MULTI-01', 'nota_number' => 'NT-MULTI-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $itemA = SupplyOrderItem::query()->create([
+            'supply_order_id' => $order->id, 'ingredient_id' => $ingA->id, 'raw_item_name' => $ingA->name,
+            'unit' => 'kg', 'quantity' => 5, 'unit_sell_price' => 30000, 'unit_cost_price' => 20000,
+            'unit_cost_snapshot' => 20000, 'subtotal_sell' => 150000, 'subtotal_cost' => 100000, 'is_cost_complete' => true,
+        ]);
+        $itemB = SupplyOrderItem::query()->create([
+            'supply_order_id' => $order->id, 'ingredient_id' => $ingB->id, 'raw_item_name' => $ingB->name,
+            'unit' => 'kg', 'quantity' => 4, 'unit_sell_price' => 25000, 'unit_cost_price' => 0,
+            'unit_cost_snapshot' => null, 'subtotal_sell' => 100000, 'subtotal_cost' => 0, 'is_cost_complete' => false,
+        ]);
+
+        // Delivery pertama: Item A = 5 kg, Item B = 0 kg
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+            'status' => 'delivered',
+            'items' => [
+                ['id' => $itemA->id, 'delivered_quantity' => 5],
+                ['id' => $itemB->id, 'delivered_quantity' => 0],
+            ],
+        ])->assertSessionHas('success');
+
+        // Stok Item B masuk 10 kg @ Rp15.000
+        $draftB = $receiptService->createDraft([
+            'supplier_id' => $vendor->id, 'receipt_date' => '2026-12-11',
+            'items' => [['ingredient_id' => $ingB->id, 'quantity' => 10, 'unit' => 'kg', 'unit_price' => 15000, 'condition' => MaterialCondition::Baik->value]],
+        ], $admin);
+        $receiptService->confirmReceipt($draftB, $gudang);
+
+        // Edit Item B dari 0 -> 4 kg: wajib memakai Rp15.000 dan TIDAK merusak valuasi Item B
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+            'status' => 'delivered',
+            'items' => [
+                ['id' => $itemA->id, 'delivered_quantity' => 5],
+                ['id' => $itemB->id, 'delivered_quantity' => 4],
+            ],
+        ])->assertSessionHas('success');
+
+        $ingB->refresh();
+        $itemB->refresh();
+        $this->assertEquals(6.0, (float) $ingB->current_stock);
+        $this->assertEquals(90000.0, (float) $ingB->inventory_value);
+        $this->assertEquals(15000.0, (float) $ingB->average_unit_cost);
+        $this->assertFalse($ingB->cost_incomplete);
+        $this->assertTrue($itemB->is_cost_complete);
+        $this->assertEquals(15000.0, (float) $itemB->unit_cost_snapshot);
+        $this->assertEquals(60000.0, (float) $itemB->subtotal_cost);
+
+        // #1A (5 -> 0 -> 4): retur penuh 5 -> 0 lalu harga beli naik, keluar lagi 4 memakai avg terbaru
+        $ingC = Ingredient::query()->create([
+            'name' => 'Item C Reissue', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 5,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 150000, 'is_active' => true,
+        ]);
+        $orderC = SupplyOrder::query()->create([
+            'order_number' => 'SO-REISSUE-01', 'nota_number' => 'NT-REISSUE-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $itemC = SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderC->id, 'ingredient_id' => $ingC->id, 'raw_item_name' => $ingC->name,
+            'unit' => 'kg', 'quantity' => 5, 'unit_sell_price' => 50000, 'unit_cost_price' => 30000,
+            'unit_cost_snapshot' => 30000, 'subtotal_sell' => 250000, 'subtotal_cost' => 150000, 'is_cost_complete' => true,
+        ]);
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
+            'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 5]],
+        ])->assertSessionHas('success');
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
+            'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 0]],
+        ])->assertSessionHas('success');
+        $this->assertNull($itemC->fresh()->unit_cost_snapshot);
+        $this->assertEquals(5.0, (float) $ingC->fresh()->current_stock);
+        $this->assertEquals(150000.0, (float) $ingC->fresh()->inventory_value);
+
+        // Beli 5 kg @ Rp50.000 -> total 10 kg bernilai 400.000 (avg = 40.000)
+        $draftC = $receiptService->createDraft([
+            'supplier_id' => $vendor->id, 'receipt_date' => '2026-12-12',
+            'items' => [['ingredient_id' => $ingC->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 50000, 'condition' => MaterialCondition::Baik->value]],
+        ], $admin);
+        $receiptService->confirmReceipt($draftC, $gudang);
+
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
+            'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 4]],
+        ])->assertSessionHas('success');
+        $itemC->refresh();
+        $ingC->refresh();
+        $this->assertEquals(40000.0, (float) $itemC->unit_cost_snapshot);
+        $this->assertEquals(160000.0, (float) $itemC->subtotal_cost);
+        $this->assertEquals(6.0, (float) $ingC->current_stock);
+        $this->assertEquals(240000.0, (float) $ingC->inventory_value);
+
+        // #1B: Pengiriman melebihi saldo stok (10 -> 25 kg) diblokir atomik tanpa bocor harga beli ke Gudang
+        $ingOver = Ingredient::query()->create([
+            'name' => 'Ayam Overdraft', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10,
+            'standard_price' => 35000, 'average_unit_cost' => 35000, 'inventory_value' => 350000, 'is_active' => true,
+        ]);
+        $overOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-OVER-01', 'nota_number' => 'NT-OVER-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $overItem = SupplyOrderItem::query()->create([
+            'supply_order_id' => $overOrder->id, 'ingredient_id' => $ingOver->id, 'raw_item_name' => $ingOver->name,
+            'unit' => 'kg', 'quantity' => 25, 'unit_sell_price' => 42500, 'unit_cost_price' => 35000,
+            'unit_cost_snapshot' => 35000, 'subtotal_sell' => 1062500, 'subtotal_cost' => 875000, 'is_cost_complete' => true,
+        ]);
+
+        $overRes = $this->actingAs($gudang)->post(route('supply-orders.fulfill', $overOrder), [
+            'status' => 'delivered', 'items' => [['id' => $overItem->id, 'delivered_quantity' => 25]],
+        ])->assertSessionHas('error');
+        $errMsg = (string) session('error');
+        $this->assertStringNotContainsString('35000', $errMsg);
+        $this->assertStringNotContainsString('35.000', $errMsg);
+        $this->assertSame('confirmed', $overOrder->fresh()->status);
+        $this->assertEquals(10.0, (float) $ingOver->fresh()->current_stock);
+        $this->assertEquals(350000.0, (float) $ingOver->fresh()->inventory_value);
+        $this->assertEquals(35000.0, (float) $ingOver->fresh()->average_unit_cost);
+        $this->assertDatabaseMissing('ingredient_stock_transactions', [
+            'reference_type' => 'supply_order', 'reference_id' => $overOrder->id,
+        ]);
+
+        // #1B kumulatif: 2 baris bahan sama (6 + 6 = 12 > 10 kg) ditolak atomik tanpa mutasi parsial baris pertama
+        $cumOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-CUM-01', 'nota_number' => 'NT-CUM-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $cum1 = SupplyOrderItem::query()->create([
+            'supply_order_id' => $cumOrder->id, 'ingredient_id' => $ingOver->id, 'raw_item_name' => $ingOver->name,
+            'unit' => 'kg', 'quantity' => 6, 'unit_sell_price' => 42500, 'unit_cost_price' => 35000,
+            'unit_cost_snapshot' => 35000, 'subtotal_sell' => 255000, 'subtotal_cost' => 210000, 'is_cost_complete' => true,
+        ]);
+        $cum2 = SupplyOrderItem::query()->create([
+            'supply_order_id' => $cumOrder->id, 'ingredient_id' => $ingOver->id, 'raw_item_name' => $ingOver->name,
+            'unit' => 'kg', 'quantity' => 6, 'unit_sell_price' => 42500, 'unit_cost_price' => 35000,
+            'unit_cost_snapshot' => 35000, 'subtotal_sell' => 255000, 'subtotal_cost' => 210000, 'is_cost_complete' => true,
+        ]);
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $cumOrder), [
+            'status' => 'delivered',
+            'items' => [
+                ['id' => $cum1->id, 'delivered_quantity' => 6],
+                ['id' => $cum2->id, 'delivered_quantity' => 6],
+            ],
+        ])->assertSessionHas('error');
+        $this->assertSame('confirmed', $cumOrder->fresh()->status);
+        $this->assertEquals(10.0, (float) $ingOver->fresh()->current_stock);
+        $this->assertDatabaseMissing('ingredient_stock_transactions', [
+            'reference_type' => 'supply_order', 'reference_id' => $cumOrder->id,
+        ]);
+    }
 }
