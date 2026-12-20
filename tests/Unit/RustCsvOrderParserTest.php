@@ -143,7 +143,7 @@ class RustCsvOrderParserTest extends TestCase
             "\xEF\xBB\xBFPO/RS/001;;;;;\r\nTanggal PO: 19/12/2026;;;;;\r\nKirim: 2026-12-20;;;;;\r\nRS Kepanjen;;;;;\r\n"
             ."No;Nama Barang;Qty;Satuan;Harga PO;Catatan\r\n"
             ."1;\"Ayam Dada, fillet\";15,5;KG;\"Rp 42.500\";\"potong; sedang\"\r\n"
-            ."Grand Total;15,5;;;42500;\r\n"
+            .";Grand Total;15,5;;;42500;\r\n"
         );
 
         try {

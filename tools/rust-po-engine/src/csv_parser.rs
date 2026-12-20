@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn handles_semicolon_bom_crlf_and_quoted_fields() {
-        let input = "\u{FEFF}No;Nama Barang;Qty;Satuan;Harga PO;Catatan\r\n1;\"Ayam Dada, fillet\";15,5;KG;\"Rp 42.500\";\"potong; sedang\"\r\n\r\nSub Total;15,5;;;42500;\r\n";
+        let input = "\u{FEFF}No;Nama Barang;Qty;Satuan;Harga PO;Catatan\r\n1;\"Ayam Dada, fillet\";15,5;KG;\"Rp 42.500\";\"potong; sedang\"\r\n\r\n;Sub Total;15,5;;;42500;\r\n";
         let parsed = parse_csv_str(input).expect("CSV titik koma harus berhasil");
 
         assert!(parsed.warnings.is_empty());
