@@ -76,7 +76,7 @@ php artisan test --compact
 ## Indeks Dokumentasi
 
 - **Produk & Alur Bisnis**:
-  - PRD *(dikelola oleh PM di `docs/product/requirements.md`)*
+  - [PRD PT MAS Supply](docs/product/prd.md) *(dikelola oleh PM)*
   - [Alur Operasional & Use Cases](docs/product/workflows.md)
 - **Arsitektur & Keamanan**:
   - [Gambaran Arsitektur & Pipeline AI](docs/architecture/overview.md)
