@@ -14,8 +14,8 @@ export interface GuestLayoutProps {
 const HIGHLIGHTS = [
     {
         icon: 'inbox',
-        title: 'Smart PO Multi-Format',
-        desc: 'Terima PO rumah sakit dari PDF, foto, pesan WA, Excel, maupun Portal RS ke 1 database',
+        title: 'Penerimaan PO Multi-Format',
+        desc: 'Terima PO rumah sakit dari PDF, foto, pesan WA, Excel, maupun Portal RS ke satu basis data',
     },
     {
         icon: 'file',
@@ -24,7 +24,7 @@ const HIGHLIGHTS = [
     },
     {
         icon: 'activity',
-        title: 'Kontrol Harga Pasar & Margin Owner',
+        title: 'Kontrol Harga Pasar & Margin Pemilik',
         desc: 'Pantau fluktuasi harga beli pasar vs harga kontrak RS dengan proteksi akses per peran',
     },
 ] as const;
@@ -64,7 +64,7 @@ export default function GuestLayout({
                                 PT MAS Supply
                             </span>
                             <span className="text-xs text-blue-200/70">
-                                Supplier Bahan Makanan Rumah Sakit
+                                Pemasok Pangan Rumah Sakit
                             </span>
                         </div>
                     </div>
@@ -72,7 +72,7 @@ export default function GuestLayout({
                     <div className="relative mb-auto mt-8 max-w-lg pb-6 pt-2">
                         <div className="mb-4 inline-flex items-center gap-2 rounded-md border border-blue-400/20 bg-blue-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-blue-300">
                             <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-                            Sistem Supply &amp; Penagihan RS
+                            Sistem Pasokan &amp; Penagihan RS
                         </div>
                         <p className="font-display text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
                             Kelola suplai bahan baku RS,{' '}
@@ -114,7 +114,7 @@ export default function GuestLayout({
 
                     <div className="relative mt-auto flex items-center justify-between border-t border-white/10 pb-1 pt-4 text-xs text-blue-200/60">
                         <span>
-                            Akses peran: Admin &amp; Owner, Gudang, &amp; Portal
+                            Akses peran: Admin &amp; Pemilik, Gudang, &amp; Portal
                             Rumah Sakit
                         </span>
                         <span>PT MAS</span>
@@ -163,7 +163,7 @@ export default function GuestLayout({
                                     </p>
                                 )}
                                 <p className="mt-0.5">
-                                    &copy; {currentYear} PT MAS Supply
+                                    {`© ${currentYear} PT MAS Supply`}
                                 </p>
                             </div>
                         </div>

@@ -33,7 +33,7 @@ export default {
                 },
                 tertiary: "#E0F2FE",
                 ink: "#0F172A",
-                muted: "#64748B",
+                muted: "#475569",
                 canvas: "#F8FAFC",
                 line: "#E2E8F0",
 

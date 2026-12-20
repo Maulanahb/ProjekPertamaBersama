@@ -87,7 +87,7 @@ export function ArchiveDialog({ user, role, editing, onClose }: {
                     ) : (
                         <>
                             <li>Akun yang diarsipkan <strong>tidak dapat login</strong> (kata sandi maupun Google SSO) dan seluruh sesi/token aktif akan dicabut.</li>
-                            <li><strong>Riwayat transaksi &amp; audit tetap disimpan</strong> (soft delete). Akun hanya dapat dipulihkan melalui tab <strong>Terarsip</strong>.</li>
+                            <li><strong>Riwayat transaksi &amp; audit tetap disimpan</strong> (pengarsipan aman). Akun hanya dapat dipulihkan melalui tab <strong>Terarsip</strong>.</li>
                         </>
                     )}
                 </ul>
@@ -137,7 +137,7 @@ export default function UserForm({ roles, statuses, customers = [], user, childr
         <ErpLayout title={title}>
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <nav className="flex items-center gap-2 text-small font-medium" aria-label="Breadcrumb">
+                    <nav className="flex items-center gap-2 text-small font-medium" aria-label="Navigasi lokasi">
                         <AppLink href={route('admin.users.index')} routeName="admin.users.index" className="text-muted transition hover:text-primary">
                             Daftar Pengguna
                         </AppLink>

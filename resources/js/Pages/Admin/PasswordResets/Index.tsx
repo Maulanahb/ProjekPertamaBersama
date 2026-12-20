@@ -62,7 +62,7 @@ export function ResetDialog({ name, action, request = false, onClose }: {
             action={action} method="put" noValidate onClose={onClose}
             confirm={request ? 'Konfirmasi & Aktifkan Kata Sandi' : 'Simpan Kata Sandi Baru'}>
             <p className="mb-4 mt-1 text-small text-muted">
-                Masukkan kata sandi baru untuk <strong className="text-ink">{name}</strong>{request && ' sesuai UC-02 Langkah 7'}.
+                Masukkan kata sandi baru untuk <strong className="text-ink">{name}</strong>.
             </p>
             <div className="grid grid-cols-2 gap-2 rounded-input bg-primary/5 p-1">
                 {Object.entries({ auto: 'Otomatis Sistem', manual: 'Ketik Manual' }).map(([value, label]) => (
@@ -99,7 +99,7 @@ export default function Index(props: RequestsIndexProps<PasswordReset> & Generat
         <RequestList {...props} banner={<GeneratedPassword {...props} />} actions={(item) => (
             <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                 {item.google_connected ? (
-                    <span className="cursor-not-allowed text-muted" title="Akun Google SSO tidak memerlukan reset kata sandi manual">Masuk via Google</span>
+                    <span className="cursor-not-allowed text-muted" title="Akun Google SSO tidak perlu mengatur ulang kata sandi secara manual">Masuk via Google</span>
                 ) : (
                     <button type="button" onClick={() => setDialog({ item, approve: true })} className="text-primary transition hover:text-primary-dark">Proses</button>
                 )}

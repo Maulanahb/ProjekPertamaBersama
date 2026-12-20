@@ -97,7 +97,7 @@ export default function TwoFactorForm({ twoFactor }: TwoFactorFormProps) {
                         Tambahkan lapisan keamanan ekstra menggunakan aplikasi
                         Authenticator (Google Authenticator, Microsoft
                         Authenticator, atau Authy) khusus untuk akun Admin dan
-                        Owner.
+                        Pemilik.
                     </p>
                 </div>
 

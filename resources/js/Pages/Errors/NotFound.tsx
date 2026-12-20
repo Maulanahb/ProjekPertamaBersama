@@ -45,7 +45,7 @@ export function ErrorPage({
                         <Icon name="arrow-left" className="h-3.5 w-3.5" />
                         <span>
                             {isAuthenticated
-                                ? 'Ke Dashboard'
+                                ? 'Ke Beranda'
                                 : 'Ke Halaman Depan'}
                         </span>
                     </a>
@@ -65,7 +65,7 @@ export function ErrorPage({
                         <div
                             className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-bold uppercase tracking-wider ${forbidden ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-blue-200 bg-blue-50 text-blue-700'}`}
                         >
-                            <span>Error {status}</span>
+                            <span>{`Kode ${status}`}</span>
                         </div>
 
                         <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
@@ -93,7 +93,7 @@ export function ErrorPage({
                                         className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark"
                                     >
                                         <Icon name="grid" className="h-4 w-4" />
-                                        <span>Kembali ke Dashboard</span>
+                                        <span>Kembali ke Beranda</span>
                                     </a>
                                     <button
                                         type="button"
@@ -133,7 +133,7 @@ export function ErrorPage({
                 </main>
 
                 <footer className="py-5 text-center text-xs text-muted">
-                    &copy; {new Date().getFullYear()} PT MAS Supply
+                    {`© ${new Date().getFullYear()} PT MAS Supply`}
                 </footer>
             </div>
         </>

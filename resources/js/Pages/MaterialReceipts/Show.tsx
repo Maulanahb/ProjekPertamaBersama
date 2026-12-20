@@ -19,19 +19,19 @@ import {
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
 import type { ReceiptDetail } from '@/types/inventory';
 
 const presets = [
     'Fisik barang belum diterima di gudang.',
     'Jenis atau jumlah barang tidak sesuai dengan surat jalan.',
     'Seluruh bahan diterima dalam kondisi rusak atau kedaluwarsa.',
-    'Data draft perlu diperbaiki ulang oleh Admin.',
+    'Data draf perlu diperbaiki ulang oleh Admin.',
 ];
 
 function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; reject?: boolean }) {
     const field = reject ? 'rejection_reason' : 'cancellation_reason';
-    const label = reject ? 'Tolak Penerimaan' : 'Batalkan Draft';
+    const label = reject ? 'Tolak Penerimaan' : 'Batalkan Draf';
     const [open, setOpen] = useState(false);
     const form = useForm<Record<string, string>>({ [field]: '' });
 
@@ -52,11 +52,10 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
             </DialogTrigger>
             <DialogContent>
                 <DialogTitle>
-                    {label} {receipt.receipt_number}?
+                    {`${label} ${receipt.receipt_number}?`}
                 </DialogTitle>
                 <DialogDescription className="mt-2">
-                    Stok gudang tidak akan bertambah. Draft yang sudah {reject ? 'ditolak' : 'dibatalkan'}{' '}
-                    tidak dapat dikonfirmasi lagi.
+                    {`Stok gudang tidak akan bertambah. Draf yang sudah ${reject ? 'ditolak' : 'dibatalkan'} tidak dapat dikonfirmasi lagi.`}
                 </DialogDescription>
                 <form className="mt-4 space-y-4" onSubmit={submit}>
                     <ErrorSummary errors={form.errors} />
@@ -68,7 +67,7 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
                                     key={preset}
                                     type="button"
                                     onClick={() => form.setData(field, preset)}
-                                    className="block w-full rounded-lg border border-line px-3 py-2 text-left text-small transition hover:border-primary hover:bg-primary/5"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 block w-full rounded-lg border border-line px-3 py-2 text-left text-small transition hover:border-primary hover:bg-primary/5"
                                 >
                                     {preset}
                                 </button>
@@ -92,7 +91,7 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
                             placeholder={
                                 reject
                                     ? 'Jelaskan alasan penolakan minimal 5 karakter...'
-                                    : 'Misalnya, salah input supplier atau duplikasi draft'
+                                    : 'Misalnya, salah memasukkan vendor atau duplikasi draf'
                             }
                         />
                     </FormField>
@@ -103,7 +102,7 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
                             </Button>
                         </DialogClose>
                         <Button type="submit" variant="danger" loading={form.processing}>
-                            Ya, {label}
+                            {`Ya, ${label}`}
                         </Button>
                     </div>
                 </form>
@@ -149,7 +148,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                 loading={form.processing}
                 title="Konfirmasi penerimaan bahan?"
                 subject={receipt.receipt_number}
-                message="Jumlah bahan baik akan ditambahkan ke Kartu Stok. Draft ini akan terkunci."
+                message="Jumlah bahan baik akan ditambahkan ke Kartu Stok. Draf ini akan terkunci."
                 confirmLabel="Ya, Konfirmasi"
                 onCancel={() => setConfirming(false)}
                 onConfirm={() =>
@@ -167,7 +166,7 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
         <div className="min-w-0">
             <dt className="text-label uppercase text-muted">{label}</dt>
             <dd className="mt-1 whitespace-pre-wrap break-words font-medium text-ink">{children ?? '-'}</dd>
-            {time && <dd className="text-small text-muted">{time}</dd>}
+            {time && <dd className="text-small text-muted">{formatCompactDateTime(time)}</dd>}
         </div>
     );
 }
@@ -194,7 +193,7 @@ export default function Show({
             routeName="material-receipts.edit"
             href={route('material-receipts.edit', receipt.id)}
         >
-            Edit Draft
+            Ubah Draf
         </Button>
     );
 
@@ -210,7 +209,7 @@ export default function Show({
                 {allocations.map((a,i)=><p key={i}>{a.order_number} · {a.name} · {a.quantity} {a.unit}</p>)}
             </Card>}
             <nav
-                aria-label="Breadcrumb"
+                aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
             >
                 Pengadaan &amp; Penerimaan <Icon name="chevron-right" className="h-3 w-3" />
@@ -264,15 +263,15 @@ export default function Show({
                 )}
                 {receipt.status === 'cancelled' && (
                     <div className="rounded-input border border-line bg-slate-50 p-4 text-small">
-                        <strong>Draft Dibatalkan</strong>
+                        <strong>Draf Dibatalkan</strong>
                         <p className="whitespace-pre-wrap break-words">{receipt.cancellation_reason}</p>
                     </div>
                 )}
                 <Card>
                     <h2 className="mb-4 font-display text-h3 text-ink">Informasi Penerimaan &amp; Audit</h2>
                     <dl className="grid gap-5 text-body sm:grid-cols-2 lg:grid-cols-3">
-                        <AuditField label="Tanggal Penerimaan">{receipt.receipt_date}</AuditField>
-                        <AuditField label="Referensi Purchase Order">
+                        <AuditField label="Tanggal Penerimaan">{formatCompactDate(receipt.receipt_date)}</AuditField>
+                        <AuditField label="Referensi Pesanan Pembelian (PO)">
                             {receipt.purchase_order_id && receipt.po_number && canViewPo ? (
                                 <AppLink
                                     className="text-primary hover:underline"
@@ -285,7 +284,7 @@ export default function Show({
                                 (receipt.po_number ?? 'Penerimaan Langsung (Tanpa PO)')
                             )}
                         </AuditField>
-                        <AuditField label="Supplier">
+                        <AuditField label="Vendor">
                             {receipt.supplier_name ?? 'Pembelian Langsung / Umum'}
                         </AuditField>
                         <AuditField label="Diinput Oleh (Admin)">{receipt.creator_name}</AuditField>
@@ -304,7 +303,7 @@ export default function Show({
                                 {receipt.canceller_name}
                             </AuditField>
                         )}
-                        {receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
+                        {canViewPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
                         {receipt.confirmation_notes && (
                             <AuditField label="Catatan Konfirmasi Gudang">
                                 {receipt.confirmation_notes}
@@ -336,9 +335,9 @@ export default function Show({
                                     <tr key={item.id}>
                                         <td className="font-medium">{item.ingredient_name}</td>
                                         <td className="whitespace-nowrap text-right tabular-nums">
-                                            {item.quantity} {item.unit}
+                                            {formatDecimal(item.quantity, 3)} {item.unit}
                                             {item.accepted && receipt.status==='confirmed' && <p className="text-xs text-muted">
-                                                Belum dialokasikan {Number((item.quantity-allocations.filter(a=>a.detail_id===item.id).reduce((n,a)=>n+Number(a.quantity),0)).toFixed(3))} {item.unit}
+                                                Belum dialokasikan {formatDecimal((item.quantity-allocations.filter(a=>a.detail_id===item.id).reduce((n,a)=>n+Number(a.quantity),0)), 3)} {item.unit}
                                             </p>}
                                         </td>
                                         <td>
@@ -352,7 +351,7 @@ export default function Show({
                                             </td>
                                         )}
                                         <td className="whitespace-pre-wrap text-small text-muted">
-                                            {item.notes ||
+                                            {(canViewPrices && item.notes) ||
                                                 (item.accepted
                                                     ? 'Layak masuk stok gudang'
                                                     : 'Tidak menambah stok gudang')}
@@ -368,10 +367,10 @@ export default function Show({
                     <Card className="flex flex-wrap items-center justify-between gap-4">
                         <div>
                             <h2 className="font-display text-h3 text-ink">
-                                Kelola Draft Sebelum Dikonfirmasi
+                                Kelola Draf Sebelum Dikonfirmasi
                             </h2>
                             <p className="text-small text-muted">
-                                Admin dapat mengedit atau membatalkan draft selama Gudang belum
+                                Admin dapat mengedit atau membatalkan draf selama Gudang belum
                                 mengonfirmasinya.
                             </p>
                         </div>

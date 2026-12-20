@@ -13,8 +13,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-    sm: 'px-3.5 py-1.5 text-xs',
-    md: 'px-4 py-2 text-sm',
+    sm: 'min-h-8 px-3.5 py-1.5 text-xs',
+    md: 'min-h-9 px-4 py-2 text-sm',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -41,7 +41,7 @@ export default function Button({
     ...rest
 }: ButtonProps) {
     const classes = [
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition focus:outline-none focus:ring-2 focus:ring-primary/20 active:scale-[0.99] disabled:opacity-60',
+        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
         SIZE_CLASSES[size],
         VARIANT_CLASSES[variant],
         loading ? 'cursor-wait opacity-75 pointer-events-none' : '',

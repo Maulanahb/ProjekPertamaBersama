@@ -29,17 +29,18 @@ class MarginDashboardController extends Controller
     public function updateMarketPrice(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'ingredient_id' => ['required', 'exists:ingredients,id'],
+            'ingredient_id' => ['required', 'integer', 'exists:ingredients,id'],
             'new_buy_price' => ['required', 'numeric', 'min:0'],
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
 
         /** @var User $actor */
         $actor = $request->user();
+        $reason = trim((string) ($validated['reason'] ?? ''));
 
-        DB::transaction(function () use ($validated, $actor): void {
+        DB::transaction(function () use ($validated, $actor, $reason): void {
             /** @var Ingredient $ingredient */
-            $ingredient = Ingredient::query()->lockForUpdate()->findOrFail($validated['ingredient_id']);
+            $ingredient = Ingredient::query()->lockForUpdate()->findOrFail((int) $validated['ingredient_id']);
             $oldPrice = (float) ($ingredient->standard_price ?? 0);
             $newPrice = round((float) $validated['new_buy_price'], 2);
 
@@ -51,7 +52,7 @@ class MarginDashboardController extends Controller
                 'old_price' => $oldPrice,
                 'new_price' => $newPrice,
                 'changed_by' => $actor->id,
-                'reason' => $validated['reason'] ?: 'Update harga beli pasar harian oleh Owner/Admin',
+                'reason' => $reason !== '' ? $reason : 'Update harga beli pasar harian oleh Owner/Admin',
                 'recorded_at' => now(),
             ]);
         });

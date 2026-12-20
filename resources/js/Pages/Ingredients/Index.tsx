@@ -14,16 +14,9 @@ import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatCompactDate } from '@/lib/units';
+import { formatCompactDate, formatDecimal } from '@/lib/units';
 import ImportModal from '@/Pages/Ingredients/ImportModal';
 import type { Ingredient, IngredientsIndexProps } from '@/types/ingredient';
-
-function formatStock(value: number): string {
-    return value.toLocaleString('id-ID', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    });
-}
 
 export default function Index({
     ingredients,
@@ -33,11 +26,10 @@ export default function Index({
 }: IngredientsIndexProps) {
     const { auth, errors } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
-    const canImport = auth.user?.role === 'admin';
 
     const [searchInput, setSearchInput] = useState(filters.search ?? '');
     const [importOpen, setImportOpen] = useState(
-        canImport && Boolean(errors.csv),
+        canManage && Boolean(errors.csv),
     );
     const [toggleTarget, setToggleTarget] = useState<Ingredient | null>(null);
     const [toggling, setToggling] = useState(false);
@@ -47,10 +39,10 @@ export default function Index({
     }, [filters.search]);
 
     useEffect(() => {
-        if (canImport && errors.csv) {
+        if (canManage && errors.csv) {
             setImportOpen(true);
         }
-    }, [canImport, errors.csv]);
+    }, [canManage, errors.csv]);
 
     const search = filters.search ?? '';
     const category = filters.category ?? '';
@@ -187,7 +179,7 @@ export default function Index({
                             href={exportUrl('excel')}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Ekspor format Excel / Spreadsheet"
                         >
                             <Icon
@@ -200,7 +192,7 @@ export default function Index({
                             href={exportUrl('pdf')}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Cetak Laporan / Simpan PDF"
                         >
                             <Icon
@@ -209,18 +201,18 @@ export default function Index({
                             />
                             <span>PDF</span>
                         </a>
-                        {canImport && (
+                        {canManage && (
                             <button
                                 type="button"
                                 onClick={() => setImportOpen(true)}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
-                                title="Import bahan baku dari berkas CSV"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                                title="Impor bahan baku dari berkas CSV"
                             >
                                 <Icon
                                     name="inbox"
                                     className="h-4 w-4 text-primary"
                                 />
-                                <span>Import CSV</span>
+                                <span>Impor CSV</span>
                             </button>
                         )}
                         {canManage && (
@@ -262,7 +254,7 @@ export default function Index({
                             <AppLink
                                 href={route('ingredients.index')}
                                 routeName="ingredients.index"
-                                className="text-small font-medium text-amber-900 transition hover:underline"
+                                className="inline-flex min-h-8 items-center text-small font-medium text-amber-900 transition hover:underline"
                             >
                                 Tampilkan semua bahan
                             </AppLink>
@@ -272,9 +264,9 @@ export default function Index({
                                     stock_status: 'low_stock',
                                 })}
                                 routeName="ingredients.index"
-                                className="text-small font-medium text-amber-900 transition hover:underline"
+                                className="inline-flex min-h-8 items-center text-small font-medium text-amber-900 transition hover:underline"
                             >
-                                Lihat {criticalCount} bahan kritis
+                                {`Lihat ${criticalCount} bahan kritis`}
                             </AppLink>
                         )}
                     </div>
@@ -370,10 +362,7 @@ export default function Index({
                                                 : 'text-ink hover:text-primary'
                                         }`}
                                     >
-                                        {tab.label}
-                                        {tab.active
-                                            ? ` (${ingredients.total})`
-                                            : ''}
+                                        {tab.active ? `${tab.label} (${ingredients.total})` : tab.label}
                                     </AppLink>
                                 ))}
                             </nav>
@@ -382,9 +371,9 @@ export default function Index({
                                 <AppLink
                                     href={route('ingredients.index')}
                                     routeName="ingredients.index"
-                                    className="text-small font-medium text-primary hover:text-primary-dark"
+                                    className="inline-flex min-h-8 items-center text-small font-medium text-primary hover:text-primary-dark"
                                 >
-                                    Reset
+                                    Atur Ulang
                                 </AppLink>
                             )}
                         </div>
@@ -458,11 +447,11 @@ export default function Index({
                                         currentSort={sort}
                                         currentDir={dir}
                                         onSort={handleSort}
-                                        className="px-6 py-3.5"
+                                        className="hidden 2xl:table-cell px-6 py-3.5"
                                     />
                                     <th
                                         scope="col"
-                                        className="px-6 py-3.5 text-right text-label uppercase text-muted"
+                                        className="sticky right-0 z-20 bg-canvas shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] px-3 py-3.5 text-right text-label uppercase text-muted"
                                     >
                                         Aksi
                                     </th>
@@ -494,11 +483,7 @@ export default function Index({
                                                               : 'text-ink'
                                                     }`}
                                                 >
-                                                    {item.is_out_of_stock
-                                                        ? '0,00'
-                                                        : formatStock(
-                                                              item.current_stock,
-                                                          )}
+                                                    {formatDecimal(item.is_out_of_stock ? 0 : item.current_stock, 2, 2)}
                                                 </span>{' '}
                                                 <span className="text-small text-muted">
                                                     {item.unit}
@@ -506,9 +491,7 @@ export default function Index({
                                             </td>
                                             <td className="whitespace-nowrap px-6 py-4 text-right">
                                                 <span className="font-medium text-ink">
-                                                    {formatStock(
-                                                        item.minimum_stock,
-                                                    )}
+                                                    {formatDecimal(item.minimum_stock, 2, 2)}
                                                 </span>{' '}
                                                 <span className="text-small text-muted">
                                                     {item.unit}
@@ -546,7 +529,7 @@ export default function Index({
                                                 )}
                                             </td>
                                             <td
-                                                className="whitespace-nowrap px-6 py-4 text-small tabular-nums text-muted"
+                                                className="hidden 2xl:table-cell whitespace-nowrap px-6 py-4 text-small tabular-nums text-muted"
                                                 title={
                                                     item.created_at_formatted ??
                                                     undefined
@@ -556,11 +539,12 @@ export default function Index({
                                                     item.created_at_formatted,
                                                 )}
                                             </td>
-                                            <td className="whitespace-nowrap px-6 py-4 text-right text-small font-medium">
-                                                <div className="flex items-center justify-end gap-1.5">
+                                            <td className="sticky right-0 z-10 bg-white shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] whitespace-nowrap px-3 py-4 text-right text-small font-medium">
+                                                <div className="flex flex-col items-end justify-end gap-1.5 md:flex-row md:items-center">
                                                     <RowActionButton
+                                                        text="Detail"
                                                         icon="eye"
-                                                        label={`Detail ${item.name}`}
+                                                        label={`Lihat Detail ${item.name}`}
                                                         tone="neutral"
                                                         href={route(
                                                             'ingredients.show',
@@ -572,8 +556,9 @@ export default function Index({
                                                     {canManage && (
                                                         <>
                                                             <RowActionButton
+                                                                text="Ubah"
                                                                 icon="pencil"
-                                                                label={`Edit ${item.name}`}
+                                                                label={`Ubah ${item.name}`}
                                                                 tone="primary"
                                                                 href={route(
                                                                     'ingredients.edit',
@@ -583,6 +568,7 @@ export default function Index({
                                                             />
 
                                                             <RowActionButton
+                                                                text={item.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                                                                 icon={
                                                                     item.is_active
                                                                         ? 'power-off'
@@ -635,7 +621,7 @@ export default function Index({
                 </Card>
             </div>
 
-            {canImport && (
+            {canManage && (
                 <ImportModal
                     open={importOpen}
                     onClose={() => setImportOpen(false)}
@@ -643,7 +629,7 @@ export default function Index({
             )}
 
             <ConfirmDialog
-                open={toggleTarget !== null}
+                open={canManage && toggleTarget !== null}
                 loading={toggling}
                 tone={toggleTarget?.is_active ? 'danger' : 'primary'}
                 eyebrow="Ubah status bahan baku"

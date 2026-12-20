@@ -1,11 +1,16 @@
 import { Head, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import LogoutDialog from '@/Components/Feedback/LogoutDialog';
 import AppLink from '@/Components/Navigation/AppLink';
 import CommandPalette from '@/Components/Navigation/CommandPalette';
 import Icon from '@/Components/Ui/Icon';
+import {
+    getNavigationState,
+    normalizeComparableUrl,
+    subscribeNavigationState,
+} from '@/lib/navigation';
 import type { NavigationGroup } from '@/types/inertia';
 
 export interface ErpLayoutProps {
@@ -20,10 +25,12 @@ function formatBadgeCount(count: number): string {
 function SidebarGroup({
     group,
     badges,
+    pendingUrl,
     onNavigate,
 }: {
     group: NavigationGroup;
     badges: Record<string, number>;
+    pendingUrl: string | null;
     onNavigate: () => void;
 }) {
     const [open, setOpen] = useState(group.active);
@@ -46,6 +53,10 @@ function SidebarGroup({
                 const badgeCount = item.routeName
                     ? (badges[item.routeName] ?? 0)
                     : 0;
+                const isItemLoading =
+                    Boolean(pendingUrl) &&
+                    Boolean(item.href) &&
+                    normalizeComparableUrl(item.href) === pendingUrl;
 
                 return (
                     <li key={`${group.title}-${item.label}`}>
@@ -53,37 +64,47 @@ function SidebarGroup({
                             <AppLink
                                 href={item.href}
                                 routeName={item.routeName}
-                                prefetch="hover"
-                                cacheFor="15s"
                                 onClick={onNavigate}
                                 aria-current={item.active ? 'page' : undefined}
-                                className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition lg:min-h-0 ${
+                                aria-busy={isItemLoading ? 'true' : undefined}
+                                className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:min-h-0 ${
                                     item.active
                                         ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
-                                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                                        : isItemLoading
+                                          ? 'bg-slate-800 text-white'
+                                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                                 }`}
                             >
                                 <Icon
                                     name={item.icon}
                                     className={`h-4 w-4 shrink-0 ${
-                                        item.active
+                                        item.active || isItemLoading
                                             ? 'text-white'
                                             : 'text-slate-400'
                                     }`}
                                 />
-                                <span className="truncate">{item.label}</span>
-                                {badgeCount > 0 && (
+                                <span className="min-w-0 flex-1 whitespace-normal leading-snug">
+                                    {item.label}
+                                </span>
+                                {isItemLoading ? (
                                     <span
-                                        data-nav-badge={item.routeName ?? ''}
-                                        aria-label={`${badgeCount} menunggu tindakan`}
-                                        className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
-                                            item.active
-                                                ? 'bg-white/20 text-white'
-                                                : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30'
-                                        }`}
-                                    >
-                                        {formatBadgeCount(badgeCount)}
-                                    </span>
+                                        aria-hidden="true"
+                                        className="ml-auto inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-slate-500 border-t-sky-300"
+                                    />
+                                ) : (
+                                    badgeCount > 0 && (
+                                        <span
+                                            data-nav-badge={item.routeName ?? ''}
+                                            aria-label={`${badgeCount} menunggu tindakan`}
+                                            className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                                                item.active
+                                                    ? 'bg-white/20 text-white'
+                                                    : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30'
+                                            }`}
+                                        >
+                                            {formatBadgeCount(badgeCount)}
+                                        </span>
+                                    )
                                 )}
                             </AppLink>
                         ) : (
@@ -95,8 +116,10 @@ function SidebarGroup({
                                     name={item.icon}
                                     className="h-4 w-4 shrink-0 text-slate-600"
                                 />
-                                <span className="truncate">{item.label}</span>
-                                <span className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                                <span className="min-w-0 flex-1 whitespace-normal leading-snug">
+                                    {item.label}
+                                </span>
+                                <span className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
                                     Segera
                                 </span>
                             </div>
@@ -115,9 +138,11 @@ function SidebarGroup({
                     onClick={() => setOpen((prev) => !prev)}
                     aria-expanded={open}
                     data-sidebar-toggle="true"
-                    className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200"
+                    className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                 >
-                    <span className="truncate">{group.title}</span>
+                    <span className="min-w-0 flex-1 whitespace-normal leading-snug">
+                        {group.title}
+                    </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                         {!open && groupBadgeTotal > 0 && (
                             <span
@@ -159,6 +184,11 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [logoutOpen, setLogoutOpen] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
+    const navState = useSyncExternalStore(
+        subscribeNavigationState,
+        getNavigationState,
+        getNavigationState,
+    );
 
     useEffect(() => {
         const successMessage = flash.success ?? flash.status;
@@ -195,6 +225,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
             }
             if (
                 user &&
+                !logoutOpen &&
                 (event.ctrlKey || event.metaKey) &&
                 event.key.toLowerCase() === 'k'
             ) {
@@ -205,7 +236,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
         window.addEventListener('keydown', handleKeydown);
         return () => window.removeEventListener('keydown', handleKeydown);
-    }, [user]);
+    }, [user, logoutOpen]);
 
     return (
         <>
@@ -224,9 +255,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         <AppLink
                             href={route('dashboard')}
                             routeName="dashboard"
-                            prefetch="hover"
-                            cacheFor="15s"
-                            className="group flex items-center gap-3"
+                            className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                         >
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/30 bg-white/95 p-1 shadow-sm transition group-hover:bg-white">
                                 {app.logoUrl ? (
@@ -237,16 +266,16 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     />
                                 ) : (
                                     <span className="flex h-full w-full items-center justify-center rounded-input bg-primary font-display font-bold text-white">
-                                        F
+                                        M
                                     </span>
                                 )}
                             </div>
-                            <div className="leading-tight">
+                            <div className="min-w-0 leading-tight">
                                 <div className="flex items-center gap-1.5 font-display text-base font-bold tracking-tight text-white">
                                     PT MAS Supply
                                 </div>
                                 <div className="text-xs text-slate-400">
-                                    Supplier Bahan RS
+                                    Pemasok Pangan RS
                                 </div>
                             </div>
                         </AppLink>
@@ -268,6 +297,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                 key={group.title}
                                 group={group}
                                 badges={badges}
+                                pendingUrl={navState.pendingUrl}
                                 onNavigate={() => setSidebarOpen(false)}
                             />
                         ))}
@@ -276,36 +306,44 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     {/* 3. Kartu Profil Bawah */}
                     {user && (
                         <div className="shrink-0 border-t border-slate-800 bg-[#0B132B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-900/90 p-2.5 shadow-inner">
-                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <div className="space-y-2.5 rounded-xl border border-slate-800/90 bg-slate-900/90 p-2.5 shadow-inner">
+                                <div className="flex items-start gap-2.5">
                                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-display text-xs font-bold text-white shadow-sm ring-1 ring-blue-400/40">
                                         {user.initial}
                                     </div>
-                                    <div className="min-w-0 flex-1 leading-tight">
+                                    <div className="min-w-0 flex-1 leading-snug">
                                         <div
-                                            className="truncate text-xs font-bold text-white"
+                                            className="line-clamp-2 break-words text-xs font-bold text-white"
                                             title={user.name}
                                         >
                                             {user.name}
                                         </div>
-                                        <div className="truncate text-[10px] text-slate-400">
+                                        <div className="mt-0.5 truncate text-[11px] text-slate-400">
                                             {user.roleLabel}
                                         </div>
                                     </div>
                                 </div>
 
-                                <div className="flex shrink-0 items-center gap-0.5">
+                                <div
+                                    className={`grid gap-1.5 border-t border-slate-800/80 pt-2 ${
+                                        auth.permissions['profile.edit']
+                                            ? 'grid-cols-2'
+                                            : 'grid-cols-1'
+                                    }`}
+                                >
                                     {auth.permissions['profile.edit'] && (
                                         <AppLink
                                             href={route('profile.edit')}
                                             routeName="profile.edit"
+                                            aria-label="Pengaturan Akun & Profil"
                                             title="Pengaturan Akun & Profil"
-                                            className="flex h-9 w-9 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white lg:h-7 lg:w-7"
+                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                                         >
                                             <Icon
                                                 name="settings"
-                                                className="h-3.5 w-3.5"
+                                                className="h-3.5 w-3.5 shrink-0"
                                             />
+                                            <span>Profil</span>
                                         </AppLink>
                                     )}
 
@@ -315,13 +353,15 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             setSidebarOpen(false);
                                             setLogoutOpen(true);
                                         }}
+                                        aria-label="Keluar Sistem"
                                         title="Keluar Sistem"
-                                        className="flex h-9 w-9 items-center justify-center rounded-md text-rose-400 transition hover:bg-rose-950/40 hover:text-rose-300 lg:h-7 lg:w-7"
+                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-rose-900/50 bg-rose-950/30 px-2 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-950/60 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                                     >
                                         <Icon
                                             name="logout"
-                                            className="h-3.5 w-3.5"
+                                            className="h-3.5 w-3.5 shrink-0"
                                         />
+                                        <span>Keluar</span>
                                     </button>
                                 </div>
                             </div>
@@ -392,10 +432,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                 <AppLink
                                     href={route('profile.edit')}
                                     routeName="profile.edit"
-                                    prefetch="hover"
-                                    cacheFor="15s"
                                     title="Buka Pengaturan Akun & Profil"
-                                    className="group flex items-center gap-3"
+                                    className="group flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     <div className="hidden text-right leading-tight sm:block">
                                         <div className="text-sm font-semibold text-ink transition-colors group-hover:text-primary">

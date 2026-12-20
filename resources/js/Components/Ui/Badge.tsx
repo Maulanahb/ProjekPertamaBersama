@@ -21,8 +21,12 @@ export default function Badge({
     children,
     ...rest
 }: BadgeProps) {
+    const isPlainText =
+        typeof children === 'string' || typeof children === 'number';
     const classes = [
-        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase',
+        isPlainText
+            ? 'inline-block rounded-md px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase'
+            : 'inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase',
         VARIANT_STYLES[variant],
         className,
     ]

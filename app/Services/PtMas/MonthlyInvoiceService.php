@@ -50,23 +50,43 @@ class MonthlyInvoiceService
     public function billingSummary(?Carbon $asOf = null): array
     {
         $today = ($asOf ?? today())->toDateString();
+        $draft = MonthlyInvoice::STATUS_DRAFT;
+        $issued = MonthlyInvoice::STATUS_ISSUED;
+        $sent = MonthlyInvoice::STATUS_SENT;
+        $paid = MonthlyInvoice::STATUS_PAID;
 
-        $draftQuery = MonthlyInvoice::query()->where('status', MonthlyInvoice::STATUS_DRAFT);
-        $receivableQuery = MonthlyInvoice::query()->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES);
-        $overdueQuery = MonthlyInvoice::query()
-            ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
-            ->whereDate('due_date', '<', $today);
-        $paidQuery = MonthlyInvoice::query()->where('status', MonthlyInvoice::STATUS_PAID);
+        $row = MonthlyInvoice::query()
+            ->selectRaw(
+                'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS draft_count,
+                COALESCE(SUM(CASE WHEN status = ? THEN total_amount ELSE 0 END), 0) AS draft_total,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) AS receivable_count,
+                COALESCE(SUM(CASE WHEN status IN (?, ?) THEN total_amount ELSE 0 END), 0) AS receivable_total,
+                SUM(CASE WHEN status IN (?, ?) AND due_date < ? THEN 1 ELSE 0 END) AS overdue_count,
+                COALESCE(SUM(CASE WHEN status IN (?, ?) AND due_date < ? THEN total_amount ELSE 0 END), 0) AS overdue_total,
+                SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS paid_count,
+                COALESCE(SUM(CASE WHEN status = ? THEN COALESCE(paid_amount, total_amount) ELSE 0 END), 0) AS paid_total',
+                [
+                    $draft,
+                    $draft,
+                    $issued, $sent,
+                    $issued, $sent,
+                    $issued, $sent, $today,
+                    $issued, $sent, $today,
+                    $paid,
+                    $paid,
+                ],
+            )
+            ->first();
 
         return [
-            'draft_count' => (clone $draftQuery)->count(),
-            'draft_total' => round((float) (clone $draftQuery)->sum('total_amount'), 2),
-            'receivable_count' => (clone $receivableQuery)->count(),
-            'receivable_total' => round((float) (clone $receivableQuery)->sum('total_amount'), 2),
-            'overdue_count' => (clone $overdueQuery)->count(),
-            'overdue_total' => round((float) (clone $overdueQuery)->sum('total_amount'), 2),
-            'paid_count' => (clone $paidQuery)->count(),
-            'paid_total' => round((float) (clone $paidQuery)->selectRaw('COALESCE(SUM(COALESCE(paid_amount, total_amount)), 0) as total')->value('total'), 2),
+            'draft_count' => (int) ($row?->draft_count ?? 0),
+            'draft_total' => round((float) ($row?->draft_total ?? 0), 2),
+            'receivable_count' => (int) ($row?->receivable_count ?? 0),
+            'receivable_total' => round((float) ($row?->receivable_total ?? 0), 2),
+            'overdue_count' => (int) ($row?->overdue_count ?? 0),
+            'overdue_total' => round((float) ($row?->overdue_total ?? 0), 2),
+            'paid_count' => (int) ($row?->paid_count ?? 0),
+            'paid_total' => round((float) ($row?->paid_total ?? 0), 2),
         ];
     }
 
@@ -458,7 +478,7 @@ class MonthlyInvoiceService
     }
 
     /**
-     * Buang draf invoice yang tidak lagi memiliki nota layak (melepaskan semua nota terkait secara atomik).
+     * Buang draf invoice secara atomik (melepaskan semua nota terkait kembali siap tagih).
      *
      * @return array{invoice_number: string, detached_count: int}
      */
@@ -485,19 +505,6 @@ class MonthlyInvoiceService
                 ->where('monthly_invoice_id', $locked->id)
                 ->lockForUpdate()
                 ->get();
-
-            $hasEligibleOrder = $attachedOrders->contains(static function (SupplyOrder $order) use ($locked): bool {
-                return (int) $order->customer_id === (int) $locked->customer_id
-                    && $order->realizationDate()->format('Y-m') === $locked->billing_period
-                    && $order->status === 'delivered'
-                    && ! $order->isBillingDisputed();
-            });
-
-            if ($hasEligibleOrder) {
-                throw ValidationException::withMessages([
-                    'invoice' => 'Draf masih memiliki nota yang layak ditagih. Gunakan Rekap Ulang Draf untuk menyinkronkan nota.',
-                ]);
-            }
 
             $detachedCount = $attachedOrders->count();
             if ($detachedCount > 0) {
@@ -678,16 +685,26 @@ class MonthlyInvoiceService
             throw ValidationException::withMessages(['reason' => 'Alasan koreksi tagihan wajib diisi.']);
         }
 
-        $cleanOpId = $operationId !== null && trim($operationId) !== '' ? trim($operationId) : null;
+        $cleanOpId = $operationId !== null ? trim($operationId) : '';
+        if ($cleanOpId === '') {
+            throw ValidationException::withMessages(['operation_id' => 'ID operasi koreksi wajib disertakan untuk mencegah duplikasi.']);
+        }
 
         return DB::transaction(function () use ($monthlyInvoice, $cleanDelta, $cleanReason, $actor, $cleanOpId): array {
             $locked = MonthlyInvoice::query()->lockForUpdate()->findOrFail($monthlyInvoice->id);
 
-            if ($cleanOpId !== null) {
-                foreach (is_array($locked->audit_trail) ? $locked->audit_trail : [] as $entry) {
-                    if (($entry['type'] ?? null) === 'correction' && ($entry['operation_id'] ?? null) === $cleanOpId) {
+            foreach (is_array($locked->audit_trail) ? $locked->audit_trail : [] as $entry) {
+                if (($entry['type'] ?? null) === 'correction' && ($entry['operation_id'] ?? null) === $cleanOpId) {
+                    $prevDelta = round((float) ($entry['delta_amount'] ?? 0), 2);
+                    $prevReason = trim((string) ($entry['reason'] ?? ''));
+
+                    if (number_format($prevDelta, 2, '.', '') === number_format($cleanDelta, 2, '.', '') && $prevReason === $cleanReason) {
                         return ['invoice' => $locked, 'applied' => false];
                     }
+
+                    throw ValidationException::withMessages([
+                        'operation_id' => 'ID operasi koreksi sudah digunakan untuk nominal atau alasan berbeda. Muat ulang formulir untuk koreksi baru.',
+                    ]);
                 }
             }
 
@@ -808,6 +825,14 @@ class MonthlyInvoiceService
                     ];
                 }
 
+                $paidDate = trim((string) $data['paid_date']);
+                $issueDateStr = $locked->issue_date?->toDateString();
+                if ($issueDateStr !== null && $paidDate < $issueDateStr) {
+                    throw ValidationException::withMessages([
+                        'paid_date' => "Tanggal bayar ({$paidDate}) tidak boleh mendahului tanggal terbit invoice ({$issueDateStr}).",
+                    ]);
+                }
+
                 $proofUpdates = [];
                 if ($storedProof !== null) {
                     $oldProofPath = $locked->payment_proof_path;
@@ -847,7 +872,6 @@ class MonthlyInvoiceService
                 $reference = isset($data['payment_reference']) && trim((string) $data['payment_reference']) !== ''
                     ? trim((string) $data['payment_reference'])
                     : null;
-                $paidDate = trim((string) $data['paid_date']);
 
                 $detail = 'Pelunasan terverifikasi sebesar Rp '.number_format($expected, 0, ',', '.')." pada tanggal bayar {$paidDate}.";
                 if ($reference !== null) {

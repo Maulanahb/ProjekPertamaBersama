@@ -1,7 +1,10 @@
 import type { CacheForOption, LinkPrefetchOption } from '@inertiajs/core';
 import { Link, usePage } from '@inertiajs/react';
 import type { AriaAttributes, MouseEvent, ReactNode } from 'react';
-import { shouldUseInertiaNavigation } from '@/lib/navigation';
+import {
+    isSameInFlightGet,
+    shouldUseInertiaNavigation,
+} from '@/lib/navigation';
 
 export interface AppLinkProps extends AriaAttributes {
     href: string;
@@ -50,6 +53,15 @@ export default function AppLink({
         !mustFullReload &&
         shouldUseInertiaNavigation(migratedRoutes, routeName, href);
 
+    const handleInertiaClick = (event: MouseEvent<Element>) => {
+        if (isSameInFlightGet(href)) {
+            event.preventDefault();
+            return;
+        }
+
+        onClick?.(event);
+    };
+
     if (useInertia) {
         return (
             <Link
@@ -61,7 +73,7 @@ export default function AppLink({
                 cacheFor={cacheFor}
                 className={className}
                 title={title}
-                onClick={onClick}
+                onClick={handleInertiaClick}
                 {...ariaProps}
             >
                 {children}

@@ -46,7 +46,7 @@ const QUICK_ACTION_DEFS: QuickActionItem[] = [
     },
     {
         id: 'ptmas-orders',
-        label: 'Order & Nota Pengiriman RS',
+        label: 'Pesanan & Nota Pengiriman RS',
         hint: 'PT MAS',
         icon: 'cart',
         routeName: 'supply-orders.index',
@@ -64,7 +64,7 @@ const QUICK_ACTION_DEFS: QuickActionItem[] = [
     },
     {
         id: 'ptmas-margin',
-        label: 'Dashboard Margin & Profit Owner',
+        label: 'Beranda Margin & Laba Pemilik',
         hint: 'Keuangan',
         icon: 'activity',
         routeName: 'admin.margin.index',

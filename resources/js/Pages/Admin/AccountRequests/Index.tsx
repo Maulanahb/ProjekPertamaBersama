@@ -45,16 +45,16 @@ export function RequestList<T extends RequestItem>({ requests, filters, statuses
             <PageHeader eyebrow="Pengguna" title={title}
                 subtitle={roles
                     ? 'Daftar permohonan pembuatan akun dari calon staf operasional untuk ditinjau dan diaktifkan Admin.'
-                    : 'Daftar permohonan reset password dari pengguna sesuai use case UC-02.'}
+                    : 'Tinjau permintaan pengguna untuk mengatur ulang kata sandi.'}
                 actions={<>
-                    {pendingCount > 0 && <Badge variant="warning">{pendingCount} Menunggu {roles ? 'Persetujuan' : 'Proses'}</Badge>}
+                    {pendingCount > 0 && <Badge variant="warning">{`${pendingCount} Menunggu ${roles ? 'Persetujuan' : 'Proses'}`}</Badge>}
                     <Button variant="outline" href={route('admin.users.index')} routeName="admin.users.index">&larr; Kelola Pengguna</Button>
                 </>} />
             <div className="space-y-6">
                 <FlashAlert />
                 {banner}
                 {!roles && Object.keys(errors).length > 0 && (
-                    <p className="font-semibold text-danger-text">Permintaan reset kata sandi tidak dapat diproses:</p>
+                    <p className="font-semibold text-danger-text">Permintaan atur ulang kata sandi tidak dapat diproses:</p>
                 )}
                 <ErrorSummary errors={errors} />
                 <div className="overflow-x-auto">
@@ -63,7 +63,7 @@ export function RequestList<T extends RequestItem>({ requests, filters, statuses
                         onSearchSubmit={(value) => router.get(route(routeName), { search: value.trim() || undefined, status: status || undefined })}>
                         {(search || status) && (
                             <AppLink href={route(routeName)} routeName={routeName} className="text-small font-medium text-primary hover:text-primary-dark">
-                                Reset filter
+                                Atur Ulang Filter
                             </AppLink>
                         )}
                     </FilterBar>

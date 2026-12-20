@@ -102,17 +102,17 @@ Route::middleware(['auth', 'role:admin'])->prefix('reports')->name('reports.')->
     Route::get('/suppliers', [ReportController::class, 'suppliers'])->name('suppliers');
 });
 
-// Master Katalog Bahan Baku / SKU (Admin kelola penuh termasuk harga; Gudang kelola stok tanpa harga beli)
+// Master Katalog Bahan Baku / SKU (Admin kelola penuh; Gudang read-only stok & katalog)
 Route::middleware(['auth'])->group(function () {
     Route::get('/ingredients', [IngredientController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('ingredients.index');
 
     Route::get('/ingredients/create', [IngredientController::class, 'create'])
-        ->middleware('role:admin,gudang')
+        ->middleware('role:admin')
         ->name('ingredients.create');
     Route::post('/ingredients', [IngredientController::class, 'store'])
-        ->middleware('role:admin,gudang')
+        ->middleware('role:admin')
         ->name('ingredients.store');
     Route::get('/ingredients/import/template', [IngredientController::class, 'downloadImportTemplate'])
         ->middleware('role:admin')
@@ -125,7 +125,7 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin,gudang')
         ->name('ingredients.show');
 
-    Route::middleware('role:admin,gudang')->group(function () {
+    Route::middleware('role:admin')->group(function () {
         Route::get('/ingredients/{ingredient}/edit', [IngredientController::class, 'edit'])->name('ingredients.edit');
         Route::put('/ingredients/{ingredient}', [IngredientController::class, 'update'])->name('ingredients.update');
         Route::patch('/ingredients/{ingredient}/toggle-status', [IngredientController::class, 'toggleStatus'])->name('ingredients.toggle-status');
@@ -251,7 +251,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('order-intakes')->name('order-
     Route::post('/{orderIntake}/reject', [OrderIntakeController::class, 'reject'])->name('reject');
 });
 
-Route::middleware(['auth', 'role:admin,customer'])
+Route::middleware(['auth', 'active', 'role:admin,customer'])
     ->get('/order-intakes/{orderIntake}/file', [OrderIntakeController::class, 'file'])
     ->name('order-intakes.file');
 

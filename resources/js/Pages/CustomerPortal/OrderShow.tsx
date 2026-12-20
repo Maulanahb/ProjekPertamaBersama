@@ -4,6 +4,8 @@ import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { getSupplyOrderStatus } from '@/lib/statuses';
+import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
 import type { SupplyOrderItemDetail } from '@/types/ptmas';
 
 interface Props {
@@ -26,17 +28,14 @@ interface Props {
     };
 }
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
-
 export default function CustomerPortalOrderShow({ order }: Props) {
+    const meta = getSupplyOrderStatus(order.status);
     return (
-        <ErpLayout title={`Detail Order ${order.order_number}`}>
+        <ErpLayout title={`Detail Pesanan ${order.order_number}`}>
             <PageHeader
                 eyebrow={`Portal ${order.customer_name}`}
                 title={`Pesanan ${order.order_number}`}
-                subtitle={`Tanggal Kirim: ${order.delivery_date} · No. PO RS: ${order.external_po_number || '-'}`}
+                subtitle={`Tanggal Kirim: ${formatCompactDate(order.delivery_date)} · No. PO RS: ${order.external_po_number || '-'}`}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         {order.nota_pdf_url && (
@@ -44,10 +43,10 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 href={order.nota_pdf_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="printer" className="h-4 w-4" />
-                                Unduh Nota PDF ({order.nota_number})
+                                <span>{`Unduh Nota PDF (${order.nota_number})`}</span>
                             </a>
                         )}
                         {order.invoice_pdf_url && (
@@ -55,19 +54,19 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 href={order.invoice_pdf_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                             >
                                 <Icon name="file" className="h-4 w-4" />
-                                Invoice ({order.invoice_number})
+                                <span>{`Unduh Invoice (${order.invoice_number})`}</span>
                             </a>
                         )}
                         <AppLink
                             href="/portal/orders"
                             routeName="portal.orders.index"
-                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali
+                            Kembali ke Pesanan
                         </AppLink>
                     </div>
                 }
@@ -78,7 +77,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs text-muted">Status Pesanan</p>
                     <div className="mt-1.5">
-                        <Badge variant={order.status === 'delivered' ? 'success' : 'info'}>{order.status}</Badge>
+                        <Badge variant={meta.variant}>{meta.label}</Badge>
                     </div>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
@@ -96,8 +95,8 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                     <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                         <tr>
                             <th className="px-4 py-3">Barang</th>
-                            <th className="px-4 py-3 text-right">Qty Pesan</th>
-                            <th className="px-4 py-3 text-right">Qty Kirim Aktual</th>
+                            <th className="px-4 py-3 text-right">Jumlah Dipesan</th>
+                            <th className="px-4 py-3 text-right">Jumlah Dikirim</th>
                             <th className="px-4 py-3">Satuan</th>
                             <th className="px-4 py-3 text-right">Harga Kontrak</th>
                             <th className="px-4 py-3 text-right">Subtotal</th>
@@ -110,9 +109,9 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                     <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
                                     {item.notes && <div className="text-xs text-muted">{item.notes}</div>}
                                 </td>
-                                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{item.quantity}</td>
+                                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatDecimal(item.quantity, 3)}</td>
                                 <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums">
-                                    {item.delivered_quantity !== null ? item.delivered_quantity : '-'}
+                                    {item.delivered_quantity != null ? formatDecimal(item.delivered_quantity, 3) : '-'}
                                 </td>
                                 <td className="px-4 py-2.5 font-mono text-xs">{item.unit}</td>
                                 <td className="px-4 py-2.5 text-right font-mono tabular-nums">

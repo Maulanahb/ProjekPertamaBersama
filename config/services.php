@@ -46,4 +46,8 @@ return [
         'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
     ],
 
+    'ptmas' => [
+        'demo_presets_enabled' => filter_var(env('PTMAS_ENABLE_DEMO_PRESETS', false), FILTER_VALIDATE_BOOL),
+    ],
+
 ];

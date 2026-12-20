@@ -34,7 +34,7 @@ class ProfileController extends Controller
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Owner PT MAS',
+            'admin' => 'Admin & Pemilik PT MAS',
             'gudang' => 'Staf Gudang & Pengiriman',
             'customer' => 'Portal Rumah Sakit',
         ][$roleValue] ?? ucfirst($roleValue);
@@ -85,7 +85,7 @@ class ProfileController extends Controller
                 'enabled' => $canUseTwoFactor && $user->hasTwoFactorEnabled(),
                 'pending' => $canUseTwoFactor && $user->hasPendingTwoFactorSetup(),
                 'confirmedAtFormatted' => $canUseTwoFactor && $user->two_factor_confirmed_at
-                    ? $user->two_factor_confirmed_at->timezone('Asia/Jakarta')->format('d M Y, H:i')
+                    ? $user->two_factor_confirmed_at->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y, H:i')
                     : null,
                 'formattedSecret' => $formattedSecret,
                 'provisioningUri' => $provisioningUri,

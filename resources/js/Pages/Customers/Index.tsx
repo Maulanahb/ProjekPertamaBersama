@@ -198,7 +198,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                             routeName="customers.index"
                             className="text-small font-medium text-primary hover:text-primary-dark"
                         >
-                            Reset filter
+                            Atur Ulang Filter
                         </AppLink>
                     )}
                 </FilterBar>
@@ -273,10 +273,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                                                 </div>
                                                 {item.city && (
                                                     <div className="text-xs text-muted">
-                                                        {item.city} &middot; TOP{' '}
-                                                        {item.payment_term_days ??
-                                                            30}
-                                                        h
+                                                        {`${item.city} · TOP ${item.payment_term_days ?? 30} hari`}
                                                     </div>
                                                 )}
                                             </td>

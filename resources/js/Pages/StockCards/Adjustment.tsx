@@ -2,7 +2,7 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -39,7 +39,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
 
     return (
         <ErpLayout title="Penyesuaian Stok / Opname">
-            <nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-2 text-small text-muted">
+            <nav aria-label="Navigasi lokasi" className="mb-2 flex items-center gap-2 text-small text-muted">
                 <AppLink
                     routeName="stock-cards.index"
                     href={route('stock-cards.index')}
@@ -139,12 +139,11 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                                 required
                                 error={errors.adjustment_date}
                             >
-                                <TextInput
+                                <DateInput
                                     id="adjustment_date"
-                                    type="date"
                                     value={data.adjustment_date}
                                     required
-                                    onChange={(event) => setData('adjustment_date', event.target.value)}
+                                    onChange={(iso) => setData('adjustment_date', iso)}
                                 />
                             </FormField>
                         </div>
@@ -161,7 +160,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                                 value={data.notes}
                                 minLength={5}
                                 maxLength={500}
-                                placeholder="Misalnya, susut berat sayuran segar atau perbedaan timbangan supplier"
+                                placeholder="Misalnya, susut berat sayuran segar atau perbedaan timbangan vendor"
                                 onChange={(event) => setData('notes', event.target.value)}
                             />
                         </FormField>

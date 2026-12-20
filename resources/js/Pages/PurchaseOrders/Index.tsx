@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
@@ -94,11 +94,11 @@ export default function Index({
     const tabs = [{ label: 'Semua', value: '' }, ...statuses];
 
     return (
-        <ErpLayout title="Daftar Purchase Order">
+        <ErpLayout title="Daftar Pesanan Pembelian (PO Vendor)">
             <PageHeader
                 eyebrow="Pengadaan"
-                title="Daftar Purchase Order"
-                subtitle="Kelola semua purchase order pengadaan bahan baku ke vendor."
+                title="Daftar Pesanan Pembelian (PO Vendor)"
+                subtitle="Kelola seluruh pesanan pembelian (PO) bahan baku ke vendor."
                 actions={
                     canManagePo && (
                         <Button
@@ -147,14 +147,10 @@ export default function Index({
                                 >
                                     Tanggal Pesan
                                 </label>
-                                <input
+                                <DateInput
                                     id="order_date"
-                                    type="date"
                                     value={orderDateInput}
-                                    onChange={(e) =>
-                                        setOrderDateInput(e.target.value)
-                                    }
-                                    className={FORM_INPUT_CLASS}
+                                    onChange={setOrderDateInput}
                                 />
                             </div>
 
@@ -171,7 +167,7 @@ export default function Index({
                                         routeName="purchase-orders.index"
                                         className="text-small font-medium text-primary hover:text-primary-dark"
                                     >
-                                        Reset
+                                        Atur Ulang
                                     </AppLink>
                                 )}
                             </div>
@@ -179,7 +175,7 @@ export default function Index({
 
                         <nav
                             className="flex w-full items-center gap-1 overflow-x-auto rounded-full bg-primary/5 p-1"
-                            aria-label="Filter status purchase order"
+                            aria-label="Filter status PO Vendor"
                         >
                             {tabs.map((tab) => {
                                 const active = status === tab.value;
@@ -207,8 +203,7 @@ export default function Index({
                                                 : 'text-ink hover:text-primary'
                                         }`}
                                     >
-                                        {tab.label}
-                                        {active ? ` (${orders.total})` : ''}
+                                        {active ? `${tab.label} (${orders.total})` : tab.label}
                                     </AppLink>
                                 );
                             })}
@@ -220,7 +215,7 @@ export default function Index({
                     <div
                         tabIndex={0}
                         role="region"
-                        aria-label="Daftar purchase order"
+                        aria-label="Daftar PO Vendor"
                         className="table-region"
                     >
                         <table className="min-w-full text-body">
@@ -360,7 +355,7 @@ export default function Index({
                                             className="px-6 py-12 text-center text-muted"
                                         >
                                             <p className="font-medium text-ink">
-                                                Belum ada purchase order yang
+                                                Belum ada PO Vendor yang
                                                 ditemukan.
                                             </p>
                                             {hasFilter ? (
@@ -371,7 +366,7 @@ export default function Index({
                                                     routeName="purchase-orders.index"
                                                     className="mt-1 inline-block text-small font-medium text-primary hover:text-primary-dark"
                                                 >
-                                                    Reset filter
+                                                    Atur Ulang Filter
                                                 </AppLink>
                                             ) : canManagePo ? (
                                                 <AppLink

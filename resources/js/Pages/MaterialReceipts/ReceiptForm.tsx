@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { getCsrfToken } from '@/lib/navigation';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { FORM_INPUT_CLASS, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -19,7 +19,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
     const receipt = 'receipt' in props ? props.receipt : null;
     const poId = 'selectedPoId' in props ? props.selectedPoId : props.receipt.purchase_order_id;
     const selectedPo = purchaseOrders.find((po) => po.id === poId);
-    const title = receipt ? `Edit Draft ${receipt.receipt_number}` : 'Catat Penerimaan Bahan Baku';
+    const title = receipt ? `Ubah Draf ${receipt.receipt_number}` : 'Catat Penerimaan Bahan Baku';
     const blankRow = (): ReceiptItem => ({
         ingredient_id: '',
         good_quantity: 1,
@@ -111,7 +111,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
     return (
         <ErpLayout title={title}>
             <nav
-                aria-label="Breadcrumb"
+                aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
             >
                 <span>Pengadaan &amp; Penerimaan</span>
@@ -137,14 +137,14 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 )}
                 <Icon name="chevron-right" className="h-3 w-3" />
                 <span className="font-medium text-ink">
-                    {receipt ? 'Edit Draft' : 'Catat Penerimaan Baru'}
+                    {receipt ? 'Ubah Draf' : 'Catat Penerimaan Baru'}
                 </span>
             </nav>
             <PageHeader
                 title={title}
                 subtitle={
                     receipt
-                        ? 'Perbarui rincian bahan selama draft masih menunggu konfirmasi Gudang.'
+                        ? 'Perbarui rincian bahan selama draf masih menunggu konfirmasi Gudang.'
                         : 'Catat penerimaan dari PO atau pembelian langsung untuk diperiksa oleh Gudang.'
                 }
             />
@@ -167,7 +167,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 <div className="flex items-start gap-3 rounded-input border border-warning-text/20 bg-warning-bg p-4 text-small">
                     <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-warning-text" />
                     <p>
-                        Draft akan berstatus <strong>Menunggu Konfirmasi Gudang</strong>. Hanya bahan dalam
+                        Draf akan berstatus <strong>Menunggu Konfirmasi Gudang</strong>. Hanya bahan dalam
                         kondisi baik yang menambah stok setelah Gudang mengonfirmasi penerimaan.
                     </p>
                 </div>
@@ -176,20 +176,20 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                     <div className="grid gap-5 lg:grid-cols-2">
                         <FormField
                             htmlFor="purchase_order_id"
-                            label="Referensi Purchase Order (Opsional)"
+                            label="Referensi PO Vendor (Opsional)"
                             error={errors.purchase_order_id}
                         >
                             <Combobox
                                 id="purchase_order_id"
                                 value={data.purchase_order_id}
                                 onValueChange={selectOrder}
-                                placeholder="Pilih Purchase Order"
+                                placeholder="Pilih PO Vendor"
                                 searchPlaceholder="Cari nomor PO atau supplier..."
                                 options={[
                                     { value: '', label: 'Penerimaan Langsung (Tanpa PO)' },
                                     ...purchaseOrders.map((po) => ({
                                         value: String(po.id),
-                                        label: `${po.order_number} — ${po.vendor_name ?? 'Supplier'}`,
+                                        label: `${po.order_number} — ${po.vendor_name ?? 'Vendor'}`,
                                         description: po.status_label,
                                     })),
                                 ]}
@@ -197,7 +197,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                         </FormField>
                         <FormField
                             htmlFor="supplier_id"
-                            label="Supplier (Opsional untuk Langsung)"
+                            label="Vendor (Opsional untuk Langsung)"
                             error={errors.supplier_id}
                         >
                             <Combobox
@@ -206,7 +206,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                 onValueChange={(value) => setData('supplier_id', value)}
                                 searchPlaceholder="Cari supplier..."
                                 options={[
-                                    { value: '', label: 'Tanpa Supplier / Pembelian Langsung' },
+                                    { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
                                     ...suppliers.map((supplier) => ({
                                         value: String(supplier.id),
                                         label: supplier.name,
@@ -215,7 +215,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             />
                             {data.purchase_order_id && (
                                 <p className="mt-1 text-xs text-muted">
-                                    Supplier diisi otomatis dari PO terpilih.
+                                    Vendor diisi otomatis dari PO terpilih.
                                 </p>
                             )}
                         </FormField>
@@ -224,11 +224,10 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             label="Tanggal Pembelian (Opsional)"
                             error={errors.purchase_date}
                         >
-                            <TextInput
+                            <DateInput
                                 id="purchase_date"
-                                type="date"
                                 value={data.purchase_date}
-                                onChange={(event) => setData('purchase_date', event.target.value)}
+                                onChange={(iso) => setData('purchase_date', iso)}
                             />
                         </FormField>
                         <FormField
@@ -237,12 +236,11 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             required
                             error={errors.receipt_date}
                         >
-                            <TextInput
+                            <DateInput
                                 id="receipt_date"
-                                type="date"
                                 required
                                 value={data.receipt_date}
-                                onChange={(event) => setData('receipt_date', event.target.value)}
+                                onChange={(iso) => setData('receipt_date', iso)}
                             />
                         </FormField>
                         <div className="lg:col-span-2">
@@ -482,7 +480,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             Batal
                         </Button>
                         <Button type="submit" loading={processing || reading}>
-                            {receipt ? 'Simpan Perubahan Draft' : 'Simpan & Ajukan Konfirmasi Gudang'}
+                            {receipt ? 'Simpan Perubahan Draf' : 'Simpan & Ajukan Konfirmasi Gudang'}
                         </Button>
                     </div>
                 </Card>

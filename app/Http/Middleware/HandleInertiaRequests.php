@@ -27,11 +27,25 @@ class HandleInertiaRequests extends Middleware
     ) {}
 
     /**
+     * Web Crypto API (crypto.subtle) hanya tersedia pada secure context (HTTPS atau loopback).
+     * Mengaktifkan encryptHistory di HTTP non-loopback (mis. http://foodflow.test) dapat membuat
+     * antrean history Inertia v3 menggantung permanen dan memblokir navigasi SPA.
+     */
+    public static function supportsHistoryEncryption(Request $request): bool
+    {
+        return $request->isSecure()
+            || in_array(strtolower($request->getHost()), ['localhost', '127.0.0.1', '::1'], true);
+    }
+
+    /**
      * Tangani request Inertia termasuk enkripsi history untuk sesi terautentikasi & 2FA.
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->user() !== null || $request->routeIs('two-factor.*')) {
+        if (
+            ($request->user() !== null || $request->routeIs('two-factor.*'))
+            && self::supportsHistoryEncryption($request)
+        ) {
             Inertia::encryptHistory();
         }
 
@@ -58,10 +72,14 @@ class HandleInertiaRequests extends Middleware
             'auth' => fn (): array => $this->resolveAuth($request->user()),
             'app' => fn (): array => $this->resolveAppMetadata($request->user()),
             'navigation' => fn (): array => $this->navigationMenuService->forUser($request->user(), $request),
-            'navBadges' => Inertia::defer(
-                fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
-                'nav-badges',
-            ),
+            'navBadges' => match (true) {
+                $request->user() === null || $request->user()->isCustomer() => [],
+                $request->user()->isGudang() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                default => Inertia::defer(
+                    fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                    'nav-badges',
+                ),
+            },
             'flash' => fn (): array => $this->resolveFlash($request),
             'migratedRoutes' => fn (): array => array_values((array) config('inertia_migration.migrated_routes', [])),
         ];
@@ -95,7 +113,7 @@ class HandleInertiaRequests extends Middleware
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Owner',
+            'admin' => 'Admin & Pemilik',
             'gudang' => 'Staf Gudang',
             'customer' => 'Portal RS',
         ][$roleValue] ?? ucfirst($roleValue);
@@ -138,7 +156,7 @@ class HandleInertiaRequests extends Middleware
                 'suppliers.view' => $isAdmin || $isGudang,
                 'suppliers.manage' => $isAdmin,
                 'ingredients.view' => $isAdmin || $isGudang,
-                'ingredients.manage' => $isAdmin || $isGudang,
+                'ingredients.manage' => $isAdmin,
                 'admin.users.manage' => $isAdmin,
                 'purchase-orders.view' => $isAdmin,
                 'purchase-orders.manage' => $isAdmin,
