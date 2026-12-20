@@ -236,6 +236,8 @@ export interface OwnerReportHospitalRow {
     customer_name: string;
     city: string;
     orders_count: number;
+    gross_revenue?: number;
+    invoice_adjustment?: number;
     revenue: number;
     estimated_cogs: number | null;
     known_cogs: number;
@@ -296,7 +298,10 @@ export interface OwnerReportItemRow {
 
 export interface OwnerFinancialReport {
     hpp_method_label: string;
+    unallocated_invoice_adjustment?: number;
     business: {
+        gross_revenue?: number;
+        invoice_adjustment?: number;
         total_revenue: number;
         estimated_cogs: number | null;
         known_cogs: number;

@@ -7,6 +7,7 @@ use App\Enums\MaterialReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\IngredientPriceLog;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
@@ -1276,5 +1277,166 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertDatabaseMissing('ingredient_stock_transactions', [
             'reference_type' => 'supply_order', 'reference_id' => $cumOrder->id,
         ]);
+    }
+
+    public function test_historical_receivable_ignores_draft_correction_on_backdated_issue_and_reconciles_adjusted_revenue(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Adj Reconcile', 'payment_term_days' => 14, 'is_active' => true]);
+        $item = Ingredient::query()->create([
+            'name' => 'Ayam Adj', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 50,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 1500000, 'is_active' => true,
+        ]);
+
+        // 2 nota di Desember (600.000 + 400.000 = bruto 1.000.000, HPP 750.000)
+        $order1 = SupplyOrder::query()->create([
+            'order_number' => 'SO-ADJ-01', 'nota_number' => 'NT-ADJ-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-12', 'delivered_at' => '2026-12-12 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 600000, 'total_cost_amount' => 450000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $order1->id, 'ingredient_id' => $item->id, 'raw_item_name' => $item->name,
+            'unit' => 'kg', 'quantity' => 15, 'delivered_quantity' => 15, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 600000, 'subtotal_cost' => 450000, 'is_cost_complete' => true,
+        ]);
+
+        $order2 = SupplyOrder::query()->create([
+            'order_number' => 'SO-ADJ-02', 'nota_number' => 'NT-ADJ-02', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-18', 'delivery_date' => '2026-12-20', 'delivered_at' => '2026-12-20 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 400000, 'total_cost_amount' => 300000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $order2->id, 'ingredient_id' => $item->id, 'raw_item_name' => $item->name,
+            'unit' => 'kg', 'quantity' => 10, 'delivered_quantity' => 10, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 400000, 'subtotal_cost' => 300000, 'is_cost_complete' => true,
+        ]);
+
+        // Draf dibuat 2 Jan 2027, koreksi draf -100.000 pada detik sama, lalu diterbitkan backdate issue_date = 2026-12-31
+        $this->travelTo(now()->setDate(2027, 1, 2)->setTime(10, 0, 0));
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-12',
+        ])->assertRedirect();
+        $invoice = MonthlyInvoice::query()->sole();
+
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $invoice), [
+            'delta_amount' => -100000, 'reason' => 'Potongan klaim kemasan sebelum terbit', 'operation_id' => 'draft-corr-1',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $invoice), [
+            'issue_date' => '2026-12-31',
+        ])->assertSessionHas('success');
+
+        // Koreksi pasca-terbit -50.000 pada 5 Jan 2027 -> total invoice kini 850.000
+        $this->travelTo(now()->setDate(2027, 1, 5)->setTime(9, 0, 0));
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $invoice), [
+            'delta_amount' => -50000, 'reason' => 'Potongan susulan Januari', 'operation_id' => 'post-corr-1',
+        ])->assertSessionHas('success');
+
+        $invoice->refresh();
+        // Piutang akhir Desember = 900.000 (koreksi draf -100k TIDAK dibalik; hanya koreksi pasca-terbit -50k yang dibalik)
+        $this->assertEquals(900000.0, $invoice->historicalTotalAsOf('2026-12-31'));
+        // Piutang akhir Januari = 850.000
+        $this->assertEquals(850000.0, $invoice->historicalTotalAsOf('2027-01-31'));
+
+        // Laporan Desember: bruto 1.000.000, koreksi final unik -150.000 (TIDAK ganda 2x nota!), omzet terkoreksi 850.000, HPP 750.000, laba kotor 100.000
+        $this->actingAs($admin)
+            ->get(route('admin.margin.index', ['period' => '2026-12']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('timeReconciliation.period_end_receivables_total', 900000)
+                ->where('timeReconciliation.realized_revenue', 850000)
+                ->where('summary.gross_revenue', 1000000)
+                ->where('summary.invoice_adjustment', -150000)
+                ->where('summary.total_revenue', 850000)
+                ->where('summary.gross_profit', 100000)
+                ->where('ownerReport.business.gross_revenue', 1000000)
+                ->where('ownerReport.business.invoice_adjustment', -150000)
+                ->where('ownerReport.business.total_revenue', 850000)
+                ->where('ownerReport.business.estimated_gross_profit', 100000)
+                ->where('ownerReport.unallocated_invoice_adjustment', -150000)
+                ->where('ownerReport.by_hospital.0.gross_revenue', 1000000)
+                ->where('ownerReport.by_hospital.0.invoice_adjustment', -150000)
+                ->where('ownerReport.by_hospital.0.revenue', 850000)
+                ->where('ownerReport.by_hospital.0.estimated_gross_profit', 100000)
+                ->where('ownerReport.by_item.0.revenue', 1000000)
+            );
+    }
+
+    public function test_null_sell_price_is_missing_not_zero_and_market_trend_uses_aligned_prd_thresholds(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $vendor = Supplier::query()->create(['name' => 'Vendor BI Sync', 'is_active' => true]);
+
+        $items = [];
+        foreach ([
+            'null_price' => 30000,
+            'zero_price' => 20000,
+            'loss_item' => 100001,
+            'zero_margin_item' => 100000,
+            'alert_item' => 90004,
+            'caution_item' => 85004,
+            'safe_item' => 85000,
+        ] as $key => $buyPrice) {
+            $items[$key] = Ingredient::query()->create([
+                'name' => 'BI '.$key, 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10,
+                'standard_price' => $buyPrice, 'is_active' => true,
+            ]);
+            if ($key !== 'safe_item') {
+                IngredientPriceLog::query()->create([
+                    'ingredient_id' => $items[$key]->id, 'price_type' => 'buy_market',
+                    'old_price' => $buyPrice - 1000, 'new_price' => $buyPrice,
+                    'changed_by' => $admin->id, 'reason' => 'Uji threshold', 'recorded_at' => '2026-12-10 08:00:00',
+                ]);
+            }
+        }
+
+        $priceMap = [
+            $items['null_price']->id => ['name' => $items['null_price']->name, 'unit' => 'kg', 'price' => null],
+            $items['zero_price']->id => ['name' => $items['zero_price']->name, 'unit' => 'kg', 'price' => 0],
+            $items['loss_item']->id => ['name' => $items['loss_item']->name, 'unit' => 'kg', 'price' => 100000],
+            $items['zero_margin_item']->id => ['name' => $items['zero_margin_item']->name, 'unit' => 'kg', 'price' => 100000],
+            $items['alert_item']->id => ['name' => $items['alert_item']->name, 'unit' => 'kg', 'price' => 100000],
+            $items['caution_item']->id => ['name' => $items['caution_item']->name, 'unit' => 'kg', 'price' => 100000],
+            $items['safe_item']->id => ['name' => $items['safe_item']->name, 'unit' => 'kg', 'price' => 100000],
+        ];
+        DB::table('price_periods')->insert([
+            'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+            'prices' => json_encode($priceMap, JSON_THROW_ON_ERROR),
+            'published_at' => now(), 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $receipt = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-NULL-PRICE', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-12-10',
+            'receipt_date' => '2026-12-10', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-10 09:00:00',
+        ]);
+        foreach (['null_price' => 25000, 'zero_price' => 25000, 'safe_item' => 85000] as $k => $unitPrice) {
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $receipt->id, 'ingredient_id' => $items[$k]->id,
+                'quantity' => 5, 'unit' => 'kg', 'unit_price' => $unitPrice, 'condition' => MaterialCondition::Baik,
+            ]);
+        }
+
+        $res = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
+        $props = $res->viewData('page')['props'];
+
+        $riskByName = collect($props['purchasePriceAnalytics']['items'])->keyBy('name');
+        $this->assertSame('missing_sell_price', $riskByName['BI null_price']['indicator_code']);
+        $this->assertNull($riskByName['BI null_price']['active_sell_price']);
+        $this->assertSame('zero_sell_price', $riskByName['BI zero_price']['indicator_code']);
+        $this->assertSame('safe', $riskByName['BI safe_item']['indicator_code']);
+
+        // Market trend panel lama menggunakan klasifikasi 7-level PRD yang sama (berbasis nilai mentah sebelum pembulatan)
+        $trendByName = collect($props['marketTrendAnalytics'])->keyBy('name');
+        $this->assertSame('missing_sell_price', $trendByName['BI null_price']['margin_alert']);
+        $this->assertSame('zero_sell_price', $trendByName['BI zero_price']['margin_alert']);
+        $this->assertNull($trendByName['BI zero_price']['spread_pct']);
+        $this->assertSame('loss', $trendByName['BI loss_item']['margin_alert']);
+        $this->assertSame('zero_margin', $trendByName['BI zero_margin_item']['margin_alert']);
+        $this->assertSame('alert', $trendByName['BI alert_item']['margin_alert']);
+        $this->assertSame('caution', $trendByName['BI caution_item']['margin_alert']);
     }
 }

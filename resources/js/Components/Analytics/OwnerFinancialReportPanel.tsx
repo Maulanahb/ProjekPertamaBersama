@@ -28,8 +28,18 @@ const tabs = ['Ringkasan Usaha', 'Per Rumah Sakit', 'Per Barang'];
 const financialColumns = ['Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor', 'Estimasi Margin Kotor'];
 const linkStyle = 'font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
 
+export function formatRevenue(value: number) {
+    return `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+}
+
+export function formatInvoiceAdjustment(value = 0) {
+    if (Math.abs(value) < 0.01) return null;
+    return `${value > 0 ? '+' : '-'}${formatRevenue(Math.abs(value))}`;
+}
+
 function estimate(value: number | null, complete: boolean, percentage = false) {
-    if (!complete || value === null) return 'Belum lengkap';
+    if (!complete) return 'Belum lengkap';
+    if (value === null) return 'Tidak tersedia';
     return percentage ? `${value.toLocaleString('id-ID')}%` : formatRupiah(value);
 }
 
@@ -76,8 +86,14 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
 
 function BusinessSummary({ business }: { business: OwnerFinancialReport['business'] }) {
     const complete = business.is_cost_complete;
+    const adjustment = business.invoice_adjustment ?? 0;
+    const correction = formatInvoiceAdjustment(adjustment);
     const entries = [
-        ['Omzet', formatRupiah(business.total_revenue)],
+        ...(correction ? [
+            ['Omzet Bruto Nota', formatRevenue(business.gross_revenue ?? business.total_revenue - adjustment)],
+            ['Koreksi Invoice Final', correction],
+        ] : []),
+        [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRevenue(business.total_revenue)],
         ['Estimasi HPP', estimate(business.estimated_cogs, complete)],
         ['Estimasi Laba Kotor', estimate(business.estimated_gross_profit, complete), estimate(business.estimated_gross_margin_pct, complete, true)],
         ['Biaya Operasional', formatRupiah(business.operational_expenses)],
@@ -85,17 +101,24 @@ function BusinessSummary({ business }: { business: OwnerFinancialReport['busines
     ] as const;
 
     return (
-        <dl className="divide-y divide-line text-sm text-ink">
-            {entries.map(([label, value, margin]) => (
-                <div key={label} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold">
-                    <dt>{label}</dt>
-                    <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
-                        {margin && <span className="text-xs font-medium text-muted">Estimasi Margin · {margin}</span>}
-                        <span className="min-w-32 font-semibold">{value}</span>
-                    </dd>
-                </div>
-            ))}
-        </dl>
+        <>
+            <dl className="divide-y divide-line text-sm text-ink">
+                {entries.map(([label, value, margin]) => (
+                    <div key={label} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold">
+                        <dt>{label}</dt>
+                        <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
+                            {margin && <span className="text-xs font-medium text-muted">Estimasi Margin · {margin}</span>}
+                            <span className="min-w-32 font-semibold">{value}</span>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            {correction && (
+                <p className="mt-3 text-sm text-muted">
+                    Koreksi invoice susulan memperbarui omzet bulan realisasi. Piutang akhir periode tetap sesuai catatan pada akhir bulan tersebut.
+                </p>
+            )}
+        </>
     );
 }
 
@@ -127,9 +150,18 @@ function ReportTable({ title, columns, actions, children }: {
 }
 
 function FinancialCells({ row }: { row: ReportRow | BreakdownRow | OwnerReportNotaTrace }) {
+    const adjustment = 'invoice_adjustment' in row ? row.invoice_adjustment ?? 0 : 0;
+    const correction = formatInvoiceAdjustment(adjustment);
     return (
         <>
-            <td>{formatRupiah(row.revenue)}</td>
+            <td>
+                {formatRevenue(row.revenue)}
+                {correction && 'invoice_adjustment' in row && (
+                    <div className="text-xs text-muted">
+                        Bruto {formatRevenue(row.gross_revenue ?? row.revenue - adjustment)} · Koreksi {correction}
+                    </div>
+                )}
+            </td>
             <td>{estimate(row.estimated_cogs, row.is_cost_complete)}</td>
             <td>{estimate(row.estimated_gross_profit, row.is_cost_complete)}</td>
             {'estimated_gross_margin_pct' in row && (
@@ -259,7 +291,7 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
                                         <DialogClose asChild><Button type="button" size="sm" variant="outline">Tutup</Button></DialogClose>
                                     </div>
                                     <DialogDescription>
-                                        {row.orders_count} pesanan dengan omzet {formatRupiah(row.revenue)}.
+                                        {row.orders_count} pesanan dengan omzet {formatRevenue(row.revenue)}.
                                         {!row.is_cost_complete && ` Biaya belum lengkap untuk ${row.incomplete_lines_count} baris.`}
                                     </DialogDescription>
                                     <ReportDetails row={row} />
@@ -275,6 +307,7 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
 
 export default function OwnerFinancialReportPanel({ period, report, reconciliation }: Props) {
     const { business } = report;
+    const unallocated = formatInvoiceAdjustment(report.unallocated_invoice_adjustment);
     const [activeTab, setActiveTab] = useState(0);
     const id = useId();
 
@@ -302,7 +335,7 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                     <div role="status" className="mt-4 rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-text">
                         <Badge variant="warning">Biaya belum lengkap</Badge>
                         <p className="mt-2">
-                            Omzet terverifikasi <strong>{formatRupiah(business.total_revenue)}</strong>.
+                            Omzet terverifikasi <strong>{formatRevenue(business.total_revenue)}</strong>.
                             Biaya untuk {business.incomplete_lines_count} baris belum lengkap.
                             Laba tidak ditampilkan secara parsial.
                         </p>
@@ -335,7 +368,16 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                     <div className="pt-4">{activeTab === 1 && <SalesReport rows={report.by_hospital} />}</div>
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-2`} hidden={activeTab !== 2} tabIndex={activeTab === 2 && !report.by_item.length ? 0 : undefined}>
-                    <div className="pt-4">{activeTab === 2 && <SalesReport rows={report.by_item} byItem />}</div>
+                    {activeTab === 2 && (
+                        <div className="space-y-3 pt-4">
+                            {unallocated && (
+                                <p className="rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                                    Koreksi invoice final ({unallocated}) belum dialokasikan ke masing-masing barang. Omzet per barang menampilkan omzet bruto nota.
+                                </p>
+                            )}
+                            <SalesReport rows={report.by_item} byItem />
+                        </div>
+                    )}
                 </div>
             </Card>
         </>

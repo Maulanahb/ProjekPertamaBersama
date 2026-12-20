@@ -1,7 +1,7 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import type { ChartConfiguration } from 'chart.js';
 import { useMemo, useState, type FormEvent } from 'react';
-import OwnerFinancialReportPanel from '@/Components/Analytics/OwnerFinancialReportPanel';
+import OwnerFinancialReportPanel, { formatInvoiceAdjustment, formatRevenue } from '@/Components/Analytics/OwnerFinancialReportPanel';
 import PurchasePriceRiskPanel from '@/Components/Analytics/PurchasePriceRiskPanel';
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
@@ -30,7 +30,7 @@ interface MarketTrendSeries {
     buy_change_pct: number;
     spread_rp: number | null;
     spread_pct: number | null;
-    margin_alert: 'unpriced' | 'safe' | 'warning' | 'danger';
+    margin_alert: 'missing_sell_price' | 'zero_sell_price' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
     points: MarketTrendPoint[];
 }
 
@@ -80,6 +80,8 @@ interface Props {
     ownerReport?: OwnerFinancialReport;
     purchasePriceAnalytics?: PurchasePriceAnalytics;
     summary: {
+        gross_revenue?: number;
+        invoice_adjustment?: number;
         total_revenue: number;
         total_cogs: number | null;
         gross_profit: number | null;
@@ -101,6 +103,8 @@ interface Props {
         customer_name: string;
         city: string;
         orders_count: number;
+        gross_revenue?: number;
+        invoice_adjustment?: number;
         revenue: number;
         is_cost_complete?: boolean;
         cogs: number | null;
@@ -158,12 +162,30 @@ const EXPENSE_LABELS: Record<string, string> = {
     other: 'Lainnya',
 };
 
-const ALERT_META: Record<MarketTrendSeries['margin_alert'], { label: string; variant: BadgeVariant }> = {
-    unpriced: { label: 'Harga belum tersedia', variant: 'info' },
-    safe: { label: 'Margin Aman', variant: 'success' },
-    warning: { label: 'Margin Menipis', variant: 'warning' },
-    danger: { label: 'Kritis / Revisi Kontrak', variant: 'danger' },
+const ALERT_META = {
+    missing_sell_price: { label: 'Harga belum tersedia', variant: 'info' },
+    zero_sell_price: { label: 'Harga jual nol', variant: 'warning' },
+    loss: { label: 'Merugi', variant: 'danger' },
+    zero_margin: { label: 'Waspada (Margin 0%)', variant: 'warning' },
+    alert: { label: 'Waspada', variant: 'danger' },
+    caution: { label: 'Perhatian', variant: 'warning' },
+    safe: { label: 'Aman', variant: 'success' },
+} satisfies Record<MarketTrendSeries['margin_alert'], { label: string; variant: BadgeVariant }>;
+
+const SPREAD_COLORS = {
+    info: 'text-info-text',
+    warning: 'text-warning-text',
+    danger: 'text-danger-text',
+    success: 'text-success-text',
 };
+
+function HospitalMarginBadge({ complete, pct }: { complete: boolean; pct: number | null }) {
+    if (!complete) return <Badge variant="warning">Biaya belum lengkap</Badge>;
+    if (pct === null) return <Badge variant="neutral">Tidak tersedia</Badge>;
+    if (pct < 0) return <Badge variant="danger">Merugi ({pct}%)</Badge>;
+    if (pct === 0) return <Badge variant="warning">0%</Badge>;
+    return <Badge variant={pct < 10 ? 'danger' : pct < 15 ? 'warning' : 'success'}>{pct}%</Badge>;
+}
 
 type TopItemMetric = 'revenue' | 'margin' | 'qty';
 
@@ -514,6 +536,7 @@ export default function PtMasAdminDashboard({
     };
 
     const complete = summary.is_cost_complete !== false && ownerReport?.business.is_cost_complete !== false;
+    const correction = formatInvoiceAdjustment(summary.invoice_adjustment);
     const operatingProfit = summary.operating_profit === undefined ? summary.net_profit : summary.operating_profit;
     const operatingMargin = summary.operating_margin_pct === undefined ? summary.net_margin_pct : summary.operating_margin_pct;
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
@@ -580,8 +603,9 @@ export default function PtMasAdminDashboard({
             <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi RS (Terkirim)</p>
-                    <p className="mt-1 text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(summary.total_revenue)}</p>
+                    <p className="mt-1 text-xl font-bold text-blue-700 tabular-nums">{formatRevenue(summary.total_revenue)}</p>
                     <p className="mt-0.5 text-xs text-muted">
+                        {correction && <span className="block tabular-nums">Termasuk koreksi invoice {correction}</span>}
                         {summary.order_count} nota terkirim
                         {(summary.pipeline_order_count ?? 0) > 0
                             ? ` · Pipeline belum kirim: ${formatCompactRp(summary.pipeline_revenue ?? 0)} (${summary.pipeline_order_count} order)`
@@ -591,7 +615,9 @@ export default function PtMasAdminDashboard({
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Estimasi HPP (Pilot)</p>
                     <p className="mt-1 text-xl font-bold text-ink tabular-nums">{complete && summary.total_cogs !== null ? formatRupiah(summary.total_cogs) : 'Belum lengkap'}</p>
-                    <p className="mt-0.5 text-xs text-muted">Estimasi margin kotor {complete && summary.gross_margin_pct !== null ? `${summary.gross_margin_pct}%` : 'Belum lengkap'}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                        Estimasi margin kotor {!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null ? `${summary.gross_margin_pct}%` : 'Tidak tersedia'}
+                    </p>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Biaya Operasional</p>
@@ -602,7 +628,7 @@ export default function PtMasAdminDashboard({
                     <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">Estimasi Laba Operasional</p>
                     <p className="mt-1 text-xl font-bold text-emerald-700 tabular-nums">{complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}</p>
                     <p className="mt-0.5 text-xs text-emerald-800">
-                        Estimasi margin operasional {complete && operatingMargin !== null ? `${operatingMargin}%` : 'Belum lengkap'} · Akurasi Kirim: {fulfillmentAnalytics.fulfillment_accuracy_pct}%
+                        Estimasi margin operasional {!complete ? 'Belum lengkap' : operatingMargin !== null ? `${operatingMargin}%` : 'Tidak tersedia'} · Akurasi Kirim: {fulfillmentAnalytics.fulfillment_accuracy_pct}%
                     </p>
                 </div>
             </div>
@@ -678,16 +704,9 @@ export default function PtMasAdminDashboard({
                             </div>
                             <div>
                                 <p className="text-[10px] font-semibold uppercase text-muted">Sisa Spread Margin</p>
-                                <p
-                                    className={`font-mono font-bold tabular-nums ${
-                                        activeTrend.margin_alert === 'danger'
-                                            ? 'text-red-600'
-                                            : activeTrend.margin_alert === 'warning'
-                                              ? 'text-amber-700'
-                                              : 'text-emerald-700'
-                                    }`}
-                                >
-                                    {activeTrend.spread_rp === null ? '—' : `${formatRupiah(activeTrend.spread_rp)} (${activeTrend.spread_pct}%)`}
+                                <p className={`font-mono font-bold tabular-nums ${alertMeta ? SPREAD_COLORS[alertMeta.variant] : 'text-muted'}`}>
+                                    {activeTrend.spread_rp === null ? '—' : formatRupiah(activeTrend.spread_rp)}
+                                    {activeTrend.spread_rp !== null && activeTrend.spread_pct !== null && ` (${activeTrend.spread_pct}%)`}
                                 </p>
                             </div>
                         </div>
@@ -751,8 +770,8 @@ export default function PtMasAdminDashboard({
                             <p className="py-10 text-center text-xs text-muted">Belum ada transaksi pada periode {period}.</p>
                         ) : (
                             revenueByHospital.map((rs) => {
-                                const hasCompleteCost = rs.is_cost_complete !== false && rs.margin_pct !== null && rs.margin !== null;
-                                const barWidth = hasCompleteCost ? Math.max(4, Math.min(100, (rs.margin_pct ?? 0) * 2.5)) : 0;
+                                const hasCompleteCost = rs.is_cost_complete !== false;
+                                const barWidth = Math.max(4, Math.min(100, (rs.margin_pct ?? 0) * 2.5));
                                 return (
                                     <div key={rs.customer_id} className="rounded-lg border border-line bg-slate-50/70 p-3">
                                         <div className="flex items-center justify-between gap-2">
@@ -762,15 +781,9 @@ export default function PtMasAdminDashboard({
                                                     {rs.city} · {rs.orders_count} pengiriman
                                                 </p>
                                             </div>
-                                            {!hasCompleteCost ? (
-                                                <Badge variant="warning">Biaya belum lengkap</Badge>
-                                            ) : (
-                                                <Badge variant={(rs.margin_pct ?? 0) >= 18 ? 'success' : (rs.margin_pct ?? 0) >= 12 ? 'warning' : 'danger'}>
-                                                    {rs.margin_pct}%
-                                                </Badge>
-                                            )}
+                                            <HospitalMarginBadge complete={hasCompleteCost} pct={rs.margin_pct} />
                                         </div>
-                                        {hasCompleteCost && (
+                                        {hasCompleteCost && (rs.margin_pct ?? 0) > 0 && (
                                             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                                                 <div
                                                     className="h-full rounded-full bg-emerald-600 transition-all"
@@ -779,8 +792,8 @@ export default function PtMasAdminDashboard({
                                             </div>
                                         )}
                                         <div className="mt-1.5 flex items-center justify-between font-mono text-[11px]">
-                                            <span className="text-muted">Omzet: {formatRupiah(rs.revenue)}</span>
-                                            <span className="font-bold text-emerald-700">Est. Margin: {!hasCompleteCost ? 'Belum lengkap' : formatRupiah(rs.margin ?? 0)}</span>
+                                            <span className="text-muted">Omzet: {formatRevenue(rs.revenue)}</span>
+                                            <span className="font-bold text-ink">Est. Margin: {!hasCompleteCost ? 'Belum lengkap' : rs.margin === null ? 'Tidak tersedia' : formatRupiah(rs.margin)}</span>
                                         </div>
                                     </div>
                                 );

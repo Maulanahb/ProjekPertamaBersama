@@ -6,7 +6,6 @@ use App\Enums\MaterialCondition;
 use App\Enums\MaterialReceiptStatus;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
-use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
 use App\Models\OperationalExpense;
@@ -15,6 +14,7 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Services\UnitConverter;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -49,30 +49,48 @@ class MarginAnalyticsService
         $periodDate = Carbon::createFromFormat('!Y-m', $resolvedPeriod);
         $start = $periodDate->copy()->startOfMonth()->toDateString();
         $end = $periodDate->copy()->endOfMonth()->toDateString();
+        $endExclusive = $periodDate->copy()->addMonth()->startOfMonth()->toDateString();
         $activePriceAsOf = min(today()->toDateString(), $end);
 
         $orders = SupplyOrder::query()
-            ->with(['customer:id,name,city', 'intake:id,external_po_number', 'items.ingredient:id,name,unit'])
-            ->where('status', 'delivered')
+            ->select('supply_orders.*')
+            ->addSelect([
+                'mi.id as final_invoice_id',
+                'mi.adjustment_amount as final_invoice_adjustment',
+            ])
+            ->leftJoin('monthly_invoices as mi', static function (JoinClause $join) use ($resolvedPeriod): void {
+                $join->on('mi.id', '=', 'supply_orders.monthly_invoice_id')
+                    ->on('mi.customer_id', '=', 'supply_orders.customer_id')
+                    ->where('mi.billing_period', '=', $resolvedPeriod)
+                    ->whereIn('mi.status', MonthlyInvoice::FINAL_STATUSES);
+            })
+            ->with(['customer:id,name,city', 'items'])
+            ->where('supply_orders.status', 'delivered')
             ->realizedInPeriod($start, $end)
-            ->orderBy('delivery_date')
-            ->orderBy('id')
+            ->orderBy('supply_orders.delivery_date')
+            ->orderBy('supply_orders.id')
             ->get();
 
-        $pipelineOrders = SupplyOrder::query()
-            ->whereIn('status', ['pending', 'confirmed', 'preparing'])
-            ->whereDate('delivery_date', '>=', $start)
-            ->whereDate('delivery_date', '<=', $end)
-            ->get(['id', 'total_sell_amount']);
+        $orderStats = SupplyOrder::query()
+            ->selectRaw(
+                "SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN 1 ELSE 0 END) AS pipeline_order_count,
+                COALESCE(SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN total_sell_amount ELSE 0 END), 0) AS pipeline_revenue,
+                SUM(CASE WHEN monthly_invoice_id IS NULL AND status = 'delivered' THEN 1 ELSE 0 END) AS unbilled_notas",
+                [$start, $endExclusive, $start, $endExclusive]
+            )
+            ->first();
 
-        $pipelineRevenue = round((float) $pipelineOrders->sum('total_sell_amount'), 2);
+        $pipelineOrderCount = (int) ($orderStats?->pipeline_order_count ?? 0);
+        $pipelineRevenue = round((float) ($orderStats?->pipeline_revenue ?? 0), 2);
+        $unbilledNotas = (int) ($orderStats?->unbilled_notas ?? 0);
 
         $expenses = OperationalExpense::query()
-            ->with('creator:id,name')
-            ->whereDate('expense_date', '>=', $start)
-            ->whereDate('expense_date', '<=', $end)
-            ->latest('expense_date')
-            ->latest('id')
+            ->leftJoin('users as u', 'u.id', '=', 'operational_expenses.created_by')
+            ->select(['operational_expenses.*', 'u.name as creator_name'])
+            ->where('operational_expenses.expense_date', '>=', $start)
+            ->where('operational_expenses.expense_date', '<', $endExclusive)
+            ->latest('operational_expenses.expense_date')
+            ->latest('operational_expenses.id')
             ->get();
 
         $totalExpenses = round((float) $expenses->sum('amount'), 2);
@@ -90,23 +108,91 @@ class MarginAnalyticsService
             ? "{$activePricePeriod->starts_on} s.d. {$activePricePeriod->ends_on}"
             : null;
 
-        $allConfirmedReceiptDetails = $this->loadConfirmedReceiptDetailsUpTo($end);
+        $allConfirmedReceiptDetails = $this->loadConfirmedReceiptDetailsUpTo($endExclusive);
         $purchaseReceiptDetails = $allConfirmedReceiptDetails
-            ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->receipt instanceof MaterialReceipt && $detail->receipt->effectivePurchaseDate()->toDateString() <= $end)
+            ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) <= $end)
             ->values();
         $physicalReceiptDetails = $allConfirmedReceiptDetails
-            ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->condition instanceof MaterialCondition && $detail->condition->isAccepted() && $detail->receipt instanceof MaterialReceipt && ($detail->receipt->receipt_date?->toDateString() ?? '9999-12-31') <= $end)
+            ->filter(function (MaterialReceiptDetail $detail) use ($end): bool {
+                $receiptDate = $this->detailReceiptDate($detail);
+
+                return $detail->condition instanceof MaterialCondition
+                    && $detail->condition->isAccepted()
+                    && $receiptDate !== null
+                    && $receiptDate <= $end;
+            })
             ->values();
-        $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails);
+
+        $buyMarketLogs = IngredientPriceLog::query()
+            ->where('price_type', 'buy_market')
+            ->orderBy('recorded_at')
+            ->orderBy('id')
+            ->get(['ingredient_id', 'old_price', 'new_price', 'recorded_at']);
+
+        $watchedIds = $buyMarketLogs
+            ->pluck('ingredient_id')
+            ->unique()
+            ->take(6)
+            ->values()
+            ->all();
+
+        $recentPriceLogRows = IngredientPriceLog::query()
+            ->leftJoin('users as u', 'u.id', '=', 'ingredient_price_logs.changed_by')
+            ->select(['ingredient_price_logs.*', 'u.name as changer_name'])
+            ->latest('ingredient_price_logs.recorded_at')
+            ->latest('ingredient_price_logs.id')
+            ->limit(15)
+            ->get();
+
+        $referencedIngredientIds = [];
+        foreach ($orders as $order) {
+            foreach ($order->items as $item) {
+                if ($item->ingredient_id !== null) {
+                    $referencedIngredientIds[(int) $item->ingredient_id] = true;
+                }
+            }
+        }
+        foreach ($allConfirmedReceiptDetails as $detail) {
+            if ($detail->ingredient_id !== null) {
+                $referencedIngredientIds[(int) $detail->ingredient_id] = true;
+            }
+        }
+        foreach (array_keys($prices) as $priceIngredientId) {
+            $referencedIngredientIds[(int) $priceIngredientId] = true;
+        }
+        foreach ($watchedIds as $watchedId) {
+            $referencedIngredientIds[(int) $watchedId] = true;
+        }
+        foreach ($recentPriceLogRows as $logRow) {
+            if ($logRow->ingredient_id !== null) {
+                $referencedIngredientIds[(int) $logRow->ingredient_id] = true;
+            }
+        }
+        $referencedIdsList = array_keys($referencedIngredientIds);
+
+        $allIngredients = Ingredient::query()
+            ->where(static function (Builder $q) use ($referencedIdsList): void {
+                $q->where('is_active', true);
+                if ($referencedIdsList !== []) {
+                    $q->orWhereIn('id', $referencedIdsList);
+                }
+            })
+            ->orderBy('name')
+            ->get(['id', 'name', 'unit', 'standard_price', 'is_active']);
+        $ingredientsById = $allIngredients->keyBy('id');
+
+        $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails, $ingredientsById);
         $business = $ownerReport['business'];
         $timeReconciliation = $this->buildTimeReconciliation(
             $resolvedPeriod,
             $start,
             $end,
+            $endExclusive,
             (float) $business['total_revenue'],
             $orders->count(),
             $totalExpenses,
             $expenses->count(),
+            $purchaseReceiptDetails,
         );
         $purchasePriceAnalytics = $this->buildPurchasePriceAnalytics(
             $start,
@@ -116,6 +202,7 @@ class MarginAnalyticsService
             $prices,
             $orders,
             $purchaseReceiptDetails,
+            $allIngredients,
         );
 
         $revenueByHospital = array_map(static fn (array $row): array => [
@@ -123,69 +210,67 @@ class MarginAnalyticsService
             'customer_name' => $row['customer_name'],
             'city' => $row['city'],
             'orders_count' => $row['orders_count'],
+            'gross_revenue' => $row['gross_revenue'],
+            'invoice_adjustment' => $row['invoice_adjustment'],
             'revenue' => $row['revenue'],
             'cogs' => $row['is_cost_complete'] ? (float) $row['estimated_cogs'] : null,
             'known_cogs' => (float) $row['known_cogs'],
             'margin' => $row['is_cost_complete'] ? (float) $row['estimated_gross_profit'] : null,
-            'margin_pct' => $row['is_cost_complete'] ? (float) $row['estimated_gross_margin_pct'] : null,
+            'margin_pct' => ($row['is_cost_complete'] && $row['estimated_gross_margin_pct'] !== null)
+                ? (float) $row['estimated_gross_margin_pct']
+                : null,
             'is_cost_complete' => $row['is_cost_complete'],
         ], $ownerReport['by_hospital']);
 
         // BI #1: Perbandingan & Tren Time-Series Harga Beli Pasar vs Harga Kontrak
-        $watchedIds = IngredientPriceLog::query()
-            ->where('price_type', 'buy_market')
-            ->select('ingredient_id')
-            ->distinct()
-            ->limit(6)
-            ->pluck('ingredient_id')
-            ->all();
-
-        $watchedItems = Ingredient::query()
-            ->whereIn('id', $watchedIds)
-            ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'standard_price']);
+        $watchedItems = $allIngredients
+            ->filter(static fn (Ingredient $i): bool => in_array($i->id, $watchedIds, true))
+            ->values();
 
         if ($watchedItems->isEmpty()) {
-            $watchedItems = Ingredient::query()
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->limit(6)
-                ->get(['id', 'name', 'unit', 'standard_price']);
+            $watchedItems = $allIngredients
+                ->filter(static fn (Ingredient $i): bool => (bool) $i->is_active)
+                ->take(6)
+                ->values();
         }
 
         $priceComparisonChart = [
             'labels' => $watchedItems->map(static fn (Ingredient $i): string => "{$i->name} ({$i->unit})")->values()->all(),
-            'sellPrices' => $watchedItems->map(static fn (Ingredient $i): ?float => isset($prices[$i->id]['price']) ? (float) $prices[$i->id]['price'] : null)->values()->all(),
+            'sellPrices' => $watchedItems->map(fn (Ingredient $i): ?float => $this->extractSellPrice($prices[$i->id] ?? null))->values()->all(),
             'buyPrices' => $watchedItems->map(static fn (Ingredient $i): float => round((float) ($i->standard_price ?? 0), 2))->values()->all(),
         ];
 
-        $marketTrendAnalytics = $this->buildMarketTrendAnalytics($watchedItems->all(), $prices);
+        $marketTrendAnalytics = $this->buildMarketTrendAnalytics(
+            $watchedItems->all(),
+            $prices,
+            $buyMarketLogs->groupBy('ingredient_id'),
+        );
 
         // BI #3: Top 8 Item Terlaris (dihitung terpisah per metrik sebelum dipotong top 8)
-        $topItemsByMetric = $this->buildTopItemsByMetric($orders->all());
+        $topItemsByMetric = $this->buildTopItemsByMetric($orders->all(), $ingredientsById);
         $topItems = $topItemsByMetric['revenue'];
 
         // BI #4: Analisis Rasio Retur & Akurasi Timbang Pengiriman
-        $fulfillmentAnalytics = $this->buildFulfillmentReturnAnalytics($orders->all());
+        $fulfillmentAnalytics = $this->buildFulfillmentReturnAnalytics($orders->all(), $ingredientsById);
 
-        $recentPriceLogs = IngredientPriceLog::query()
-            ->with(['ingredient:id,name,unit', 'changer:id,name'])
-            ->latest('recorded_at')
-            ->latest('id')
-            ->limit(15)
-            ->get()
-            ->map(static fn (IngredientPriceLog $log): array => [
-                'id' => $log->id,
-                'ingredient_name' => $log->ingredient?->name ?? '-',
-                'unit' => $log->ingredient?->unit ?? '',
-                'price_type' => $log->price_type,
-                'old_price' => (float) $log->old_price,
-                'new_price' => (float) $log->new_price,
-                'delta' => round((float) $log->new_price - (float) $log->old_price, 2),
-                'changed_by' => $log->changer?->name ?? 'Sistem',
-                'reason' => $log->reason ?? '-',
-                'recorded_at' => $log->recorded_at?->locale('id')->translatedFormat('d M Y H:i') ?? '-',
-            ])
+        $recentPriceLogs = $recentPriceLogRows
+            ->map(static function (IngredientPriceLog $log) use ($ingredientsById): array {
+                /** @var Ingredient|null $ing */
+                $ing = $log->ingredient_id !== null ? $ingredientsById->get($log->ingredient_id) : null;
+
+                return [
+                    'id' => $log->id,
+                    'ingredient_name' => $ing?->name ?? '-',
+                    'unit' => $ing?->unit ?? '',
+                    'price_type' => $log->price_type,
+                    'old_price' => (float) $log->old_price,
+                    'new_price' => (float) $log->new_price,
+                    'delta' => round((float) $log->new_price - (float) $log->old_price, 2),
+                    'changed_by' => (string) ($log->getAttribute('changer_name') ?: 'Sistem'),
+                    'reason' => $log->reason ?? '-',
+                    'recorded_at' => $log->recorded_at?->locale('id')->translatedFormat('d M Y H:i') ?? '-',
+                ];
+            })
             ->values()
             ->all();
 
@@ -195,20 +280,18 @@ class MarginAnalyticsService
             'category' => $e->category,
             'description' => $e->description,
             'amount' => (float) $e->amount,
-            'created_by_name' => $e->creator?->name ?? 'Sistem',
+            'created_by_name' => (string) ($e->getAttribute('creator_name') ?: 'Sistem'),
         ])->values()->all();
 
-        $volatileOptions = Ingredient::query()
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->limit(150)
-            ->get(['id', 'name', 'unit', 'standard_price'])
-            ->map(static fn (Ingredient $i): array => [
+        $volatileOptions = $allIngredients
+            ->filter(static fn (Ingredient $i): bool => (bool) $i->is_active)
+            ->take(150)
+            ->map(fn (Ingredient $i): array => [
                 'id' => $i->id,
                 'name' => $i->name,
                 'unit' => $i->unit,
                 'standard_price' => (float) ($i->standard_price ?? 0),
-                'selling_price' => isset($prices[$i->id]['price']) ? (float) $prices[$i->id]['price'] : null,
+                'selling_price' => $this->extractSellPrice($prices[$i->id] ?? null),
             ])
             ->values()
             ->all();
@@ -222,6 +305,8 @@ class MarginAnalyticsService
         return [
             'period' => $resolvedPeriod,
             'summary' => [
+                'gross_revenue' => (float) $business['gross_revenue'],
+                'invoice_adjustment' => (float) $business['invoice_adjustment'],
                 'total_revenue' => $totalRevenue,
                 'total_cogs' => $business['is_cost_complete'] ? (float) $business['estimated_cogs'] : null,
                 'known_cogs' => (float) $business['known_cogs'],
@@ -236,10 +321,10 @@ class MarginAnalyticsService
                 'incomplete_lines_count' => (int) $business['incomplete_lines_count'],
                 'incomplete_revenue' => (float) $business['incomplete_revenue'],
                 'order_count' => $orders->count(),
-                'pipeline_order_count' => $pipelineOrders->count(),
+                'pipeline_order_count' => $pipelineOrderCount,
                 'pipeline_revenue' => $pipelineRevenue,
                 'pending_intakes' => OrderIntake::query()->where('status', 'needs_review')->count(),
-                'unbilled_notas' => SupplyOrder::query()->whereNull('monthly_invoice_id')->where('status', 'delivered')->count(),
+                'unbilled_notas' => $unbilledNotas,
                 'cash_in_total' => $timeReconciliation['cash_in_total'],
                 'cash_in_count' => $timeReconciliation['cash_in_count'],
                 'period_end_receivables_total' => $timeReconciliation['period_end_receivables_total'],
@@ -265,86 +350,262 @@ class MarginAnalyticsService
     }
 
     /**
-     * Filter penerimaan berdasarkan tanggal beli efektif (purchase_date -> PO order_date -> receipt_date).
-     *
-     * @param  Builder<MaterialReceipt>  $query
-     */
-    private function applyEffectivePurchaseDateFilter(Builder $query, ?string $start, string $end): void
-    {
-        $query->where(static function (Builder $outer) use ($start, $end): void {
-            $outer->where(static function (Builder $byPurchase) use ($start, $end): void {
-                $byPurchase->whereNotNull('purchase_date')
-                    ->whereDate('purchase_date', '<=', $end);
-                if ($start !== null) {
-                    $byPurchase->whereDate('purchase_date', '>=', $start);
-                }
-            })->orWhere(static function (Builder $byPo) use ($start, $end): void {
-                $byPo->whereNull('purchase_date')
-                    ->whereHas('purchaseOrder', static function (Builder $po) use ($start, $end): void {
-                        $po->whereNotNull('order_date')
-                            ->whereDate('order_date', '<=', $end);
-                        if ($start !== null) {
-                            $po->whereDate('order_date', '>=', $start);
-                        }
-                    });
-            })->orWhere(static function (Builder $byReceipt) use ($start, $end): void {
-                $byReceipt->whereNull('purchase_date')
-                    ->whereDoesntHave('purchaseOrder', static fn (Builder $po): Builder => $po->whereNotNull('order_date'))
-                    ->whereDate('receipt_date', '<=', $end);
-                if ($start !== null) {
-                    $byReceipt->whereDate('receipt_date', '>=', $start);
-                }
-            });
-        });
-    }
-
-    /**
-     * Muat rincian penerimaan terkonfirmasi yang relevan sampai akhir periode
-     * (tanggal beli efektif <= $end atau tanggal terima fisik <= $end) dalam satu kueri.
+     * Muat rincian penerimaan terkonfirmasi sampai akhir periode dalam satu kueri gabungan.
      *
      * @return Collection<int, MaterialReceiptDetail>
      */
-    private function loadConfirmedReceiptDetailsUpTo(string $end): Collection
+    private function loadConfirmedReceiptDetailsUpTo(string $endExclusive): Collection
     {
         return MaterialReceiptDetail::query()
-            ->select(['id', 'material_receipt_id', 'ingredient_id', 'quantity', 'unit', 'unit_price', 'condition'])
-            ->with([
-                'receipt:id,purchase_order_id,supplier_id,supplier_name_snapshot,receipt_number,receipt_date,purchase_date,confirmed_at',
-                'receipt.supplier:id,name',
-                'receipt.purchaseOrder:id,vendor_id,order_date',
-                'receipt.purchaseOrder.vendor:id,name',
+            ->select([
+                'material_receipt_details.id',
+                'material_receipt_details.material_receipt_id',
+                'material_receipt_details.ingredient_id',
+                'material_receipt_details.quantity',
+                'material_receipt_details.unit',
+                'material_receipt_details.unit_price',
+                'material_receipt_details.condition',
+                'mr.receipt_number as receipt_number',
+                'mr.receipt_date as receipt_date',
+                'mr.purchase_date as receipt_purchase_date',
+                'mr.confirmed_at as receipt_confirmed_at',
+                'mr.supplier_name_snapshot as receipt_supplier_name_snapshot',
+                'direct_v.name as direct_supplier_name',
+                'po.order_date as po_order_date',
+                'po_v.name as po_vendor_name',
             ])
-            ->whereHas('receipt', function (Builder $query) use ($end): void {
-                $query->whereIn('status', MaterialReceiptStatus::confirmedValues())
-                    ->where(function (Builder $dateScope) use ($end): void {
-                        $dateScope->where(function (Builder $byPurchase) use ($end): void {
-                            $this->applyEffectivePurchaseDateFilter($byPurchase, null, $end);
-                        })->orWhereDate('receipt_date', '<=', $end);
+            ->join('material_receipts as mr', static function (JoinClause $join): void {
+                $join->on('mr.id', '=', 'material_receipt_details.material_receipt_id')
+                    ->whereNull('mr.deleted_at');
+            })
+            ->leftJoin('vendors as direct_v', static function (JoinClause $join): void {
+                $join->on('direct_v.id', '=', 'mr.supplier_id')
+                    ->whereNull('direct_v.deleted_at');
+            })
+            ->leftJoin('purchase_orders as po', static function (JoinClause $join): void {
+                $join->on('po.id', '=', 'mr.purchase_order_id')
+                    ->whereNull('po.deleted_at');
+            })
+            ->leftJoin('vendors as po_v', static function (JoinClause $join): void {
+                $join->on('po_v.id', '=', 'po.vendor_id')
+                    ->whereNull('po_v.deleted_at');
+            })
+            ->whereIn('mr.status', MaterialReceiptStatus::confirmedValues())
+            ->where('material_receipt_details.quantity', '>', 0)
+            ->where(static function (Builder $dateScope) use ($endExclusive): void {
+                $dateScope
+                    ->where('mr.receipt_date', '<', $endExclusive)
+                    ->orWhere(static function (Builder $byPurchase) use ($endExclusive): void {
+                        $byPurchase->whereNotNull('mr.purchase_date')
+                            ->where('mr.purchase_date', '<', $endExclusive);
+                    })
+                    ->orWhere(static function (Builder $byPo) use ($endExclusive): void {
+                        $byPo->whereNull('mr.purchase_date')
+                            ->whereNotNull('po.order_date')
+                            ->where('po.order_date', '<', $endExclusive);
                     });
             })
-            ->where('quantity', '>', 0)
             ->get();
+    }
+
+    private function detailReceiptDate(MaterialReceiptDetail $detail): ?string
+    {
+        $raw = $detail->getAttribute('receipt_date');
+
+        return $raw !== null && $raw !== '' ? Carbon::parse((string) $raw)->toDateString() : null;
+    }
+
+    private function detailEffectivePurchaseDate(MaterialReceiptDetail $detail): string
+    {
+        $purchaseDate = $detail->getAttribute('receipt_purchase_date');
+        if ($purchaseDate !== null && $purchaseDate !== '') {
+            return Carbon::parse((string) $purchaseDate)->toDateString();
+        }
+
+        $poOrderDate = $detail->getAttribute('po_order_date');
+        if ($poOrderDate !== null && $poOrderDate !== '') {
+            return Carbon::parse((string) $poOrderDate)->toDateString();
+        }
+
+        return $this->detailReceiptDate($detail) ?? Carbon::today()->toDateString();
+    }
+
+    private function detailUsesReceiptDateFallback(MaterialReceiptDetail $detail): bool
+    {
+        $purchaseDate = $detail->getAttribute('receipt_purchase_date');
+        $poOrderDate = $detail->getAttribute('po_order_date');
+
+        return ($purchaseDate === null || $purchaseDate === '')
+            && ($poOrderDate === null || $poOrderDate === '');
+    }
+
+    private function detailSupplierName(MaterialReceiptDetail $detail): string
+    {
+        $snapshot = (string) ($detail->getAttribute('receipt_supplier_name_snapshot') ?? '');
+        if ($snapshot !== '') {
+            return $snapshot;
+        }
+
+        $direct = (string) ($detail->getAttribute('direct_supplier_name') ?? '');
+        if ($direct !== '') {
+            return $direct;
+        }
+
+        $poVendor = (string) ($detail->getAttribute('po_vendor_name') ?? '');
+        if ($poVendor !== '') {
+            return $poVendor;
+        }
+
+        return 'Pembelian Pasar Langsung';
+    }
+
+    private function detailConfirmedAtIso(MaterialReceiptDetail $detail): ?string
+    {
+        $raw = $detail->getAttribute('receipt_confirmed_at');
+
+        return $raw !== null && $raw !== '' ? Carbon::parse((string) $raw)->toIso8601String() : null;
+    }
+
+    private function extractSellPrice(mixed $sellRow): ?float
+    {
+        if (! is_array($sellRow) || ! isset($sellRow['price']) || ! is_numeric($sellRow['price'])) {
+            return null;
+        }
+
+        return round((float) $sellRow['price'], 2);
+    }
+
+    /**
+     * Klasifikasi risiko margin harga beli terhadap harga jual aktif (ambang PRD 15% / 10% / 0%)
+     * memakai nilai mentah sebelum pembulatan agar batas ambang tidak meleset.
+     *
+     * @return array{code: string, label: string, variant: string, spread_rp: ?float, risk_margin_pct: ?float}
+     */
+    private function classifyPriceRisk(
+        ?float $sellPrice,
+        ?float $buyPrice,
+        bool $hasBuyData = true,
+        bool $comparable = true,
+    ): array {
+        if ($sellPrice === null) {
+            return [
+                'code' => 'missing_sell_price',
+                'label' => 'Harga jual belum tersedia',
+                'variant' => 'info',
+                'spread_rp' => null,
+                'risk_margin_pct' => null,
+            ];
+        }
+
+        if ($sellPrice <= 0.0001) {
+            return [
+                'code' => 'zero_sell_price',
+                'label' => 'Harga jual nol',
+                'variant' => 'warning',
+                'spread_rp' => null,
+                'risk_margin_pct' => null,
+            ];
+        }
+
+        if (! $hasBuyData) {
+            return [
+                'code' => 'missing_buy_data',
+                'label' => 'Belum ada data',
+                'variant' => 'neutral',
+                'spread_rp' => null,
+                'risk_margin_pct' => null,
+            ];
+        }
+
+        if (! $comparable) {
+            return [
+                'code' => 'unit_mismatch',
+                'label' => 'Satuan tidak sebanding',
+                'variant' => 'warning',
+                'spread_rp' => null,
+                'risk_margin_pct' => null,
+            ];
+        }
+
+        if ($buyPrice === null) {
+            return [
+                'code' => 'missing_buy_data',
+                'label' => 'Belum ada data',
+                'variant' => 'neutral',
+                'spread_rp' => null,
+                'risk_margin_pct' => null,
+            ];
+        }
+
+        $rawSpread = $sellPrice - $buyPrice;
+        $rawMarginPct = ($rawSpread / $sellPrice) * 100;
+
+        if ($rawSpread < -0.000001) {
+            $code = 'loss';
+            $label = 'Merugi';
+            $variant = 'danger';
+        } elseif (abs($rawSpread) <= 0.000001) {
+            $code = 'zero_margin';
+            $label = 'Waspada (Margin 0%)';
+            $variant = 'warning';
+        } elseif ($rawMarginPct < 10.0) {
+            $code = 'alert';
+            $label = 'Waspada';
+            $variant = 'danger';
+        } elseif ($rawMarginPct < 15.0) {
+            $code = 'caution';
+            $label = 'Perhatian';
+            $variant = 'warning';
+        } else {
+            $code = 'safe';
+            $label = 'Aman';
+            $variant = 'success';
+        }
+
+        $spreadRp = round($rawSpread, 2);
+        if (abs($spreadRp) < 0.000001) {
+            $spreadRp = 0.0;
+        }
+
+        $riskMarginPct = round($rawMarginPct, 2);
+        if (abs($riskMarginPct) < 0.000001) {
+            $riskMarginPct = 0.0;
+        }
+
+        return [
+            'code' => $code,
+            'label' => $label,
+            'variant' => $variant,
+            'spread_rp' => $spreadRp,
+            'risk_margin_pct' => $riskMarginPct,
+        ];
     }
 
     /**
      * @param  Collection<int, SupplyOrder>  $orders
      * @param  Collection<int, MaterialReceiptDetail>  $confirmedReceiptDetails
+     * @param  Collection<int, Ingredient>  $ingredientsById
      * @return array<string, mixed>
      */
-    private function buildOwnerReport(Collection $orders, float $totalExpenses, Collection $confirmedReceiptDetails): array
-    {
+    private function buildOwnerReport(
+        Collection $orders,
+        float $totalExpenses,
+        Collection $confirmedReceiptDetails,
+        Collection $ingredientsById,
+    ): array {
         $sortedDetails = $confirmedReceiptDetails
             ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->condition instanceof MaterialCondition && $detail->condition->isAccepted())
-            ->sortByDesc(static function (MaterialReceiptDetail $detail): string {
-                $receipt = $detail->receipt;
-                $date = $receipt instanceof MaterialReceipt ? ($receipt->receipt_date?->toDateString() ?? '0000-01-01') : '0000-01-01';
-                $confirmed = $receipt?->confirmed_at?->toIso8601String() ?? '';
+            ->sortByDesc(function (MaterialReceiptDetail $detail): string {
+                $date = $this->detailReceiptDate($detail) ?? '0000-01-01';
+                $confirmed = $this->detailConfirmedAtIso($detail) ?? '';
 
                 return "{$date}|{$confirmed}|".str_pad((string) $detail->material_receipt_id, 10, '0', STR_PAD_LEFT).'|'.str_pad((string) $detail->id, 10, '0', STR_PAD_LEFT);
             })
             ->values();
 
-        $totalRevenue = 0.0;
+        $grossRevenue = 0.0;
+        $totalInvoiceAdjustment = 0.0;
+        $seenInvoiceIds = [];
         $knownCogs = 0.0;
         $incompleteLines = 0;
         $incompleteRevenue = 0.0;
@@ -371,11 +632,23 @@ class MarginAnalyticsService
                     'city' => $customerCity,
                     'order_ids' => [],
                     'revenue' => 0.0,
+                    'invoice_adjustment' => 0.0,
                     'known_cogs' => 0.0,
                     'incomplete_lines_count' => 0,
                     'items' => [],
                     'notas' => [],
                 ];
+            }
+
+            $finalInvoiceId = $order->getAttribute('final_invoice_id');
+            if ($finalInvoiceId !== null) {
+                $invKey = (int) $finalInvoiceId;
+                if (! isset($seenInvoiceIds[$invKey])) {
+                    $seenInvoiceIds[$invKey] = true;
+                    $adj = round((float) ($order->getAttribute('final_invoice_adjustment') ?? 0), 2);
+                    $totalInvoiceAdjustment += $adj;
+                    $hospitals[$customerId]['invoice_adjustment'] += $adj;
+                }
             }
 
             $hospitals[$customerId]['order_ids'][$order->id] = true;
@@ -389,7 +662,7 @@ class MarginAnalyticsService
                 $orderComplete = $orderRevenue <= 0.001 || $headerCost > 0.001;
                 $orderKnownCogs = $orderComplete ? $headerCost : 0.0;
 
-                $totalRevenue += $orderRevenue;
+                $grossRevenue += $orderRevenue;
                 $hospitals[$customerId]['revenue'] += $orderRevenue;
 
                 if ($orderComplete) {
@@ -403,7 +676,9 @@ class MarginAnalyticsService
             } else {
                 foreach ($order->items as $item) {
                     /** @var SupplyOrderItem $item */
-                    $itemName = $item->ingredient?->name ?? $item->raw_item_name;
+                    /** @var Ingredient|null $mappedIngredient */
+                    $mappedIngredient = $item->ingredient_id !== null ? $ingredientsById->get($item->ingredient_id) : null;
+                    $itemName = $mappedIngredient?->name ?? $item->raw_item_name;
                     $itemUnit = (string) $item->unit;
                     $itemKey = ($item->ingredient_id !== null ? 'id:'.$item->ingredient_id : 'raw:'.strtolower($itemName)).'|'.$itemUnit;
                     $effQty = round($item->effectiveQuantity(), 3);
@@ -411,7 +686,7 @@ class MarginAnalyticsService
                     $isComplete = $item->hasCompleteCost();
                     $cost = $isComplete ? round((float) $item->subtotal_cost, 2) : null;
 
-                    $totalRevenue += $sell;
+                    $grossRevenue += $sell;
                     $orderRevenue += $sell;
                     $hospitals[$customerId]['revenue'] += $sell;
 
@@ -538,25 +813,29 @@ class MarginAnalyticsService
             ];
         }
 
-        $totalRevenue = round($totalRevenue, 2);
+        $grossRevenue = round($grossRevenue, 2);
+        $totalInvoiceAdjustment = round($totalInvoiceAdjustment, 2);
+        $totalRevenue = round($grossRevenue + $totalInvoiceAdjustment, 2);
         $knownCogs = round($knownCogs, 2);
         $businessComplete = $incompleteLines === 0;
         $businessGrossProfit = $businessComplete ? round($totalRevenue - $knownCogs, 2) : null;
         $businessGrossMarginPct = ($businessComplete && $totalRevenue > 0)
             ? round(($businessGrossProfit / $totalRevenue) * 100, 2)
-            : ($businessComplete ? 0.0 : null);
+            : null;
         $operatingProfit = $businessComplete ? round((float) $businessGrossProfit - $totalExpenses, 2) : null;
         $operatingMarginPct = ($businessComplete && $totalRevenue > 0)
             ? round(($operatingProfit / $totalRevenue) * 100, 2)
-            : ($businessComplete ? 0.0 : null);
+            : null;
 
         $byHospital = [];
         foreach ($hospitals as $h) {
-            $rev = round($h['revenue'], 2);
+            $hGrossRev = round($h['revenue'], 2);
+            $hAdj = round($h['invoice_adjustment'], 2);
+            $rev = round($hGrossRev + $hAdj, 2);
             $hKnownCogs = round($h['known_cogs'], 2);
             $complete = $h['incomplete_lines_count'] === 0;
             $gross = $complete ? round($rev - $hKnownCogs, 2) : null;
-            $marginPct = ($complete && $rev > 0) ? round(($gross / $rev) * 100, 2) : ($complete ? 0.0 : null);
+            $marginPct = ($complete && $rev > 0) ? round(($gross / $rev) * 100, 2) : null;
 
             $hospitalItems = [];
             foreach ($h['items'] as $hi) {
@@ -573,7 +852,7 @@ class MarginAnalyticsService
                     'revenue' => $iRev,
                     'estimated_cogs' => $iComplete ? $iCogs : null,
                     'estimated_gross_profit' => $iGross,
-                    'estimated_gross_margin_pct' => ($iComplete && $iRev > 0) ? round(($iGross / $iRev) * 100, 2) : ($iComplete ? 0.0 : null),
+                    'estimated_gross_margin_pct' => ($iComplete && $iRev > 0) ? round(($iGross / $iRev) * 100, 2) : null,
                     'is_cost_complete' => $iComplete,
                     'incomplete_lines_count' => $hi['incomplete_lines_count'],
                 ];
@@ -585,6 +864,8 @@ class MarginAnalyticsService
                 'customer_name' => $h['customer_name'],
                 'city' => $h['city'],
                 'orders_count' => count($h['order_ids']),
+                'gross_revenue' => $hGrossRev,
+                'invoice_adjustment' => $hAdj,
                 'revenue' => $rev,
                 'estimated_cogs' => $complete ? $hKnownCogs : null,
                 'known_cogs' => $hKnownCogs,
@@ -605,26 +886,22 @@ class MarginAnalyticsService
             if ($ingId <= 0 || $latestDate === null || (isset($purchaseSourcesByIngredient[$ingId]) && count($purchaseSourcesByIngredient[$ingId]) >= 8)) {
                 continue;
             }
-            $receipt = $detail->receipt;
-            if (! $receipt instanceof MaterialReceipt) {
-                continue;
-            }
-            $receiptDate = $receipt->receipt_date?->toDateString();
+            $receiptDate = $this->detailReceiptDate($detail);
             if ($receiptDate === null || $receiptDate > $latestDate) {
                 continue;
             }
-            $purchaseDate = $receipt->effectivePurchaseDate()->toDateString();
+            $purchaseDate = $this->detailEffectivePurchaseDate($detail);
 
             $purchaseSourcesByIngredient[$ingId][] = [
-                'receipt_id' => $receipt->id,
-                'receipt_number' => $receipt->receipt_number,
+                'receipt_id' => (int) $detail->material_receipt_id,
+                'receipt_number' => (string) ($detail->getAttribute('receipt_number') ?? ''),
                 'purchase_date' => $purchaseDate,
                 'receipt_date' => $receiptDate,
-                'supplier_name' => $receipt->resolvedSupplierName() ?? 'Pembelian Pasar Langsung',
+                'supplier_name' => $this->detailSupplierName($detail),
                 'quantity' => round((float) $detail->quantity, 3),
                 'unit' => (string) $detail->unit,
                 'unit_price' => $detail->unit_price !== null ? round((float) $detail->unit_price, 2) : null,
-                'receipt_url' => route('material-receipts.show', $receipt),
+                'receipt_url' => route('material-receipts.show', $detail->material_receipt_id),
             ];
         }
 
@@ -634,7 +911,7 @@ class MarginAnalyticsService
             $itKnownCogs = round($it['known_cogs'], 2);
             $complete = $it['incomplete_lines_count'] === 0;
             $gross = $complete ? round($rev - $itKnownCogs, 2) : null;
-            $marginPct = ($complete && $rev > 0) ? round(($gross / $rev) * 100, 2) : ($complete ? 0.0 : null);
+            $marginPct = ($complete && $rev > 0) ? round(($gross / $rev) * 100, 2) : null;
 
             $itemHospitals = [];
             foreach ($it['hospitals'] as $ih) {
@@ -651,7 +928,7 @@ class MarginAnalyticsService
                     'revenue' => $ihRev,
                     'estimated_cogs' => $ihComplete ? $ihCogs : null,
                     'estimated_gross_profit' => $ihGross,
-                    'estimated_gross_margin_pct' => ($ihComplete && $ihRev > 0) ? round(($ihGross / $ihRev) * 100, 2) : ($ihComplete ? 0.0 : null),
+                    'estimated_gross_margin_pct' => ($ihComplete && $ihRev > 0) ? round(($ihGross / $ihRev) * 100, 2) : null,
                     'is_cost_complete' => $ihComplete,
                     'incomplete_lines_count' => $ih['incomplete_lines_count'],
                 ];
@@ -684,7 +961,10 @@ class MarginAnalyticsService
 
         return [
             'hpp_method_label' => 'Estimasi (Rata-rata Tertimbang Bergerak — Pilot IAS 2)',
+            'unallocated_invoice_adjustment' => $totalInvoiceAdjustment,
             'business' => [
+                'gross_revenue' => $grossRevenue,
+                'invoice_adjustment' => $totalInvoiceAdjustment,
                 'total_revenue' => $totalRevenue,
                 'estimated_cogs' => $businessComplete ? $knownCogs : null,
                 'known_cogs' => $knownCogs,
@@ -704,100 +984,112 @@ class MarginAnalyticsService
     }
 
     /**
-     * Rekonsiliasi waktu: omzet (realisasi kirim), pembelian (tanggal beli efektif), kas masuk (tanggal bayar),
-     * piutang akhir periode (invoice final historis belum lunas), dan beban operasional (tanggal beban).
+     * Rekonsiliasi waktu: omzet (realisasi kirim + koreksi invoice final), pembelian (tanggal beli efektif),
+     * kas masuk (tanggal bayar), piutang akhir periode (invoice final historis belum lunas), dan beban operasional.
      *
+     * @param  Collection<int, MaterialReceiptDetail>  $purchaseReceiptDetails
      * @return array<string, mixed>
      */
     private function buildTimeReconciliation(
         string $period,
         string $start,
         string $end,
+        string $endExclusive,
         float $realizedRevenue,
         int $realizedOrdersCount,
         float $expensesTotal,
         int $expensesCount,
+        Collection $purchaseReceiptDetails,
     ): array {
-        $paidInvoices = MonthlyInvoice::query()
-            ->where('status', MonthlyInvoice::STATUS_PAID)
-            ->where(static function (Builder $query) use ($start, $end): void {
-                $query->where(static function (Builder $byPaidDate) use ($start, $end): void {
-                    $byPaidDate->whereNotNull('paid_date')
-                        ->whereDate('paid_date', '>=', $start)
-                        ->whereDate('paid_date', '<=', $end);
-                })->orWhere(static function (Builder $fallback) use ($start, $end): void {
-                    $fallback->whereNull('paid_date')
-                        ->whereDate('paid_at', '>=', $start)
-                        ->whereDate('paid_at', '<=', $end);
+        $invoices = MonthlyInvoice::query()
+            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
+            ->where(static function (Builder $query) use ($start, $endExclusive): void {
+                $query->where(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
+                    $paidInPeriod->where('status', MonthlyInvoice::STATUS_PAID)
+                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
+                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
+                                $byPaidDate->whereNotNull('paid_date')
+                                    ->where('paid_date', '>=', $start)
+                                    ->where('paid_date', '<', $endExclusive);
+                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
+                                $fallback->whereNull('paid_date')
+                                    ->where('paid_at', '>=', $start)
+                                    ->where('paid_at', '<', $endExclusive);
+                            });
+                        });
+                })->orWhere(static function (Builder $receivable) use ($endExclusive): void {
+                    $receivable->where('issue_date', '<', $endExclusive)
+                        ->where(static function (Builder $unpaidAtEnd) use ($endExclusive): void {
+                            $unpaidAtEnd->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
+                                ->orWhere(static function (Builder $paidAfter) use ($endExclusive): void {
+                                    $paidAfter->where('status', MonthlyInvoice::STATUS_PAID)
+                                        ->where(static function (Builder $date) use ($endExclusive): void {
+                                            $date->where(static function (Builder $byPaidDate) use ($endExclusive): void {
+                                                $byPaidDate->whereNotNull('paid_date')
+                                                    ->where('paid_date', '>=', $endExclusive);
+                                            })->orWhere(static function (Builder $fallback) use ($endExclusive): void {
+                                                $fallback->whereNull('paid_date')
+                                                    ->where('paid_at', '>=', $endExclusive);
+                                            });
+                                        });
+                                });
+                        });
                 });
             })
-            ->get(['id', 'paid_amount', 'total_amount']);
+            ->get(['id', 'status', 'issue_date', 'paid_date', 'paid_at', 'paid_amount', 'total_amount', 'issued_at', 'audit_trail']);
 
         $cashInTotal = 0.0;
-        foreach ($paidInvoices as $inv) {
-            $cashInTotal += (float) ($inv->paid_amount ?? $inv->total_amount);
-        }
-        $cashInCount = $paidInvoices->count();
-
-        $finalInvoicesUpToEnd = MonthlyInvoice::query()
-            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
-            ->whereDate('issue_date', '<=', $end)
-            ->where(static function (Builder $query) use ($end): void {
-                $query->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
-                    ->orWhere(static function (Builder $paidAfter) use ($end): void {
-                        $paidAfter->where('status', MonthlyInvoice::STATUS_PAID)
-                            ->where(static function (Builder $date) use ($end): void {
-                                $date->where(static function (Builder $byPaidDate) use ($end): void {
-                                    $byPaidDate->whereNotNull('paid_date')
-                                        ->whereDate('paid_date', '>', $end);
-                                })->orWhere(static function (Builder $fallback) use ($end): void {
-                                    $fallback->whereNull('paid_date')
-                                        ->whereDate('paid_at', '>', $end);
-                                });
-                            });
-                    });
-            })
-            ->get(['id', 'total_amount', 'audit_trail']);
-
+        $cashInCount = 0;
         $receivablesTotal = 0.0;
-        foreach ($finalInvoicesUpToEnd as $inv) {
-            $receivablesTotal += $inv->historicalTotalAsOf($end);
-        }
-        $receivablesCount = $finalInvoicesUpToEnd->count();
+        $receivablesCount = 0;
 
-        $periodReceiptsQuery = MaterialReceipt::query()
-            ->select(['id', 'purchase_order_id', 'receipt_date', 'purchase_date', 'status'])
-            ->confirmed();
-        $this->applyEffectivePurchaseDateFilter($periodReceiptsQuery, $start, $end);
-        $periodReceipts = $periodReceiptsQuery
-            ->with([
-                'purchaseOrder:id,order_date',
-                'details:id,material_receipt_id,quantity,unit_price',
-            ])
-            ->get();
+        foreach ($invoices as $inv) {
+            $effectivePaidDate = $inv->paid_date?->toDateString() ?? $inv->paid_at?->toDateString();
+            if ($inv->status === MonthlyInvoice::STATUS_PAID && $effectivePaidDate !== null && $effectivePaidDate >= $start && $effectivePaidDate <= $end) {
+                $cashInTotal += (float) ($inv->paid_amount ?? $inv->total_amount);
+                $cashInCount++;
+            }
+
+            $issueDate = $inv->issue_date?->toDateString();
+            $isUnpaidAtEnd = in_array($inv->status, MonthlyInvoice::RECEIVABLE_STATUSES, true)
+                || ($inv->status === MonthlyInvoice::STATUS_PAID && $effectivePaidDate !== null && $effectivePaidDate > $end);
+
+            if ($issueDate !== null && $issueDate <= $end && $isUnpaidAtEnd) {
+                $receivablesTotal += $inv->historicalTotalAsOf($end);
+                $receivablesCount++;
+            }
+        }
 
         $purchasesTotal = 0.0;
         $purchasesMissingPriceCount = 0;
-        $purchasesFallbackCount = 0;
-        foreach ($periodReceipts as $receipt) {
-            if ($receipt->usesReceiptDateFallback()) {
-                $purchasesFallbackCount++;
+        $periodReceiptIds = [];
+        $fallbackReceiptIds = [];
+
+        foreach ($purchaseReceiptDetails as $detail) {
+            $purchaseDate = $this->detailEffectivePurchaseDate($detail);
+            if ($purchaseDate < $start || $purchaseDate > $end) {
+                continue;
             }
 
-            foreach ($receipt->details as $detail) {
-                $qty = (float) $detail->quantity;
-                if ($qty <= 0) {
-                    continue;
-                }
-                if ($detail->unit_price === null) {
-                    $purchasesMissingPriceCount++;
-
-                    continue;
-                }
-                $purchasesTotal += round($qty * (float) $detail->unit_price, 2);
+            $receiptId = (int) $detail->material_receipt_id;
+            $periodReceiptIds[$receiptId] = true;
+            if ($this->detailUsesReceiptDateFallback($detail)) {
+                $fallbackReceiptIds[$receiptId] = true;
             }
+
+            $qty = (float) $detail->quantity;
+            if ($qty <= 0) {
+                continue;
+            }
+            if ($detail->unit_price === null) {
+                $purchasesMissingPriceCount++;
+
+                continue;
+            }
+            $purchasesTotal += round($qty * (float) $detail->unit_price, 2);
         }
 
+        $purchasesFallbackCount = count($fallbackReceiptIds);
         $dateBasisNote = $purchasesFallbackCount > 0
             ? "{$purchasesFallbackCount} penerimaan langsung belum memiliki tanggal beli sehingga sementara memakai tanggal penerimaan fisik."
             : null;
@@ -813,7 +1105,7 @@ class MarginAnalyticsService
             'period_end_receivables_total' => round($receivablesTotal, 2),
             'period_end_receivables_count' => $receivablesCount,
             'period_purchases_total' => round($purchasesTotal, 2),
-            'period_purchases_count' => $periodReceipts->count(),
+            'period_purchases_count' => count($periodReceiptIds),
             'purchases_missing_price_count' => $purchasesMissingPriceCount,
             'purchases_fallback_receipt_date_count' => $purchasesFallbackCount,
             'purchases_date_basis_note' => $dateBasisNote,
@@ -825,9 +1117,10 @@ class MarginAnalyticsService
     /**
      * Riwayat harga pembelian aktual terverifikasi & indikator risiko terhadap harga jual aktif.
      *
-     * @param  array<int|string, array{name: string, unit: string, price: float}>  $prices
+     * @param  array<int|string, array{name?: string, unit?: string, price?: float|int|string|null}>  $prices
      * @param  Collection<int, SupplyOrder>  $orders
      * @param  Collection<int, MaterialReceiptDetail>  $confirmedReceiptDetails
+     * @param  Collection<int, Ingredient>  $allIngredients
      * @return array<string, mixed>
      */
     private function buildPurchasePriceAnalytics(
@@ -838,10 +1131,11 @@ class MarginAnalyticsService
         array $prices,
         Collection $orders,
         Collection $confirmedReceiptDetails,
+        Collection $allIngredients,
     ): array {
         $pricedDetailsByIngredient = [];
         foreach ($confirmedReceiptDetails as $detail) {
-            if ($detail->unit_price === null || ! $detail->receipt instanceof MaterialReceipt) {
+            if ($detail->unit_price === null) {
                 continue;
             }
             $ingId = (int) $detail->ingredient_id;
@@ -857,42 +1151,35 @@ class MarginAnalyticsService
             }
         }
 
-        $relevantIds = array_values(array_unique(array_merge(
+        $relevantIdSet = array_fill_keys(array_values(array_unique(array_merge(
             array_keys($pricedDetailsByIngredient),
             $orderedIds,
             array_map('intval', array_keys($prices)),
-        )));
+        ))), true);
 
-        $ingredients = $relevantIds === []
+        $ingredients = $relevantIdSet === []
             ? collect()
-            : Ingredient::query()
-                ->whereIn('id', $relevantIds)
-                ->orderBy('name')
-                ->get(['id', 'name', 'unit']);
+            : $allIngredients->filter(static fn (Ingredient $i): bool => isset($relevantIdSet[$i->id]))->values();
 
         $converter = app(UnitConverter::class);
         $analyticsItems = [];
 
         foreach ($ingredients as $ingredient) {
             $ingId = (int) $ingredient->id;
-            $sellRow = $prices[$ingId] ?? null;
-            $activeSellPrice = $sellRow !== null && array_key_exists('price', $sellRow) ? round((float) $sellRow['price'], 2) : null;
+            $sellRow = is_array($prices[$ingId] ?? null) ? $prices[$ingId] : null;
+            $activeSellPrice = $this->extractSellPrice($sellRow);
             $activeSellUnit = $sellRow !== null && isset($sellRow['unit']) ? (string) $sellRow['unit'] : null;
             $targetUnit = $activeSellUnit ?: (string) $ingredient->unit;
             $normalizedTargetUnit = UnitNormalizer::normalize($targetUnit);
 
             /** @var list<MaterialReceiptDetail> $rawDetails */
             $rawDetails = $pricedDetailsByIngredient[$ingId] ?? [];
-            usort($rawDetails, static function (MaterialReceiptDetail $a, MaterialReceiptDetail $b): int {
-                $dateA = $a->receipt instanceof MaterialReceipt ? $a->receipt->effectivePurchaseDate()->toDateString() : '';
-                $dateB = $b->receipt instanceof MaterialReceipt ? $b->receipt->effectivePurchaseDate()->toDateString() : '';
-                $dateCmp = strcmp($dateB, $dateA);
+            usort($rawDetails, function (MaterialReceiptDetail $a, MaterialReceiptDetail $b): int {
+                $dateCmp = strcmp($this->detailEffectivePurchaseDate($b), $this->detailEffectivePurchaseDate($a));
                 if ($dateCmp !== 0) {
                     return $dateCmp;
                 }
-                $confA = $a->receipt?->confirmed_at?->toIso8601String() ?? '';
-                $confB = $b->receipt?->confirmed_at?->toIso8601String() ?? '';
-                $confCmp = strcmp($confB, $confA);
+                $confCmp = strcmp($this->detailConfirmedAtIso($b) ?? '', $this->detailConfirmedAtIso($a) ?? '');
                 if ($confCmp !== 0) {
                     return $confCmp;
                 }
@@ -902,17 +1189,12 @@ class MarginAnalyticsService
 
             $transactions = [];
             $periodComparable = [];
-            $allComparable = [];
             $periodReceiptIds = [];
             $totalReceiptIds = [];
 
             foreach ($rawDetails as $detail) {
-                $receipt = $detail->receipt;
-                if (! $receipt instanceof MaterialReceipt) {
-                    continue;
-                }
-                $purchaseDate = $receipt->effectivePurchaseDate()->toDateString();
-                $rDate = $receipt->receipt_date?->toDateString() ?? '-';
+                $purchaseDate = $this->detailEffectivePurchaseDate($detail);
+                $rDate = $this->detailReceiptDate($detail) ?? '-';
                 $qty = (float) $detail->quantity;
                 $unitPrice = round((float) $detail->unit_price, 2);
                 $sameUnit = UnitNormalizer::normalize((string) $detail->unit) === $normalizedTargetUnit;
@@ -920,35 +1202,33 @@ class MarginAnalyticsService
                 $comparable = $factor !== null && $factor > 0;
                 $normalizedUnitPrice = $comparable ? ($unitPrice / $factor) : null;
                 $normalizedQty = $comparable ? ($qty * $factor) : null;
+                $receiptId = (int) $detail->material_receipt_id;
 
                 $tx = [
-                    'receipt_id' => $receipt->id,
-                    'receipt_number' => $receipt->receipt_number,
+                    'receipt_id' => $receiptId,
+                    'receipt_number' => (string) ($detail->getAttribute('receipt_number') ?? ''),
                     'purchase_date' => $purchaseDate,
                     'receipt_date' => $rDate,
-                    'confirmed_at' => $receipt->confirmed_at?->toIso8601String(),
-                    'supplier_name' => $receipt->resolvedSupplierName() ?? 'Pembelian Pasar Langsung',
+                    'confirmed_at' => $this->detailConfirmedAtIso($detail),
+                    'supplier_name' => $this->detailSupplierName($detail),
                     'quantity' => round($qty, 3),
                     'unit' => (string) $detail->unit,
                     'unit_price' => $unitPrice,
                     'comparable' => $comparable,
                     'normalized_unit_price' => $normalizedUnitPrice !== null ? round($normalizedUnitPrice, 2) : null,
                     'total_value' => round($qty * $unitPrice, 2),
-                    'receipt_url' => route('material-receipts.show', $receipt),
+                    'receipt_url' => route('material-receipts.show', $receiptId),
                     '_norm_qty' => $normalizedQty,
                     '_norm_price' => $normalizedUnitPrice,
                 ];
 
                 $transactions[] = $tx;
-                $totalReceiptIds[$receipt->id] = true;
+                $totalReceiptIds[$receiptId] = true;
                 if ($purchaseDate >= $start && $purchaseDate <= $end) {
-                    $periodReceiptIds[$receipt->id] = true;
+                    $periodReceiptIds[$receiptId] = true;
                     if ($comparable) {
                         $periodComparable[] = $tx;
                     }
-                }
-                if ($comparable) {
-                    $allComparable[] = $tx;
                 }
             }
 
@@ -985,62 +1265,15 @@ class MarginAnalyticsService
                 $weightedAvgBuy = $sumQty > 0 ? round($sumValue / $sumQty, 2) : null;
             }
 
-            $latestComparable = $allComparable[0] ?? null;
-            $spreadRp = null;
-            $riskMarginPct = null;
-
-            if ($activeSellPrice === null) {
-                $indicatorCode = 'missing_sell_price';
-                $indicatorLabel = 'Harga jual belum tersedia';
-                $indicatorVariant = 'info';
-            } elseif (abs($activeSellPrice) < 0.0001) {
-                $indicatorCode = 'zero_sell_price';
-                $indicatorLabel = 'Harga jual nol';
-                $indicatorVariant = 'warning';
-            } elseif ($transactions === []) {
-                $indicatorCode = 'missing_buy_data';
-                $indicatorLabel = 'Belum ada data';
-                $indicatorVariant = 'neutral';
-            } elseif ($latestTx !== null && ! $latestTx['comparable']) {
-                $indicatorCode = 'unit_mismatch';
-                $indicatorLabel = 'Satuan tidak sebanding';
-                $indicatorVariant = 'warning';
-            } else {
-                $refBuy = (float) ($latestComparable['_norm_price'] ?? $latestTx['unit_price']);
-                $rawSpread = $activeSellPrice - $refBuy;
-                $rawMarginPct = ($rawSpread / $activeSellPrice) * 100;
-
-                if ($rawSpread < -0.000001) {
-                    $indicatorCode = 'loss';
-                    $indicatorLabel = 'Merugi';
-                    $indicatorVariant = 'danger';
-                } elseif (abs($rawSpread) <= 0.000001) {
-                    $indicatorCode = 'zero_margin';
-                    $indicatorLabel = 'Waspada (Margin 0%)';
-                    $indicatorVariant = 'warning';
-                } elseif ($rawMarginPct < 10.0) {
-                    $indicatorCode = 'alert';
-                    $indicatorLabel = 'Waspada';
-                    $indicatorVariant = 'danger';
-                } elseif ($rawMarginPct < 15.0) {
-                    $indicatorCode = 'caution';
-                    $indicatorLabel = 'Perhatian';
-                    $indicatorVariant = 'warning';
-                } else {
-                    $indicatorCode = 'safe';
-                    $indicatorLabel = 'Aman';
-                    $indicatorVariant = 'success';
-                }
-
-                $spreadRp = round($rawSpread, 2);
-                if (abs($spreadRp) < 0.000001) {
-                    $spreadRp = 0.0;
-                }
-                $riskMarginPct = round($rawMarginPct, 2);
-                if (abs($riskMarginPct) < 0.000001) {
-                    $riskMarginPct = 0.0;
-                }
-            }
+            $refBuy = ($latestTx !== null && $latestTx['comparable'])
+                ? (float) ($latestTx['_norm_price'] ?? $latestTx['unit_price'])
+                : null;
+            $risk = $this->classifyPriceRisk(
+                $activeSellPrice,
+                $refBuy,
+                $transactions !== [],
+                $latestTx === null || (bool) $latestTx['comparable'],
+            );
 
             $cleanTransactions = array_map(static function (array $tx): array {
                 unset($tx['_norm_qty'], $tx['_norm_price']);
@@ -1068,11 +1301,11 @@ class MarginAnalyticsService
                 'total_transaction_count' => count($totalReceiptIds),
                 'same_day_order_ambiguous' => $sameDayAmbiguous,
                 'same_day_order_note' => $sameDayNote,
-                'spread_rp' => $spreadRp,
-                'risk_margin_pct' => $riskMarginPct,
-                'indicator_code' => $indicatorCode,
-                'indicator_label' => $indicatorLabel,
-                'indicator_variant' => $indicatorVariant,
+                'spread_rp' => $risk['spread_rp'],
+                'risk_margin_pct' => $risk['risk_margin_pct'],
+                'indicator_code' => $risk['code'],
+                'indicator_label' => $risk['label'],
+                'indicator_variant' => $risk['variant'],
                 'transactions' => $cleanTransactions,
             ];
         }
@@ -1097,28 +1330,20 @@ class MarginAnalyticsService
      * Susun kurva tren kronologis harga beli pasar vs garis datar harga kontrak RS per komoditas.
      *
      * @param  list<Ingredient>  $watchedItems
-     * @param  array<int|string, array{name: string, unit: string, price: float}>  $prices
+     * @param  array<int|string, array{name?: string, unit?: string, price?: float|int|string|null}>  $prices
+     * @param  Collection<int, Collection<int, IngredientPriceLog>>  $logsByIngredient
      * @return list<array<string, mixed>>
      */
-    private function buildMarketTrendAnalytics(array $watchedItems, array $prices): array
+    private function buildMarketTrendAnalytics(array $watchedItems, array $prices, Collection $logsByIngredient): array
     {
         if ($watchedItems === []) {
             return [];
         }
 
-        $ids = array_map(static fn (Ingredient $i): int => $i->id, $watchedItems);
-        $logsByIngredient = IngredientPriceLog::query()
-            ->whereIn('ingredient_id', $ids)
-            ->where('price_type', 'buy_market')
-            ->orderBy('recorded_at')
-            ->orderBy('id')
-            ->get(['ingredient_id', 'old_price', 'new_price', 'recorded_at'])
-            ->groupBy('ingredient_id');
-
         $series = [];
 
         foreach ($watchedItems as $ing) {
-            $contractPrice = isset($prices[$ing->id]['price']) ? (float) $prices[$ing->id]['price'] : null;
+            $contractPrice = $this->extractSellPrice($prices[$ing->id] ?? null);
             $currentBuy = round((float) ($ing->standard_price ?? 0), 2);
             $logs = $logsByIngredient->get($ing->id, collect());
 
@@ -1153,18 +1378,7 @@ class MarginAnalyticsService
             $startBuy = (float) ($points[0]['buy_price'] ?? $currentBuy);
             $latestBuy = (float) ($points[count($points) - 1]['buy_price'] ?? $currentBuy);
             $buyChangePct = $startBuy > 0 ? round((($latestBuy - $startBuy) / $startBuy) * 100, 1) : 0.0;
-            $spreadRp = $contractPrice === null ? null : round($contractPrice - $latestBuy, 2);
-            $spreadPct = ($contractPrice !== null && $contractPrice > 0) ? round(($spreadRp / $contractPrice) * 100, 1) : 0.0;
-
-            $marginAlert = 'safe';
-            if ($contractPrice === null) {
-                $marginAlert = 'unpriced';
-                $spreadPct = null;
-            } elseif ($spreadPct < 10.0) {
-                $marginAlert = 'danger';
-            } elseif ($spreadPct < 15.0) {
-                $marginAlert = 'warning';
-            }
+            $risk = $this->classifyPriceRisk($contractPrice, $latestBuy, true, true);
 
             $series[] = [
                 'ingredient_id' => $ing->id,
@@ -1174,9 +1388,9 @@ class MarginAnalyticsService
                 'start_buy_price' => $startBuy,
                 'current_buy_price' => $latestBuy,
                 'buy_change_pct' => $buyChangePct,
-                'spread_rp' => $spreadRp,
-                'spread_pct' => $spreadPct,
-                'margin_alert' => $marginAlert,
+                'spread_rp' => $risk['spread_rp'],
+                'spread_pct' => $risk['risk_margin_pct'],
+                'margin_alert' => $risk['code'],
                 'points' => $points,
             ];
         }
@@ -1188,16 +1402,19 @@ class MarginAnalyticsService
      * Agregasi top 8 komoditas terpisah per metrik (omzet kontrak, margin kotor, dan volume kirim).
      *
      * @param  list<SupplyOrder>  $orders
+     * @param  Collection<int, Ingredient>  $ingredientsById
      * @return array{revenue: list<array<string, mixed>>, margin: list<array<string, mixed>>, qty: list<array<string, mixed>>}
      */
-    private function buildTopItemsByMetric(array $orders): array
+    private function buildTopItemsByMetric(array $orders, Collection $ingredientsById): array
     {
         $buckets = [];
 
         foreach ($orders as $order) {
             foreach ($order->items as $item) {
                 /** @var SupplyOrderItem $item */
-                $name = $item->ingredient?->name ?? $item->raw_item_name;
+                /** @var Ingredient|null $mappedIngredient */
+                $mappedIngredient = $item->ingredient_id !== null ? $ingredientsById->get($item->ingredient_id) : null;
+                $name = $mappedIngredient?->name ?? $item->raw_item_name;
                 $unit = $item->unit;
                 $key = ($item->ingredient_id !== null ? 'id:'.$item->ingredient_id : 'raw:'.strtolower($name)).'|'.$unit;
 
@@ -1240,7 +1457,7 @@ class MarginAnalyticsService
                 'total_cost' => $complete ? $knownCost : null,
                 'known_cost' => $knownCost,
                 'total_margin' => $margin,
-                'margin_pct' => ($complete && $rev > 0) ? round(($margin / $rev) * 100, 1) : ($complete ? 0.0 : null),
+                'margin_pct' => ($complete && $rev > 0) ? round(($margin / $rev) * 100, 1) : null,
                 'is_cost_complete' => $complete,
                 'orders_count' => count($b['order_ids']),
             ];
@@ -1266,9 +1483,10 @@ class MarginAnalyticsService
      * Hitung rasio retur / kurang kirim dan akurasi timbang aktual vs PO pada pengiriman terselesaikan.
      *
      * @param  list<SupplyOrder>  $orders
+     * @param  Collection<int, Ingredient>  $ingredientsById
      * @return array<string, mixed>
      */
-    private function buildFulfillmentReturnAnalytics(array $orders): array
+    private function buildFulfillmentReturnAnalytics(array $orders, Collection $ingredientsById): array
     {
         $exactCount = 0;
         $shortReturnCount = 0;
@@ -1286,6 +1504,9 @@ class MarginAnalyticsService
 
             foreach ($order->items as $item) {
                 /** @var SupplyOrderItem $item */
+                /** @var Ingredient|null $mappedIngredient */
+                $mappedIngredient = $item->ingredient_id !== null ? $ingredientsById->get($item->ingredient_id) : null;
+                $itemName = $mappedIngredient?->name ?? $item->raw_item_name;
                 $ordered = round((float) $item->quantity, 3);
                 $delivered = $item->delivered_quantity !== null
                     ? round((float) $item->delivered_quantity, 3)
@@ -1310,7 +1531,7 @@ class MarginAnalyticsService
                         'nota_number' => $order->nota_number ?? $order->order_number,
                         'customer_name' => $order->customer?->name ?? '-',
                         'delivery_date' => $order->delivery_date->toDateString(),
-                        'item_name' => $item->ingredient?->name ?? $item->raw_item_name,
+                        'item_name' => $itemName,
                         'unit' => $item->unit,
                         'ordered_qty' => $ordered,
                         'delivered_qty' => $delivered,
@@ -1328,7 +1549,7 @@ class MarginAnalyticsService
                         'nota_number' => $order->nota_number ?? $order->order_number,
                         'customer_name' => $order->customer?->name ?? '-',
                         'delivery_date' => $order->delivery_date->toDateString(),
-                        'item_name' => $item->ingredient?->name ?? $item->raw_item_name,
+                        'item_name' => $itemName,
                         'unit' => $item->unit,
                         'ordered_qty' => $ordered,
                         'delivered_qty' => $delivered,

@@ -141,16 +141,34 @@ class MonthlyInvoice extends Model
     }
 
     /**
-     * Rekonstruksi nominal tagihan historis pada akhir tanggal tertentu dengan membalik koreksi sesudahnya.
+     * Rekonstruksi nominal tagihan historis pada akhir tanggal tertentu dengan hanya membalik koreksi pasca-terbit.
      */
     public function historicalTotalAsOf(string $endDate): float
     {
         $amount = (float) $this->total_amount;
         $tz = (string) config('app.timezone');
+        $trail = is_array($this->audit_trail) ? array_values($this->audit_trail) : [];
 
-        foreach (is_array($this->audit_trail) ? $this->audit_trail : [] as $entry) {
+        $issuedIndex = null;
+        foreach ($trail as $idx => $entry) {
+            if (($entry['type'] ?? null) === 'issued') {
+                $issuedIndex = $idx;
+            }
+        }
+
+        foreach ($trail as $idx => $entry) {
             if (($entry['type'] ?? null) !== 'correction' || ! isset($entry['delta_amount'], $entry['at'])) {
                 continue;
+            }
+
+            if ($issuedIndex !== null) {
+                if ($idx <= $issuedIndex) {
+                    continue;
+                }
+            } elseif ($this->issued_at !== null) {
+                if (Carbon::parse((string) $entry['at'])->lte($this->issued_at)) {
+                    continue;
+                }
             }
 
             $corrDate = Carbon::parse((string) $entry['at'])->timezone($tz)->toDateString();
