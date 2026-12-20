@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
@@ -300,5 +301,48 @@ class SupplyOrderController extends Controller
         ])->setPaper('a4', 'portrait');
 
         return $pdf->stream($supplyOrder->nota_number.'.pdf');
+    }
+
+    public function updateBillingDispute(Request $request, SupplyOrder $supplyOrder): RedirectResponse
+    {
+        $validated = $request->validate([
+            'billing_dispute_reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $reason = isset($validated['billing_dispute_reason']) && trim((string) $validated['billing_dispute_reason']) !== ''
+            ? trim((string) $validated['billing_dispute_reason'])
+            : null;
+
+        $errorMessage = DB::transaction(function () use ($supplyOrder, $reason): ?string {
+            $lockedOrder = SupplyOrder::query()->lockForUpdate()->findOrFail($supplyOrder->id);
+
+            if ($lockedOrder->status !== 'delivered') {
+                return 'Penanda selisih tagihan hanya dapat diatur pada pesanan berstatus delivered.';
+            }
+
+            if ($lockedOrder->monthly_invoice_id !== null) {
+                $invoice = MonthlyInvoice::query()->find($lockedOrder->monthly_invoice_id);
+                if ($invoice?->isFinal()) {
+                    return 'Pesanan sudah masuk invoice final sehingga penanda selisih tidak dapat diubah.';
+                }
+            }
+
+            $lockedOrder->update(['billing_dispute_reason' => $reason]);
+
+            return null;
+        });
+
+        if ($errorMessage !== null) {
+            return back()->with('error', $errorMessage);
+        }
+
+        $label = $supplyOrder->nota_number ?: $supplyOrder->order_number;
+
+        return back()->with(
+            'success',
+            $reason !== null
+                ? "Nota {$label} ditandai masih berselisih dan ditahan dari penagihan."
+                : "Penanda selisih pada Nota {$label} dihapus.",
+        );
     }
 }

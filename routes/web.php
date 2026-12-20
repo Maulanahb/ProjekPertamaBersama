@@ -259,28 +259,37 @@ Route::middleware(['auth', 'role:admin,gudang'])->prefix('supply-orders')->name(
     Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])->name('fulfill');
 });
 
-Route::middleware(['auth', 'role:admin'])
-    ->post('/supply-orders/{supplyOrder}/confirm', [SupplyOrderController::class, 'confirm'])
-    ->name('supply-orders.confirm');
+Route::middleware(['auth', 'active', 'role:admin'])->group(function () {
+    Route::post('/supply-orders/{supplyOrder}/confirm', [SupplyOrderController::class, 'confirm'])
+        ->name('supply-orders.confirm');
+    Route::patch('/supply-orders/{supplyOrder}/billing-dispute', [SupplyOrderController::class, 'updateBillingDispute'])
+        ->name('supply-orders.billing-dispute');
+});
 
 Route::middleware(['auth', 'role:admin,gudang,customer'])
     ->get('/supply-orders/{supplyOrder}/nota-pdf', [SupplyOrderController::class, 'notaPdf'])
     ->name('supply-orders.nota-pdf');
 
-// 3. Monthly Invoices (Rekap Bulanan Anti-Duplikat — Admin kelola, Customer pemilik unduh PDF)
-Route::middleware(['auth', 'role:admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
+// 3. Monthly Invoices (Rekap Bulanan Anti-Duplikat — Admin kelola, Customer pemilik unduh PDF final)
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
     Route::get('/', [MonthlyInvoiceController::class, 'index'])->name('index');
     Route::post('/generate', [MonthlyInvoiceController::class, 'generate'])->name('generate');
     Route::get('/{monthlyInvoice}', [MonthlyInvoiceController::class, 'show'])->name('show');
+    Route::post('/{monthlyInvoice}/refresh-draft', [MonthlyInvoiceController::class, 'refreshDraft'])->name('refresh-draft');
+    Route::post('/{monthlyInvoice}/issue', [MonthlyInvoiceController::class, 'issue'])->name('issue');
+    Route::post('/{monthlyInvoice}/mark-sent', [MonthlyInvoiceController::class, 'markSent'])->name('mark-sent');
+    Route::post('/{monthlyInvoice}/corrections', [MonthlyInvoiceController::class, 'storeCorrection'])->name('corrections.store');
+    Route::post('/{monthlyInvoice}/payment-proof', [MonthlyInvoiceController::class, 'uploadPaymentProof'])->name('payment-proof.upload');
+    Route::get('/{monthlyInvoice}/payment-proof', [MonthlyInvoiceController::class, 'paymentProof'])->name('payment-proof');
     Route::post('/{monthlyInvoice}/mark-paid', [MonthlyInvoiceController::class, 'markPaid'])->name('mark-paid');
 });
 
-Route::middleware(['auth', 'role:admin,customer'])
+Route::middleware(['auth', 'active', 'role:admin,customer'])
     ->get('/monthly-invoices/{monthlyInvoice}/pdf', [MonthlyInvoiceController::class, 'pdf'])
     ->name('monthly-invoices.pdf');
 
 // 4. Portal Web Customer Rumah Sakit (Isolasi ketat berbasis user.customer_id)
-Route::middleware(['auth', 'role:customer'])->prefix('portal')->name('portal.')->group(function () {
+Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('portal.')->group(function () {
     Route::get('/dashboard', [PortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/catalog', [PortalController::class, 'catalog'])->name('catalog');
     Route::get('/orders', [PortalController::class, 'ordersIndex'])->name('orders.index');

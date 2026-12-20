@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 class SupplyOrder extends Model
 {
@@ -25,6 +27,7 @@ class SupplyOrder extends Model
         'total_sell_amount',
         'total_cost_amount',
         'notes',
+        'billing_dispute_reason',
         'created_by',
         'confirmed_by',
         'confirmed_at',
@@ -101,6 +104,37 @@ class SupplyOrder extends Model
             'total_sell_amount' => round($sell, 2),
             'total_cost_amount' => round($cost, 2),
         ]);
+    }
+
+    public function isBillingDisputed(): bool
+    {
+        return trim((string) ($this->billing_dispute_reason ?? '')) !== '';
+    }
+
+    public function realizationDate(): Carbon
+    {
+        return $this->delivered_at
+            ? $this->delivered_at->copy()->startOfDay()
+            : $this->delivery_date->copy()->startOfDay();
+    }
+
+    public function scopeRealizedInPeriod(Builder $query, string $start, string $end): Builder
+    {
+        return $query->where(static function (Builder $periodQuery) use ($start, $end): void {
+            $periodQuery
+                ->where(static function (Builder $deliveredQuery) use ($start, $end): void {
+                    $deliveredQuery
+                        ->whereNotNull('delivered_at')
+                        ->whereDate('delivered_at', '>=', $start)
+                        ->whereDate('delivered_at', '<=', $end);
+                })
+                ->orWhere(static function (Builder $scheduledQuery) use ($start, $end): void {
+                    $scheduledQuery
+                        ->whereNull('delivered_at')
+                        ->whereDate('delivery_date', '>=', $start)
+                        ->whereDate('delivery_date', '<=', $end);
+                });
+        });
     }
 
     public function customer(): BelongsTo

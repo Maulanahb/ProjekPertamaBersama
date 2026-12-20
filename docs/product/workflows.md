@@ -34,7 +34,7 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 | Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
 | Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
 | Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat, tandai kirim/fulfill, unduh Nota PDF | Lihat pesanan sendiri + unduh Nota PDF sendiri |
-| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Generate, lihat, tandai lunas, unduh PDF | Tidak | Lihat & unduh Invoice PDF milik RS sendiri |
+| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Seleksi nota, siapkan/rekap ulang draf, terbitkan, tandai terkirim, koreksi audit, verifikasi pelunasan & bukti privat, tandai nota berselisih | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
 | Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
 
 ---
@@ -115,12 +115,18 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 
 ---
 
-## 6. Alur Inti 4: Rekap Invoice Bulanan & Dashboard Margin BI
+## 6. Alur Inti 4: Rekap Invoice Bulanan (FR-07) & Dashboard Margin BI
 
-1. **Generate Invoice Bulanan** (`POST /monthly-invoices/generate`): Admin memilih RS dan periode `YYYY-MM`. `MonthlyInvoiceService` menghimpun seluruh `SupplyOrder` berstatus `delivered` pada bulan tersebut tanpa duplikasi dan menerbitkan `MonthlyInvoice` (dengan jatuh tempo sesuai `payment_term_days` RS).
-2. **Unduh & Pelunasan Invoice**:
-   - Admin dan RS pemilik dapat mengunduh dokumen resmi melalui `/monthly-invoices/{id}/pdf`.
-   - Admin menandai pembayaran lunas via `POST /monthly-invoices/{id}/mark-paid` secara idempoten.
+1. **Seleksi Nota & Draf Invoice** (`GET /monthly-invoices`, `POST /monthly-invoices/generate`, dan jadwal otomatis akhir bulan `ptmas:generate-monthly-invoice-drafts`): Admin memilih RS dan bulan realisasi (`delivered_at`, fallback `delivery_date`, format `YYYY-MM`). Sistem mengelompokkan pesanan menjadi **Siap Ditagih**, **Nota Batal**, **Sudah Tertagih**, **Masih Berselisih** (`supply_orders.billing_dispute_reason`), dan **Belum Terkirim**. Rekap ulang hanya menarik nota layak baru tanpa membuat invoice kosong atau duplikasi.
+2. **Siklus Status & Penerbitan** (`Draf` -> `Diterbitkan` -> `Terkirim` -> `Lunas`):
+   - `POST /monthly-invoices/{id}/refresh-draft`: menyinkronkan ulang nota pada draf (melepas nota batal/berselisih dan menarik nota layak baru, serta menolak bila hasil kosong/negatif).
+   - `POST /monthly-invoices/{id}/issue`: memeriksa ulang kelayakan setiap nota dalam transaksi terkunci, menetapkan tanggal terbit, termin `payment_term_days` (minimal 0 hari), dan jatuh tempo, lalu mencatat piutang satu kali.
+   - `POST /monthly-invoices/{id}/mark-sent`: mencatat pengiriman manual setelah Admin mengirim PDF melalui WhatsApp/email. Mengunduh PDF tidak mengubah status atau piutang.
+3. **Koreksi, Jatuh Tempo & Pelunasan**:
+   - Koreksi tagihan (`POST /monthly-invoices/{id}/corrections`) mendukung `operation_id` anti-duplikat dan mencatat `adjustment_amount` serta `audit_trail` tanpa mengubah nilai nota asli (`supply_orders`).
+   - Peringatan lewat jatuh tempo dihitung dari `due_date` terhadap tanggal berjalan untuk status `issued`/`sent` tanpa mengubah jumlah tagihan (dasar hitung hari menunggu konfirmasi mitra).
+   - Bukti transfer (`POST /monthly-invoices/{id}/payment-proof`) disimpan privat khusus Admin dan tidak otomatis melunasi invoice. Pelunasan (`POST /monthly-invoices/{id}/mark-paid`) mensyaratkan status `sent`, tanggal bayar tidak melebihi hari ini, serta kecocokan nominal terhadap `total_amount` secara idempoten; selisih nominal mempertahankan status belum lunas.
+   - Customer dari RS aktif hanya dapat melihat dan mengunduh PDF invoice berstatus final (`issued`, `sent`, `paid`) milik RS sendiri melalui `/portal/invoices` dan `/monthly-invoices/{id}/pdf`.
 3. **Dashboard Margin & Analitik BI** (`/admin/margin`):
    - Admin memperbarui harga beli pasar (`POST /admin/market-prices`) dan mencatat biaya operasional (`POST /admin/expenses`).
    - `MarginAnalyticsService` memisahkan **Omzet Terealisasi (`delivered`)** dari **Pipeline Pesanan Berjalan**, menghitung margin kotor & bersih, serta menyajikan 4 grafik interaktif: tren harga pasar vs harga kontrak, perbandingan margin per RS, top item (berdasarkan omzet/margin/qty), dan rasio kondisi penerimaan/retur.

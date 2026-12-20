@@ -39,7 +39,7 @@ Gemini mencoba `GEMINI_MODEL` terlebih dahulu, kemudian daftar cadangan tanpa du
 | --- | --- |
 | Pengadaan | Admin menerbitkan PO vendor dan mencatat penerimaan berdasarkan PO atau pembelian langsung. `MaterialReceiptService` menunggu pemeriksaan Gudang sebelum menambah stok untuk barang berkondisi `baik`. |
 | Pemenuhan | Gudang mencatat kuantitas aktual. `SupplyOrderController` mengunci pesanan, rincian, dan bahan terkait. Saat pengiriman disimpan sebagai `delivered`, perubahan stok mengikuti selisih kuantitas terhadap pengiriman terdahulu. |
-| Penagihan | `MonthlyInvoiceService` mengunci pesanan `delivered` untuk satu RS sesuai bulan `delivery_date` yang belum memiliki `monthly_invoice_id`. Layanan melengkapi nomor nota, menjumlahkan nilai jual, menerbitkan tagihan `issued` dan menautkan pesanan. Tanpa pesanan yang memenuhi syarat, tidak ada tagihan baru. |
+| Penagihan | `MonthlyInvoiceService` mengelola siklus `draft` -> `issued` -> `sent` -> `paid` berbasis tanggal realisasi (`delivered_at`, fallback `delivery_date`). Perintah terjadwal akhir bulan `ptmas:generate-monthly-invoice-drafts` menyiapkan draf otomatis secara idempoten. Seleksi nota memisahkan nota batal, sudah tertagih, berselisih (`billing_dispute_reason`), dan belum terkirim; penerbitan memeriksa ulang setiap nota dan mencatat piutang satu kali; koreksi ber-`operation_id`, bukti pembayaran privat, serta verifikasi pelunasan (wajib `sent` dan `paid_date <= today`) dicatat pada `audit_trail`. |
 | Analisis | `MarginAnalyticsService` memisahkan nilai pesanan yang masih diproses dari pendapatan dan biaya barang terkirim. Biaya operasional periode tersebut mengurangi margin kotor untuk menghitung hasil bersih. |
 
 ## Antrean dan pemeliharaan

@@ -1,189 +1,361 @@
-import { useForm, usePage } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { Form, router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import { FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
-import Badge from '@/Components/Ui/Badge';
-import Icon from '@/Components/Ui/Icon';
+import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
+import Card from '@/Components/Ui/Card';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import type { MonthlyInvoiceRow } from '@/types/ptmas';
-
-interface CustomerBillingSummary {
-    id: number;
-    name: string;
-    city?: string | null;
-    payment_term_days: number;
-    unbilled_nota_count: number;
-    unbilled_total: number;
-}
+import type { BillingCandidateCategory, BillingCandidateOrder, MonthlyInvoiceBillingSummary, MonthlyInvoiceRow } from '@/types/ptmas';
 
 interface Props {
     invoices: MonthlyInvoiceRow[];
-    customers: CustomerBillingSummary[];
+    customers: Array<{
+        id: number;
+        name: string;
+        city?: string | null;
+        payment_term_days: number;
+        unbilled_nota_count: number;
+        unbilled_total: number;
+        disputed_nota_count: number;
+    }>;
     defaultPeriod: string;
-}
-
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
-
-export default function MonthlyInvoicesIndex({ invoices, customers, defaultPeriod }: Props) {
-    const { errors } = usePage().props;
-    const firstWithUnbilled = customers.find((c) => c.unbilled_nota_count > 0) ?? customers[0];
-
-    const form = useForm({
-        customer_id: firstWithUnbilled ? String(firstWithUnbilled.id) : '',
-        billing_period: defaultPeriod,
-        notes: '',
-    });
-
-    const handleGenerate = (e: FormEvent) => {
-        e.preventDefault();
-        form.post('/monthly-invoices/generate');
+    filters: { customer_id: string; billing_period: string; status: string };
+    billingSummary: MonthlyInvoiceBillingSummary;
+    selection: {
+        customer_id: number | null;
+        customer_name: string | null;
+        billing_period: string;
+        eligible_count: number;
+        eligible_total: number;
+        cancelled_count: number;
+        already_billed_count: number;
+        disputed_count: number;
+        not_delivered_count: number;
+        existing_draft: {
+            id: number;
+            invoice_number: string;
+            nota_count: number;
+            total_amount: number;
+        } | null;
+        orders: BillingCandidateOrder[];
     };
+}
+
+const formatRupiah = new Intl.NumberFormat('id-ID', {
+    style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 2,
+}).format;
+
+const categoryVariants: Record<BillingCandidateCategory, BadgeVariant> = {
+    eligible: 'success',
+    cancelled: 'danger',
+    already_billed: 'info',
+    disputed: 'warning',
+    not_delivered: 'neutral',
+};
+
+const statuses = [
+    ['', 'Semua'],
+    ['draft', 'Draf'],
+    ['issued', 'Diterbitkan'],
+    ['sent', 'Terkirim'],
+    ['overdue', 'Lewat Jatuh Tempo'],
+    ['paid', 'Lunas'],
+];
+
+function DisputeForm({ order }: { order: BillingCandidateOrder }) {
+    const disputed = Boolean(order.billing_dispute_reason);
+    const fieldId = `dispute-${order.id}`;
 
     return (
-        <ErpLayout title="Invoice Bulanan RS">
-            <PageHeader
-                eyebrow="Otomatisasi Rekonsiliasi Akhir Bulan · PT MAS"
-                title="Invoice Rekap Bulanan Rumah Sakit"
-                subtitle="Gabungkan seluruh Nota pengiriman harian per RS dalam 1 klik. Setiap Nota terkunci otomatis pada satu Invoice sehingga nol selisih dan nol duplikasi."
-            />
+        <details className="mt-2">
+            <summary className="cursor-pointer whitespace-nowrap py-1 font-semibold text-primary">
+                {disputed ? 'Hapus Selisih' : 'Tandai Selisih'}
+            </summary>
+            <Form
+                method="patch"
+                action={`/supply-orders/${order.id}/billing-dispute`}
+                aria-label={`Selisih tagihan ${order.order_number}`}
+                options={{ preserveScroll: true }}
+                transform={(data) => ({ billing_dispute_reason: disputed ? null : data.billing_dispute_reason.trim() })}
+                className="mt-2 w-56 space-y-2"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        {disputed ? (
+                            <p>Pastikan selisih sudah selesai agar nota dapat ditagih kembali.</p>
+                        ) : (
+                            <FormField htmlFor={fieldId} label="Alasan selisih" required error={errors.billing_dispute_reason}>
+                                <TextInput id={fieldId} name="billing_dispute_reason" required maxLength={255} pattern=".*\S.*" />
+                            </FormField>
+                        )}
+                        <Button type="submit" size="sm" variant="outline" loading={processing}>
+                            {disputed ? 'Konfirmasi Penghapusan' : 'Simpan Selisih'}
+                        </Button>
+                    </>
+                )}
+            </Form>
+        </details>
+    );
+}
 
-            <div className="mb-4">
-                <ErrorSummary errors={{ ...errors, ...form.errors }} />
-            </div>
+function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Props, 'customers' | 'defaultPeriod' | 'filters' | 'selection'>) {
+    const [customer, setCustomer] = useState(filters.customer_id);
+    const [period, setPeriod] = useState(filters.billing_period || defaultPeriod);
+    const [searching, setSearching] = useState(false);
+    const changed = customer !== String(selection.customer_id ?? '') || period !== selection.billing_period;
+    const draft = selection.existing_draft;
+    const counts = [
+        ['Siap Ditagih', selection.eligible_count],
+        ['Nota Batal', selection.cancelled_count],
+        ['Sudah Tertagih', selection.already_billed_count],
+        ['Masih Berselisih', selection.disputed_count],
+        ['Belum Terkirim', selection.not_delivered_count],
+    ];
 
-            {/* Generator Form + Ringkasan Nota Siap Tagih */}
-            <div className="mb-6 grid gap-6 lg:grid-cols-12">
-                <form onSubmit={handleGenerate} className="rounded-xl border border-line bg-white p-5 lg:col-span-5 space-y-4">
-                    <h2 className="text-sm font-bold text-ink">Terbitkan Invoice Rekap Baru</h2>
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink">Rumah Sakit</label>
-                        <select
-                            value={form.data.customer_id}
-                            onChange={(e) => form.setData('customer_id', e.target.value)}
-                            className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"
-                            required
-                        >
-                            {customers.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                    {c.name} — {c.unbilled_nota_count} Nota siap tagih ({formatRupiah(c.unbilled_total)})
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink">Periode Bulan (YYYY-MM)</label>
-                        <input
-                            type="month"
-                            value={form.data.billing_period}
-                            onChange={(e) => form.setData('billing_period', e.target.value)}
-                            className="w-full rounded-lg border border-line px-3 py-2 font-mono text-sm"
-                            required
-                        />
-                    </div>
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink">Catatan Tukar Faktur (Opsional)</label>
-                        <input
-                            type="text"
-                            value={form.data.notes}
-                            onChange={(e) => form.setData('notes', e.target.value)}
-                            placeholder="Mis. Lampirkan faktur pajak & surat jalan asli"
-                            className="w-full rounded-lg border border-line px-3 py-2 text-sm"
-                        />
-                    </div>
-                    <button
-                        type="submit"
-                        disabled={form.processing}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+    return (
+        <Card padding={false} className="overflow-hidden">
+            <div className="space-y-4 p-5">
+                <h2 id="selection-heading" className="text-h3 text-ink">Seleksi Nota per RS &amp; Bulan Realisasi</h2>
+                <search>
+                    <form
+                        method="GET"
+                        action="/monthly-invoices"
+                        aria-labelledby="selection-heading"
+                        className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            setSearching(true);
+                            router.get('/monthly-invoices', { customer_id: customer, billing_period: period, status: filters.status }, {
+                                preserveScroll: true,
+                                onFinish: () => setSearching(false),
+                            });
+                        }}
                     >
-                        <Icon name="file" className="h-4 w-4" />
-                        {form.processing ? 'Menggabungkan Nota...' : 'Generate Invoice Rekap (Anti-Duplikat)'}
-                    </button>
-                </form>
-
-                <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
-                    <h2 className="mb-3 text-sm font-bold text-ink">Nota Belum Masuk Invoice per Rumah Sakit</h2>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        {customers.map((c) => (
-                            <div key={c.id} className="rounded-lg border border-line bg-slate-50/70 p-3.5">
-                                <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                        <p className="text-sm font-bold text-ink">{c.name}</p>
-                                        <p className="text-xs text-muted">{c.city || '-'} · TOP {c.payment_term_days} hari</p>
-                                    </div>
-                                    <Badge variant={c.unbilled_nota_count > 0 ? 'warning' : 'success'}>
-                                        {c.unbilled_nota_count} Nota
-                                    </Badge>
-                                </div>
-                                <p className="mt-2 font-mono text-sm font-bold text-blue-700 tabular-nums">
-                                    {formatRupiah(c.unbilled_total)}
-                                </p>
-                            </div>
-                        ))}
-                    </div>
-                </div>
+                        <FormField htmlFor="customer" label="Rumah sakit" required>
+                            <select
+                                id="customer" name="customer_id" className={FORM_INPUT_CLASS} required
+                                value={customer} onChange={(event) => setCustomer(event.target.value)}
+                            >
+                                {!customers.length && <option value="">Belum ada rumah sakit aktif</option>}
+                                {customers.map((rs) => (
+                                    <option value={rs.id} key={rs.id}>
+                                        {rs.name}{rs.city && ` (${rs.city})`}
+                                        {period === selection.billing_period && ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih`}
+                                    </option>
+                                ))}
+                            </select>
+                        </FormField>
+                        <FormField htmlFor="period" label="Bulan realisasi" required>
+                            <TextInput
+                                id="period" name="billing_period" type="month" required value={period}
+                                onChange={(event) => setPeriod(event.target.value)}
+                            />
+                        </FormField>
+                        <Button type="submit" className="min-h-11" loading={searching} disabled={!customers.length}>Tampilkan Nota</Button>
+                    </form>
+                </search>
+                {changed && <p role="status" className="text-sm text-warning-text">Pilih Tampilkan Nota untuk menerapkan perubahan sebelum menyiapkan draf.</p>}
+                <h3 id="candidate-heading" className="text-sm font-semibold text-ink">
+                    {selection.customer_name ?? 'Belum ada RS terpilih'} / {selection.billing_period}
+                </h3>
+                <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3 xl:grid-cols-5">
+                    {counts.map(([label, count]) => (
+                        <div key={label}>
+                            <dt className="text-xs text-muted">{label}</dt>
+                            <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{count}</dd>
+                        </div>
+                    ))}
+                </dl>
+                {draft && (
+                    <p className="rounded-input border border-info-border bg-info-bg p-3 text-sm text-info-text">
+                        Draf {draft.invoice_number} sudah memuat {draft.nota_count} nota senilai {formatRupiah(draft.total_amount)}.
+                        Nota baru yang siap ditagih akan ditambahkan ke draf ini.{' '}
+                        <AppLink href={`/monthly-invoices/${draft.id}`} routeName="monthly-invoices.show" className="font-semibold underline">
+                            Buka Draf
+                        </AppLink>
+                    </p>
+                )}
             </div>
 
-            {/* Daftar Invoice */}
-            <div className="rounded-xl border border-line bg-white overflow-x-auto">
-                <div className="border-b border-line px-5 py-3.5">
-                    <h2 className="text-sm font-bold text-ink">Daftar Invoice Bulanan Terbit ({invoices.length})</h2>
-                </div>
-                <table className="w-full min-w-[740px] text-left text-sm">
-                    <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
+            <div className="table-region max-h-[60vh] overflow-x-auto border-y border-line" tabIndex={0} role="region" aria-labelledby="candidate-heading">
+                <table className="w-full min-w-[1120px] text-left text-small text-ink">
+                    <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
                         <tr>
-                            <th className="px-4 py-3">No. Invoice</th>
-                            <th className="px-4 py-3">Rumah Sakit</th>
-                            <th className="px-4 py-3">Periode</th>
-                            <th className="px-4 py-3">Jatuh Tempo</th>
-                            <th className="px-4 py-3 text-right">Nota</th>
-                            <th className="px-4 py-3 text-right">Total Tagihan</th>
-                            <th className="px-4 py-3">Status</th>
-                            <th className="px-4 py-3 text-right">Aksi</th>
+                            <th scope="col">No. Nota / Order</th>
+                            <th scope="col">Tgl Realisasi</th>
+                            <th scope="col">Tgl PO</th>
+                            <th scope="col">Ref. PO RS</th>
+                            <th scope="col">Status Kelayakan</th>
+                            <th scope="col">Alasan Pengecualian</th>
+                            <th scope="col" className="text-right">Nominal</th>
+                            <th scope="col">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
-                        {invoices.map((inv) => (
-                            <tr key={inv.id} className="hover:bg-slate-50/70">
-                                <td className="px-4 py-3 font-mono text-xs font-bold text-ink">{inv.invoice_number}</td>
-                                <td className="px-4 py-3 font-semibold text-ink">{inv.customer_name}</td>
-                                <td className="px-4 py-3 font-mono text-xs">{inv.billing_period}</td>
-                                <td className="px-4 py-3 text-xs tabular-nums">{inv.due_date}</td>
-                                <td className="px-4 py-3 text-right tabular-nums">{inv.nota_count}</td>
-                                <td className="px-4 py-3 text-right font-mono text-xs font-bold text-blue-700 tabular-nums">
-                                    {formatRupiah(inv.total_amount)}
+                    <tbody className="divide-y divide-line [&_td]:px-4 [&_td]:py-3">
+                        {!selection.orders.length && (
+                            <tr><td colSpan={8} className="text-center text-muted">Tidak ada pesanan untuk RS dan bulan realisasi ini.</td></tr>
+                        )}
+                        {selection.orders.map((order) => (
+                            <tr key={order.id} className="align-top hover:bg-canvas">
+                                <th scope="row" className="px-4 py-3 font-mono text-xs">
+                                    {order.nota_number || order.order_number}
+                                    {order.nota_number && <p className="mt-1 font-normal text-muted">{order.order_number}</p>}
+                                </th>
+                                <td className="whitespace-nowrap tabular-nums">{order.delivery_date}</td>
+                                <td className="whitespace-nowrap tabular-nums">{order.order_date}</td>
+                                <td className="max-w-44 break-words">{order.external_po_number || '-'}</td>
+                                <td><Badge variant={categoryVariants[order.category]}>{order.category_label}</Badge></td>
+                                <td className="min-w-52 max-w-xs break-words">
+                                    {order.reason}
+                                    {order.has_review_flag && <p className="mt-1 font-semibold text-warning-text">Tinjau selisih jumlah atau harga.</p>}
                                 </td>
-                                <td className="px-4 py-3">
-                                    <Badge variant={inv.status === 'paid' ? 'success' : 'warning'}>
-                                        {inv.status === 'paid' ? 'Lunas' : 'Terbit'}
-                                    </Badge>
-                                </td>
-                                <td className="px-4 py-3 text-right">
-                                    <div className="flex items-center justify-end gap-1.5">
-                                        <AppLink
-                                            href={`/monthly-invoices/${inv.id}`}
-                                            routeName="monthly-invoices.show"
-                                            className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
-                                        >
-                                            Detail
-                                        </AppLink>
-                                        <a
-                                            href={`/monthly-invoices/${inv.id}/pdf`}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                                        >
-                                            <Icon name="printer" className="h-3.5 w-3.5" />
-                                            PDF
-                                        </a>
+                                <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatRupiah(order.total_sell_amount)}</td>
+                                <td className="text-xs">
+                                    <div className="flex gap-3 whitespace-nowrap font-semibold text-primary">
+                                        <AppLink href={order.order_url} routeName="supply-orders.show" className="hover:underline">Lihat Order</AppLink>
+                                        {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="hover:underline">Sumber PO</AppLink>}
                                     </div>
+                                    {order.status === 'delivered' && (order.category === 'eligible' || order.category === 'disputed' || (order.category === 'already_billed' && order.invoice_status === 'draft')) && (
+                                        <DisputeForm key={order.billing_dispute_reason ? 'disputed' : 'clear'} order={order} />
+                                    )}
                                 </td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
+            </div>
+
+            <Form
+                method="post" action="/monthly-invoices/generate" aria-label="Siapkan draf invoice"
+                transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, notes: data.notes })}
+                className="grid items-end gap-4 p-5 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <div>
+                            <p className="text-xs text-muted">Siap ditagih dari {selection.eligible_count} nota</p>
+                            <p className="text-xl font-bold tabular-nums text-primary">{formatRupiah(selection.eligible_total)}</p>
+                        </div>
+                        <FormField htmlFor="draft-notes" label="Catatan draf (opsional)" error={errors.notes}>
+                            <TextInput id="draft-notes" name="notes" maxLength={1000} />
+                        </FormField>
+                        <Button type="submit" className="min-h-11" loading={processing}
+                            disabled={searching || changed || !selection.customer_id || selection.eligible_count === 0}>
+                            Siapkan Draf Invoice
+                        </Button>
+                        {selection.eligible_count === 0 && (
+                            <p className="text-sm text-muted lg:col-span-full">Draf tidak dapat disiapkan karena tidak ada nota yang siap ditagih.</p>
+                        )}
+                    </>
+                )}
+            </Form>
+        </Card>
+    );
+}
+
+export default function MonthlyInvoicesIndex({ invoices, customers, defaultPeriod, filters, billingSummary, selection }: Props) {
+    const { errors } = usePage().props;
+    const metrics = [
+        { label: 'Piutang Aktif', total: billingSummary.receivable_total, count: billingSummary.receivable_count, color: 'text-primary' },
+        { label: 'Lewat Jatuh Tempo', total: billingSummary.overdue_total, count: billingSummary.overdue_count, color: 'text-danger-text' },
+        { label: 'Draf', total: billingSummary.draft_total, count: billingSummary.draft_count, color: 'text-ink' },
+        { label: 'Lunas', total: billingSummary.paid_total, count: billingSummary.paid_count, color: 'text-success-text' },
+    ];
+
+    return (
+        <ErpLayout title="Invoice dan Pembayaran">
+            <PageHeader
+                title="Invoice dan Pembayaran"
+                subtitle="Periksa nota pengiriman sebelum menyiapkan draf. Pantau piutang dan pelunasan melalui daftar invoice."
+            />
+            <div className="space-y-5">
+                <ErrorSummary errors={errors} />
+                <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {metrics.map(({ label, total, count, color }) => (
+                        <Card key={label} padding={false} className="p-4">
+                            <dt className="text-sm font-medium text-ink">{label}</dt>
+                            <dd className={`mt-2 break-words text-xl font-bold tabular-nums ${color}`}>{formatRupiah(total)}</dd>
+                            <dd className="mt-1 text-xs text-muted">{count} invoice</dd>
+                        </Card>
+                    ))}
+                </dl>
+
+                <NotaSelection
+                    key={`${selection.customer_id}-${selection.billing_period}`}
+                    customers={customers} defaultPeriod={defaultPeriod} filters={filters} selection={selection}
+                />
+
+                <Card padding={false} className="overflow-hidden">
+                    <div className="space-y-3 border-b border-line p-5">
+                        <h2 id="invoice-list" className="text-h3 text-ink">Daftar Invoice ({invoices.length})</h2>
+                        <nav aria-label="Filter status invoice" className="flex flex-wrap gap-2">
+                            {statuses.map(([status, label]) => (
+                                <AppLink
+                                    key={status}
+                                    href={`/monthly-invoices?${new URLSearchParams({ ...filters, status })}`}
+                                    routeName="monthly-invoices.index"
+                                    preserveScroll
+                                    aria-current={filters.status === status ? 'page' : undefined}
+                                    className={`rounded-btn px-3 py-2 text-small font-semibold ${filters.status === status
+                                        ? 'bg-primary text-white' : 'bg-canvas text-ink hover:bg-primary-soft'}`}
+                                >
+                                    {label}
+                                </AppLink>
+                            ))}
+                        </nav>
+                    </div>
+                    <div className="table-region max-h-[65vh] overflow-x-auto" tabIndex={0} role="region" aria-labelledby="invoice-list">
+                        <table className="w-full min-w-[1100px] text-left text-small text-ink">
+                            <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
+                                <tr>
+                                    <th scope="col">No. Invoice</th>
+                                    <th scope="col">Rumah Sakit</th>
+                                    <th scope="col">Periode</th>
+                                    <th scope="col">Termin / Jatuh Tempo</th>
+                                    <th scope="col" className="text-right">Jumlah Nota</th>
+                                    <th scope="col" className="text-right">Koreksi</th>
+                                    <th scope="col" className="text-right">Total Tagihan</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-line [&_td]:px-4 [&_td]:py-3">
+                                {!invoices.length && (
+                                    <tr><td colSpan={9} className="text-center text-muted">Tidak ada invoice dengan status ini.</td></tr>
+                                )}
+                                {invoices.map((inv) => (
+                                    <tr key={inv.id} className="hover:bg-canvas">
+                                        <th scope="row" className="px-4 py-3 font-mono text-xs">{inv.invoice_number}</th>
+                                        <td className="font-semibold">{inv.customer_name}</td>
+                                        <td className="tabular-nums">{inv.billing_period}</td>
+                                        <td className="space-y-1 whitespace-nowrap tabular-nums">
+                                            <p className="text-xs text-muted">TOP {inv.payment_term_days} hari</p>
+                                            <p>{inv.due_date}</p>
+                                            {inv.is_overdue && <Badge variant="danger">Lewat {inv.overdue_days} hari</Badge>}
+                                        </td>
+                                        <td className="text-right tabular-nums">{inv.nota_count}</td>
+                                        <td className="whitespace-nowrap text-right tabular-nums">{inv.adjustment_amount !== 0 ? formatRupiah(inv.adjustment_amount) : '-'}</td>
+                                        <td className="whitespace-nowrap text-right font-bold tabular-nums">{formatRupiah(inv.total_amount)}</td>
+                                        <td>
+                                            <Badge variant={inv.status === 'paid' ? 'success' : inv.status === 'draft' ? 'neutral' : 'info'}>
+                                                {inv.status_label}
+                                            </Badge>
+                                        </td>
+                                        <td>
+                                            <div className="flex gap-3 font-semibold text-primary">
+                                                <AppLink href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show" className="hover:underline">Detail</AppLink>
+                                                <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer" className="hover:underline">PDF</a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </Card>
             </div>
         </ErpLayout>
     );
