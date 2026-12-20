@@ -34,7 +34,7 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 | Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
 | Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
 | Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat, tandai kirim/fulfill, unduh Nota PDF | Lihat pesanan sendiri + unduh Nota PDF sendiri |
-| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Generate, lihat, tandai lunas, unduh PDF | Tidak | Lihat & unduh Invoice PDF milik RS sendiri |
+| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Seleksi nota, siapkan/rekap ulang draf, terbitkan, tandai terkirim, koreksi audit, verifikasi pelunasan & bukti privat, tandai nota berselisih | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
 | Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
 
 ---
@@ -97,7 +97,7 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 2. **Confirmed** -> Admin atau Gudang memproses pengiriman (`POST /supply-orders/{id}/fulfill`) dengan mengisi kuantitas terkirim riil, kondisi/selisih jika ada, serta catatan pengiriman -> status menjadi **Delivered**.
 3. Saat `fulfill` berhasil:
    - Mutasi stok keluar (`OUT`) tercatat pada `ingredient_stock_transactions` dan mengurangi `ingredients.current_stock`.
-   - **Nota Kirim PDF** (`/supply-orders/{id}/nota-pdf`) tersedia untuk Admin, Gudang, dan RS pemilik pesanan, lengkap dengan detail item dan catatan pengiriman.
+   - **Nota Kirim PDF** (`/supply-orders/{id}/nota-pdf`) tersedia untuk Admin dan Gudang setelah nota terbit, serta untuk RS pemilik pesanan hanya setelah status menjadi **Delivered**.
 
 ---
 
@@ -115,15 +115,25 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 
 ---
 
-## 6. Alur Inti 4: Rekap Invoice Bulanan & Dashboard Margin BI
+## 6. Alur Inti 4: Rekap Invoice Bulanan (FR-07) & Dashboard Margin BI
 
-1. **Generate Invoice Bulanan** (`POST /monthly-invoices/generate`): Admin memilih RS dan periode `YYYY-MM`. `MonthlyInvoiceService` menghimpun seluruh `SupplyOrder` berstatus `delivered` pada bulan tersebut tanpa duplikasi dan menerbitkan `MonthlyInvoice` (dengan jatuh tempo sesuai `payment_term_days` RS).
-2. **Unduh & Pelunasan Invoice**:
-   - Admin dan RS pemilik dapat mengunduh dokumen resmi melalui `/monthly-invoices/{id}/pdf`.
-   - Admin menandai pembayaran lunas via `POST /monthly-invoices/{id}/mark-paid` secara idempoten.
-3. **Dashboard Margin & Analitik BI** (`/admin/margin`):
-   - Admin memperbarui harga beli pasar (`POST /admin/market-prices`) dan mencatat biaya operasional (`POST /admin/expenses`).
-   - `MarginAnalyticsService` memisahkan **Omzet Terealisasi (`delivered`)** dari **Pipeline Pesanan Berjalan**, menghitung margin kotor & bersih, serta menyajikan 4 grafik interaktif: tren harga pasar vs harga kontrak, perbandingan margin per RS, top item (berdasarkan omzet/margin/qty), dan rasio kondisi penerimaan/retur.
+1. **Seleksi Nota & Draf Invoice** (`GET /monthly-invoices`, `POST /monthly-invoices/generate`, dan jadwal otomatis akhir bulan `ptmas:generate-monthly-invoice-drafts`): Admin memilih RS dan bulan realisasi (`delivered_at`, fallback `delivery_date`, format `YYYY-MM`). Sistem mengelompokkan pesanan menjadi **Siap Ditagih**, **Nota Batal**, **Sudah Tertagih**, **Masih Berselisih** (`supply_orders.billing_dispute_reason`), dan **Belum Terkirim**. Rekap ulang hanya menarik nota layak baru tanpa membuat invoice kosong atau duplikasi.
+2. **Siklus Status & Penerbitan** (`Draf` -> `Diterbitkan` -> `Terkirim` -> `Lunas`):
+   - `POST /monthly-invoices/{id}/refresh-draft`: menyinkronkan ulang nota pada draf (melepas nota batal/berselisih dan menarik nota layak baru, serta menolak bila hasil kosong/negatif). Jika tidak ada lagi nota layak tersisa, Admin dapat membuang draf melalui `DELETE /monthly-invoices/{id}/draft` untuk melepas seluruh nota terkait secara atomik.
+   - `POST /monthly-invoices/{id}/issue`: memeriksa ulang kelayakan setiap nota dalam transaksi terkunci, menetapkan tanggal terbit, termin `payment_term_days` (minimal 0 hari), dan jatuh tempo, lalu mencatat piutang satu kali. Kolom `notes` bersifat catatan internal Admin dan tidak dicetak pada PDF RS.
+   - `POST /monthly-invoices/{id}/mark-sent`: mencatat pengiriman manual setelah Admin mengirim PDF melalui WhatsApp/email. Mengunduh PDF tidak mengubah status atau piutang.
+3. **Koreksi, Jatuh Tempo & Pelunasan**:
+   - Koreksi tagihan (`POST /monthly-invoices/{id}/corrections`) mendukung `operation_id` anti-duplikat dan mencatat `adjustment_amount` serta `audit_trail` tanpa mengubah nilai nota asli (`supply_orders`).
+   - Peringatan lewat jatuh tempo dihitung dari `due_date` terhadap tanggal berjalan untuk status `issued`/`sent` tanpa mengubah jumlah tagihan (dasar hitung hari menunggu konfirmasi mitra).
+   - Bukti transfer (`POST /monthly-invoices/{id}/payment-proof`) disimpan privat khusus Admin (terkunci setelah status `paid`), tidak otomatis melunasi invoice, dan bukti PDF dikirim sebagai unduhan `attachment` dengan header `Content-Security-Policy: default-src 'none'; sandbox` serta `X-Content-Type-Options: nosniff`. Pelunasan (`POST /monthly-invoices/{id}/mark-paid`) mensyaratkan status `sent`, tanggal bayar tidak melebihi hari ini, serta kecocokan nominal terhadap `total_amount` secara idempoten; selisih nominal mempertahankan status belum lunas.
+   - Customer dari RS aktif hanya dapat melihat dan mengunduh PDF invoice berstatus final (`issued`, `sent`, `paid`) milik RS sendiri melalui `/portal/invoices` dan `/monthly-invoices/{id}/pdf`.
+### Dashboard Margin & Analitik BI (FR-08)
+3. **Dashboard Margin & Analitik BI** (`/admin/margin` & `/admin/dashboard`):
+   - **Riwayat & Indikator Risiko Harga (`FR-08.01`, `FR-08.02`)**: Menghitung harga beli terakhir, minimum, maksimum, rata-rata tertimbang periode, dan jumlah transaksi dari `material_receipts` terkonfirmasi terhadap harga jual terbit pada akhir bulan terpilih (atau hari ini bila lebih awal). Seluruh transaksi di hari yang sama dipertahankan, termasuk peringatan bila urutan waktu belum pasti. Panel tren harga pasar vs kontrak dan ringkasan kontribusi RS memakai ambang risiko PRD seragam (`15% / 10% / 0%` berbasis nilai mentah sebelum pembulatan, serta membedakan harga jual kosong vs nol).
+   - **Biaya Operasional (`FR-08.03`)**: Kategori `shipping` (ongkir), `manpower`, `waste`, `transport`, dan `other` dicatat di tingkat usaha menurut `expense_date` tanpa dibagi ke RS/barang.
+   - **Laporan 3 Tingkat & Metode Pilot HPP (`FR-08.04`, `FR-08.06`)**: Menyajikan tab `Ringkasan Usaha`, `Per Rumah Sakit`, dan `Per Barang` berbasis rata-rata tertimbang bergerak (`average_unit_cost` / `inventory_value` / `cost_incomplete` / `unit_cost_snapshot`) yang diberi label **Estimasi**. Pengiriman `SupplyOrderController::fulfill()` memblokir pengiriman melebihi saldo stok secara atomik serta memisahkan resolusi biaya per baris (`0 -> N` dan `5 -> 0 -> 4`). Koreksi invoice final (`adjustment_amount`) direkonsiliasi di tingkat Usaha dan Per Rumah Sakit (`Omzet Bruto Nota`, `Koreksi Invoice Final`, `Omzet Terkoreksi`), sedangkan tab Per Barang menampilkan omzet bruto nota beserta catatan koreksi invoice belum dialokasikan ke barang. Baris tanpa biaya (`is_cost_complete = false`) tetap menampilkan omzet terverifikasi tanpa menyajikan laba parsial pada ringkasan, grafik, maupun detail/daftar order. Karena modul alokasi fisik per pesanan belum tersedia, panel barang menampilkan riwayat penerimaan layak terkonfirmasi sampai tanggal realisasi dengan penanda eksplisit bukan alokasi aktual.
+   - **Rekonsiliasi Waktu (`FR-08.05`)**: Memisahkan omzet terkoreksi (`delivered_at`/`delivery_date` + koreksi invoice final periode), pembelian (`purchase_date`, fallback `purchase_orders.order_date` lalu `receipt_date` dengan catatan transparan), uang masuk (`paid_date`/`paid_at`), piutang akhir periode (invoice final historis yang hanya membalik koreksi pasca-terbit sesudah akhir periode), dan beban operasional (`expense_date`).
+   - Admin juga tetap dapat memperbarui harga beli pasar (`POST /admin/market-prices`) dan melihat 4 grafik interaktif (tren harga pasar vs kontrak, margin per RS, top item, dan rasio retur).
 
 ---
 

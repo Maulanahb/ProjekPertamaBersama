@@ -12,7 +12,9 @@ use App\Models\MaterialReceiptDetail;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -47,6 +49,9 @@ class MaterialReceiptService
                 'status' => MaterialReceiptStatus::PendingConfirmation->value,
                 'receipt_number' => $receiptNumber,
                 'receipt_date' => $receiptDate->format('Y-m-d'),
+                'purchase_date' => ! empty($data['purchase_date'])
+                    ? Carbon::parse((string) $data['purchase_date'])->format('Y-m-d')
+                    : $meta['po']?->order_date?->format('Y-m-d'),
                 'notes' => $data['notes'] ?? null,
             ]);
 
@@ -92,12 +97,19 @@ class MaterialReceiptService
                 $data['notes'] ?? null
             );
 
+            $purchaseDate = array_key_exists('purchase_date', $data)
+                ? (! empty($data['purchase_date'])
+                    ? Carbon::parse((string) $data['purchase_date'])->format('Y-m-d')
+                    : $meta['po']?->order_date?->format('Y-m-d'))
+                : ($locked->purchase_date?->format('Y-m-d') ?? $meta['po']?->order_date?->format('Y-m-d'));
+
             $locked->update([
                 'purchase_order_id' => $meta['po_id'],
                 'supplier_id' => $meta['supplier_id'],
                 'supplier_name_snapshot' => $meta['supplier_name_snapshot'],
                 'po_number_snapshot' => $meta['po_number_snapshot'],
                 'receipt_date' => $receiptDate->format('Y-m-d'),
+                'purchase_date' => $purchaseDate,
                 'notes' => $data['notes'] ?? null,
             ]);
 
@@ -228,9 +240,30 @@ class MaterialReceiptService
             $supplierName = $locked->resolvedSupplierName();
             $poNumber = $locked->resolvedPoNumber();
 
+            $sortedIngredientIds = $locked->details
+                ->pluck('ingredient_id')
+                ->filter()
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            /** @var Collection<int, Ingredient> $lockedIngredients */
+            $lockedIngredients = $sortedIngredientIds !== []
+                ? Ingredient::withTrashed()
+                    ->whereIn('id', $sortedIngredientIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
             foreach ($locked->details as $detail) {
                 /** @var Ingredient|null $ingredient */
-                $ingredient = Ingredient::withTrashed()->lockForUpdate()->find($detail->ingredient_id);
+                $ingredient = $detail->ingredient_id !== null
+                    ? $lockedIngredients->get((int) $detail->ingredient_id)
+                    : null;
                 $snapshotName = $detail->ingredient_name_snapshot ?: ($ingredient?->name ?? 'Bahan #'.$detail->ingredient_id);
                 if ($detail->ingredient_name_snapshot !== $snapshotName) {
                     $detail->update(['ingredient_name_snapshot' => $snapshotName]);
@@ -238,14 +271,36 @@ class MaterialReceiptService
 
                 $quantity = (float) $detail->quantity;
                 if ($detail->condition->isAccepted() && $quantity > 0) {
+                    $qtyInBase = $quantity;
+                    $factor = 1.0;
+                    $sameUnit = true;
+
+                    if ($ingredient) {
+                        $sameUnit = UnitNormalizer::normalize((string) $detail->unit) === UnitNormalizer::normalize((string) $ingredient->unit);
+                        $factor = $sameUnit ? 1.0 : app(UnitConverter::class)->convert(1.0, (string) $detail->unit, (string) $ingredient->unit);
+                        if ($factor === null || $factor <= 0) {
+                            throw ValidationException::withMessages([
+                                'items' => "Satuan penerimaan ({$detail->unit}) untuk {$snapshotName} tidak kompatibel dengan satuan master ({$ingredient->unit}).",
+                            ]);
+                        }
+                        $rawQtyInBase = $quantity * $factor;
+                        $qtyInBase = round($rawQtyInBase, 2);
+                        if ($qtyInBase <= 0 || abs($rawQtyInBase - $qtyInBase) > 1e-9) {
+                            throw ValidationException::withMessages([
+                                'items' => "Jumlah penerimaan ({$quantity} {$detail->unit}) untuk {$snapshotName} tidak dapat direpresentasikan pada presisi 2 desimal satuan master ({$ingredient->unit}). Gunakan kelipatan minimal 0,01 {$ingredient->unit}.",
+                            ]);
+                        }
+                    }
+
                     $sourceSuffix = $poNumber ? " · PO {$poNumber}" : ' · Penerimaan Langsung';
                     $supplierSuffix = $supplierName ? " · Supplier: {$supplierName}" : '';
-                    $txNote = "Penerimaan bahan masuk ({$locked->receipt_number}){$sourceSuffix}{$supplierSuffix}";
+                    $conversionSuffix = ($ingredient && ! $sameUnit) ? " (dari {$quantity} {$detail->unit})" : '';
+                    $txNote = "Penerimaan bahan masuk ({$locked->receipt_number}){$conversionSuffix}{$sourceSuffix}{$supplierSuffix}";
 
                     IngredientStockTransaction::create([
                         'ingredient_id' => $detail->ingredient_id,
                         'transaction_type' => 'in',
-                        'quantity' => $quantity,
+                        'quantity' => $qtyInBase,
                         'transaction_date' => $locked->receipt_date->toDateString(),
                         'reference_type' => 'material_receipt',
                         'reference_id' => $locked->id,
@@ -254,8 +309,43 @@ class MaterialReceiptService
                     ]);
 
                     if ($ingredient) {
-                        $newStock = ((float) ($ingredient->current_stock ?? 0)) + $quantity;
-                        $ingredient->update(['current_stock' => $newStock]);
+                        $prevStock = max(0.0, (float) ($ingredient->current_stock ?? 0));
+                        $newStock = round($prevStock + $qtyInBase, 2);
+
+                        $stockUpdates = ['current_stock' => $newStock];
+                        if ($detail->unit_price === null) {
+                            $stockUpdates['average_unit_cost'] = null;
+                            $stockUpdates['inventory_value'] = null;
+                            $stockUpdates['cost_incomplete'] = true;
+                        } else {
+                            $unitCostInBase = (float) $detail->unit_price / $factor;
+                            $incomingVal = round($qtyInBase * $unitCostInBase, 2);
+                            $prevVal = null;
+
+                            if ($prevStock <= 0.0001) {
+                                $prevVal = 0.0;
+                            } elseif ($ingredient->cost_incomplete) {
+                                $prevVal = null;
+                            } elseif ($ingredient->inventory_value !== null) {
+                                $prevVal = (float) $ingredient->inventory_value;
+                            } elseif ($ingredient->average_unit_cost !== null) {
+                                $prevVal = round($prevStock * (float) $ingredient->average_unit_cost, 2);
+                            }
+
+                            if ($prevVal !== null) {
+                                $newVal = round($prevVal + $incomingVal, 2);
+                                $stockUpdates['inventory_value'] = $newVal;
+                                $stockUpdates['average_unit_cost'] = $newStock > 0 ? round($newVal / $newStock, 4) : 0.0;
+                                $stockUpdates['cost_incomplete'] = false;
+                            } else {
+                                $stockUpdates['average_unit_cost'] = null;
+                                $stockUpdates['inventory_value'] = null;
+                                $stockUpdates['cost_incomplete'] = true;
+                            }
+                        }
+
+                        $ingredient->update($stockUpdates);
+                        $ingredient->refresh();
                     }
                 }
             }
@@ -408,9 +498,16 @@ class MaterialReceiptService
             ->get()
             ->keyBy('id');
 
-        $poPrices = $po
-            ? $po->details->pluck('price', 'ingredient_id')->map(fn ($p) => (float) $p)->all()
-            : [];
+        $poDetailMap = [];
+        if ($po) {
+            foreach ($po->details as $poDetail) {
+                $poDetailMap[(int) $poDetail->ingredient_id] = [
+                    'price' => $poDetail->price !== null ? (float) $poDetail->price : null,
+                    'unit' => (string) $poDetail->unit,
+                ];
+            }
+        }
+        $converter = app(UnitConverter::class);
 
         $rows = [];
         foreach ($items as $item) {
@@ -422,8 +519,33 @@ class MaterialReceiptService
             }
 
             $unit = trim((string) ($item['unit'] ?? '')) ?: (string) $ingredient->unit;
-            $rawPrice = $item['unit_price'] ?? ($poPrices[$ingredientId] ?? null);
-            $unitPrice = $rawPrice !== null && $rawPrice !== '' ? round((float) $rawPrice, 2) : null;
+            $hasExplicitPrice = array_key_exists('unit_price', $item) && $item['unit_price'] !== null && $item['unit_price'] !== '';
+            if ($hasExplicitPrice) {
+                $unitPrice = round((float) $item['unit_price'], 2);
+            } elseif (isset($poDetailMap[$ingredientId]) && $poDetailMap[$ingredientId]['price'] !== null) {
+                $poPrice = $poDetailMap[$ingredientId]['price'];
+                $poUnit = $poDetailMap[$ingredientId]['unit'] ?: (string) $ingredient->unit;
+                $samePoUnit = UnitNormalizer::normalize($unit) === UnitNormalizer::normalize($poUnit);
+                if ($samePoUnit) {
+                    $unitPrice = round($poPrice, 2);
+                } else {
+                    $factor = $converter->convert(1.0, $unit, $poUnit);
+                    if ($factor === null || $factor <= 0) {
+                        throw ValidationException::withMessages([
+                            'items' => "Satuan penerimaan ({$unit}) untuk {$ingredient->name} tidak kompatibel dengan satuan PO ({$poUnit}).",
+                        ]);
+                    }
+                    $convertedPrice = $poPrice * $factor;
+                    if (abs(round($convertedPrice, 2) - $convertedPrice) > 1e-9) {
+                        throw ValidationException::withMessages([
+                            'items' => "Harga PO {$ingredient->name} ({$poUnit}) tidak dapat dikonversi tepat ke {$unit}. Isi harga satuan eksplisit dalam {$unit}.",
+                        ]);
+                    }
+                    $unitPrice = round($convertedPrice, 2);
+                }
+            } else {
+                $unitPrice = null;
+            }
             $itemNotes = isset($item['notes']) && trim((string) $item['notes']) !== '' ? trim((string) $item['notes']) : null;
 
             $hasExplicitLegacy = isset($item['quantity']) && $item['quantity'] !== '' && (float) $item['quantity'] > 0;
@@ -483,7 +605,9 @@ class MaterialReceiptService
         if ($po && $po->details->isNotEmpty() && trim((string) ($notes ?? '')) === '') {
             $detailModels = collect($rows)->map(fn (array $row) => new MaterialReceiptDetail([
                 'ingredient_id' => $row['ingredient_id'],
+                'ingredient_name_snapshot' => $row['ingredient_name_snapshot'],
                 'quantity' => $row['quantity'],
+                'unit' => $row['unit'],
                 'condition' => $row['condition'],
             ]));
             $this->validateRemainingPoQuantities($po, $detailModels);
@@ -526,13 +650,36 @@ class MaterialReceiptService
      */
     private function validateRemainingPoQuantities(PurchaseOrder $po, iterable $details): void
     {
+        $po->loadMissing(['details.ingredient:id,unit', 'materialReceipts.details']);
         $progressBefore = $po->receiptProgress();
+        $converter = app(UnitConverter::class);
+        $poUnits = [];
+        foreach ($po->details as $poDetail) {
+            $ingId = (int) $poDetail->ingredient_id;
+            if (! isset($poUnits[$ingId])) {
+                $poUnits[$ingId] = (string) ($poDetail->unit ?: ($poDetail->ingredient?->unit ?? ''));
+            }
+        }
+
         $incomingGood = [];
 
         foreach ($details as $detail) {
             if ($detail->condition->isAccepted()) {
                 $ingId = (int) $detail->ingredient_id;
-                $incomingGood[$ingId] = ($incomingGood[$ingId] ?? 0.0) + (float) $detail->quantity;
+                $qty = (float) $detail->quantity;
+                $targetUnit = $poUnits[$ingId] ?? '';
+                if ($targetUnit !== '') {
+                    $sameUnit = UnitNormalizer::normalize((string) $detail->unit) === UnitNormalizer::normalize($targetUnit);
+                    $factor = $sameUnit ? 1.0 : $converter->convert(1.0, (string) $detail->unit, $targetUnit);
+                    if ($factor === null || $factor <= 0) {
+                        $itemName = $detail->ingredient_name_snapshot ?: ($detail->ingredient?->name ?? 'Bahan #'.$ingId);
+                        throw ValidationException::withMessages([
+                            'items' => "Satuan penerimaan ({$detail->unit}) untuk {$itemName} tidak kompatibel dengan satuan PO ({$targetUnit}).",
+                        ]);
+                    }
+                    $qty = round($qty * $factor, 4);
+                }
+                $incomingGood[$ingId] = ($incomingGood[$ingId] ?? 0.0) + $qty;
             }
         }
 

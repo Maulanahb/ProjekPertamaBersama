@@ -8,6 +8,7 @@ type ReceiptTab = Exclude<ReceiptStatus, 'cancelled'> | 'all';
 interface ReceiptHeader {
     id: number;
     receipt_number: string;
+    purchase_date?: string | null;
     receipt_date: string | null;
     status: ReceiptStatus;
     status_label: string;
@@ -85,7 +86,7 @@ export type ReceiptItem = {
 };
 
 interface ReceiptOptions {
-    purchaseOrders: (PurchaseOrder & { vendor_id: number | null; items: ReceiptItem[] })[];
+    purchaseOrders: (PurchaseOrder & { order_date?: string | null; vendor_id: number | null; items: ReceiptItem[] })[];
     suppliers: { id: number; name: string }[];
     activeIngredients: { id: number; name: string; unit: string; standard_price: string }[];
     conditions: { value: string; label: string }[];
@@ -97,7 +98,7 @@ export interface ReceiptCreateProps extends ReceiptOptions {
 }
 
 export interface ReceiptEditProps extends ReceiptOptions {
-    receipt: Pick<ReceiptHeader, 'id' | 'receipt_number' | 'receipt_date' | 'purchase_order_id'> & {
+    receipt: Pick<ReceiptHeader, 'id' | 'receipt_number' | 'purchase_date' | 'receipt_date' | 'purchase_order_id'> & {
         supplier_id: number | null;
         notes: string | null;
     };

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\CustomerPortal;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\MonthlyInvoiceController;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MonthlyInvoice;
@@ -55,24 +56,28 @@ class PortalController extends Controller
         $recentOrders = SupplyOrder::query()
             ->where('customer_id', $customer->id)
             ->withCount('items')
-            ->with('monthlyInvoice:id,invoice_number')
+            ->with('monthlyInvoice:id,invoice_number,status')
             ->latest('id')
             ->limit(8)
             ->get()
-            ->map(static fn (SupplyOrder $o): array => [
-                'id' => $o->id,
-                'order_number' => $o->order_number,
-                'nota_number' => $o->nota_number,
-                'external_po_number' => $o->external_po_number,
-                'source_type' => $o->source_type,
-                'order_date' => $o->order_date->toDateString(),
-                'delivery_date' => $o->delivery_date->toDateString(),
-                'status' => $o->status,
-                'items_count' => (int) $o->items_count,
-                'total_sell_amount' => (float) $o->total_sell_amount,
-                'monthly_invoice_id' => $o->monthly_invoice_id,
-                'invoice_number' => $o->monthlyInvoice?->invoice_number,
-            ])
+            ->map(static function (SupplyOrder $o): array {
+                $finalInvoice = $o->monthlyInvoice?->isFinal() ? $o->monthlyInvoice : null;
+
+                return [
+                    'id' => $o->id,
+                    'order_number' => $o->order_number,
+                    'nota_number' => $o->nota_number,
+                    'external_po_number' => $o->external_po_number,
+                    'source_type' => $o->source_type,
+                    'order_date' => $o->order_date->toDateString(),
+                    'delivery_date' => $o->delivery_date->toDateString(),
+                    'status' => $o->status,
+                    'items_count' => (int) $o->items_count,
+                    'total_sell_amount' => (float) $o->total_sell_amount,
+                    'monthly_invoice_id' => $finalInvoice?->id,
+                    'invoice_number' => $finalInvoice?->invoice_number,
+                ];
+            })
             ->values()
             ->all();
 
@@ -126,7 +131,7 @@ class PortalController extends Controller
                 'delivered_orders' => SupplyOrder::query()->where('customer_id', $customer->id)->where('status', 'delivered')->count(),
                 'draft_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'customer_draft')->count(),
                 'pending_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'needs_review')->count(),
-                'unpaid_invoices_total' => (float) MonthlyInvoice::query()->where('customer_id', $customer->id)->where('status', '!=', 'paid')->sum('total_amount'),
+                'unpaid_invoices_total' => (float) MonthlyInvoice::query()->where('customer_id', $customer->id)->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)->sum('total_amount'),
             ],
             'recentOrders' => $recentOrders,
             'draftIntakes' => $draftIntakes,
@@ -192,25 +197,29 @@ class PortalController extends Controller
         $orders = SupplyOrder::query()
             ->where('customer_id', $customer->id)
             ->withCount('items')
-            ->with('monthlyInvoice:id,invoice_number')
+            ->with('monthlyInvoice:id,invoice_number,status')
             ->latest('id')
             ->get()
-            ->map(static fn (SupplyOrder $o): array => [
-                'id' => $o->id,
-                'order_number' => $o->order_number,
-                'nota_number' => $o->nota_number,
-                'customer_id' => $o->customer_id,
-                'customer_name' => $customer->name,
-                'external_po_number' => $o->external_po_number,
-                'source_type' => $o->source_type,
-                'order_date' => $o->order_date->toDateString(),
-                'delivery_date' => $o->delivery_date->toDateString(),
-                'status' => $o->status,
-                'items_count' => (int) $o->items_count,
-                'total_sell_amount' => (float) $o->total_sell_amount,
-                'monthly_invoice_id' => $o->monthly_invoice_id,
-                'invoice_number' => $o->monthlyInvoice?->invoice_number,
-            ])
+            ->map(static function (SupplyOrder $o) use ($customer): array {
+                $finalInvoice = $o->monthlyInvoice?->isFinal() ? $o->monthlyInvoice : null;
+
+                return [
+                    'id' => $o->id,
+                    'order_number' => $o->order_number,
+                    'nota_number' => $o->nota_number,
+                    'customer_id' => $o->customer_id,
+                    'customer_name' => $customer->name,
+                    'external_po_number' => $o->external_po_number,
+                    'source_type' => $o->source_type,
+                    'order_date' => $o->order_date->toDateString(),
+                    'delivery_date' => $o->delivery_date->toDateString(),
+                    'status' => $o->status,
+                    'items_count' => (int) $o->items_count,
+                    'total_sell_amount' => (float) $o->total_sell_amount,
+                    'monthly_invoice_id' => $finalInvoice?->id,
+                    'invoice_number' => $finalInvoice?->invoice_number,
+                ];
+            })
             ->values()
             ->all();
 
@@ -318,7 +327,9 @@ class PortalController extends Controller
                 $ing = $ingredients->get((int) $row['ingredient_id']);
                 $qty = round((float) $row['quantity'], 3);
                 $sellPrice = $pricing->price($ing->id, $ing->unit);
-                $costPrice = round((float) ($ing->standard_price ?? 0), 2);
+                $resolvedCost = $ing->resolvePilotUnitCost();
+                $costPrice = $resolvedCost !== null ? round($resolvedCost, 2) : 0.0;
+                $costSnapshot = $resolvedCost !== null ? round($resolvedCost, 4) : null;
 
                 SupplyOrderItem::create([
                     'supply_order_id' => $order->id,
@@ -329,8 +340,10 @@ class PortalController extends Controller
                     'quantity' => $qty,
                     'unit_sell_price' => $sellPrice,
                     'unit_cost_price' => $costPrice,
+                    'unit_cost_snapshot' => $costSnapshot,
                     'subtotal_sell' => round($qty * $sellPrice, 2),
-                    'subtotal_cost' => round($qty * $costPrice, 2),
+                    'subtotal_cost' => round($qty * ($costSnapshot ?? 0.0), 2),
+                    'is_cost_complete' => $resolvedCost !== null,
                     'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
                 ]);
             }
@@ -713,7 +726,8 @@ class PortalController extends Controller
             abort(403, 'Akses Ditolak: Anda hanya dapat melihat pesanan milik rumah sakit Anda.');
         }
 
-        $supplyOrder->load(['items.ingredient:id,name,unit', 'monthlyInvoice:id,invoice_number']);
+        $supplyOrder->load(['items.ingredient:id,name,unit', 'monthlyInvoice:id,invoice_number,status']);
+        $finalInvoice = $supplyOrder->monthlyInvoice?->isFinal() ? $supplyOrder->monthlyInvoice : null;
 
         return Inertia::render('CustomerPortal/OrderShow', [
             'order' => [
@@ -728,10 +742,12 @@ class PortalController extends Controller
                 'status' => $supplyOrder->status,
                 'total_sell_amount' => (float) $supplyOrder->total_sell_amount,
                 'notes' => $supplyOrder->notes,
-                'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
-                'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
-                'nota_pdf_url' => $supplyOrder->nota_number ? route('supply-orders.nota-pdf', $supplyOrder) : null,
-                'invoice_pdf_url' => $supplyOrder->monthly_invoice_id ? route('monthly-invoices.pdf', $supplyOrder->monthly_invoice_id) : null,
+                'monthly_invoice_id' => $finalInvoice?->id,
+                'invoice_number' => $finalInvoice?->invoice_number,
+                'nota_pdf_url' => ($supplyOrder->status === 'delivered' && $supplyOrder->nota_number)
+                    ? route('supply-orders.nota-pdf', $supplyOrder)
+                    : null,
+                'invoice_pdf_url' => $finalInvoice ? route('monthly-invoices.pdf', $finalInvoice) : null,
                 'items' => $supplyOrder->items->map(static fn (SupplyOrderItem $it): array => [
                     'id' => $it->id,
                     'ingredient_id' => $it->ingredient_id,
@@ -755,24 +771,15 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
 
+        $today = today();
+
         $invoices = MonthlyInvoice::query()
             ->where('customer_id', $customer->id)
+            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
+            ->with('customer:id,name,city,payment_term_days')
             ->latest('id')
             ->get()
-            ->map(static fn (MonthlyInvoice $inv): array => [
-                'id' => $inv->id,
-                'invoice_number' => $inv->invoice_number,
-                'customer_id' => $inv->customer_id,
-                'customer_name' => $customer->name,
-                'billing_period' => $inv->billing_period,
-                'issue_date' => $inv->issue_date->toDateString(),
-                'due_date' => $inv->due_date->toDateString(),
-                'status' => $inv->status,
-                'total_amount' => (float) $inv->total_amount,
-                'nota_count' => (int) $inv->nota_count,
-                'paid_at' => $inv->paid_at?->toDateTimeString(),
-                'notes' => $inv->notes,
-            ])
+            ->map(static fn (MonthlyInvoice $inv): array => MonthlyInvoiceController::serializeInvoiceRow($inv, $today, includeNotes: false))
             ->values()
             ->all();
 

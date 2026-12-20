@@ -92,7 +92,9 @@ class SupplyOrderApiController extends Controller
                 }
                 $qty = round((float) $row['quantity'], 3);
                 $sell = $pricing->price($ing->id, $ing->unit);
-                $cost = round((float) ($ing->standard_price ?? 0), 2);
+                $resolvedCost = $ing->resolvePilotUnitCost();
+                $cost = $resolvedCost !== null ? round($resolvedCost, 2) : 0.0;
+                $costSnapshot = $resolvedCost !== null ? round($resolvedCost, 4) : null;
 
                 SupplyOrderItem::create([
                     'supply_order_id' => $order->id,
@@ -103,8 +105,10 @@ class SupplyOrderApiController extends Controller
                     'quantity' => $qty,
                     'unit_sell_price' => $sell,
                     'unit_cost_price' => $cost,
+                    'unit_cost_snapshot' => $costSnapshot,
                     'subtotal_sell' => round($qty * $sell, 2),
-                    'subtotal_cost' => round($qty * $cost, 2),
+                    'subtotal_cost' => round($qty * ($costSnapshot ?? 0.0), 2),
+                    'is_cost_complete' => $resolvedCost !== null,
                     'notes' => $row['notes'] ?? null,
                 ]);
             }
