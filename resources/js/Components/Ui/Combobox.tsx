@@ -23,6 +23,7 @@ export interface ComboboxProps {
     loading?: boolean;
     disabled?: boolean;
     shouldFilter?: boolean;
+    matchKeywordsOnly?: boolean;
     className?: string;
 }
 
@@ -38,6 +39,7 @@ export default function Combobox({
     loading = false,
     disabled = false,
     shouldFilter = true,
+    matchKeywordsOnly = false,
     className,
 }: ComboboxProps) {
     const [open, setOpen] = useState(false);
@@ -45,13 +47,23 @@ export default function Combobox({
 
     const selected = options.find((option) => option.value === value);
 
+    const query = search.trim().toLowerCase().replace(/\s+/g, ' ');
+    const visibleOptions = matchKeywordsOnly && query
+        ? options.filter(option => option.keywords?.toLowerCase().replace(/\s+/g, ' ').includes(query))
+        : options;
+
+    const changeOpen = (next: boolean) => {
+        setOpen(next);
+        if (!next && matchKeywordsOnly) setSearch('');
+    };
+
     const handleSearchChange = (next: string) => {
         setSearch(next);
         onSearchChange?.(next);
     };
 
     return (
-        <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+        <PopoverPrimitive.Root open={open} onOpenChange={changeOpen}>
             <PopoverPrimitive.Trigger asChild>
                 <button
                     id={id}
@@ -85,7 +97,7 @@ export default function Combobox({
                     sideOffset={4}
                     className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-xl border border-line bg-white p-1.5 shadow-popover"
                 >
-                    <Command shouldFilter={shouldFilter}>
+                    <Command shouldFilter={shouldFilter && !matchKeywordsOnly}>
                         <div className="flex items-center gap-2 border-b border-line px-2.5 pb-2 pt-1">
                             <Icon
                                 name="search"
@@ -109,15 +121,15 @@ export default function Combobox({
                             <Command.Empty className="px-3 py-6 text-center text-small text-muted">
                                 {loading ? 'Memuat data...' : emptyText}
                             </Command.Empty>
-                            {options.map((option) => {
+                            {visibleOptions.map((option) => {
                                 const isSelected = option.value === value;
                                 return (
                                     <Command.Item
                                         key={option.value}
-                                        value={`${option.label} ${option.description ?? ''} ${option.keywords ?? ''}`}
+                                        value={matchKeywordsOnly ? `sku-${option.value}` : `${option.label} ${option.description ?? ''} ${option.keywords ?? ''}`}
                                         onSelect={() => {
                                             onValueChange(option.value);
-                                            setOpen(false);
+                                            changeOpen(false);
                                         }}
                                         className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm text-ink transition aria-selected:bg-primary/10 aria-selected:text-primary"
                                     >

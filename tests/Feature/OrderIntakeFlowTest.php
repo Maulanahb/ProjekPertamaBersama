@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\PtMas\OrderIntakeApprovalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -19,6 +20,44 @@ use Tests\TestCase;
 class OrderIntakeFlowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_gemini_fills_a_manual_draft_only_once_and_keeps_admin_fields(): void
+    {
+        config(['services.gemini.api_key' => 'fake']);
+        Http::fakeSequence()->push(['candidates' => []])->push(['candidates' => [['content' => ['parts' => [['text' => json_encode([
+            'external_po_number' => 'PO-OTHER', 'order_date' => '2026-12-20', 'items' => [['raw_name' => 'Sawi', 'quantity' => 3, 'unit' => 'kg']],
+        ])]]]]]]);
+        $customer = Customer::factory()->create();
+        $this->actingAs(User::factory()->admin()->create())->post(route('order-intakes.store'), [
+            'customer_id' => $customer->id, 'source_type' => 'manual', 'external_po_number' => 'PO-123',
+        ]);
+        $draft = OrderIntake::sole();
+        $url = route('order-intakes.gemini', $draft);
+        $data = ['raw_text' => 'Sawi 3 kg'];
+        $this->post($url, $data)->assertSessionHasErrors('raw_text');
+        $this->assertNull($draft->refresh()->raw_text);
+        $this->post($url, $data)->assertRedirect(route('order-intakes.review', $draft));
+        $this->assertSame('PO-123', $draft->refresh()->external_po_number);
+        $this->assertSame('Sawi 3 kg', $draft->raw_text);
+        $this->assertSame('Sawi', $draft->parsed_payload['items'][0]['raw_name']);
+        $this->assertSame('needs_review', $draft->status);
+        $this->post($url, $data)->assertStatus(409);
+        Http::assertSentCount(2);
+        $this->assertDatabaseCount('supply_orders', 0);
+    }
+
+    public function test_manual_intake_uses_creation_date_but_still_requires_delivery_and_mapping(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $customer = Customer::factory()->create();
+        $this->actingAs($admin)->post(route('order-intakes.store'), ['customer_id' => $customer->id, 'source_type' => 'manual'])->assertSessionHasNoErrors();
+        $draft = OrderIntake::sole();
+        $this->assertNull($draft->delivery_date);
+        $this->travel(1)->day();
+        $this->get(route('order-intakes.review', $draft))->assertInertia(fn ($page) => $page->where('intake.order_date', $draft->created_at->toDateString()));
+        $this->post(route('order-intakes.approve', $draft), ['delivery_date' => '2027-01-02', 'items' => [['raw_name' => 'Ayam', 'quantity' => 2, 'unit' => 'kg']]])->assertSessionDoesntHaveErrors('order_date')->assertSessionHasErrors('items.0.ingredient_id');
+        $this->assertDatabaseCount('supply_orders', 0);
+    }
 
     public function test_admin_can_intake_csv_detect_duplicates_learn_alias_and_approve_into_unified_supply_order(): void
     {
@@ -54,6 +93,7 @@ class OrderIntakeFlowTest extends TestCase
             'is_active' => true,
         ]);
 
+        $this->publishTestPrices([$ayam->id => 42500, $sawi->id => 23500]);
         $csvContent = "Nama Barang,Qty,Satuan,Harga PO\nDaging Ayam Dada,12.5,KG,42500\nSawi Hijau,4,kg,16500\n";
         $file1 = UploadedFile::fake()->createWithContent('po-pasuruan.csv', $csvContent);
 
@@ -85,11 +125,19 @@ class OrderIntakeFlowTest extends TestCase
         $duplicateIntake = OrderIntake::query()->latest('id')->first();
         $this->assertNotNull($duplicateIntake);
         $this->assertTrue($duplicateIntake->is_duplicate);
+        $this->get(route('order-intakes.review', $duplicateIntake))
+            ->assertInertia(fn ($page) => $page->where('intake.previous_url', route('order-intakes.review', $intake)));
+        $this->post(route('order-intakes.approve', $intake), [
+            'order_date' => today()->toDateString(), 'delivery_date' => today()->toDateString(),
+            'items' => [['ingredient_id' => $ayam->id, 'raw_name' => 'Ayam', 'quantity' => 5, 'unit' => 'liter']],
+        ])->assertSessionHasErrors('items');
+        $this->assertDatabaseCount('supply_orders', 0);
 
         // 3. Approve intake pertama + simpan alias "Daging Ayam Dada" -> ayam dada/paha
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
             'external_po_number' => 'PO/RSB/100',
             'delivery_date' => now()->addDay()->toDateString(),
+            'order_date' => today()->toDateString(),
             'notes' => 'Disetujui dari layar review split-screen',
             'items' => [
                 [

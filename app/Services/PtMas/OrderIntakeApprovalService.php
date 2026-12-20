@@ -19,11 +19,12 @@ class OrderIntakeApprovalService
      *
      * @param  array{
      *     external_po_number?: ?string,
+     *     order_date: string,
      *     delivery_date: string,
      *     notes?: ?string,
      *     items: list<array{
      *         raw_name: string,
-     *         ingredient_id?: ?int,
+     *         ingredient_id: int,
      *         unit: string,
      *         quantity: float|int|string,
      *         po_unit_price?: float|int|string|null,
@@ -52,8 +53,9 @@ class OrderIntakeApprovalService
                 ->unique()
                 ->all();
 
-            $ingredients = Ingredient::query()->whereIn('id', $ingredientIds)->get()->keyBy('id');
-            $period = Carbon::parse($payload['delivery_date'])->format('Y-m');
+            $ingredients = Ingredient::query()->where('is_active', true)->whereIn('id', $ingredientIds)->get()->keyBy('id');
+            $pricing = PricePeriodService::quote($payload['order_date'] ?? null);
+            $pricing->checkConfirmation($payload['confirmed_price_source'] ?? null);
 
             $order = SupplyOrder::create([
                 'order_number' => SupplyOrder::generateOrderNumber(),
@@ -64,7 +66,7 @@ class OrderIntakeApprovalService
                     ? trim((string) $payload['external_po_number'])
                     : $lockedIntake->external_po_number,
                 'source_type' => $lockedIntake->source_type,
-                'order_date' => now()->toDateString(),
+                'order_date' => $payload['order_date'],
                 'delivery_date' => Carbon::parse($payload['delivery_date'])->toDateString(),
                 'status' => 'confirmed',
                 'notes' => $payload['notes'] ?? $lockedIntake->notes,
@@ -75,19 +77,12 @@ class OrderIntakeApprovalService
 
             foreach ($payload['items'] as $row) {
                 $qty = round((float) $row['quantity'], 3);
-                if ($qty <= 0) {
-                    continue;
+                $ingredient = $ingredients->get((int) ($row['ingredient_id'] ?? 0));
+                $unit = UnitNormalizer::normalize($row['unit']);
+                if (! $ingredient || $qty <= 0 || $unit !== UnitNormalizer::normalize($ingredient->unit)) {
+                    throw ValidationException::withMessages(['items' => 'Periksa barang, jumlah dan satuan untuk '.$row['raw_name'].'.']);
                 }
-
-                $ingredient = isset($row['ingredient_id']) && $row['ingredient_id'] !== null
-                    ? $ingredients->get((int) $row['ingredient_id'])
-                    : null;
-
-                $unit = UnitNormalizer::normalize((string) ($row['unit'] ?? ($ingredient?->unit ?? 'pcs')));
-                // Kunci harga kontrak di server untuk semua SKU katalog; harga manual hanya untuk item non-katalog.
-                $sellPrice = $ingredient instanceof Ingredient
-                    ? round($ingredient->resolveContractPriceFor($lockedIntake->customer_id, $period), 2)
-                    : round(max(0.0, (float) ($row['unit_sell_price'] ?? 0)), 2);
+                $sellPrice = $pricing->price($ingredient->id, $unit);
 
                 $costPrice = $ingredient instanceof Ingredient ? round((float) ($ingredient->standard_price ?? 0), 2) : 0.0;
                 $poPrice = isset($row['po_unit_price']) && $row['po_unit_price'] !== null && (float) $row['po_unit_price'] > 0
@@ -98,6 +93,7 @@ class OrderIntakeApprovalService
 
                 SupplyOrderItem::create([
                     'supply_order_id' => $order->id,
+                    'price_period_id' => $pricing->id,
                     'ingredient_id' => $ingredient?->id,
                     'raw_item_name' => trim((string) $row['raw_name']),
                     'unit' => $unit,
@@ -137,6 +133,7 @@ class OrderIntakeApprovalService
                 'supply_order_id' => $order->id,
                 'external_po_number' => $order->external_po_number,
                 'delivery_date' => $order->delivery_date,
+                'parsed_payload' => array_merge($lockedIntake->parsed_payload ?? [], ['order_date' => $payload['order_date']]),
             ]);
 
             return $order->load(['customer', 'items.ingredient']);

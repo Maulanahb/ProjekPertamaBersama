@@ -76,6 +76,18 @@ class SupplyOrderController extends Controller
         ]);
     }
 
+    private function fallbackLabel(SupplyOrder $order): ?string
+    {
+        $periodId = $order->items->first()?->price_period_id;
+        if (! $periodId) {
+            return DB::table('price_periods')->whereNotNull('published_at')->exists() ? 'harga tanpa periode pada pesanan ini' : null;
+        }
+        $period = DB::table('price_periods')->find($periodId);
+
+        return $period && $period->ends_on < $order->order_date->toDateString()
+            ? "harga periode {$period->starts_on} sampai {$period->ends_on}" : null;
+    }
+
     public function show(Request $request, SupplyOrder $supplyOrder): InertiaResponse
     {
         /** @var User $user */
@@ -136,6 +148,7 @@ class SupplyOrderController extends Controller
         return Inertia::render('SupplyOrders/Show', [
             'order' => $orderPayload,
             'canViewFinancials' => $canViewFinancials,
+            'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
             'canFulfill' => ($user->isGudang() || $user->isAdmin())
                 && $supplyOrder->monthly_invoice_id === null

@@ -82,6 +82,7 @@ class PtMasReviewHardeningTest extends TestCase
             'is_active' => true,
         ]);
 
+        $this->publishTestPrices([$sawi->id => 23500]);
         $intake = OrderIntake::query()->create([
             'customer_id' => $rs->id,
             'uploaded_by' => $admin->id,
@@ -95,6 +96,7 @@ class PtMasReviewHardeningTest extends TestCase
         // Bahkan jika request mengirim harga lama PO (16500) sebagai unit_sell_price, server wajib mengunci 23500
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
             'external_po_number' => 'PO-LOCK-01',
+            'order_date' => '2026-12-19',
             'delivery_date' => '2026-12-20',
             'items' => [[
                 'raw_name' => 'Sawi Hijau',
@@ -203,6 +205,7 @@ class PtMasReviewHardeningTest extends TestCase
             'is_active' => true,
         ]);
 
+        $this->publishTestPrices([$ayam->id => 42500]);
         // Login API resmi untuk role customer
         $loginRes = $this->postJson('/api/v1/login', [
             'email' => 'api-cust@rs.test',

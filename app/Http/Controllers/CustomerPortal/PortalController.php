@@ -12,12 +12,15 @@ use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\OrderItemMatcherService;
+use App\Services\PtMas\PricePeriodService;
 use App\Services\PtMas\UnitNormalizer;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -83,7 +86,7 @@ class PortalController extends Controller
                 'id' => $it->id,
                 'source_type' => $it->source_type,
                 'parser_engine' => $it->parser_engine,
-                'external_po_number' => $it->external_po_number,
+                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
                 'original_filename' => $it->original_filename,
                 'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
@@ -97,11 +100,11 @@ class PortalController extends Controller
             ->where('status', 'needs_review')
             ->latest('id')
             ->limit(5)
-            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'created_at'])
+            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
             ->map(static fn (OrderIntake $it): array => [
                 'id' => $it->id,
                 'source_type' => $it->source_type,
-                'external_po_number' => $it->external_po_number,
+                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
                 'original_filename' => $it->original_filename,
                 'created_at' => $it->created_at?->toIso8601String(),
@@ -135,10 +138,14 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
         $period = now()->format('Y-m');
+        $prices = PricePeriodService::pricesOn(today()->toDateString());
         $search = strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
 
         $query = Ingredient::query()->where('is_active', true)->orderBy('name');
+        if ($prices !== null) {
+            $query->whereIn('id', array_keys($prices));
+        }
         if ($search !== '') {
             $query->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
         }
@@ -153,7 +160,7 @@ class PortalController extends Controller
                 'name' => $i->name,
                 'category' => $i->category ?? 'Umum',
                 'unit' => $i->unit,
-                'contract_price' => $i->resolveContractPriceFor($customer->id, $period),
+                'contract_price' => $prices[$i->id]['price'],
             ],
         );
 
@@ -215,10 +222,12 @@ class PortalController extends Controller
 
     public function createOrder(Request $request): InertiaResponse
     {
+        $prices = PricePeriodService::pricesOn(today()->toDateString());
         $customer = $this->requireCustomer($request);
         $period = now()->format('Y-m');
 
         $catalog = Ingredient::query()
+            ->when($prices !== null, fn ($query) => $query->whereIn('id', array_keys($prices)))
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'unit', 'category', 'selling_price'])
@@ -227,7 +236,7 @@ class PortalController extends Controller
                 'name' => $i->name,
                 'unit' => $i->unit,
                 'category' => $i->category,
-                'contract_price' => $i->resolveContractPriceFor($customer->id, $period),
+                'contract_price' => $prices[$i->id]['price'],
             ])
             ->values()
             ->all();
@@ -250,7 +259,10 @@ class PortalController extends Controller
                 ->all()
             : [];
 
+        $poNumber = $request->session()->remember('portal_po_'.$customer->id, fn (): string => $this->newPoNumber());
+
         return Inertia::render('CustomerPortal/CreateOrder', [
+            'poNumber' => $poNumber,
             'customer' => [
                 'id' => $customer->id,
                 'name' => $customer->name,
@@ -267,7 +279,7 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
         $validated = $request->validate([
-            'delivery_date' => ['required', 'date'],
+            'delivery_date' => ['required', 'date', 'after_or_equal:today'],
             'external_po_number' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
@@ -281,9 +293,11 @@ class PortalController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        $period = Carbon::parse($validated['delivery_date'])->format('Y-m');
+        $period = now()->format('Y-m');
 
-        $order = DB::transaction(function () use ($customer, $validated, $actor, $period): SupplyOrder {
+        $order = DB::transaction(function () use ($customer, $validated, $actor): SupplyOrder {
+            $orderDate = now()->toDateString();
+            $pricing = PricePeriodService::quote($orderDate);
             $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
             $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
 
@@ -292,7 +306,7 @@ class PortalController extends Controller
                 'customer_id' => $customer->id,
                 'external_po_number' => $validated['external_po_number'] ?? null,
                 'source_type' => 'portal',
-                'order_date' => now()->toDateString(),
+                'order_date' => $orderDate ?? now()->toDateString(),
                 'delivery_date' => Carbon::parse($validated['delivery_date'])->toDateString(),
                 'status' => 'pending',
                 'notes' => $validated['notes'] ?? null,
@@ -303,11 +317,12 @@ class PortalController extends Controller
                 /** @var Ingredient $ing */
                 $ing = $ingredients->get((int) $row['ingredient_id']);
                 $qty = round((float) $row['quantity'], 3);
-                $sellPrice = $ing->resolveContractPriceFor($customer->id, $period);
+                $sellPrice = $pricing->price($ing->id, $ing->unit);
                 $costPrice = round((float) ($ing->standard_price ?? 0), 2);
 
                 SupplyOrderItem::create([
                     'supply_order_id' => $order->id,
+                    'price_period_id' => $pricing->id,
                     'ingredient_id' => $ing->id,
                     'raw_item_name' => $ing->name,
                     'unit' => $ing->unit,
@@ -330,12 +345,28 @@ class PortalController extends Controller
             ->with('success', "Pesanan {$order->order_number} berhasil dikirim ke Admin PT MAS.");
     }
 
+    private function newPoNumber(): string
+    {
+        return 'PO-'.now()->format('Ymd').'-'.Str::upper(Str::random(12));
+    }
+
+    public function intakePrices(Request $request): JsonResponse
+    {
+        $this->requireCustomer($request);
+        $date = $request->validate(['date' => 'required|date_format:Y-m-d'])['date'];
+
+        $quote = PricePeriodService::quote($date);
+
+        return response()->json($quote->prices)->header('X-Price-Source', $quote->fallback ?? 'active')
+            ->header('X-Price-Period', $quote->startsOn.' - '.$quote->endsOn);
+    }
+
     public function storeIntakeOrder(Request $request): RedirectResponse
     {
         $customer = $this->requireCustomer($request);
         $validated = $request->validate([
             'source_type' => ['required', 'in:pdf,image,text,excel,csv'],
-            'delivery_date' => ['nullable', 'date'],
+            'delivery_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'external_po_number' => ['nullable', 'string', 'max:120'],
             'raw_text' => ['nullable', 'string', 'max:20000'],
             'file' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
@@ -385,7 +416,12 @@ class PortalController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        $deliveryDate = ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?: now()->addDay()->toDateString());
+        $parsed['po_number'] = $request->session()->pull('portal_po_'.$customer->id) ?? $this->newPoNumber();
+        if (isset($parsed['order_date'])) {
+            $parsed['document_order_date'] = $parsed['order_date'];
+        }
+        unset($parsed['order_date']);
+        $deliveryDate = ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?? null);
 
         $intake = OrderIntake::create([
             'customer_id' => $customer->id,
@@ -425,13 +461,11 @@ class PortalController extends Controller
             abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
         }
 
-        $period = $orderIntake->delivery_date?->format('Y-m') ?? now()->format('Y-m');
+        $orderDate = $orderIntake->status === 'customer_draft' ? today()->toDateString() : ($orderIntake->parsed_payload['order_date'] ?? $orderIntake->created_at->toDateString());
+        $period = substr($orderDate, 0, 7);
         $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
 
-        $contractPrices = Ingredient::activeContractPricesFor($customer->id, $period)
-            ->get(['ingredient_id', 'contract_price'])
-            ->unique('ingredient_id')
-            ->pluck('contract_price', 'ingredient_id');
+        $contractPrices = PricePeriodService::pricesOn($orderDate);
 
         $ingredients = Ingredient::query()
             ->where('is_active', true)
@@ -446,7 +480,7 @@ class PortalController extends Controller
                 'name' => $i->name,
                 'unit' => $i->unit,
                 'category' => $i->category,
-                'contract_price' => (float) ($contractPrices[$i->id] ?? $i->resolveContractPriceFor(null)),
+                'contract_price' => (float) ($contractPrices[$i->id]['price'] ?? 0),
             ])
             ->values()
             ->all();
@@ -458,7 +492,7 @@ class PortalController extends Controller
                 /** @var Ingredient|null $ing */
                 $ing = $ingId !== null ? $ingredientMap->get($ingId) : null;
                 $contractPrice = $ing instanceof Ingredient
-                    ? (float) ($contractPrices[$ing->id] ?? $ing->resolveContractPriceFor(null))
+                    ? (float) ($contractPrices[$ing->id]['price'] ?? 0)
                     : 0.0;
                 $poUnitPrice = isset($row['po_unit_price']) ? (float) $row['po_unit_price'] : null;
 
@@ -484,19 +518,22 @@ class PortalController extends Controller
                 unset($row['cost_price']);
 
                 return $row;
-            }, $this->matcher->matchItems($customer->id, $rawItems, $period));
+            }, $this->matcher->matchItems($customer->id, $rawItems, $period, $contractPrices));
         }
 
         return Inertia::render('CustomerPortal/ReviewIntake', [
+            'periodPricing' => true,
             'intake' => [
                 'id' => $orderIntake->id,
+                'po_number' => $orderIntake->parsed_payload['po_number'] ?? sprintf('PO-%06d', $orderIntake->id),
                 'customer_id' => $customer->id,
                 'customer_name' => $customer->name,
                 'customer_city' => $customer->city,
                 'source_type' => $orderIntake->source_type,
                 'parser_engine' => $orderIntake->parser_engine,
                 'external_po_number' => $orderIntake->external_po_number,
-                'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? now()->addDay()->toDateString(),
+                'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? '',
+                'order_date' => $orderDate,
                 'original_filename' => $orderIntake->original_filename,
                 'mime_type' => $orderIntake->mime_type,
                 'has_file' => $orderIntake->file_path !== null && Storage::disk('local')->exists($orderIntake->file_path),
@@ -528,8 +565,7 @@ class PortalController extends Controller
 
         $originalItems = array_values($orderIntake->parsed_payload['items'] ?? []);
         $validated = $request->validate([
-            'external_po_number' => ['nullable', 'string', 'max:120'],
-            'delivery_date' => ['required', 'date'],
+            'delivery_date' => ['required', 'date', 'after_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.raw_name' => ['required', 'string', 'max:255'],
@@ -543,11 +579,12 @@ class PortalController extends Controller
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
         ], [
+            'items.*.unit.required' => 'Lengkapi satuan barang pada baris :position.',
             'items.required' => 'Minimal satu baris barang wajib ada sebelum mengirim PO ke PT MAS.',
             'items.min' => 'Minimal satu baris barang wajib ada sebelum mengirim PO ke PT MAS.',
         ]);
 
-        $period = Carbon::parse($validated['delivery_date'])->format('Y-m');
+        $contractPrices = PricePeriodService::pricesOn(today()->toDateString());
         $ids = collect($validated['items'])->pluck('ingredient_id')->filter()->unique()->all();
         $ingredients = $ids !== []
             ? Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id')
@@ -564,11 +601,9 @@ class PortalController extends Controller
             /** @var Ingredient|null $ing */
             $ing = $ingId !== null ? $ingredients->get($ingId) : null;
             $qty = round((float) $row['quantity'], 3);
-            $unit = $ing instanceof Ingredient
-                ? $ing->unit
-                : UnitNormalizer::normalize((string) $row['unit']);
+            $unit = UnitNormalizer::normalize((string) $row['unit']);
             $contractPrice = $ing instanceof Ingredient
-                ? $ing->resolveContractPriceFor($customer->id, $period)
+                ? (float) ($contractPrices[$ing->id]['price'] ?? 0)
                 : 0.0;
             $rawName = trim((string) $row['raw_name']);
             $itemNotes = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
@@ -598,7 +633,7 @@ class PortalController extends Controller
             ];
         }
 
-        $externalPo = trim((string) ($validated['external_po_number'] ?? '')) ?: null;
+        $externalPo = $orderIntake->external_po_number;
 
         $isDuplicate = OrderIntake::query()
             ->where('customer_id', $customer->id)
@@ -619,6 +654,8 @@ class PortalController extends Controller
         $parsedPayload = (array) ($orderIntake->parsed_payload ?? []);
         $parsedPayload['external_po_number'] = $externalPo;
         $parsedPayload['delivery_date'] = Carbon::parse($validated['delivery_date'])->toDateString();
+        $parsedPayload['original_items'] ??= $parsedPayload['items'] ?? [];
+        $parsedPayload['order_date'] = today()->toDateString();
         $parsedPayload['items'] = $verifiedParsedItems;
         $parsedPayload['verified_items'] = $verifiedMatchedItems;
 

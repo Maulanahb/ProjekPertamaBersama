@@ -188,6 +188,10 @@ paths:
                   type: integer
                   description: Wajib untuk Admin. RS harus aktif dan belum dihapus.
                 external_po_number: {type: string, nullable: true, maxLength: 120}
+                order_date:
+                  type: string
+                  format: date
+                  description: Tanggal PO asli. Jika kosong, gunakan tanggal penerimaan. Gunakan periode terbit yang mencakup tanggal PO atau periode sebelumnya. Tanpa harga terbit, pesanan ditolak dengan 422.
                 delivery_date: {type: string, format: date}
                 notes: {type: string, nullable: true, maxLength: 1000}
                 items:

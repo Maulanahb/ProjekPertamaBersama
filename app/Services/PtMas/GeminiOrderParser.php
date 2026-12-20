@@ -46,8 +46,8 @@ class GeminiOrderParser
         $prompt = implode("\n", [
             'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
             'Ekstrak daftar barang yang dipesan dari dokumen/teks berikut ke JSON valid dengan struktur EXACT:',
-            '{"external_po_number": string|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
-            'Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); jangan mengarang item yang tidak ada.',
+            '{"external_po_number": string|null, "customer_name": string|null, "order_date": "YYYY-MM-DD"|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
+            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris. Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); jangan mengarang item yang tidak ada.',
         ]);
 
         $parts = [['text' => $prompt]];
@@ -140,8 +140,8 @@ class GeminiOrderParser
                     continue;
                 }
                 $name = trim((string) ($row['raw_name'] ?? ''));
-                $qty = (float) ($row['quantity'] ?? 0);
-                if ($name === '' || $qty <= 0) {
+                $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
+                if ($name === '' && $qty <= 0) {
                     continue;
                 }
                 $poPrice = isset($row['po_unit_price']) && is_numeric($row['po_unit_price'])
@@ -151,23 +151,22 @@ class GeminiOrderParser
                 $items[] = [
                     'raw_name' => $name,
                     'quantity' => round($qty, 3),
-                    'unit' => UnitNormalizer::normalize((string) ($row['unit'] ?? 'pcs')),
+                    'unit' => trim((string) ($row['unit'] ?? '')) === '' ? '' : UnitNormalizer::normalize($row['unit']),
                     'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
                     'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
                 ];
             }
 
-            $validDeliveryDate = null;
-            if (isset($decoded['delivery_date']) && is_string($decoded['delivery_date'])) {
-                $candidate = trim($decoded['delivery_date']);
-                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $candidate, $dm) && checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])) {
-                    $validDeliveryDate = $candidate;
-                }
-            }
+            $dates = validator($decoded, [
+                'order_date' => ['nullable', 'date_format:Y-m-d'],
+                'delivery_date' => ['nullable', 'date_format:Y-m-d'],
+            ]);
 
             return [
+                'customer_name' => is_string($decoded['customer_name'] ?? null) ? trim($decoded['customer_name']) : null,
+                'order_date' => $dates->errors()->has('order_date') ? null : ($decoded['order_date'] ?? null),
                 'external_po_number' => isset($decoded['external_po_number']) && is_string($decoded['external_po_number']) ? trim($decoded['external_po_number']) : null,
-                'delivery_date' => $validDeliveryDate,
+                'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
                 'items' => $items,
                 'parser_engine' => 'gemini_flash',
                 'warnings' => [],

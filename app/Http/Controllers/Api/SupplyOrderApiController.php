@@ -8,6 +8,7 @@ use App\Models\Ingredient;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\PtMas\PricePeriodService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -31,6 +32,7 @@ class SupplyOrderApiController extends Controller
 
         $rules = [
             'external_po_number' => ['nullable', 'string', 'max:120'],
+            'order_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:delivery_date'],
             'delivery_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
@@ -64,7 +66,9 @@ class SupplyOrderApiController extends Controller
 
         $period = Carbon::parse($validated['delivery_date'])->format('Y-m');
 
-        $order = DB::transaction(function () use ($customerId, $validated, $user, $period): SupplyOrder {
+        $order = DB::transaction(function () use ($customerId, $validated, $user): SupplyOrder {
+            $orderDate = $validated['order_date'] ?? today()->toDateString();
+            $pricing = PricePeriodService::quote($orderDate);
             $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
             $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
 
@@ -73,7 +77,7 @@ class SupplyOrderApiController extends Controller
                 'customer_id' => (int) $customerId,
                 'external_po_number' => $validated['external_po_number'] ?? null,
                 'source_type' => 'api',
-                'order_date' => now()->toDateString(),
+                'order_date' => $orderDate ?? now()->toDateString(),
                 'delivery_date' => Carbon::parse($validated['delivery_date'])->toDateString(),
                 'status' => 'pending',
                 'notes' => $validated['notes'] ?? null,
@@ -87,11 +91,12 @@ class SupplyOrderApiController extends Controller
                     continue;
                 }
                 $qty = round((float) $row['quantity'], 3);
-                $sell = $ing->resolveContractPriceFor((int) $customerId, $period);
+                $sell = $pricing->price($ing->id, $ing->unit);
                 $cost = round((float) ($ing->standard_price ?? 0), 2);
 
                 SupplyOrderItem::create([
                     'supply_order_id' => $order->id,
+                    'price_period_id' => $pricing->id,
                     'ingredient_id' => $ing->id,
                     'raw_item_name' => $ing->name,
                     'unit' => $ing->unit,

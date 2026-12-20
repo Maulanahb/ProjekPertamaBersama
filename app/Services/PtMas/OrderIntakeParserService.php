@@ -24,6 +24,9 @@ class OrderIntakeParserService
     public function parse(string $sourceType, ?string $filePath, ?string $rawText, ?string $mimeType = null): array
     {
         $type = strtolower(trim($sourceType));
+        if ($type === 'manual') {
+            return ['external_po_number' => null, 'delivery_date' => null, 'items' => [], 'parser_engine' => 'manual', 'warnings' => []];
+        }
 
         // Jalur 1: Excel & CSV -> selalu pakai parser lokal (gratis & <1 detik)
         if (in_array($type, ['excel', 'csv'], true) && $filePath !== null && is_file($filePath)) {

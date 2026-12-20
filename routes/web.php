@@ -242,6 +242,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('order-intakes')->name('order-
     Route::post('/', [OrderIntakeController::class, 'store'])->name('store');
     Route::post('/demo-preset', [OrderIntakeController::class, 'demoPreset'])->name('demo-preset');
     Route::get('/{orderIntake}/review', [OrderIntakeController::class, 'review'])->name('review');
+    Route::post('/{orderIntake}/ingredient', [OrderIntakeController::class, 'addIngredient'])->name('ingredient');
+    Route::post('/{orderIntake}/gemini', [OrderIntakeController::class, 'fillWithGemini'])->middleware('throttle:10,1')->name('gemini');
     Route::post('/{orderIntake}/approve', [OrderIntakeController::class, 'approve'])->name('approve');
     Route::post('/{orderIntake}/reject', [OrderIntakeController::class, 'reject'])->name('reject');
 });
@@ -284,6 +286,7 @@ Route::middleware(['auth', 'role:customer'])->prefix('portal')->name('portal.')-
     Route::get('/orders', [PortalController::class, 'ordersIndex'])->name('orders.index');
     Route::get('/orders/create', [PortalController::class, 'createOrder'])->name('orders.create');
     Route::post('/orders/catalog', [PortalController::class, 'storeCatalogOrder'])->name('orders.store-catalog');
+    Route::get('/orders/intake-prices', [PortalController::class, 'intakePrices'])->name('orders.intake-prices');
     Route::post('/orders/intake', [PortalController::class, 'storeIntakeOrder'])->name('orders.store-intake');
     Route::get('/intakes/{orderIntake}/review', [PortalController::class, 'reviewIntake'])->name('intakes.review');
     Route::post('/intakes/{orderIntake}/submit', [PortalController::class, 'submitIntake'])->name('intakes.submit');
