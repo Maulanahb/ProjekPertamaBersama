@@ -548,11 +548,11 @@ class MarginAnalyticsService
             $code = 'zero_margin';
             $label = 'Waspada (Margin 0%)';
             $variant = 'warning';
-        } elseif ($rawMarginPct < 10.0) {
+        } elseif ($rawMarginPct < 10.0 - 1e-9) {
             $code = 'alert';
             $label = 'Waspada';
             $variant = 'danger';
-        } elseif ($rawMarginPct < 15.0) {
+        } elseif ($rawMarginPct < 15.0 - 1e-9) {
             $code = 'caution';
             $label = 'Perhatian';
             $variant = 'warning';
@@ -1340,10 +1340,15 @@ class MarginAnalyticsService
             return [];
         }
 
+        $converter = app(UnitConverter::class);
         $series = [];
 
         foreach ($watchedItems as $ing) {
-            $contractPrice = $this->extractSellPrice($prices[$ing->id] ?? null);
+            $sellRow = is_array($prices[$ing->id] ?? null) ? $prices[$ing->id] : null;
+            $contractPrice = $this->extractSellPrice($sellRow);
+            $sellUnit = ($sellRow !== null && isset($sellRow['unit']) && trim((string) $sellRow['unit']) !== '')
+                ? (string) $sellRow['unit']
+                : (string) $ing->unit;
             $currentBuy = round((float) ($ing->standard_price ?? 0), 2);
             $logs = $logsByIngredient->get($ing->id, collect());
 
@@ -1378,7 +1383,12 @@ class MarginAnalyticsService
             $startBuy = (float) ($points[0]['buy_price'] ?? $currentBuy);
             $latestBuy = (float) ($points[count($points) - 1]['buy_price'] ?? $currentBuy);
             $buyChangePct = $startBuy > 0 ? round((($latestBuy - $startBuy) / $startBuy) * 100, 1) : 0.0;
-            $risk = $this->classifyPriceRisk($contractPrice, $latestBuy, true, true);
+            $hasBuyData = $logs->isNotEmpty() || ($ing->standard_price !== null && (float) $ing->standard_price > 0.0001);
+            $sameUnit = UnitNormalizer::normalize((string) $ing->unit) === UnitNormalizer::normalize($sellUnit);
+            $factor = $sameUnit ? 1.0 : $converter->convert(1.0, (string) $ing->unit, $sellUnit);
+            $comparable = $factor !== null && $factor > 0;
+            $normalizedLatestBuy = ($hasBuyData && $comparable) ? ($latestBuy / $factor) : null;
+            $risk = $this->classifyPriceRisk($contractPrice, $normalizedLatestBuy, $hasBuyData, $comparable);
 
             $series[] = [
                 'ingredient_id' => $ing->id,

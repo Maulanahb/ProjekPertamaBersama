@@ -679,9 +679,10 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertNull($ing->average_unit_cost);
         $this->assertFalse($ing->cost_incomplete);
 
-        // H2 negatif: koreksi tambahan +2 kg @ snapshot Rp 100/kg terhadap stok 10 kg senilai Rp 100 tidak boleh menjadi nol lengkap
+        // H2 konservasi koreksi tambahan: 2 kg @ 100 -> beli 10 kg @ 10 -> edit 2 -> 4 (+2 kg @ avg berjalan 10)
+        // Total biaya masuk 200 + 100 = 300 -> saldo 8 kg bernilai 80 + HPP 220 (unit snapshot 55) = 300 tepat
         $negIng = Ingredient::query()->create([
-            'name' => 'Bahan Negatif H2', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 2,
+            'name' => 'Bahan Konservasi H2', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 2,
             'standard_price' => 100, 'average_unit_cost' => 100, 'inventory_value' => 200,
             'is_active' => true,
         ]);
@@ -709,10 +710,14 @@ class OwnerAnalyticsFr08Test extends TestCase
             'status' => 'delivered', 'items' => [['id' => $negItem->id, 'delivered_quantity' => 4]],
         ])->assertRedirect();
         $negIng->refresh();
+        $negItem->refresh();
         $this->assertEquals(8.0, (float) $negIng->current_stock);
-        $this->assertTrue($negIng->cost_incomplete);
-        $this->assertNull($negIng->inventory_value);
-        $this->assertNull($negIng->average_unit_cost);
+        $this->assertFalse($negIng->cost_incomplete);
+        $this->assertEquals(80.0, (float) $negIng->inventory_value);
+        $this->assertEquals(10.0, (float) $negIng->average_unit_cost);
+        $this->assertEquals(220.0, (float) $negItem->subtotal_cost);
+        $this->assertEquals(55.0, (float) $negItem->unit_cost_snapshot);
+        $this->assertTrue($negItem->is_cost_complete);
 
         // H2 presisi pengiriman: pengiriman 0,001 kg ditolak agar saldo dan valuasi tidak berbeda
         $precIng = Ingredient::query()->create([
@@ -1438,5 +1443,161 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertSame('zero_margin', $trendByName['BI zero_margin_item']['margin_alert']);
         $this->assertSame('alert', $trendByName['BI alert_item']['margin_alert']);
         $this->assertSame('caution', $trendByName['BI caution_item']['margin_alert']);
+    }
+
+    public function test_review_hardening_guards_soft_deleted_stock_conserves_correction_cogs_gates_customer_nota_and_trend_data(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Review Guard', 'is_active' => true]);
+        $customer = User::factory()->customer()->create(['customer_id' => $rs->id, 'status' => 'aktif']);
+        $vendor = Supplier::query()->create(['name' => 'Vendor Review Guard', 'is_active' => true]);
+        $receiptService = app(MaterialReceiptService::class);
+
+        // 1. Soft-deleted ingredient MUST block delivery atomically before any stock mutation
+        $deletedIng = Ingredient::query()->create([
+            'name' => 'Ayam Arsip', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 5,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 150000, 'is_active' => true,
+        ]);
+        $delOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-SOFTDEL-01', 'nota_number' => 'NT-SOFTDEL-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $delItem = SupplyOrderItem::query()->create([
+            'supply_order_id' => $delOrder->id, 'ingredient_id' => $deletedIng->id, 'raw_item_name' => $deletedIng->name,
+            'unit' => 'kg', 'quantity' => 3, 'unit_sell_price' => 45000, 'unit_cost_price' => 30000,
+            'unit_cost_snapshot' => 30000, 'subtotal_sell' => 135000, 'subtotal_cost' => 90000, 'is_cost_complete' => true,
+        ]);
+        $deletedIng->delete();
+
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $delOrder), [
+            'status' => 'delivered', 'items' => [['id' => $delItem->id, 'delivered_quantity' => 3]],
+        ])->assertSessionHas('error');
+        $this->assertSame('confirmed', $delOrder->fresh()->status);
+        $this->assertDatabaseMissing('ingredient_stock_transactions', [
+            'reference_type' => 'supply_order', 'reference_id' => $delOrder->id,
+        ]);
+
+        // 2. Positive correction exhausting stock (5@30k -> buy 5@50k -> edit 5->10): COGS 400k, inventory 0, zero rupiah lost
+        $consIng = Ingredient::query()->create([
+            'name' => 'Ayam Konservasi', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 5,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 150000, 'is_active' => true,
+        ]);
+        $consOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-CONS-01', 'nota_number' => 'NT-CONS-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $consItem = SupplyOrderItem::query()->create([
+            'supply_order_id' => $consOrder->id, 'ingredient_id' => $consIng->id, 'raw_item_name' => $consIng->name,
+            'unit' => 'kg', 'quantity' => 5, 'unit_sell_price' => 55000, 'unit_cost_price' => 30000,
+            'unit_cost_snapshot' => 30000, 'subtotal_sell' => 275000, 'subtotal_cost' => 150000, 'is_cost_complete' => true,
+        ]);
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $consOrder), [
+            'status' => 'delivered', 'items' => [['id' => $consItem->id, 'delivered_quantity' => 5]],
+        ])->assertSessionHas('success');
+
+        $buy5 = $receiptService->createDraft([
+            'supplier_id' => $vendor->id, 'receipt_date' => '2026-12-12',
+            'items' => [['ingredient_id' => $consIng->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 50000, 'condition' => MaterialCondition::Baik->value]],
+        ], $admin);
+        $receiptService->confirmReceipt($buy5, $gudang);
+
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $consOrder), [
+            'status' => 'delivered', 'items' => [['id' => $consItem->id, 'delivered_quantity' => 10]],
+        ])->assertSessionHas('success');
+        $consIng->refresh();
+        $consItem->refresh();
+        $this->assertEquals(0.0, (float) $consIng->current_stock);
+        $this->assertEquals(0.0, (float) $consIng->inventory_value);
+        $this->assertNull($consIng->average_unit_cost);
+        $this->assertFalse($consIng->cost_incomplete);
+        $this->assertEquals(400000.0, (float) $consItem->subtotal_cost);
+        $this->assertEquals(40000.0, (float) $consItem->unit_cost_snapshot);
+        $this->assertTrue($consItem->is_cost_complete);
+
+        // 3. confirmReceipt handles descending ingredient_id & duplicate lines cleanly with sorted upfront lock
+        $ingLow = Ingredient::query()->create([
+            'name' => 'Lock Low', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 0, 'is_active' => true,
+        ]);
+        $ingHigh = Ingredient::query()->create([
+            'name' => 'Lock High', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 0, 'is_active' => true,
+        ]);
+        $multiRc = $receiptService->createDraft([
+            'supplier_id' => $vendor->id, 'receipt_date' => '2026-12-13',
+            'items' => [
+                ['ingredient_id' => $ingHigh->id, 'quantity' => 2, 'unit' => 'kg', 'unit_price' => 20000, 'condition' => MaterialCondition::Baik->value],
+                ['ingredient_id' => $ingLow->id, 'quantity' => 3, 'unit' => 'kg', 'unit_price' => 10000, 'condition' => MaterialCondition::Baik->value],
+                ['ingredient_id' => $ingHigh->id, 'quantity' => 2, 'unit' => 'kg', 'unit_price' => 30000, 'condition' => MaterialCondition::Baik->value],
+            ],
+        ], $admin);
+        $receiptService->confirmReceipt($multiRc, $gudang);
+        $this->assertEquals(4.0, (float) $ingHigh->fresh()->current_stock);
+        $this->assertEquals(100000.0, (float) $ingHigh->fresh()->inventory_value);
+        $this->assertEquals(25000.0, (float) $ingHigh->fresh()->average_unit_cost);
+        $this->assertEquals(3.0, (float) $ingLow->fresh()->current_stock);
+        $this->assertEquals(30000.0, (float) $ingLow->fresh()->inventory_value);
+
+        // 4. Customer MUST NOT download Nota PDF for confirmed (non-delivered) order; allowed once delivered
+        $confirmedOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-CUST-CONF', 'nota_number' => 'NT-CUST-CONF', 'customer_id' => $rs->id,
+            'order_date' => '2026-12-14', 'delivery_date' => '2026-12-15', 'status' => 'confirmed', 'created_by' => $admin->id,
+        ]);
+        $this->actingAs($customer)->get(route('supply-orders.nota-pdf', $confirmedOrder))->assertForbidden();
+        $this->actingAs($customer)->get(route('portal.orders.show', $confirmedOrder))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('order.nota_pdf_url', null));
+        $this->actingAs($admin)->get(route('supply-orders.nota-pdf', $confirmedOrder))->assertOk();
+        $this->actingAs($gudang)->get(route('supply-orders.nota-pdf', $confirmedOrder))->assertOk();
+
+        $confirmedOrder->update(['status' => 'delivered', 'delivered_at' => now()]);
+        $this->actingAs($customer)->get(route('supply-orders.nota-pdf', $confirmedOrder))->assertOk();
+        $this->actingAs($customer)->get(route('portal.orders.show', $confirmedOrder))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('order.nota_pdf_url', route('supply-orders.nota-pdf', $confirmedOrder)));
+
+        // 5. Market trend: no-buy-data (standard_price=0, no log) MUST NOT be 'safe', unit mismatch MUST be 'unit_mismatch', exact decimal 10%/15% thresholds
+        $noBuyIng = Ingredient::query()->create([
+            'name' => 'A0 Tanpa Harga Beli', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 0, 'is_active' => true,
+        ]);
+        $mismatchIng = Ingredient::query()->create([
+            'name' => 'A1 Satuan Ikat', 'unit' => 'ikat', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 5000, 'is_active' => true,
+        ]);
+        $exact10Ing = Ingredient::query()->create([
+            'name' => 'A2 Exact 10', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 9000.36, 'is_active' => true,
+        ]);
+        $exact15Ing = Ingredient::query()->create([
+            'name' => 'A3 Exact 15', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 8500.34, 'is_active' => true,
+        ]);
+
+        // Buat price period dengan satuan 'kg' untuk semua termasuk mismatchIng (master unit 'ikat')
+        DB::table('price_periods')->insert([
+            'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+            'prices' => json_encode([
+                $noBuyIng->id => ['name' => $noBuyIng->name, 'unit' => 'kg', 'price' => 100000],
+                $mismatchIng->id => ['name' => $mismatchIng->name, 'unit' => 'kg', 'price' => 50000],
+                $exact10Ing->id => ['name' => $exact10Ing->name, 'unit' => 'kg', 'price' => 10000.40],
+                $exact15Ing->id => ['name' => $exact15Ing->name, 'unit' => 'kg', 'price' => 10000.40],
+            ], JSON_THROW_ON_ERROR),
+            'published_at' => now(), 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // Tanpa log buy_market: fallback 6 bahan aktif teratas mencakup A0..A3
+        $fallbackRes = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
+        $fallbackTrends = collect($fallbackRes->viewData('page')['props']['marketTrendAnalytics'])->keyBy('name');
+        $this->assertSame('missing_buy_data', $fallbackTrends['A0 Tanpa Harga Beli']['margin_alert']);
+        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_rp']);
+        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_pct']);
+        $this->assertSame('unit_mismatch', $fallbackTrends['A1 Satuan Ikat']['margin_alert']);
+        $this->assertNull($fallbackTrends['A1 Satuan Ikat']['spread_rp']);
+        $this->assertSame('caution', $fallbackTrends['A2 Exact 10']['margin_alert']);
+        $this->assertSame('safe', $fallbackTrends['A3 Exact 15']['margin_alert']);
     }
 }

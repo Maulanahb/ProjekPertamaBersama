@@ -14,6 +14,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -239,9 +240,30 @@ class MaterialReceiptService
             $supplierName = $locked->resolvedSupplierName();
             $poNumber = $locked->resolvedPoNumber();
 
+            $sortedIngredientIds = $locked->details
+                ->pluck('ingredient_id')
+                ->filter()
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            /** @var Collection<int, Ingredient> $lockedIngredients */
+            $lockedIngredients = $sortedIngredientIds !== []
+                ? Ingredient::withTrashed()
+                    ->whereIn('id', $sortedIngredientIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
             foreach ($locked->details as $detail) {
                 /** @var Ingredient|null $ingredient */
-                $ingredient = Ingredient::withTrashed()->lockForUpdate()->find($detail->ingredient_id);
+                $ingredient = $detail->ingredient_id !== null
+                    ? $lockedIngredients->get((int) $detail->ingredient_id)
+                    : null;
                 $snapshotName = $detail->ingredient_name_snapshot ?: ($ingredient?->name ?? 'Bahan #'.$detail->ingredient_id);
                 if ($detail->ingredient_name_snapshot !== $snapshotName) {
                     $detail->update(['ingredient_name_snapshot' => $snapshotName]);
@@ -323,6 +345,7 @@ class MaterialReceiptService
                         }
 
                         $ingredient->update($stockUpdates);
+                        $ingredient->refresh();
                     }
                 }
             }

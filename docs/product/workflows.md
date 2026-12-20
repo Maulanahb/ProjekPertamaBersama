@@ -97,7 +97,7 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 2. **Confirmed** -> Admin atau Gudang memproses pengiriman (`POST /supply-orders/{id}/fulfill`) dengan mengisi kuantitas terkirim riil, kondisi/selisih jika ada, serta catatan pengiriman -> status menjadi **Delivered**.
 3. Saat `fulfill` berhasil:
    - Mutasi stok keluar (`OUT`) tercatat pada `ingredient_stock_transactions` dan mengurangi `ingredients.current_stock`.
-   - **Nota Kirim PDF** (`/supply-orders/{id}/nota-pdf`) tersedia untuk Admin, Gudang, dan RS pemilik pesanan, lengkap dengan detail item dan catatan pengiriman.
+   - **Nota Kirim PDF** (`/supply-orders/{id}/nota-pdf`) tersedia untuk Admin dan Gudang setelah nota terbit, serta untuk RS pemilik pesanan hanya setelah status menjadi **Delivered**.
 
 ---
 

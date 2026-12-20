@@ -270,6 +270,10 @@ class SupplyOrderController extends Controller
                 $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
 
                 if ($validated['status'] === 'delivered' && $checkItem->ingredient_id !== null) {
+                    if (($deliveredQty > 0.0001 || abs($delta) > 0.0001) && ! $lockedIngredients->has((int) $checkItem->ingredient_id)) {
+                        return "Bahan \"{$checkItem->raw_item_name}\" sudah diarsipkan dari master sehingga tidak dapat diproses pengiriman. Pulihkan bahan atau sesuaikan jumlah kirim.";
+                    }
+
                     if (abs($delta) > 0 && abs($delta - round($delta, 2)) > 1e-9) {
                         return "Perubahan jumlah kirim ({$delta} {$checkItem->unit}) melampaui presisi 2 desimal saldo stok. Gunakan kelipatan minimal 0,01 {$checkItem->unit}.";
                     }
@@ -313,47 +317,62 @@ class SupplyOrderController extends Controller
                 /** @var SupplyOrderItem $item */
                 $item = $entry['item'];
                 $previousDelivered = (float) $entry['previous_delivered'];
+                $previousSubtotalCost = round((float) $item->subtotal_cost, 2);
                 $deliveredQty = (float) $entry['delivered_qty'];
                 $delta = (float) $entry['delta'];
                 $sellPrice = (float) $item->unit_sell_price;
                 $existingResolvedCost = $item->resolvedUnitCost();
-                $exitUnitCost = $existingResolvedCost;
-                $isCostComplete = $deliveredQty <= 0.0001 || $exitUnitCost !== null;
+                $hadPriorDelivery = $alreadyDeducted && $previousDelivered > 0.0001;
+
+                $newSnapshot = $existingResolvedCost !== null ? round($existingResolvedCost, 4) : null;
+                $newUnitCostPrice = $existingResolvedCost !== null ? round($existingResolvedCost, 2) : 0.0;
+                $newSubtotalCost = $existingResolvedCost !== null ? round($deliveredQty * $existingResolvedCost, 2) : 0.0;
+                $isCostComplete = $deliveredQty <= 0.0001 || $existingResolvedCost !== null;
                 $preserveExistingCost = false;
 
                 if ($validated['status'] === 'delivered' && $item->ingredient_id !== null) {
                     $ingredient = $lockedIngredients->get((int) $item->ingredient_id);
 
                     if ($ingredient instanceof Ingredient) {
-                        $isFirstOutForItem = ! $alreadyDeducted || ($previousDelivered <= 0.0001 && $deliveredQty > 0.0001);
-
-                        if ($isFirstOutForItem) {
-                            $exitUnitCost = $deliveredQty > 0.0001 ? $ingredient->resolvePilotUnitCost() : null;
-                            $isCostComplete = $deliveredQty <= 0.0001 || $exitUnitCost !== null;
-                        } elseif (abs($delta) <= 0.0001) {
-                            $preserveExistingCost = true;
-                        }
-
-                        if (abs($delta) > 0.0001) {
+                        if (abs($delta) <= 0.0001) {
+                            if ($alreadyDeducted) {
+                                $preserveExistingCost = true;
+                            } else {
+                                $newSnapshot = null;
+                                $newUnitCostPrice = 0.0;
+                                $newSubtotalCost = 0.0;
+                                $isCostComplete = true;
+                            }
+                        } elseif ($delta > 0.0001) {
+                            $deltaUnitCost = $ingredient->resolvePilotUnitCost();
                             $prevStock = max(0.0, (float) ($ingredient->current_stock ?? 0));
                             $newStock = max(0.0, round($prevStock - $delta, 2));
-                            $stockUpdates = ['current_stock' => $newStock];
+                            $prevVal = $ingredient->inventory_value !== null
+                                ? (float) $ingredient->inventory_value
+                                : ($ingredient->average_unit_cost !== null ? round($prevStock * (float) $ingredient->average_unit_cost, 2) : null);
 
-                            if ($newStock <= 0.0001) {
+                            $stockUpdates = ['current_stock' => $newStock];
+                            $deltaCost = null;
+
+                            if ($ingredient->cost_incomplete || $deltaUnitCost === null) {
+                                if ($newStock <= 0.0001) {
+                                    $stockUpdates['inventory_value'] = 0.0;
+                                    $stockUpdates['average_unit_cost'] = null;
+                                    $stockUpdates['cost_incomplete'] = false;
+                                } else {
+                                    $stockUpdates['inventory_value'] = null;
+                                    $stockUpdates['average_unit_cost'] = null;
+                                    $stockUpdates['cost_incomplete'] = true;
+                                }
+                            } elseif ($newStock <= 0.0001) {
+                                $deltaCost = $prevVal !== null ? round($prevVal, 2) : round($delta * $deltaUnitCost, 2);
                                 $stockUpdates['inventory_value'] = 0.0;
                                 $stockUpdates['average_unit_cost'] = null;
                                 $stockUpdates['cost_incomplete'] = false;
-                            } elseif ($ingredient->cost_incomplete || $exitUnitCost === null) {
-                                $stockUpdates['inventory_value'] = null;
-                                $stockUpdates['average_unit_cost'] = null;
-                                $stockUpdates['cost_incomplete'] = true;
                             } else {
-                                $prevVal = $ingredient->inventory_value !== null
-                                    ? (float) $ingredient->inventory_value
-                                    : ($ingredient->average_unit_cost !== null ? round($prevStock * (float) $ingredient->average_unit_cost, 2) : null);
-
+                                $candidateDeltaCost = round($delta * $deltaUnitCost, 2);
                                 if ($prevVal !== null) {
-                                    $rawNewVal = round($prevVal - round($delta * $exitUnitCost, 2), 2);
+                                    $rawNewVal = round($prevVal - $candidateDeltaCost, 2);
                                     if ($rawNewVal < -0.005) {
                                         $stockUpdates['inventory_value'] = null;
                                         $stockUpdates['average_unit_cost'] = null;
@@ -363,8 +382,87 @@ class SupplyOrderController extends Controller
                                         $stockUpdates['inventory_value'] = $newVal;
                                         $stockUpdates['average_unit_cost'] = round($newVal / $newStock, 4);
                                         $stockUpdates['cost_incomplete'] = false;
+                                        $deltaCost = $candidateDeltaCost;
                                     }
-                                } elseif ($delta < 0) {
+                                } else {
+                                    $deltaCost = $candidateDeltaCost;
+                                }
+                            }
+
+                            $ingredient->update($stockUpdates);
+                            $ingredient->refresh();
+
+                            IngredientStockTransaction::create([
+                                'ingredient_id' => $ingredient->id,
+                                'transaction_type' => 'out',
+                                'quantity' => abs($delta),
+                                'transaction_date' => now()->toDateString(),
+                                'reference_type' => 'supply_order',
+                                'reference_id' => $lockedOrder->id,
+                                'notes' => $alreadyDeducted
+                                    ? "Koreksi timbang aktual {$lockedOrder->order_number}"
+                                    : "Pengiriman RS {$lockedOrder->order_number} ({$lockedOrder->nota_number})",
+                                'created_by' => $actor->id,
+                            ]);
+
+                            if (! $hadPriorDelivery) {
+                                if ($deltaCost === null) {
+                                    $isCostComplete = false;
+                                    $newSnapshot = null;
+                                    $newUnitCostPrice = 0.0;
+                                    $newSubtotalCost = 0.0;
+                                } else {
+                                    $isCostComplete = true;
+                                    $newSubtotalCost = $deltaCost;
+                                    $newSnapshot = ($newStock <= 0.0001 && $prevVal !== null)
+                                        ? round($deltaCost / $deliveredQty, 4)
+                                        : round((float) $deltaUnitCost, 4);
+                                    $newUnitCostPrice = round($newSnapshot, 2);
+                                }
+                            } else {
+                                $priorWasComplete = (bool) $item->is_cost_complete && $existingResolvedCost !== null;
+                                if (! $priorWasComplete || $deltaCost === null) {
+                                    $isCostComplete = false;
+                                    $newSnapshot = null;
+                                    $newUnitCostPrice = 0.0;
+                                    $newSubtotalCost = 0.0;
+                                } else {
+                                    $isCostComplete = true;
+                                    $newSubtotalCost = round($previousSubtotalCost + $deltaCost, 2);
+                                    $newSnapshot = round($newSubtotalCost / $deliveredQty, 4);
+                                    $newUnitCostPrice = round($newSnapshot, 2);
+                                }
+                            }
+                        } else {
+                            // Retur / pengurangan qty (delta < 0): kembalikan memakai biaya historis item ini
+                            $returnUnitCost = ((bool) $item->is_cost_complete && $existingResolvedCost !== null)
+                                ? $existingResolvedCost
+                                : null;
+                            $returnedVal = $returnUnitCost !== null
+                                ? ($deliveredQty <= 0.0001 ? $previousSubtotalCost : round(abs($delta) * $returnUnitCost, 2))
+                                : null;
+
+                            $prevStock = max(0.0, (float) ($ingredient->current_stock ?? 0));
+                            $newStock = max(0.0, round($prevStock - $delta, 2));
+                            $stockUpdates = ['current_stock' => $newStock];
+
+                            if ($ingredient->cost_incomplete || $returnedVal === null) {
+                                $stockUpdates['inventory_value'] = null;
+                                $stockUpdates['average_unit_cost'] = null;
+                                $stockUpdates['cost_incomplete'] = true;
+                            } else {
+                                $prevVal = $prevStock <= 0.0001
+                                    ? 0.0
+                                    : ($ingredient->inventory_value !== null
+                                        ? (float) $ingredient->inventory_value
+                                        : ($ingredient->average_unit_cost !== null ? round($prevStock * (float) $ingredient->average_unit_cost, 2) : null));
+
+                                if ($prevVal !== null) {
+                                    $newVal = round($prevVal + $returnedVal, 2);
+                                    $stockUpdates['inventory_value'] = $newVal;
+                                    $stockUpdates['average_unit_cost'] = round($newVal / $newStock, 4);
+                                    $stockUpdates['cost_incomplete'] = false;
+                                } else {
                                     $stockUpdates['inventory_value'] = null;
                                     $stockUpdates['average_unit_cost'] = null;
                                     $stockUpdates['cost_incomplete'] = true;
@@ -376,16 +474,31 @@ class SupplyOrderController extends Controller
 
                             IngredientStockTransaction::create([
                                 'ingredient_id' => $ingredient->id,
-                                'transaction_type' => $delta > 0 ? 'out' : 'in',
+                                'transaction_type' => 'in',
                                 'quantity' => abs($delta),
                                 'transaction_date' => now()->toDateString(),
                                 'reference_type' => 'supply_order',
                                 'reference_id' => $lockedOrder->id,
-                                'notes' => $alreadyDeducted
-                                    ? "Koreksi timbang aktual {$lockedOrder->order_number}"
-                                    : "Pengiriman RS {$lockedOrder->order_number} ({$lockedOrder->nota_number})",
+                                'notes' => "Koreksi timbang aktual {$lockedOrder->order_number}",
                                 'created_by' => $actor->id,
                             ]);
+
+                            if ($deliveredQty <= 0.0001) {
+                                $isCostComplete = true;
+                                $newSnapshot = null;
+                                $newUnitCostPrice = 0.0;
+                                $newSubtotalCost = 0.0;
+                            } elseif ($returnedVal === null) {
+                                $isCostComplete = false;
+                                $newSnapshot = null;
+                                $newUnitCostPrice = 0.0;
+                                $newSubtotalCost = 0.0;
+                            } else {
+                                $isCostComplete = true;
+                                $newSubtotalCost = max(0.0, round($previousSubtotalCost - $returnedVal, 2));
+                                $newSnapshot = round($newSubtotalCost / $deliveredQty, 4);
+                                $newUnitCostPrice = round($newSnapshot, 2);
+                            }
                         }
                     }
                 }
@@ -402,9 +515,9 @@ class SupplyOrderController extends Controller
                         $itemUpdates['subtotal_cost'] = 0.0;
                         $itemUpdates['is_cost_complete'] = true;
                     } else {
-                        $itemUpdates['unit_cost_snapshot'] = $exitUnitCost !== null ? round($exitUnitCost, 4) : null;
-                        $itemUpdates['unit_cost_price'] = $exitUnitCost !== null ? round($exitUnitCost, 2) : 0.0;
-                        $itemUpdates['subtotal_cost'] = $exitUnitCost !== null ? round($deliveredQty * $exitUnitCost, 2) : 0.0;
+                        $itemUpdates['unit_cost_snapshot'] = $newSnapshot;
+                        $itemUpdates['unit_cost_price'] = $newUnitCostPrice;
+                        $itemUpdates['subtotal_cost'] = $newSubtotalCost;
                         $itemUpdates['is_cost_complete'] = $isCostComplete;
                     }
                 }
@@ -442,6 +555,10 @@ class SupplyOrderController extends Controller
 
             if ((int) $user->customer_id !== (int) $supplyOrder->customer_id) {
                 abort(403, 'Akses Ditolak: Nota ini milik rumah sakit lain.');
+            }
+
+            if ($supplyOrder->status !== 'delivered') {
+                abort(403, 'Akses Ditolak: Nota pengiriman hanya tersedia untuk pesanan yang sudah terkirim.');
             }
         }
 

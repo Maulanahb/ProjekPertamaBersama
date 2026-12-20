@@ -744,7 +744,9 @@ class PortalController extends Controller
                 'notes' => $supplyOrder->notes,
                 'monthly_invoice_id' => $finalInvoice?->id,
                 'invoice_number' => $finalInvoice?->invoice_number,
-                'nota_pdf_url' => $supplyOrder->nota_number ? route('supply-orders.nota-pdf', $supplyOrder) : null,
+                'nota_pdf_url' => ($supplyOrder->status === 'delivered' && $supplyOrder->nota_number)
+                    ? route('supply-orders.nota-pdf', $supplyOrder)
+                    : null,
                 'invoice_pdf_url' => $finalInvoice ? route('monthly-invoices.pdf', $finalInvoice) : null,
                 'items' => $supplyOrder->items->map(static fn (SupplyOrderItem $it): array => [
                     'id' => $it->id,

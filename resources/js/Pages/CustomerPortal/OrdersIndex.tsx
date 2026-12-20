@@ -90,7 +90,7 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                                                 >
                                                     Detail
                                                 </AppLink>
-                                                {order.nota_number && (
+                                                {order.status === 'delivered' && order.nota_number && (
                                                     <a
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
                                                         target="_blank"

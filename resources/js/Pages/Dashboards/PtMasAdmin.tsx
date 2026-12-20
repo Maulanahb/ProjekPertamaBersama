@@ -30,7 +30,7 @@ interface MarketTrendSeries {
     buy_change_pct: number;
     spread_rp: number | null;
     spread_pct: number | null;
-    margin_alert: 'missing_sell_price' | 'zero_sell_price' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
+    margin_alert: 'missing_sell_price' | 'zero_sell_price' | 'missing_buy_data' | 'unit_mismatch' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
     points: MarketTrendPoint[];
 }
 
@@ -165,6 +165,8 @@ const EXPENSE_LABELS: Record<string, string> = {
 const ALERT_META = {
     missing_sell_price: { label: 'Harga belum tersedia', variant: 'info' },
     zero_sell_price: { label: 'Harga jual nol', variant: 'warning' },
+    missing_buy_data: { label: 'Belum ada data', variant: 'neutral' },
+    unit_mismatch: { label: 'Satuan tidak sebanding', variant: 'warning' },
     loss: { label: 'Merugi', variant: 'danger' },
     zero_margin: { label: 'Waspada (Margin 0%)', variant: 'warning' },
     alert: { label: 'Waspada', variant: 'danger' },
@@ -175,6 +177,7 @@ const ALERT_META = {
 const SPREAD_COLORS = {
     info: 'text-info-text',
     warning: 'text-warning-text',
+    neutral: 'text-muted',
     danger: 'text-danger-text',
     success: 'text-success-text',
 };
@@ -875,9 +878,11 @@ export default function PtMasAdminDashboard({
                                                     {formatRupiah(item.total_revenue)}
                                                 </td>
                                                 <td className="py-1.5 pl-2 text-right font-mono font-semibold tabular-nums text-emerald-700">
-                                                    {item.total_margin === null || item.margin_pct === null
+                                                    {item.total_margin === null
                                                         ? 'Belum lengkap'
-                                                        : `${formatRupiah(item.total_margin)} (${item.margin_pct}%)`}
+                                                        : item.margin_pct === null
+                                                          ? formatRupiah(item.total_margin)
+                                                          : `${formatRupiah(item.total_margin)} (${item.margin_pct}%)`}
                                                 </td>
                                             </tr>
                                         ))}
