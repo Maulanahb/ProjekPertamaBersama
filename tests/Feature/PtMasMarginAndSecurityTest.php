@@ -154,9 +154,10 @@ class PtMasMarginAndSecurityTest extends TestCase
             'minimum_stock' => 10,
             'current_stock' => 40,
             'standard_price' => 19000,
-            'selling_price' => 23500,
+            'selling_price' => 12000,
             'is_active' => true,
         ]);
+        $this->publishTestPrices([$sawi->id => 23500]);
 
         IngredientPriceLog::query()->create([
             'ingredient_id' => $sawi->id,

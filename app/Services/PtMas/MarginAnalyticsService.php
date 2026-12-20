@@ -90,26 +90,27 @@ class MarginAnalyticsService
             ->pluck('ingredient_id')
             ->all();
 
+        $prices = PricePeriodService::pricesOn(min(today()->toDateString(), $end));
         $watchedItems = Ingredient::query()
             ->whereIn('id', $watchedIds)
             ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'standard_price', 'selling_price']);
+            ->get(['id', 'name', 'unit', 'standard_price']);
 
         if ($watchedItems->isEmpty()) {
             $watchedItems = Ingredient::query()
                 ->where('is_active', true)
-                ->orderByDesc('selling_price')
+                ->orderBy('name')
                 ->limit(6)
-                ->get(['id', 'name', 'unit', 'standard_price', 'selling_price']);
+                ->get(['id', 'name', 'unit', 'standard_price']);
         }
 
         $priceComparisonChart = [
             'labels' => $watchedItems->map(static fn (Ingredient $i): string => "{$i->name} ({$i->unit})")->values()->all(),
-            'sellPrices' => $watchedItems->map(static fn (Ingredient $i): float => round((float) ($i->selling_price ?? 0), 2))->values()->all(),
+            'sellPrices' => $watchedItems->map(static fn (Ingredient $i): ?float => $prices[$i->id]['price'] ?? null)->values()->all(),
             'buyPrices' => $watchedItems->map(static fn (Ingredient $i): float => round((float) ($i->standard_price ?? 0), 2))->values()->all(),
         ];
 
-        $marketTrendAnalytics = $this->buildMarketTrendAnalytics($watchedItems->all());
+        $marketTrendAnalytics = $this->buildMarketTrendAnalytics($watchedItems->all(), $prices);
 
         // BI #3: Top 8 Item Terlaris (dihitung terpisah per metrik sebelum dipotong top 8)
         $topItemsByMetric = $this->buildTopItemsByMetric($orders->all());
@@ -151,13 +152,13 @@ class MarginAnalyticsService
             ->where('is_active', true)
             ->orderBy('name')
             ->limit(150)
-            ->get(['id', 'name', 'unit', 'standard_price', 'selling_price'])
+            ->get(['id', 'name', 'unit', 'standard_price'])
             ->map(static fn (Ingredient $i): array => [
                 'id' => $i->id,
                 'name' => $i->name,
                 'unit' => $i->unit,
                 'standard_price' => (float) ($i->standard_price ?? 0),
-                'selling_price' => (float) ($i->selling_price ?? 0),
+                'selling_price' => $prices[$i->id]['price'] ?? null,
             ])
             ->values()
             ->all();
@@ -196,7 +197,7 @@ class MarginAnalyticsService
      * @param  list<Ingredient>  $watchedItems
      * @return list<array<string, mixed>>
      */
-    private function buildMarketTrendAnalytics(array $watchedItems): array
+    private function buildMarketTrendAnalytics(array $watchedItems, array $prices): array
     {
         if ($watchedItems === []) {
             return [];
@@ -214,7 +215,7 @@ class MarginAnalyticsService
         $series = [];
 
         foreach ($watchedItems as $ing) {
-            $contractPrice = round((float) ($ing->selling_price ?? 0), 2);
+            $contractPrice = $prices[$ing->id]['price'] ?? null;
             $currentBuy = round((float) ($ing->standard_price ?? 0), 2);
             $logs = $logsByIngredient->get($ing->id, collect());
 
@@ -249,11 +250,14 @@ class MarginAnalyticsService
             $startBuy = (float) ($points[0]['buy_price'] ?? $currentBuy);
             $latestBuy = (float) ($points[count($points) - 1]['buy_price'] ?? $currentBuy);
             $buyChangePct = $startBuy > 0 ? round((($latestBuy - $startBuy) / $startBuy) * 100, 1) : 0.0;
-            $spreadRp = round($contractPrice - $latestBuy, 2);
+            $spreadRp = $contractPrice === null ? null : round($contractPrice - $latestBuy, 2);
             $spreadPct = $contractPrice > 0 ? round(($spreadRp / $contractPrice) * 100, 1) : 0.0;
 
             $marginAlert = 'safe';
-            if ($spreadPct < 10.0) {
+            if ($contractPrice === null) {
+                $marginAlert = 'unpriced';
+                $spreadPct = null;
+            } elseif ($spreadPct < 10.0) {
                 $marginAlert = 'danger';
             } elseif ($spreadPct < 18.0) {
                 $marginAlert = 'warning';

@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Services\PtMas;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class PricePeriodService
+{
+    /** @param array<int,array{name:string,unit:string,price:float}> $prices */
+    private function __construct(public readonly int $id, public readonly array $prices, public readonly ?string $fallback = null, public readonly ?string $startsOn = null, public readonly ?string $endsOn = null) {}
+
+    public static function quote(?string $date): self
+    {
+        if (! $date) {
+            throw ValidationException::withMessages(['order_date' => 'Isi tanggal PO asli.']);
+        }
+        $period = DB::table('price_periods')->whereNotNull('published_at')->where('starts_on', '<=', $date)->latest('starts_on')->first();
+        if (! $period) {
+            throw ValidationException::withMessages(['order_date' => 'Belum ada harga terbit pada atau sebelum tanggal PO. Terbitkan daftar harga terlebih dahulu.']);
+        }
+
+        return new self($period->id, json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR),
+            $period->ends_on < $date ? 'period-'.$period->id : null, $period->starts_on, $period->ends_on);
+    }
+
+    public function checkConfirmation(?string $source): void
+    {
+        if ($source !== $this->fallback) {
+            throw ValidationException::withMessages(['confirmed_price_source' => 'Periksa kembali sumber harga dan konfirmasikan harga yang berlaku sebelum menyetujui PO.']);
+        }
+    }
+
+    public static function forDate(?string $date): self
+    {
+        $period = $date ? DB::table('price_periods')->whereNotNull('published_at')->where('starts_on', '<=', $date)->where('ends_on', '>=', $date)->first() : null;
+        if (! $period) {
+            throw ValidationException::withMessages(['order_date' => 'Isi tanggal PO asli yang tercakup dalam periode harga terbit.']);
+        }
+
+        return new self($period->id, json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<int,array{name:string,unit:string,price:float}> */
+    public static function pricesOn(string $date): array
+    {
+        try {
+            return self::quote($date)->prices;
+        } catch (ValidationException) {
+            return [];
+        }
+    }
+
+    public function price(?int $id, string $unit): float
+    {
+        $row = $this->prices[$id] ?? null;
+        if (! $row || UnitNormalizer::normalize($row['unit']) !== UnitNormalizer::normalize($unit)) {
+            throw ValidationException::withMessages(['items' => "Harga atau satuan barang #{$id} ({$unit}) tidak tersedia pada periode PO."]);
+        }
+
+        return (float) $row['price'];
+    }
+}

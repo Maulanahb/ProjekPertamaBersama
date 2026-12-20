@@ -14,6 +14,7 @@ use App\Http\Controllers\MaterialReceiptController;
 use App\Http\Controllers\MonthlyInvoiceController;
 use App\Http\Controllers\OrderIntakeController;
 use App\Http\Controllers\Owner\ReportController;
+use App\Http\Controllers\PricePeriodController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\StockCardController;
@@ -62,6 +63,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
     Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
     Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
+
+    Route::get('/price-periods', [PricePeriodController::class, 'index'])->name('price-periods.index');
+    Route::get('/price-periods/lookup', [PricePeriodController::class, 'lookup'])->name('price-periods.lookup');
+    Route::post('/price-periods', [PricePeriodController::class, 'save'])->name('price-periods.save');
+    Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
+    Route::get('/price-periods/{id}/pdf', [PricePeriodController::class, 'pdf'])->whereNumber('id')->name('price-periods.pdf');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');

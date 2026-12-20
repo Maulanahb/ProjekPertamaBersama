@@ -61,6 +61,7 @@ return [
         'profile.edit',
 
         // PT MAS Supply, Smart Intake, Portal RS, Invoice & Margin
+        'admin.price-periods.index',
         'order-intakes.index',
         'order-intakes.review',
         'supply-orders.index',
