@@ -18,16 +18,9 @@ class LocalTextOrderParser
     public function parse(string $rawText): array
     {
         $externalPo = null;
-        $deliveryDate = null;
 
         if (preg_match('/\b(PO[\/\-][A-Z0-9\/\-]+|WA[\/\-][A-Z0-9\/\-]+)\b/i', $rawText, $m)) {
             $externalPo = strtoupper(trim($m[1]));
-        }
-
-        if (preg_match('/\b(20\d{2})-(\d{2})-(\d{2})\b/', $rawText, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-            $deliveryDate = $m[0];
-        } elseif (preg_match('/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})\b/', $rawText, $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
-            $deliveryDate = sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
         }
 
         $unitPattern = 'kg|kilo|kilogram|gram|gr|pack|pak|px|pck|btl|botol|pcs|ikat|ikt|bks|bungkus|liter|ltr|sisir|dus|karton|box|slop|kaleng|klg|buah|bh|galon|sak|renteng|rtg|roll|kotak|ktk|butir|btr';
@@ -109,15 +102,44 @@ class LocalTextOrderParser
                         'notes' => $notes,
                     ];
                 }
+            } elseif (preg_match('/^(?:\d+\s+)?(\p{L}.*?)\s+(\d+(?:[.,]\d+)?)$/u', $cleanLine, $im)
+                && ! preg_match('/^(?:total|subtotal|jumlah|jam|pukul|harga|no\.?|nomor|mohon|catatan)\b/i', $im[1])) {
+                $items[] = [
+                    'raw_name' => trim($im[1], " \t:-"),
+                    'quantity' => round((float) str_replace(',', '.', $im[2]), 3),
+                    'unit' => '',
+                    'po_unit_price' => $poPrice,
+                    'notes' => $notes,
+                ];
             }
         }
 
         return [
             'external_po_number' => $externalPo,
-            'delivery_date' => $deliveryDate,
+            ...self::headerFields($rawText),
             'items' => $items,
             'parser_engine' => 'local_text_parser',
             'warnings' => $items === [] ? ['Format teks belum terbaca otomatis; silakan tambahkan item manual di layar review.'] : [],
         ];
+    }
+
+    /** @return array{order_date: ?string, delivery_date: ?string, customer_name: ?string} */
+    public static function headerFields(string $text): array
+    {
+        $fields = ['order_date' => null, 'delivery_date' => null, 'customer_name' => null];
+        foreach (['order_date' => 'po|pesan|pemesanan|order', 'delivery_date' => 'kirim|pengiriman'] as $key => $label) {
+            if (preg_match('/\b(?:'.$label.')[ \t:]*(?:tgl|tanggal)?[ \t:]*(\d{1,4})[\/-](\d{1,2})[\/-](\d{1,4})\b/i', $text, $matches)) {
+                [, $first, $month, $last] = $matches;
+                [$year, $day] = strlen($first) === 4 ? [$first, $last] : [$last, $first];
+                if (strlen($year) === 4 && checkdate((int) $month, (int) $day, (int) $year)) {
+                    $fields[$key] = sprintf('%04d-%02d-%02d', $year, $month, $day);
+                }
+            }
+        }
+        if (preg_match('/^(?:nama rs[ \t]*:[ \t]*)?((?:rsud|rs|rumah sakit)[ \t]+[^\r\n]+)/im', $text, $matches)) {
+            $fields['customer_name'] = trim($matches[1]);
+        }
+
+        return $fields;
     }
 }

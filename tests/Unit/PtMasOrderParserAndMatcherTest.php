@@ -78,11 +78,13 @@ class PtMasOrderParserAndMatcherTest extends TestCase
     public function test_local_text_parser_extracts_whatsapp_style_indonesian_order(): void
     {
         $parser = new LocalTextOrderParser;
-        $waText = "PO-KPJ-012\nKirim tgl 2026-12-20:\n- ayam dada 15 kg\n- selada keriting 5 ikat\n- bawang merah 3,5 kg\n- sawi hijau 4 kg @16500";
+        $waText = "PO-KPJ-012\nTanggal PO: 19/12/2026\nRS Kepanjen\nKirim tgl 2026-12-20:\n- ayam dada 15 kg\n- selada keriting 5 ikat\n- bawang merah 3,5 kg\n- sawi hijau 4 kg @16500";
 
         $result = $parser->parse($waText);
 
         $this->assertSame('PO-KPJ-012', $result['external_po_number']);
+        $this->assertSame('2026-12-19', $result['order_date']);
+        $this->assertSame('RS Kepanjen', $result['customer_name']);
         $this->assertSame('2026-12-20', $result['delivery_date']);
         $this->assertCount(4, $result['items']);
         $this->assertEquals(3.5, $result['items'][2]['quantity']);
@@ -191,9 +193,11 @@ class PtMasOrderParserAndMatcherTest extends TestCase
                         'parts' => [[
                             'text' => json_encode([
                                 'external_po_number' => 'PO/PDF/001',
+                                'order_date' => '2026-12-20',
                                 'delivery_date' => '2026-12-21',
                                 'items' => [
                                     ['raw_name' => 'gurami fillet', 'quantity' => 6, 'unit' => 'kg', 'po_unit_price' => 44000, 'notes' => 'segar'],
+                                    ['raw_name' => 'gurami fillet', 'quantity' => null],
                                 ],
                             ]),
                         ]],
@@ -207,7 +211,10 @@ class PtMasOrderParserAndMatcherTest extends TestCase
 
         $this->assertSame('gemini_flash', $parsed['parser_engine']);
         $this->assertSame('PO/PDF/001', $parsed['external_po_number']);
-        $this->assertCount(1, $parsed['items']);
+        $this->assertCount(2, $parsed['items']);
+        $this->assertSame('2026-12-20', $parsed['order_date']);
+        $this->assertSame('', $parsed['items'][1]['unit']);
+        $this->assertEquals(0, $parsed['items'][1]['quantity']);
         $this->assertSame('gurami fillet', $parsed['items'][0]['raw_name']);
 
         // Fallback saat key kosong (offline-safe demo)

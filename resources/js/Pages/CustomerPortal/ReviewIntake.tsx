@@ -1,10 +1,12 @@
 import { router, usePage } from '@inertiajs/react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
+import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
+import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -17,7 +19,8 @@ interface CustomerIntakeDetail {
     customer_city?: string | null;
     source_type: string;
     parser_engine?: string | null;
-    external_po_number?: string | null;
+    po_number: string;
+    order_date: string;
     delivery_date: string;
     original_filename?: string | null;
     mime_type?: string | null;
@@ -32,6 +35,7 @@ interface CustomerIntakeDetail {
 }
 
 interface Props {
+    periodPricing: boolean;
     intake: CustomerIntakeDetail;
     matchedItems: MatchedIntakeItem[];
     catalog: CatalogSkuOption[];
@@ -45,7 +49,6 @@ interface EditableRow {
     unit: string;
     quantity: string;
     unit_sell_price: number;
-    match_status: MatchedIntakeItem['match_status'];
     notes: string;
 }
 
@@ -60,13 +63,6 @@ const INTAKE_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
     rejected: { label: 'Ditolak Admin PT MAS', variant: 'danger' },
 };
 
-const MATCH_BADGE: Record<MatchedIntakeItem['match_status'], { label: string; variant: BadgeVariant }> = {
-    exact_alias: { label: 'Cocok Alias RS', variant: 'success' },
-    exact_master: { label: 'Cocok Katalog', variant: 'success' },
-    fuzzy: { label: 'Cek SKU', variant: 'warning' },
-    unmatched: { label: 'Belum Terpetakan', variant: 'danger' },
-};
-
 const PARSER_LABEL: Record<string, string> = {
     gemini_flash: 'Gemini Flash AI',
     local_spreadsheet: 'Parser Excel / CSV',
@@ -75,11 +71,11 @@ const PARSER_LABEL: Record<string, string> = {
     manual_review_fallback: 'Input Manual (Preview Dokumen)',
 };
 
-export default function CustomerReviewIntake({ intake, matchedItems, catalog }: Props) {
+export default function CustomerReviewIntake({ intake, matchedItems, catalog, periodPricing }: Props) {
     const { errors } = usePage().props;
     const isEditable = intake.status === 'customer_draft';
     const statusBadge = INTAKE_BADGE[intake.status] ?? INTAKE_BADGE.needs_review;
-    const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
+    const orderDate = intake.order_date;
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
     const [submitting, setSubmitting] = useState(false);
@@ -100,21 +96,19 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                   source_index: index,
                   po_unit_price: m.po_unit_price,
                   raw_name: m.raw_name,
-                  ingredient_id: m.ingredient_id,
-                  unit: m.matched_unit ?? m.unit,
-                  quantity: String(m.quantity),
+                  ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
+                  unit: m.unit,
+                  quantity: m.quantity > 0 ? String(m.quantity) : '',
                   unit_sell_price: m.contract_price || 0,
-                  match_status: m.match_status,
                   notes: m.notes ?? '',
               }))
             : [
                   {
                       raw_name: '',
                       ingredient_id: null,
-                      unit: 'kg',
-                      quantity: '1',
+                      unit: '',
+                      quantity: '',
                       unit_sell_price: 0,
-                      match_status: 'unmatched',
                       notes: '',
                   },
               ],
@@ -131,9 +125,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                     ...row,
                     ingredient_id: skuId,
                     raw_name: row.raw_name.trim() === '' && sku ? sku.name : row.raw_name,
-                    unit: sku ? sku.unit : row.unit,
                     unit_sell_price: sku ? sku.contract_price : 0,
-                    match_status: sku ? 'exact_master' : 'unmatched',
                 };
             }),
         );
@@ -144,57 +136,99 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
     };
 
     const addEmptyRow = () => {
+        setReviewRows(null);
         setRows((prev) => [
             ...prev,
             {
                 raw_name: '',
                 ingredient_id: null,
-                unit: 'kg',
-                quantity: '1',
+                unit: '',
+                quantity: '',
                 unit_sell_price: 0,
-                match_status: 'unmatched',
                 notes: '',
             },
         ]);
     };
 
     const removeRow = (index: number) => {
+        setReviewRows(null);
         setRows((prev) => prev.filter((_, i) => i !== index));
     };
 
-    const totalEstimate = useMemo(
-        () =>
-            rows.reduce((sum, r) => {
-                const qty = parseFloat(r.quantity) || 0;
-                return sum + qty * r.unit_sell_price;
-            }, 0),
-        [rows],
-    );
+    type PriceMap = Record<number, { unit: string; price: number }>;
+    const [quote, setQuote] = useState<{ date: string; prices: PriceMap; notice?: string; error?: string }>();
+    useEffect(() => {
+        if (!periodPricing || !orderDate) return;
+        const controller = new AbortController();
+        fetch('/portal/orders/intake-prices?date=' + encodeURIComponent(orderDate), {
+            signal: controller.signal, headers: { Accept: 'application/json' },
+        }).then(async response => {
+            if (response.status === 422) {
+                setQuote({ date: orderDate, prices: {}, error: 'Harga belum tersedia. Pesanan tetap bisa dikirim ke Admin.' });
+                return;
+            }
+            if (!response.ok) throw new Error();
+            const prices: PriceMap = await response.json();
+            const source = response.headers.get('X-Price-Source');
+            const notice = source?.startsWith('period-') ? `Estimasi memakai harga periode ${response.headers.get('X-Price-Period')}. Menunggu konfirmasi Admin.` : undefined;
+            if (!controller.signal.aborted) setQuote({ date: orderDate, prices, notice });
+        }).catch(() => {
+            if (!controller.signal.aborted) setQuote({ date: orderDate, prices: {}, error: 'Harga gagal dimuat. Muat ulang halaman.' });
+        });
+        return () => controller.abort();
+    }, [orderDate, periodPricing]);
+    const prices = quote?.date === orderDate ? quote.prices : {};
+    const priceNotice = !periodPricing ? ''
+        : quote?.date !== orderDate ? 'Memuat harga…' : quote.error;
+    const skuOptions = useMemo(() => [
+        { value: '', label: 'Belum terpetakan' },
+        ...catalog.map(sku => {
+            const price = periodPricing ? prices[sku.id]?.price : sku.contract_price;
+            return {
+                value: String(sku.id),
+                label: `${sku.name} (${sku.unit})`,
+                description: price == null ? undefined : formatRupiah(price),
+                keywords: `${sku.name}|${sku.category ?? ''}`,
+            };
+        }),
+    ], [catalog, periodPricing, prices]);
 
-    const needsAttentionCount = useMemo(
-        () => rows.filter((r) => r.match_status === 'fuzzy' || r.match_status === 'unmatched').length,
-        [rows],
-    );
+    const linePrices = rows.map(row => {
+        if (!row.ingredient_id) return null;
+        if (!periodPricing) return row.unit_sell_price || null;
+        const item = prices[row.ingredient_id];
+        return item && item.unit.toLowerCase() === row.unit.trim().toLowerCase() ? item.price : null;
+    });
+    const totalEstimate = rows.reduce((sum, row, idx) =>
+        sum + (parseFloat(row.quantity) || 0) * (linePrices[idx] ?? 0), 0);
+
+    const [reviewRows, setReviewRows] = useState<Set<number> | null>(null);
+    const missingUnits = rows.filter(row => !row.unit.trim()).length;
+    const unmapped = rows.filter(row => !row.ingredient_id).length;
+
+    const toggleReview = () => {
+        setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
+            !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(Number(row.quantity) > 0) ? [idx] : [],
+        )));
+    };
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        if (!isEditable || submitting) return;
+        if (!isEditable || submitting || missingUnits) return;
 
         setSubmitting(true);
         router.post(
             route('portal.intakes.submit', intake.id),
             {
-                external_po_number: externalPo || null,
                 delivery_date: deliveryDate,
                 notes: notes || null,
                 items: rows
-                    .filter((r) => r.raw_name.trim() !== '' && (parseFloat(r.quantity) || 0) > 0)
                     .map((r) => ({
                         source_index: r.source_index ?? null,
                         po_unit_price: r.po_unit_price ?? null,
                         raw_name: r.raw_name.trim(),
                         ingredient_id: r.ingredient_id,
-                        unit: r.unit.trim() || 'pcs',
+                        unit: r.unit.trim(),
                         quantity: parseFloat(r.quantity),
                         notes: r.notes.trim() || null,
                     })),
@@ -224,7 +258,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
             <PageHeader
                 eyebrow={`Portal ${intake.customer_name} · Langkah 2 dari 2`}
                 title="Crosscheck & Revisi Tabel Pesanan"
-                subtitle="Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, mengganti SKU katalog, menambah baris yang terlewat, atau menghapus baris yang salah."
+                subtitle="Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah."
                 actions={
                     <AppLink
                         href={route('portal.dashboard')}
@@ -355,18 +389,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                     <div className="rounded-xl border border-line bg-white p-5">
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div>
-                                <label htmlFor="external_po_number" className="mb-1 block text-xs font-semibold text-ink">
-                                    Nomor PO Internal RS
-                                </label>
-                                <input
-                                    id="external_po_number"
-                                    type="text"
-                                    value={externalPo}
-                                    onChange={(e) => setExternalPo(e.target.value)}
-                                    disabled={!isEditable}
-                                    placeholder="Opsional, misal PO/RS/12-001"
-                                    className="w-full rounded-lg border border-line px-3 py-2 font-mono text-xs disabled:bg-slate-50"
-                                />
+                                <p className="mb-3 text-xs font-semibold">Nomor PO otomatis
+                                    <span className="mt-1 block font-mono text-sm">{intake.po_number}</span>
+                                </p>
                             </div>
                             <div>
                                 <label htmlFor="delivery_date" className="mb-1 block text-xs font-semibold text-ink">
@@ -374,6 +399,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                                 </label>
                                 <input
                                     id="delivery_date"
+                                    min={orderDate}
                                     type="date"
                                     value={deliveryDate}
                                     onChange={(e) => setDeliveryDate(e.target.value)}
@@ -405,11 +431,17 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                                 <h2 className="text-sm font-bold text-ink">
                                     Tabel Item Hasil Baca ({rows.length} baris)
                                 </h2>
-                                <p className="text-xs text-muted">
-                                    {needsAttentionCount > 0
-                                        ? `${needsAttentionCount} baris disarankan untuk dicek/dipilih SKU katalognya.`
-                                        : 'Semua baris sudah tercocokkan ke katalog kontrak RS Anda.'}
-                                </p>
+                                {isEditable && (missingUnits > 0 || unmapped > 0 || reviewRows) && (
+                                    <div className="mt-2 space-y-1 text-xs">
+                                        <div role="status">
+                                            {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {missingUnits} barang sebelum mengirim.</p>}
+                                            {unmapped > 0 && <p>{unmapped} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
+                                        </div>
+                                        <button type="button" onClick={toggleReview} className="font-semibold text-blue-700 underline">
+                                            {reviewRows ? 'Tampilkan semua' : 'Tampilkan yang perlu diperiksa'}
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                             {isEditable && (
                                 <button
@@ -424,34 +456,30 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[780px] text-left text-xs">
+                            {quote?.date === orderDate && quote.notice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{quote.notice}</p>}
+                            {priceNotice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{priceNotice}</p>}
+                            <table className="w-full min-w-[840px] text-left text-xs">
                                 <thead className="border-b border-line bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th className="px-3 py-2.5">Nama di PO</th>
                                         <th className="px-3 py-2.5">SKU Katalog Kontrak RS</th>
                                         <th className="w-24 px-3 py-2.5 text-right">Qty</th>
-                                        <th className="w-24 px-3 py-2.5">Satuan</th>
+                                        <th className="w-24 px-3 py-2.5">Satuan *</th>
                                         <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
-                                        <th className="px-3 py-2.5">Catatan</th>
                                         {isEditable && <th className="w-10 px-2 py-2.5" />}
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-line">
-                                    {rows.map((row, idx) => {
-                                        const qtyNum = parseFloat(row.quantity) || 0;
-                                        const subtotal = qtyNum * row.unit_sell_price;
-                                        const badge = MATCH_BADGE[row.match_status];
-                                        return (
+                                {rows.map((row, idx) => {
+                                    const qtyNum = parseFloat(row.quantity) || 0;
+                                    const price = linePrices[idx];
+                                    const subtotal = qtyNum * (price ?? 0);
+                                    if (reviewRows && !reviewRows.has(idx)) return null;
+                                    const suggestedUnit = row.ingredient_id ? catalogById.get(row.ingredient_id)?.unit : null;
+                                    return (
+                                        <tbody key={idx} className="border-b border-line last:border-0">
                                             <tr
-                                                key={idx}
-                                                className={
-                                                    row.match_status === 'unmatched'
-                                                        ? 'bg-red-50/40'
-                                                        : row.match_status === 'fuzzy'
-                                                          ? 'bg-amber-50/40'
-                                                          : ''
-                                                }
+                                                className={isEditable && !row.unit.trim() ? 'bg-amber-50/50' : ''}
                                             >
                                                 <td className="px-3 py-2 align-top">
                                                     <input
@@ -464,25 +492,22 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                                                         className="w-full min-w-[130px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
                                                     <div className="mt-1">
-                                                        <Badge variant={badge.variant} className="!px-1.5 !py-0 text-[10px]">
-                                                            {badge.label}
+                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'} className="!px-1.5 !py-0 text-[10px]">
+                                                            {row.ingredient_id ? 'Terpetakan' : 'Belum terpetakan'}
                                                         </Badge>
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
-                                                    <select
-                                                        value={row.ingredient_id ?? ''}
-                                                        onChange={(e) => handleSelectSku(idx, e.target.value)}
+                                                    <Combobox
+                                                        value={String(row.ingredient_id ?? '')}
+                                                        options={skuOptions}
+                                                        matchKeywordsOnly
+                                                        onValueChange={value => handleSelectSku(idx, value)}
+                                                        searchPlaceholder="Cari nama barang atau kategori..."
+                                                        emptyText="Barang tidak ditemukan di katalog."
                                                         disabled={!isEditable}
-                                                        className="w-full min-w-[180px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
-                                                    >
-                                                        <option value="">-- Item baru / serahkan ke Admin --</option>
-                                                        {catalog.map((c) => (
-                                                            <option key={c.id} value={c.id}>
-                                                                {c.name} ({c.unit}) — {formatRupiah(c.contract_price)}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                        className="min-w-[180px] max-w-[280px] px-2 py-1.5 text-xs"
+                                                    />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <input
@@ -493,34 +518,33 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                                                         onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
                                                         disabled={!isEditable}
                                                         required
-                                                        className="w-full rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs disabled:bg-slate-50"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <input
                                                         type="text"
+                                                        aria-label={`Satuan ${row.raw_name || 'baris ' + (idx + 1)}`}
+                                                        aria-invalid={!row.unit.trim()}
+                                                        placeholder="Isi satuan"
                                                         value={row.unit}
                                                         onChange={(e) => updateRow(idx, 'unit', e.target.value)}
-                                                        disabled={!isEditable || row.ingredient_id !== null}
+                                                        disabled={!isEditable}
                                                         required
-                                                        className="w-full rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
+                                                    {isEditable && suggestedUnit && !row.unit.trim() && (
+                                                        <button type="button" className="mt-1 text-xs font-semibold text-blue-700 underline"
+                                                            onClick={() => updateRow(idx, 'unit', suggestedUnit)}>
+                                                            Gunakan {suggestedUnit}
+                                                        </button>
+                                                    )}
                                                 </td>
                                                 <td className="px-3 py-2 text-right align-top font-mono tabular-nums text-ink">
-                                                    {row.unit_sell_price > 0 ? formatRupiah(row.unit_sell_price) : '-'}
+                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : prices[row.ingredient_id] ? 'Cek satuan' : 'Belum tersedia'}
                                                 </td>
                                                 <td className="px-3 py-2 text-right align-top font-mono font-semibold tabular-nums text-ink">
-                                                    {subtotal > 0 ? formatRupiah(subtotal) : '-'}
-                                                </td>
-                                                <td className="px-3 py-2 align-top">
-                                                    <input
-                                                        type="text"
-                                                        value={row.notes}
-                                                        onChange={(e) => updateRow(idx, 'notes', e.target.value)}
-                                                        disabled={!isEditable}
-                                                        placeholder="Catatan"
-                                                        className="w-full min-w-[100px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
-                                                    />
+                                                    {price !== null && qtyNum > 0 ? formatRupiah(subtotal) : '—'}
                                                 </td>
                                                 {isEditable && (
                                                     <td className="px-2 py-2 text-right align-top">
@@ -537,16 +561,26 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                                                     </td>
                                                 )}
                                             </tr>
-                                        );
-                                    })}
-                                </tbody>
+                                            <tr>
+                                                <td colSpan={isEditable ? 7 : 6} className="px-3 pb-3">
+                                                    <ItemNote
+                                                        name={row.raw_name || String(idx + 1)}
+                                                        value={row.notes}
+                                                        readOnly={!isEditable}
+                                                        onChange={value => updateRow(idx, 'notes', value)}
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    );
+                                })}
                             </table>
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-slate-50/70 px-5 py-4">
                             <div>
                                 <p className="text-xs text-muted">Estimasi Total Harga Kontrak</p>
-                                <p className="text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(totalEstimate)}</p>
+                                <p className="text-xl font-bold text-blue-700 tabular-nums">{linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
                             </div>
 
                             {isEditable ? (
@@ -561,7 +595,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                                     </button>
                                     <button
                                         type="submit"
-                                        disabled={submitting}
+                                        disabled={submitting || missingUnits > 0 || rows.length === 0}
                                         className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
                                     >
                                         <Icon name="send" className="h-4 w-4" />
@@ -592,7 +626,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog }: 
                 eyebrow="Batalkan Draft PO"
                 title="Hapus draft pesanan ini?"
                 subjectLabel="Draft PO"
-                subject={externalPo || intake.original_filename || `Draft #${intake.id}`}
+                subject={intake.po_number}
                 message="Draft hasil ekstraksi dan file lampiran sementara akan dihapus sehingga Anda bisa mengunggah ulang dari awal."
                 confirmLabel="Ya, Hapus Draft"
                 onCancel={() => setDeleteOpen(false)}

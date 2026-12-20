@@ -1,12 +1,14 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useMemo, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import type { CatalogSkuOption } from '@/types/ptmas';
 
 interface Props {
+    poNumber: string;
     customer: {
         id: number;
         name: string;
@@ -24,7 +26,7 @@ function formatRupiah(value: number): string {
     return 'Rp ' + Math.round(value).toLocaleString('id-ID');
 }
 
-export default function CustomerCreateOrder({ customer, catalog, repeatItems, apiEndpoint }: Props) {
+export default function CustomerCreateOrder({ poNumber, customer, catalog, repeatItems, apiEndpoint }: Props) {
     const { errors } = usePage().props;
     const defaultTab: OrderTab =
         customer.preferred_intake_channel === 'text' ? 'text' : 'file';
@@ -32,7 +34,6 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
     const [deliveryDate, setDeliveryDate] = useState(
         new Date(Date.now() + 86400000).toISOString().slice(0, 10),
     );
-    const [externalPo, setExternalPo] = useState('');
     const [notes, setNotes] = useState('');
     const [catalogRows, setCatalogRows] = useState<Array<{ ingredient_id: string; quantity: string; notes: string }>>([
         { ingredient_id: catalog[0] ? String(catalog[0].id) : '', quantity: '1', notes: '' },
@@ -42,18 +43,28 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
     const intakeForm = useForm<{
         source_type: string;
         delivery_date: string;
-        external_po_number: string;
         raw_text: string;
         file: File | null;
         notes: string;
     }>({
         source_type: defaultTab === 'text' ? 'text' : 'excel',
-        delivery_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-        external_po_number: '',
+        delivery_date: '',
         raw_text: '',
         file: null,
         notes: '',
     });
+
+    const skuOptions = useMemo(() => [
+        ...catalog.map(sku => {
+            const price = sku.contract_price;
+            return {
+                value: String(sku.id),
+                label: `${sku.name} (${sku.unit})`,
+                description: price == null ? undefined : formatRupiah(price),
+                keywords: `${sku.name}|${sku.category ?? ''}`,
+            };
+        }),
+    ], [catalog]);
 
     const catalogMap = useMemo(() => {
         const m = new Map<number, CatalogSkuOption>();
@@ -89,7 +100,6 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
             '/portal/orders/catalog',
             {
                 delivery_date: deliveryDate,
-                external_po_number: externalPo || null,
                 notes: notes || null,
                 items: catalogRows
                     .filter((r) => r.ingredient_id && parseFloat(r.quantity) > 0)
@@ -163,21 +173,15 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim</label>
-                            <input
-                                type="date"
-                                value={intakeForm.data.delivery_date}
-                                onChange={(e) => intakeForm.setData('delivery_date', e.target.value)}
-                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
-                            />
+                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <input readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO Internal RS (Opsional)</label>
+                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim *</label>
                             <input
-                                type="text"
-                                value={intakeForm.data.external_po_number}
-                                onChange={(e) => intakeForm.setData('external_po_number', e.target.value)}
-                                placeholder="Contoh: PO/RS/2026/12/088"
+                                type="date" required
+                                value={intakeForm.data.delivery_date}
+                                onChange={(e) => intakeForm.setData('delivery_date', e.target.value)}
                                 className="w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                         </div>
@@ -226,21 +230,15 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim</label>
-                            <input
-                                type="date"
-                                value={intakeForm.data.delivery_date}
-                                onChange={(e) => intakeForm.setData('delivery_date', e.target.value)}
-                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
-                            />
+                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <input readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO (Opsional)</label>
+                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim *</label>
                             <input
-                                type="text"
-                                value={intakeForm.data.external_po_number}
-                                onChange={(e) => intakeForm.setData('external_po_number', e.target.value)}
-                                placeholder="Contoh: WA-RS-001"
+                                type="date" required
+                                value={intakeForm.data.delivery_date}
+                                onChange={(e) => intakeForm.setData('delivery_date', e.target.value)}
                                 className="w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                         </div>
@@ -272,7 +270,7 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
             {tab === 'catalog' && (
                 <form onSubmit={handleSubmitCatalog} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-                        <div className="grid flex-1 gap-3 sm:grid-cols-3">
+                        <div className="grid flex-1 gap-3 sm:grid-cols-2">
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim</label>
                                 <input
@@ -280,16 +278,6 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
                                     value={deliveryDate}
                                     onChange={(e) => setDeliveryDate(e.target.value)}
                                     required
-                                    className="w-full rounded-lg border border-line px-3 py-1.5 text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold text-ink">No. PO RS</label>
-                                <input
-                                    type="text"
-                                    value={externalPo}
-                                    onChange={(e) => setExternalPo(e.target.value)}
-                                    placeholder="Opsional"
                                     className="w-full rounded-lg border border-line px-3 py-1.5 text-sm"
                                 />
                             </div>
@@ -322,18 +310,15 @@ export default function CustomerCreateOrder({ customer, catalog, repeatItems, ap
                             const sub = sku ? sku.contract_price * (parseFloat(row.quantity) || 0) : 0;
                             return (
                                 <div key={idx} className="grid items-center gap-2 sm:grid-cols-12">
-                                    <select
-                                        value={row.ingredient_id}
-                                        onChange={(e) => setCatalogRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ingredient_id: e.target.value } : r)))}
-                                        className="rounded-lg border border-line bg-white px-2.5 py-2 text-xs sm:col-span-5"
-                                        required
-                                    >
-                                        {catalog.map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.name} ({c.unit}) — {formatRupiah(c.contract_price)}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <Combobox
+                                        value={String(row.ingredient_id ?? '')}
+                                        options={skuOptions}
+                                        matchKeywordsOnly
+                                        onValueChange={value => setCatalogRows(prev => prev.map((r, index) => index === idx ? { ...r, ingredient_id: value } : r))}
+                                        searchPlaceholder="Cari nama barang atau kategori..."
+                                        emptyText="Barang tidak ditemukan di katalog."
+                                        className="sm:col-span-5 px-2 py-1.5 text-xs"
+                                    />
                                     <input
                                         type="number"
                                         step="0.001"

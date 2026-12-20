@@ -95,10 +95,6 @@ export default function IngredientForm({
             isEdit && ingredient.standard_price > 0
                 ? String(ingredient.standard_price)
                 : '',
-        selling_price:
-            isEdit && (ingredient.selling_price ?? 0) > 0
-                ? String(ingredient.selling_price)
-                : '',
         notes: ingredient?.notes ?? '',
         is_active: isEdit ? ingredient.is_active : true,
     });
@@ -404,32 +400,7 @@ export default function IngredientForm({
                                         </p>
                                     </FormField>
                                 </div>
-                                <div>
-                                    <FormField
-                                        htmlFor="selling_price"
-                                        label="Harga Jual Kontrak Dasar RS (Rp)"
-                                        error={errors.selling_price}
-                                    >
-                                        <TextInput
-                                            id="selling_price"
-                                            type="number"
-                                            step="1"
-                                            min="0"
-                                            name="selling_price"
-                                            value={data.selling_price}
-                                            onChange={(e) =>
-                                                setData(
-                                                    'selling_price',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="Contoh: 42500"
-                                        />
-                                        <p className="mt-1 text-small text-muted">
-                                            Harga jual standar ke RS apabila belum ada tarif kontrak khusus per RS.
-                                        </p>
-                                    </FormField>
-                                </div>
+                                <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
                             </>
                         )}
 

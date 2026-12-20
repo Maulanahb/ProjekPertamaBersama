@@ -29,7 +29,7 @@ class OrderItemMatcherService
      *     notes: ?string
      * }>
      */
-    public function matchItems(int $customerId, array $rawItems, ?string $period = null): array
+    public function matchItems(int $customerId, array $rawItems, ?string $period = null, ?array $prices = null): array
     {
         $period ??= now()->format('Y-m');
 
@@ -37,12 +37,15 @@ class OrderItemMatcherService
         $ingredients = Ingredient::query()->where('is_active', true)->get();
         $ingredientsById = $ingredients->keyBy('id');
 
-        $contractOverrides = Ingredient::activeContractPricesFor($customerId, $period)
+        $contractOverrides = $prices !== null ? null : Ingredient::activeContractPricesFor($customerId, $period)
             ->get(['ingredient_id', 'contract_price'])
             ->unique('ingredient_id')
             ->keyBy('ingredient_id');
 
-        $resolveSellPrice = static function (Ingredient $ing) use ($contractOverrides): float {
+        $resolveSellPrice = static function (Ingredient $ing) use ($contractOverrides, $prices): float {
+            if ($prices !== null) {
+                return (float) ($prices[$ing->id]['price'] ?? 0);
+            }
             $override = $contractOverrides->get($ing->id);
             if ($override !== null) {
                 return (float) $override->contract_price;
@@ -67,7 +70,7 @@ class OrderItemMatcherService
         foreach ($rawItems as $row) {
             $rawName = trim((string) ($row['raw_name'] ?? ''));
             $qty = round((float) ($row['quantity'] ?? 0), 3);
-            $unit = UnitNormalizer::normalize((string) ($row['unit'] ?? 'pcs'));
+            $unit = trim((string) ($row['unit'] ?? '')) === '' ? '' : UnitNormalizer::normalize($row['unit']);
             $poPrice = isset($row['po_unit_price']) && $row['po_unit_price'] !== null ? round((float) $row['po_unit_price'], 2) : null;
             $notes = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
 

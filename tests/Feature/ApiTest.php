@@ -112,6 +112,7 @@ class ApiTest extends TestCase
         $rs = Customer::factory()->create(['name' => 'RSUD Malang']);
         $sku = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'selling_price' => 12000]);
 
+        $this->publishTestPrices([$sku->id => 12000]);
         Sanctum::actingAs($this->admin, ['supply-orders:create']);
 
         $payload = [

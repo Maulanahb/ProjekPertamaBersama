@@ -182,7 +182,7 @@ class IngredientController extends Controller
             $data['selling_price'] = 0;
         } else {
             $data['standard_price'] = $data['standard_price'] ?? 0;
-            $data['selling_price'] = $data['selling_price'] ?? 0;
+            $data['selling_price'] = 0;
         }
 
         $data['is_active'] = $request->boolean('is_active', true);
@@ -262,11 +262,7 @@ class IngredientController extends Controller
             unset($data['standard_price'], $data['selling_price']);
         } else {
             $data['standard_price'] = $data['standard_price'] ?? $oldBuyPrice;
-            if (array_key_exists('selling_price', $data) && $data['selling_price'] !== null) {
-                $data['selling_price'] = (float) $data['selling_price'];
-            } else {
-                unset($data['selling_price']);
-            }
+            unset($data['selling_price']);
         }
 
         $data['is_active'] = $request->boolean('is_active');

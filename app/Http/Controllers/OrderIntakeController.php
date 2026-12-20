@@ -2,18 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreIngredientRequest;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Services\PtMas\GeminiOrderParser;
 use App\Services\PtMas\OrderIntakeApprovalService;
 use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\OrderItemMatcherService;
+use App\Services\PtMas\PricePeriodService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -85,8 +89,8 @@ class OrderIntakeController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'customer_id' => ['required', 'exists:customers,id'],
-            'source_type' => ['required', 'in:pdf,image,text,excel,csv'],
+            'customer_id' => ['required', 'exists:customers,id,is_active,1'],
+            'source_type' => ['required', 'in:pdf,image,text,excel,csv,manual'],
             'delivery_date' => ['nullable', 'date'],
             'external_po_number' => ['nullable', 'string', 'max:120'],
             'raw_text' => ['nullable', 'string', 'max:20000'],
@@ -97,7 +101,7 @@ class OrderIntakeController extends Controller
             'file.max' => 'Ukuran file maksimal 10 MB.',
         ]);
 
-        if (! $request->hasFile('file') && trim((string) ($validated['raw_text'] ?? '')) === '') {
+        if ($validated['source_type'] !== 'manual' && ! $request->hasFile('file') && trim((string) ($validated['raw_text'] ?? '')) === '') {
             return back()->withErrors(['raw_text' => 'Unggah berkas PO atau tempel teks pesanan WhatsApp terlebih dahulu.']);
         }
 
@@ -121,23 +125,10 @@ class OrderIntakeController extends Controller
             $mimeType,
         );
 
-        $fileHash = $this->parser->computeHash($absolutePath, $validated['raw_text'] ?? null);
+        $fileHash = $validated['source_type'] === 'manual' ? hash('sha256', (string) Str::uuid()) : $this->parser->computeHash($absolutePath, $validated['raw_text'] ?? null);
         $externalPo = ($validated['external_po_number'] ?? null) ?: $parsed['external_po_number'];
 
-        $isDuplicate = OrderIntake::query()
-            ->where('customer_id', $validated['customer_id'])
-            ->where('status', '!=', 'customer_draft')
-            ->where(function ($q) use ($fileHash, $externalPo): void {
-                $q->where('file_hash', $fileHash);
-                if ($externalPo !== null && $externalPo !== '') {
-                    $q->orWhere('external_po_number', $externalPo);
-                }
-            })
-            ->exists()
-            || ($externalPo !== null && $externalPo !== '' && SupplyOrder::query()
-                ->where('customer_id', $validated['customer_id'])
-                ->where('external_po_number', $externalPo)
-                ->exists());
+        $isDuplicate = $this->isDuplicate((int) $validated['customer_id'], $fileHash, $externalPo);
 
         /** @var User $actor */
         $actor = $request->user();
@@ -148,7 +139,7 @@ class OrderIntakeController extends Controller
             'source_type' => $validated['source_type'],
             'parser_engine' => $parsed['parser_engine'],
             'external_po_number' => $externalPo,
-            'delivery_date' => ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?: now()->addDay()->toDateString()),
+            'delivery_date' => ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?? null),
             'original_filename' => $originalFilename,
             'mime_type' => $mimeType,
             'file_path' => $storedPath,
@@ -256,6 +247,7 @@ class OrderIntakeController extends Controller
             'raw_text' => $cfg['raw_text'],
             'parsed_payload' => [
                 'external_po_number' => $cfg['po'],
+                'order_date' => today()->toDateString(),
                 'delivery_date' => now()->addDay()->toDateString(),
                 'items' => $cfg['items'],
                 'warnings' => [],
@@ -269,6 +261,86 @@ class OrderIntakeController extends Controller
             ->with('success', "Contoh PO {$customer->name} ({$cfg['source_type']}) siap diverifikasi.");
     }
 
+    private function isDuplicate(int $customerId, string $fileHash, ?string $externalPo, ?int $exceptId = null): bool
+    {
+        return OrderIntake::query()
+            ->when($exceptId, fn ($query) => $query->whereKeyNot($exceptId))
+            ->where('customer_id', $customerId)
+            ->where('status', '!=', 'customer_draft')
+            ->where(function ($q) use ($fileHash, $externalPo): void {
+                $q->where('file_hash', $fileHash);
+                if ($externalPo !== null && $externalPo !== '') {
+                    $q->orWhere('external_po_number', $externalPo);
+                }
+            })
+            ->exists()
+            || ($externalPo !== null && $externalPo !== '' && SupplyOrder::query()
+                ->where('customer_id', $customerId)
+                ->where('external_po_number', $externalPo)
+                ->exists());
+    }
+
+    public function addIngredient(Request $request, OrderIntake $orderIntake): RedirectResponse
+    {
+        $rules = (new StoreIngredientRequest)->rules();
+        $data = $request->validate([
+            'name' => $rules['name'], 'unit' => $rules['unit'], 'category' => $rules['category'],
+            'order_date' => ['required', 'date_format:Y-m-d'],
+            'selling_price' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+        ]);
+
+        DB::transaction(function () use ($orderIntake, $data): void {
+            $draft = OrderIntake::query()->lockForUpdate()->findOrFail($orderIntake->id);
+            abort_unless($draft->status === 'needs_review', 409);
+            $period = PricePeriodService::forDate($data['order_date']);
+            $item = Ingredient::create(array_intersect_key($data, array_flip(['name', 'category', 'unit'])) + [
+                'current_stock' => 0, 'minimum_stock' => 0, 'standard_price' => 0, 'is_active' => true,
+                'selling_price' => 0,
+            ]);
+            if ($period) {
+                $record = DB::table('price_periods')->where('id', $period->id)->lockForUpdate()->first();
+                $prices = json_decode($record->prices, true, 512, JSON_THROW_ON_ERROR);
+                $prices[$item->id] = ['name' => $item->name, 'unit' => $item->unit, 'price' => (float) $data['selling_price']];
+                DB::table('price_periods')->where('id', $period->id)->update([
+                    'prices' => json_encode($prices, JSON_THROW_ON_ERROR), 'updated_at' => now(),
+                ]);
+            }
+        });
+
+        return redirect()->route('order-intakes.review', $orderIntake);
+    }
+
+    public function fillWithGemini(Request $request, OrderIntake $orderIntake, GeminiOrderParser $gemini): RedirectResponse
+    {
+        abort_if($orderIntake->status !== 'needs_review' || $orderIntake->source_type !== 'manual', 409);
+        $text = $request->validate(['raw_text' => ['required', 'string', 'max:20000']])['raw_text'];
+        $parsed = $gemini->parse('text', null, $text, null);
+        if (empty($parsed['items'])) {
+            return back()->withErrors(['raw_text' => 'Gemini belum berhasil membaca barang. Periksa pesan, coba lagi atau lanjutkan input manual.']);
+        }
+
+        DB::transaction(function () use ($orderIntake, $parsed, $text): void {
+            $draft = OrderIntake::query()->lockForUpdate()->findOrFail($orderIntake->id);
+            abort_if($draft->status !== 'needs_review' || $draft->source_type !== 'manual', 409);
+            $hash = $this->parser->computeHash(null, $text);
+            $number = $draft->external_po_number ?: Str::limit($parsed['external_po_number'] ?? '', 120, '');
+
+            $draft->update([
+                'source_type' => 'text', 'raw_text' => $text, 'file_hash' => $hash,
+                'parser_engine' => $parsed['parser_engine'], 'parsed_payload' => $parsed,
+                'external_po_number' => $number ?: null, 'delivery_date' => $draft->delivery_date ?? $parsed['delivery_date'],
+                'is_duplicate' => $this->isDuplicate($draft->customer_id, $hash, $number, $draft->id),
+            ]);
+        });
+
+        return redirect()->route('order-intakes.review', $orderIntake);
+    }
+
+    private function orderDate(OrderIntake $intake): ?string
+    {
+        return $intake->parsed_payload['order_date'] ?? $intake->created_at?->toDateString();
+    }
+
     public function review(OrderIntake $orderIntake): InertiaResponse
     {
         if ($orderIntake->status === 'customer_draft') {
@@ -277,8 +349,10 @@ class OrderIntakeController extends Controller
 
         $orderIntake->load(['customer:id,name,city,payment_term_days', 'supplyOrder:id,order_number,nota_number']);
         $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
-        $period = $orderIntake->delivery_date?->format('Y-m') ?? now()->format('Y-m');
+        $orderDate = $this->orderDate($orderIntake);
+        $period = $orderDate ? substr($orderDate, 0, 7) : now()->format('Y-m');
 
+        $prices = $orderDate ? PricePeriodService::pricesOn($orderDate) : [];
         $savedMatched = $orderIntake->parsed_payload['verified_items'] ?? null;
         if (is_array($savedMatched) && count($savedMatched) > 0) {
             $ids = collect($savedMatched)->pluck('ingredient_id')->filter()->unique()->all();
@@ -286,12 +360,12 @@ class OrderIntakeController extends Controller
                 ? Ingredient::query()->where('is_active', true)->whereIn('id', $ids)->get()->keyBy('id')
                 : collect();
 
-            $matchedItems = collect($savedMatched)->map(function (array $row) use ($ingMap, $orderIntake, $period): array {
+            $matchedItems = collect($savedMatched)->map(function (array $row) use ($ingMap, $prices): array {
                 $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== null ? (int) $row['ingredient_id'] : null;
                 /** @var Ingredient|null $ing */
                 $ing = $ingId !== null ? $ingMap->get($ingId) : null;
                 $contractPrice = $ing instanceof Ingredient
-                    ? $ing->resolveContractPriceFor($orderIntake->customer_id, $period)
+                    ? (float) ($prices[$ing->id]['price'] ?? 0)
                     : 0.0;
                 $poPrice = isset($row['po_unit_price']) && is_numeric($row['po_unit_price']) ? (float) $row['po_unit_price'] : null;
 
@@ -312,7 +386,7 @@ class OrderIntakeController extends Controller
                 ];
             })->values()->all();
         } else {
-            $matchedItems = $this->matcher->matchItems($orderIntake->customer_id, $rawItems, $period);
+            $matchedItems = $this->matcher->matchItems($orderIntake->customer_id, $rawItems, $period, $prices);
         }
 
         $catalog = Ingredient::query()
@@ -324,12 +398,27 @@ class OrderIntakeController extends Controller
                 'name' => $i->name,
                 'unit' => $i->unit,
                 'category' => $i->category,
-                'contract_price' => $i->resolveContractPriceFor($orderIntake->customer_id, $period),
+                'contract_price' => (float) ($prices[$i->id]['price'] ?? 0),
             ])
             ->values()
             ->all();
 
+        $warnings = (array) ($orderIntake->parsed_payload['warnings'] ?? []);
+        $detectedName = trim($orderIntake->parsed_payload['customer_name'] ?? '');
+        if ($detectedName !== '' && strcasecmp($detectedName, $orderIntake->customer?->name ?? '') !== 0) {
+            $warnings[] = "Nama RS pada dokumen ($detectedName) berbeda. Periksa RS sebelum menyetujui.";
+        }
+        $previous = OrderIntake::query()->where('customer_id', $orderIntake->customer_id)
+            ->where('id', '<', $orderIntake->id)->whereIn('status', ['needs_review', 'approved', 'rejected'])
+            ->where(function ($query) use ($orderIntake): void {
+                $query->where('file_hash', $orderIntake->file_hash);
+                if ($orderIntake->external_po_number) {
+                    $query->orWhere('external_po_number', $orderIntake->external_po_number);
+                }
+            })->latest('id')->first();
+
         return Inertia::render('OrderIntakes/Review', [
+            'geminiEnabled' => trim((string) config('services.gemini.api_key', '')) !== '',
             'intake' => [
                 'id' => $orderIntake->id,
                 'customer_id' => $orderIntake->customer_id,
@@ -337,8 +426,10 @@ class OrderIntakeController extends Controller
                 'customer_city' => $orderIntake->customer?->city,
                 'source_type' => $orderIntake->source_type,
                 'parser_engine' => $orderIntake->parser_engine,
+                'po_number' => $orderIntake->parsed_payload['po_number'] ?? sprintf('PO-%06d', $orderIntake->id),
                 'external_po_number' => $orderIntake->external_po_number,
-                'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? now()->addDay()->toDateString(),
+                'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? '',
+                'order_date' => $orderDate ?? '',
                 'original_filename' => $orderIntake->original_filename,
                 'mime_type' => $orderIntake->mime_type,
                 'has_file' => $orderIntake->file_path !== null && Storage::disk('local')->exists($orderIntake->file_path),
@@ -349,11 +440,13 @@ class OrderIntakeController extends Controller
                 'supply_order_id' => $orderIntake->supply_order_id,
                 'order_number' => $orderIntake->supplyOrder?->order_number,
                 'nota_number' => $orderIntake->supplyOrder?->nota_number,
-                'warnings' => (array) ($orderIntake->parsed_payload['warnings'] ?? []),
+                'warnings' => $warnings,
+                'previous_url' => $previous ? route('order-intakes.review', $previous) : null,
                 'notes' => $orderIntake->notes,
             ],
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,
+            'periodPricing' => true,
         ]);
     }
 
@@ -369,15 +462,22 @@ class OrderIntakeController extends Controller
                 ->with('info', 'Intake ini sudah pernah disetujui.');
         }
 
+        if ($orderIntake->status !== 'needs_review') {
+            return back()->withErrors(['status' => 'Hanya PO yang menunggu verifikasi Admin yang dapat disetujui.']);
+        }
+
+        $request->mergeIfMissing(['order_date' => $this->orderDate($orderIntake)]);
         $validated = $request->validate([
             'external_po_number' => ['nullable', 'string', 'max:120'],
+            'order_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:delivery_date'],
+            'confirmed_price_source' => ['nullable', 'string', 'max:50'],
             'delivery_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.raw_name' => ['required', 'string', 'max:255'],
-            'items.*.ingredient_id' => ['nullable', 'exists:ingredients,id'],
+            'items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id,is_active,1'],
             'items.*.unit' => ['required', 'string', 'max:50'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
             'items.*.po_unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.unit_sell_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.save_alias' => ['nullable', 'boolean'],

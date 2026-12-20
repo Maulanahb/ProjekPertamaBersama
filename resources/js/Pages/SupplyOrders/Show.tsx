@@ -30,6 +30,7 @@ interface Props {
         items: SupplyOrderItemDetail[];
     };
     canViewFinancials: boolean;
+    fallbackLabel: string | null;
     canConfirm: boolean;
     canFulfill: boolean;
 }
@@ -38,7 +39,7 @@ function formatRupiah(value: number): string {
     return 'Rp ' + Math.round(value).toLocaleString('id-ID');
 }
 
-export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, canFulfill }: Props) {
+export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
     const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
         const init: Record<number, string> = {};
         for (const item of order.items) {
@@ -76,6 +77,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                 subtitle={`Tanggal Kirim: ${order.delivery_date} · No. PO RS: ${order.external_po_number || '-'} · Nota: ${order.nota_number || 'Belum terbit'}`}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        {canConfirm && fallbackLabel && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Konfirmasi pesanan sekaligus menyetujui {fallbackLabel}.</p>}
                         {canConfirm && (
                             <button
                                 type="button"

@@ -12,6 +12,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
@@ -21,8 +22,54 @@ class CustomerPortalIsolationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_missing_unit_requires_customer_input_but_mapping_can_wait_for_admin(): void
+    {
+        config(['services.gemini.api_key' => '']);
+        $customer = Customer::factory()->create();
+        $this->actingAs(User::factory()->customer($customer->id)->create());
+        Ingredient::factory()->create(['name' => 'Ayam', 'unit' => 'kg', 'is_active' => true]);
+        $this->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text', 'raw_text' => "1. Ayam 10\n2. Kiwi 3 kg", 'delivery_date' => today()->toDateString(),
+        ])->assertSessionHasNoErrors();
+        $draft = OrderIntake::sole();
+        $this->get(route('portal.intakes.review', $draft))->assertInertia(fn (Assert $page) => $page
+            ->where('matchedItems.0.quantity', 10)->where('matchedItems.0.unit', '')
+            ->where('matchedItems.1.unit', 'kg'));
+        $data = ['delivery_date' => today()->toDateString(), 'items' => [
+            ['raw_name' => 'Ayam', 'quantity' => 10, 'unit' => ' '],
+            ['raw_name' => 'Kiwi', 'quantity' => 3, 'unit' => 'kg', 'ingredient_id' => null],
+        ]];
+        $url = route('portal.intakes.submit', $draft);
+        $this->post($url, $data)->assertSessionHasErrors('items.0.unit');
+        $this->assertSame('customer_draft', $draft->refresh()->status);
+        $data['items'][0]['unit'] = 'ekor';
+        $this->post($url, $data)->assertSessionHasNoErrors();
+        $this->assertSame('needs_review', $draft->refresh()->status);
+        $this->assertSame('ekor', $draft->parsed_payload['items'][0]['unit']);
+        $this->assertNull($draft->parsed_payload['verified_items'][1]['ingredient_id']);
+    }
+
+    public function test_portal_review_keeps_quantities_and_quotes_published_prices_only_for_the_po_date(): void
+    {
+        $customer = Customer::factory()->create();
+        $rice = Ingredient::factory()->create(['name' => 'Beras', 'unit' => 'kg', 'is_active' => true]);
+        $this->actingAs(User::factory()->admin()->create());
+        $this->post('/admin/price-periods', ['starts_on' => '2026-12-21', 'ends_on' => '2026-12-24', 'prices' => [$rice->id => 12500]])->assertSessionHasNoErrors();
+        $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
+        $this->actingAs(User::factory()->customer($customer->id)->create());
+        $draft = OrderIntake::create(['customer_id' => $customer->id, 'source_type' => 'text', 'status' => 'customer_draft',
+            'parsed_payload' => ['items' => [['raw_name' => 'Beras', 'unit' => 'kg', 'quantity' => 100]]]]);
+        $this->get(route('portal.intakes.review', $draft))->assertInertia(fn (Assert $page) => $page
+            ->where('matchedItems.0.quantity', 100)->has('intake.po_number'));
+        $this->getJson('/portal/orders/intake-prices?date=2026-12-21')
+            ->assertExactJson([$rice->id => ['name' => 'Beras', 'unit' => 'kg', 'price' => 12500]]);
+        $this->getJson('/portal/orders/intake-prices?date=2026-12-20')->assertUnprocessable();
+        $this->getJson('/portal/orders/intake-prices?date=2026-12-25')->assertHeader('X-Price-Source', 'period-1')->assertJsonPath("{$rice->id}.price", 12500);
+    }
+
     public function test_review_and_submit_keep_original_po_prices_after_removing_a_row(): void
     {
+        $this->travelTo(Carbon::parse('2026-01-30 10:00'));
         $customer = Customer::factory()->create();
         $this->actingAs(User::factory()->customer($customer->id)->create());
         $ingredient = Ingredient::factory()->create(['name' => 'Beras', 'unit' => 'kg', 'selling_price' => 12500]);
@@ -32,6 +79,7 @@ class CustomerPortalIsolationTest extends TestCase
                 'effective_period' => $period, 'contract_price' => $price, 'is_active' => true,
             ]);
         }
+        $this->publishTestPrices([$ingredient->id => 11000]);
         $line = ['raw_name' => 'Beras', 'unit' => 'kg', 'quantity' => 1];
         $draft = OrderIntake::query()->create([
             'customer_id' => $customer->id, 'source_type' => 'text', 'status' => 'customer_draft',
@@ -47,9 +95,11 @@ class CustomerPortalIsolationTest extends TestCase
             ->where('matchedItems.2.po_unit_price', 10000)
             ->missing('matchedItems.2.cost_price'));
 
+        $this->travel(1)->day();
         $line['ingredient_id'] = $ingredient->id;
         $this->post(route('portal.intakes.submit', $draft), [
             'delivery_date' => '2026-02-01',
+            'order_date' => '2026-01-15',
             'items' => [
                 $line + ['source_index' => 0, 'po_unit_price' => 11001],
                 $line + ['source_index' => 2, 'po_unit_price' => 11000],
@@ -57,6 +107,7 @@ class CustomerPortalIsolationTest extends TestCase
             ],
         ])->assertRedirect(route('portal.dashboard'));
         $payload = $draft->refresh()->parsed_payload;
+        $this->assertSame('2026-01-31', $payload['order_date']);
         $this->assertFalse($payload['verified_items'][0]['price_discrepancy']);
         $this->assertSame(10000, $payload['items'][1]['po_unit_price']);
         $this->assertSame(10000, $payload['verified_items'][1]['po_unit_price']);
@@ -163,6 +214,7 @@ class CustomerPortalIsolationTest extends TestCase
             'is_active' => true,
         ]);
 
+        $this->publishTestPrices([$ayam->id => 41000]);
         // 1. RS A akses dashboard & katalog -> 200 & harga kontrak 41.000 (tanpa bocorkan harga beli modal)
         $this->actingAs($userA)->get(route('portal.dashboard'))->assertOk();
         $catalogRes = $this->actingAs($userA)->get(route('portal.catalog'))->assertOk();
@@ -183,6 +235,10 @@ class CustomerPortalIsolationTest extends TestCase
         $this->assertEquals(12.5 * 41000, (float) $orderA->total_sell_amount);
 
         // 3. RS A kirim teks WA lewat portal -> masuk customer_draft dulu agar bisa crosscheck tabel
+        $this->actingAs($userA)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text', 'raw_text' => 'Beras 100',
+        ])->assertSessionHasErrors('delivery_date');
+        $this->get(route('portal.orders.create'))->assertInertia(fn (Assert $page) => $page->has('poNumber'));
         $intakeResponse = $this->actingAs($userA)->post(route('portal.orders.store-intake'), [
             'source_type' => 'text',
             'delivery_date' => now()->addDay()->toDateString(),
@@ -190,6 +246,7 @@ class CustomerPortalIsolationTest extends TestCase
         ]);
 
         $intakeA = OrderIntake::query()->where('customer_id', $rsA->id)->firstOrFail();
+        $this->assertStringStartsWith('PO-', $intakeA->parsed_payload['po_number']);
         $intakeResponse->assertRedirect(route('portal.intakes.review', $intakeA));
 
         $this->assertDatabaseHas('order_intakes', [
@@ -251,6 +308,7 @@ class CustomerPortalIsolationTest extends TestCase
 
         // 1. RS A kirim teks WA -> jadi customer_draft & diarahkan ke halaman tabel crosscheck
         $deliveryDate = now()->addDay()->toDateString();
+        $this->publishTestPrices([$ayam->id => 41000]);
         $postRes = $this->actingAs($userA)->post(route('portal.orders.store-intake'), [
             'source_type' => 'text',
             'delivery_date' => $deliveryDate,
@@ -284,7 +342,6 @@ class CustomerPortalIsolationTest extends TestCase
 
         // 4. RS A merevisi qty (8.5 -> 11.5) dan konfirmasi kirim ke PT MAS
         $this->actingAs($userA)->post(route('portal.intakes.submit', $draft), [
-            'external_po_number' => 'PO-REV-01-FIX',
             'delivery_date' => $deliveryDate,
             'notes' => 'Sudah saya revisi jumlah ayam dari 8,5 jadi 11,5 kg',
             'items' => [
@@ -300,7 +357,7 @@ class CustomerPortalIsolationTest extends TestCase
 
         $draft->refresh();
         $this->assertSame('needs_review', $draft->status);
-        $this->assertSame('PO-REV-01-FIX', $draft->external_po_number);
+        $this->assertSame('PO-REV-01', $draft->external_po_number);
         $verifiedItems = $draft->parsed_payload['verified_items'] ?? [];
         $this->assertCount(1, $verifiedItems);
         $this->assertEquals(11.5, $verifiedItems[0]['quantity']);
@@ -310,7 +367,7 @@ class CustomerPortalIsolationTest extends TestCase
         $adminReview = $this->actingAs($admin)
             ->get(route('order-intakes.review', $draft))
             ->assertOk();
-        $adminReview->assertSee('PO-REV-01-FIX');
+        $adminReview->assertSee('PO-REV-01');
         $adminReview->assertSee('11.5');
 
         // 6. PO yang sudah dikirim tidak bisa dihapus atau di-submit ulang oleh RS A
@@ -350,6 +407,7 @@ class CustomerPortalIsolationTest extends TestCase
             'is_active' => true,
         ]);
 
+        $this->publishTestPrices([$ayam->id => 42500]);
         Sanctum::actingAs($apiUser, ['supply-orders:create']);
 
         $response = $this->withHeader('Idempotency-Key', 'simrs-bali-901')

@@ -34,16 +34,14 @@ class SpreadsheetOrderParser
         $headerIdx = null;
         $colMap = ['name' => null, 'qty' => null, 'unit' => null, 'price' => null, 'notes' => null];
         $externalPo = null;
-        $deliveryDate = null;
+        $headerLines = [];
 
         foreach ($rows as $idx => $row) {
             $joined = implode(' ', array_map(static fn ($v): string => trim((string) $v), $row));
             if ($externalPo === null && preg_match('/\b(PO[\/\-][A-Z0-9\/\-]+)\b/i', $joined, $m)) {
                 $externalPo = strtoupper($m[1]);
             }
-            if ($deliveryDate === null && preg_match('/\b(20\d{2}-\d{2}-\d{2})\b/', $joined, $m)) {
-                $deliveryDate = $m[1];
-            }
+            $headerLines[] = $joined;
 
             $detected = $this->detectColumns($row);
             if ($detected['name'] !== null && $detected['qty'] !== null) {
@@ -65,18 +63,13 @@ class SpreadsheetOrderParser
             $rawName = trim((string) ($row[$colMap['name']] ?? ''));
             $rawQty = $row[$colMap['qty']] ?? '';
 
-            if ($rawName === '' || $rawQty === '') {
+            if (($rawName === '' && $rawQty === '') || preg_match('/^(sub\s*total|total|grand total)\b/i', $rawName)) {
                 continue;
             }
 
-            $qty = $this->parseNumber($rawQty);
-            if ($qty === null || $qty <= 0) {
-                continue;
-            }
-
-            $unit = $colMap['unit'] !== null
-                ? UnitNormalizer::normalize((string) ($row[$colMap['unit']] ?? 'pcs'))
-                : 'pcs';
+            $qty = $this->parseNumber($rawQty) ?? 0;
+            $rawUnit = $colMap['unit'] !== null ? trim((string) ($row[$colMap['unit']] ?? '')) : '';
+            $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
 
             $price = $colMap['price'] !== null
                 ? $this->parseNumber($row[$colMap['price']] ?? '')
@@ -97,7 +90,7 @@ class SpreadsheetOrderParser
 
         return [
             'external_po_number' => $externalPo,
-            'delivery_date' => $deliveryDate,
+            ...LocalTextOrderParser::headerFields(implode("\n", $headerLines)),
             'items' => $items,
             'parser_engine' => 'local_spreadsheet',
             'warnings' => $items === [] ? ['Tidak ditemukan baris item dengan kolom nama & qty yang valid.'] : [],

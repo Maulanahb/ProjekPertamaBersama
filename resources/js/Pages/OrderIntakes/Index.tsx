@@ -81,9 +81,9 @@ export default function OrderIntakesIndex({
         file: File | null;
         notes: string;
     }>({
-        customer_id: customers[0] ? String(customers[0].id) : '',
+        customer_id: '',
         source_type: 'excel',
-        delivery_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+        delivery_date: '',
         external_po_number: '',
         raw_text: '',
         file: null,
@@ -197,6 +197,7 @@ export default function OrderIntakesIndex({
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                                     required
                                 >
+                                    <option value="">Pilih rumah sakit</option>
                                     {customers.map((c) => (
                                         <option key={c.id} value={c.id}>
                                             {c.name} {c.city ? `(${c.city})` : ''}
@@ -280,14 +281,23 @@ export default function OrderIntakesIndex({
                             </div>
                         )}
 
-                        <div className="flex justify-end">
+                        <div className="flex flex-wrap justify-end gap-3">
+                            <button type="button" disabled={!form.data.customer_id || form.processing}
+                                onClick={() => router.post('/order-intakes', {
+                                    customer_id: form.data.customer_id, source_type: 'manual',
+                                    delivery_date: form.data.delivery_date || null,
+                                    external_po_number: form.data.external_po_number || null,
+                                })}
+                                className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">
+                                Input manual atau pesan WA
+                            </button>
                             <button
                                 type="submit"
                                 disabled={form.processing}
                                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
                             >
                                 <Icon name="send" className="h-4 w-4" />
-                                {form.processing ? 'Mengekstrak PO...' : 'Proses & Buka Layar Review'}
+                                {form.processing ? 'Mengekstrak PO...' : geminiEnabled && ['image', 'pdf', 'text'].includes(form.data.source_type) ? 'Baca dengan Gemini' : 'Proses & Buka Layar Review'}
                             </button>
                         </div>
                     </form>
