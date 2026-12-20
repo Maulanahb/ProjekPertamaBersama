@@ -209,5 +209,20 @@ class RustCsvOrderParserTest extends TestCase
             unset($php['parser_engine'], $rust['parser_engine']);
             $this->assertSame($php, $rust);
         }
+
+        config()->set('services.ptmas.csv_engine', 'rust');
+        $malformedPath = $this->makeCsv("Nama Barang,Qty,Satuan\n\"Ayam Dada,1,kg\n");
+        try {
+            $malformed = app(OrderIntakeParserService::class)->parse('csv', $malformedPath, null);
+        } finally {
+            @unlink($malformedPath);
+        }
+
+        $this->assertSame('local_spreadsheet', $malformed['parser_engine']);
+        $this->assertSame([], $malformed['items']);
+        $this->assertSame(
+            ['Format CSV tidak valid: tanda kutip tidak tertutup. Periksa berkas atau tambahkan item secara manual.'],
+            $malformed['warnings'],
+        );
     }
 }

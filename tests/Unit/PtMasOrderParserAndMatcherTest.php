@@ -108,6 +108,22 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertNull($headerless['delivery_date']);
         $this->assertNull($headerless['customer_name']);
         $this->assertCount(1, $headerless['items']);
+
+        $malformed = $run("Nama Barang,Qty,Satuan\n\"Ayam Dada,1,kg\n");
+        $this->assertSame([], $malformed['items']);
+        $this->assertSame(
+            ['Format CSV tidak valid: tanda kutip tidak tertutup. Periksa berkas atau tambahkan item secara manual.'],
+            $malformed['warnings'],
+        );
+
+        $quotedAtEof = $run("Nama Barang,Qty,Satuan\n\"Ayam \"\"Dada\"\"\",1,\"kg\"");
+        $this->assertSame([], $quotedAtEof['warnings']);
+        $this->assertCount(1, $quotedAtEof['items']);
+        $this->assertSame('Ayam "Dada"', $quotedAtEof['items'][0]['raw_name']);
+
+        $inchQuote = $run("Nama Barang,Qty,Satuan\nPipa 2\",1,kg\n");
+        $this->assertSame([], $inchQuote['warnings']);
+        $this->assertCount(1, $inchQuote['items']);
     }
 
     public function test_local_text_parser_extracts_whatsapp_style_indonesian_order(): void

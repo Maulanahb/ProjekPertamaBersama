@@ -17,9 +17,12 @@ class SpreadsheetOrderParser
      */
     public function parse(string $filePath, string $sourceType = 'excel'): array
     {
-        $rows = strtolower($sourceType) === 'csv' || str_ends_with(strtolower($filePath), '.csv')
-            ? $this->readCsvRows($filePath)
-            : $this->readXlsxRows($filePath);
+        $csvWarning = null;
+        if (strtolower($sourceType) === 'csv' || str_ends_with(strtolower($filePath), '.csv')) {
+            ['rows' => $rows, 'warning' => $csvWarning] = $this->readCsvRows($filePath);
+        } else {
+            $rows = $this->readXlsxRows($filePath);
+        }
 
         if ($rows === []) {
             return [
@@ -27,7 +30,7 @@ class SpreadsheetOrderParser
                 'delivery_date' => null,
                 'items' => [],
                 'parser_engine' => 'local_spreadsheet',
-                'warnings' => ['Berkas spreadsheet kosong atau tidak dapat dibaca.'],
+                'warnings' => [$csvWarning ?? 'Berkas spreadsheet kosong atau tidak dapat dibaca.'],
             ];
         }
 
@@ -116,20 +119,30 @@ class SpreadsheetOrderParser
     }
 
     /**
-     * @return list<list<string>>
+     * @return array{rows: list<list<string>>, warning: ?string}
      */
     private function readCsvRows(string $filePath): array
     {
         $handle = @fopen($filePath, 'r');
         if ($handle === false) {
-            return [];
+            return ['rows' => [], 'warning' => null];
         }
 
         $delimiter = $this->detectCsvDelimiter($handle);
         rewind($handle);
 
+        if ($this->hasUnclosedQuote($handle, $delimiter)) {
+            fclose($handle);
+
+            return [
+                'rows' => [],
+                'warning' => 'Format CSV tidak valid: tanda kutip tidak tertutup. Periksa berkas atau tambahkan item secara manual.',
+            ];
+        }
+        rewind($handle);
+
         $rows = [];
-        while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+        while (($data = fgetcsv($handle, 0, $delimiter, '"', '')) !== false) {
             $cleaned = array_map(
                 static fn (?string $cell): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $cell)),
                 $data,
@@ -140,7 +153,53 @@ class SpreadsheetOrderParser
         }
         fclose($handle);
 
-        return $rows;
+        return ['rows' => $rows, 'warning' => null];
+    }
+
+    /**
+     * @param  resource  $handle
+     */
+    private function hasUnclosedQuote($handle, string $delimiter): bool
+    {
+        $inQuotes = false;
+        $pendingQuote = false;
+        $atFieldStart = true;
+
+        while (($line = fgets($handle)) !== false) {
+            $cleanLine = str_replace("\xEF\xBB\xBF", '', $line);
+            $len = strlen($cleanLine);
+
+            for ($i = 0; $i < $len; $i++) {
+                $ch = $cleanLine[$i];
+
+                if ($pendingQuote) {
+                    if ($ch === '"') {
+                        $pendingQuote = false;
+
+                        continue;
+                    }
+                    $pendingQuote = false;
+                    $inQuotes = false;
+                }
+
+                if ($inQuotes) {
+                    if ($ch === '"') {
+                        $pendingQuote = true;
+                    }
+                } elseif ($ch === '"') {
+                    if ($atFieldStart) {
+                        $inQuotes = true;
+                        $atFieldStart = false;
+                    }
+                } elseif ($ch === $delimiter || $ch === "\n" || $ch === "\r") {
+                    $atFieldStart = true;
+                } elseif ($ch !== ' ' && $ch !== "\t") {
+                    $atFieldStart = false;
+                }
+            }
+        }
+
+        return $inQuotes && ! $pendingQuote;
     }
 
     /**
