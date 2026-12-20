@@ -4,7 +4,7 @@ import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/Components/Ui/Dialog';
-import { formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
 import type {
     OwnerFinancialReport,
     OwnerReportHospitalItemBreakdown,
@@ -26,21 +26,17 @@ type BreakdownRow = OwnerReportHospitalItemBreakdown | OwnerReportItemHospitalBr
 
 const tabs = ['Ringkasan Usaha', 'Per Rumah Sakit', 'Per Barang'];
 const financialColumns = ['Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor', 'Estimasi Margin Kotor'];
-const linkStyle = 'font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
-
-export function formatRevenue(value: number) {
-    return `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
-}
+const linkStyle = 'inline-flex min-h-8 items-center focus-visible:ring-2 focus-visible:ring-primary font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
 
 export function formatInvoiceAdjustment(value = 0) {
     if (Math.abs(value) < 0.01) return null;
-    return `${value > 0 ? '+' : '-'}${formatRevenue(Math.abs(value))}`;
+    return formatRupiah(value, { signed: true });
 }
 
 function estimate(value: number | null, complete: boolean, percentage = false) {
     if (!complete) return 'Belum lengkap';
     if (value === null) return 'Tidak tersedia';
-    return percentage ? `${value.toLocaleString('id-ID')}%` : formatRupiah(value);
+    return percentage ? formatPercent(value) : formatRupiah(value);
 }
 
 function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
@@ -56,7 +52,7 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
         <Card className="mb-6 min-w-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="font-display text-h3 text-ink">Rekonsiliasi Waktu</h2>
-                <p className="text-xs tabular-nums text-muted">{data.period_start} hingga {data.period_end}</p>
+                <p className="text-xs tabular-nums text-muted">{formatCompactDate(data.period_start)} hingga {formatCompactDate(data.period_end)}</p>
             </div>
             <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 {entries.map(([label, basis, amount, count]) => (
@@ -88,12 +84,13 @@ function BusinessSummary({ business }: { business: OwnerFinancialReport['busines
     const complete = business.is_cost_complete;
     const adjustment = business.invoice_adjustment ?? 0;
     const correction = formatInvoiceAdjustment(adjustment);
+    const operatingLoss = complete && (business.estimated_operating_profit ?? 0) < 0;
     const entries = [
         ...(correction ? [
-            ['Omzet Bruto Nota', formatRevenue(business.gross_revenue ?? business.total_revenue - adjustment)],
+            ['Omzet Bruto Nota', formatRupiah(business.gross_revenue ?? business.total_revenue - adjustment)],
             ['Koreksi Invoice Final', correction],
         ] : []),
-        [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRevenue(business.total_revenue)],
+        [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRupiah(business.total_revenue)],
         ['Estimasi HPP', estimate(business.estimated_cogs, complete)],
         ['Estimasi Laba Kotor', estimate(business.estimated_gross_profit, complete), estimate(business.estimated_gross_margin_pct, complete, true)],
         ['Biaya Operasional', formatRupiah(business.operational_expenses)],
@@ -104,10 +101,10 @@ function BusinessSummary({ business }: { business: OwnerFinancialReport['busines
         <>
             <dl className="divide-y divide-line text-sm text-ink">
                 {entries.map(([label, value, margin]) => (
-                    <div key={label} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold">
+                    <div key={label} className={`flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold ${operatingLoss ? 'last:text-danger-text' : ''}`}>
                         <dt>{label}</dt>
                         <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
-                            {margin && <span className="text-xs font-medium text-muted">Estimasi Margin · {margin}</span>}
+                            {margin && <span className="text-xs font-medium">Estimasi Margin · {margin}</span>}
                             <span className="min-w-32 font-semibold">{value}</span>
                         </dd>
                     </div>
@@ -155,10 +152,10 @@ function FinancialCells({ row }: { row: ReportRow | BreakdownRow | OwnerReportNo
     return (
         <>
             <td>
-                {formatRevenue(row.revenue)}
+                {formatRupiah(row.revenue)}
                 {correction && 'invoice_adjustment' in row && (
                     <div className="text-xs text-muted">
-                        Bruto {formatRevenue(row.gross_revenue ?? row.revenue - adjustment)} · Koreksi {correction}
+                        Bruto {formatRupiah(row.gross_revenue ?? row.revenue - adjustment)} · Koreksi {correction}
                     </div>
                 )}
             </td>
@@ -188,7 +185,7 @@ function ReportDetails({ row }: { row: ReportRow }) {
                                 {'name' in entry ? entry.name : entry.customer_name}
                                 {!entry.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
                             </th>
-                            <td>{entry.qty.toLocaleString('id-ID')} {'unit' in entry ? entry.unit : byItem && row.unit}</td>
+                            <td>{formatDecimal(entry.qty, 3)} {'unit' in entry ? entry.unit : byItem && row.unit}</td>
                             <FinancialCells row={entry} />
                         </tr>
                     ))}
@@ -203,17 +200,17 @@ function ReportDetails({ row }: { row: ReportRow }) {
                                 {nota.nota_number}
                                 <div className="text-xs font-normal text-muted">
                                     {nota.customer_name && <p>{nota.customer_name}</p>}
-                                    <p>{nota.order_number} · {nota.order_date}</p>
+                                    <p>{nota.order_number} · {formatCompactDate(nota.order_date)}</p>
                                     {nota.external_po_number && <p>PO {nota.external_po_number}</p>}
-                                    {nota.qty != null && <p>{nota.qty.toLocaleString('id-ID')} {nota.unit}</p>}
+                                    {nota.qty != null && <p>{formatDecimal(nota.qty, 3)} {nota.unit}</p>}
                                 </div>
                                 {!nota.is_cost_complete && <Badge variant="warning">Biaya belum lengkap</Badge>}
                             </th>
-                            <td>{nota.realization_date}</td>
+                            <td>{formatCompactDate(nota.realization_date)}</td>
                             <FinancialCells row={nota} />
                             <td className="text-left">
                                 <div className="flex flex-col items-start gap-2 text-xs">
-                                    <AppLink href={nota.order_url} className={linkStyle}>Lihat Order</AppLink>
+                                    <AppLink href={nota.order_url} className={linkStyle}>Lihat Pesanan</AppLink>
                                     {nota.nota_pdf_url && <a href={nota.nota_pdf_url} className={linkStyle}>Nota PDF</a>}
                                     {nota.intake_url && <AppLink href={nota.intake_url} className={linkStyle}>Sumber PO</AppLink>}
                                 </div>
@@ -241,12 +238,12 @@ function ReportDetails({ row }: { row: ReportRow }) {
                                             <div className="text-xs font-normal text-muted">{source.supplier_name}</div>
                                         </th>
                                         <td>
-                                            <div>{purchaseDate}</div>
+                                            <div>{formatCompactDate(purchaseDate)}</div>
                                             {source.purchase_date && source.purchase_date !== source.receipt_date && (
-                                                <div className="text-xs text-muted">Diterima {source.receipt_date}</div>
+                                                <div className="text-xs text-muted">Diterima {formatCompactDate(source.receipt_date)}</div>
                                             )}
                                         </td>
-                                        <td>{source.quantity.toLocaleString('id-ID')} {source.unit}</td>
+                                        <td>{formatDecimal(source.quantity, 3)} {source.unit}</td>
                                         <td>{source.unit_price === null ? 'Belum tersedia' : formatRupiah(source.unit_price)}</td>
                                     </tr>
                                 );
@@ -277,7 +274,7 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
                             {'city' in row && <div className="text-xs font-normal text-muted">{row.city}</div>}
                             {!row.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
                         </th>
-                        {'qty' in row && <td>{row.qty.toLocaleString('id-ID')} {row.unit}</td>}
+                        {'qty' in row && <td>{formatDecimal(row.qty, 3)} {row.unit}</td>}
                         <td>{row.orders_count}</td>
                         <FinancialCells row={row} />
                         <td className="text-left">
@@ -291,7 +288,7 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
                                         <DialogClose asChild><Button type="button" size="sm" variant="outline">Tutup</Button></DialogClose>
                                     </div>
                                     <DialogDescription>
-                                        {row.orders_count} pesanan dengan omzet {formatRevenue(row.revenue)}.
+                                        {row.orders_count} pesanan dengan omzet {formatRupiah(row.revenue)}.
                                         {!row.is_cost_complete && ` Biaya belum lengkap untuk ${row.incomplete_lines_count} baris.`}
                                     </DialogDescription>
                                     <ReportDetails row={row} />
@@ -329,13 +326,13 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
         <>
             <Reconciliation data={reconciliation} />
             <Card className="mb-6 min-w-0">
-                <h2 className="font-display text-h3 text-ink">Laporan Keuangan Periode {period}</h2>
+                <h2 className="font-display text-h3 text-ink">Laporan Keuangan Periode {formatPeriodMonth(period)}</h2>
                 <p className="mt-1 text-sm text-muted">Metode HPP · {report.hpp_method_label}</p>
                 {!business.is_cost_complete && (
                     <div role="status" className="mt-4 rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-text">
                         <Badge variant="warning">Biaya belum lengkap</Badge>
                         <p className="mt-2">
-                            Omzet terverifikasi <strong>{formatRevenue(business.total_revenue)}</strong>.
+                            Omzet terverifikasi <strong>{formatRupiah(business.total_revenue)}</strong>.
                             Biaya untuk {business.incomplete_lines_count} baris belum lengkap.
                             Laba tidak ditampilkan secara parsial.
                         </p>
@@ -355,7 +352,7 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                                 setActiveTab(index);
                                 event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                             }}
-                            className="shrink-0 border-b-2 border-transparent px-4 py-3 text-sm font-semibold text-muted hover:text-ink focus-visible:-outline-offset-2 aria-selected:border-primary aria-selected:text-primary"
+                            className="min-h-8 shrink-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary border-b-2 border-transparent px-4 py-3 text-sm font-semibold text-muted hover:text-ink focus-visible:-outline-offset-2 aria-selected:border-primary aria-selected:text-primary"
                         >
                             {label}
                         </button>

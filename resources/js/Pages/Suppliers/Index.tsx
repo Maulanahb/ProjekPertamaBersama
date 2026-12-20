@@ -79,17 +79,17 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
         route('export.data', { module: 'suppliers', format, search: search || undefined });
 
     return (
-        <ErpLayout title="Master Data Supplier">
+        <ErpLayout title="Master Data Vendor">
             <PageHeader
                 eyebrow="Master Data"
-                title="Master Data Supplier"
+                title="Master Data Vendor"
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <a
                             href={exportParams('excel')}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Ekspor format Excel / Spreadsheet"
                         >
                             <Icon
@@ -102,7 +102,7 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                             href={exportParams('pdf')}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Cetak Laporan / Simpan PDF"
                         >
                             <Icon
@@ -117,7 +117,7 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                                 routeName="suppliers.create"
                             >
                                 <Icon name="plus" className="h-4 w-4" />
-                                Tambah Supplier Baru
+                                Tambah Vendor Baru
                             </Button>
                         )}
                     </div>
@@ -139,29 +139,23 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                         dir: isCustomSort ? dir : undefined,
                     }, { preserveScroll: true })}
                 >
-                    {(search !== '' || status !== '' || isCustomSort) && (
-                        <AppLink
-                            href={route('suppliers.index')}
-                            routeName="suppliers.index"
-                            className="text-small font-medium text-primary hover:text-primary-dark"
-                        >
-                            Reset filter
-                        </AppLink>
-                    )}
+                    <Button variant="outline" href={route('suppliers.index')} routeName="suppliers.index">
+                        Atur Ulang
+                    </Button>
                 </FilterBar>
 
                 <Card padding={false} className="overflow-hidden">
                     <div
                         tabIndex={0}
                         role="region"
-                        aria-label="Daftar data supplier"
+                        aria-label="Daftar data vendor"
                         className="table-region"
                     >
                         <table className="min-w-full text-body">
                             <thead className="bg-primary/5">
                                 <tr>
                                     <SortableHeader
-                                        label="Nama Supplier / Vendor"
+                                        label="Nama Vendor"
                                         column="name"
                                         currentSort={sort}
                                         currentDir={dir}
@@ -213,7 +207,7 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                                         >
                                             <td className="px-3 py-3">
                                                 <div
-                                                    className="max-w-[10.5rem] truncate font-medium text-ink"
+                                                    className="min-w-48 whitespace-normal [overflow-wrap:anywhere] font-medium text-ink"
                                                     title={item.name}
                                                 >
                                                     {item.name}
@@ -275,8 +269,9 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                                             <td className="whitespace-nowrap px-3 py-3 text-right text-xs font-medium">
                                                 <div className="flex items-center justify-end gap-1.5">
                                                     <RowActionButton
+                                                        className="min-h-8 min-w-8"
                                                         icon="eye"
-                                                        label={`Detail ${item.name}`}
+                                                        label={`Lihat Detail ${item.name}`}
                                                         tone="neutral"
                                                         href={route(
                                                             'suppliers.show',
@@ -288,6 +283,7 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                                                     {canManage && (
                                                         <>
                                                             <RowActionButton
+                                                                className="min-h-8 min-w-8"
                                                                 icon="pencil"
                                                                 label={`Edit ${item.name}`}
                                                                 tone="primary"
@@ -299,6 +295,7 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                                                             />
 
                                                             <RowActionButton
+                                                                className="min-h-8 min-w-8"
                                                                 icon={
                                                                     item.is_active
                                                                         ? 'power-off'
@@ -338,7 +335,7 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                                                     className="mb-3 h-10 w-10 text-muted/50"
                                                 />
                                                 <p className="font-medium text-ink">
-                                                    Tidak ada data supplier
+                                                    Tidak ada data vendor
                                                     yang ditemukan.
                                                 </p>
                                                 <p className="mt-1 text-small text-muted">
@@ -361,20 +358,20 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                 open={toggleTarget !== null}
                 loading={toggling}
                 tone={toggleTarget?.is_active ? 'danger' : 'primary'}
-                eyebrow="Ubah status supplier"
+                eyebrow="Ubah status vendor"
                 title={
                     toggleTarget?.is_active
-                        ? 'Nonaktifkan supplier ini?'
-                        : 'Aktifkan supplier ini?'
+                        ? 'Nonaktifkan vendor ini?'
+                        : 'Aktifkan vendor ini?'
                 }
-                subjectLabel="Supplier"
+                subjectLabel="Vendor"
                 subject={toggleTarget?.name ?? ''}
-                message="Apakah Anda yakin ingin mengubah status supplier ini?"
-                detail="Data dan riwayat supplier tidak dihapus."
+                message="Apakah Anda yakin ingin mengubah status vendor ini?"
+                detail="Data dan riwayat vendor tidak dihapus."
                 confirmLabel={
                     toggleTarget?.is_active
-                        ? 'Ya, Nonaktifkan Supplier'
-                        : 'Ya, Aktifkan Supplier'
+                        ? 'Ya, Nonaktifkan Vendor'
+                        : 'Ya, Aktifkan Vendor'
                 }
                 onCancel={() => setToggleTarget(null)}
                 onConfirm={handleConfirmToggle}

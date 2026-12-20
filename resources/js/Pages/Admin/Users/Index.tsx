@@ -27,13 +27,15 @@ const tabs = [
 ] as const;
 
 function RestoreDialog({ user, role, onClose }: { user: ManagedUser; role: string; onClose: () => void }) {
+    const [archiveDate, archiveTime] = user.archived_at_formatted?.split(' ') ?? [];
+
     return (
         <ActionDialog title="Pulihkan Akun Terarsip?" action={route('admin.users.restore', user.id)} method="patch"
             confirm="Ya, Pulihkan sebagai Nonaktif" onClose={onClose}>
             <div className="mt-3 space-y-1.5 rounded-input border border-amber-200 bg-amber-50 p-3.5 text-small text-amber-950">
                 <p className="font-semibold">Peringatan Pemulihan Akun Arsip:</p>
                 <ul className="list-inside list-disc space-y-1 text-xs">
-                    <li>Akun ini berstatus <strong>Terarsip</strong> ({user.archived_at_formatted ?? '-'}).</li>
+                    <li>Akun ini berstatus <strong>Terarsip</strong> ({formatCompactDate(archiveDate)}{archiveTime && ` ${archiveTime}`}).</li>
                     <li>Email saat ini: <strong className="font-mono">{user.email}</strong></li>
                     <li>Peran yang akan dipulihkan: <strong>{role}</strong></li>
                     <li>Setelah dipulihkan, akun akan berstatus <strong>Nonaktif</strong> terlebih dahulu. Pastikan Anda memeriksa <strong>email, tautan Google SSO, dan 2FA</strong> sebelum mengaktifkan akun secara terpisah.</li>
@@ -56,7 +58,7 @@ function UserStatus({ user }: { user: ManagedUser }) {
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-small font-medium text-amber-800">
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Terarsip
                 </span>
-                {user.archived_at_formatted && <div className="mt-1 text-[11px] text-muted">Diarsipkan: {user.archived_at_formatted.split(' ')[0]}</div>}
+                {user.archived_at_formatted && <div className="mt-1 text-[11px] text-muted">Diarsipkan: {formatCompactDate(user.archived_at_formatted.split(' ')[0])}</div>}
             </>
         );
     }
@@ -99,8 +101,8 @@ export default function Index(props: UsersIndexProps) {
     };
 
     const resetFilter = (filters.search || filters.role || activeTab !== 'aktif' || isCustomSort) && (
-        <AppLink href={indexUrl} routeName="admin.users.index" className="text-small font-medium text-primary hover:text-primary-dark">
-            Reset filter
+        <AppLink href={indexUrl} routeName="admin.users.index" className="inline-flex min-h-8 items-center text-small font-medium text-primary hover:text-primary-dark">
+            Atur Ulang Filter
         </AppLink>
     );
 
@@ -108,6 +110,7 @@ export default function Index(props: UsersIndexProps) {
         if (user.is_archived) {
             return (
                 <RowActionButton
+                    className="min-h-8 min-w-8"
                     icon="rotate-ccw"
                     label={`Pulihkan ${user.name}`}
                     tone="warning"
@@ -119,6 +122,7 @@ export default function Index(props: UsersIndexProps) {
         return (
             <>
                 <RowActionButton
+                    className="min-h-8 min-w-8"
                     icon="pencil"
                     label={`Edit ${user.name}`}
                     tone="primary"
@@ -129,6 +133,7 @@ export default function Index(props: UsersIndexProps) {
                     <span className="cursor-not-allowed rounded-lg border border-line bg-slate-50 px-2 py-1 text-xs text-muted" title="Akun ini terhubung dengan Google SSO; gunakan Masuk dengan Google atau putuskan tautan Google pada halaman Edit.">Google SSO</span>
                 ) : (
                     <RowActionButton
+                        className="min-h-8 min-w-8"
                         icon="key"
                         label={`Atur Ulang Sandi ${user.name}`}
                         tone="primary"
@@ -136,8 +141,9 @@ export default function Index(props: UsersIndexProps) {
                     />
                 )}
                 {user.id === auth.user?.id ? <span className="text-xs text-muted">(Akun Anda)</span> : (
-                    <>
+                    <span className="ml-1 inline-flex items-center gap-1.5 border-l border-line pl-2">
                         <RowActionButton
+                            className="min-h-8 min-w-8"
                             icon={active ? 'power-off' : 'power'}
                             label={active ? `Nonaktifkan ${user.name}` : `Aktifkan ${user.name}`}
                             tone={active ? 'danger' : 'success'}
@@ -145,13 +151,14 @@ export default function Index(props: UsersIndexProps) {
                         />
                         {!active && (
                             <RowActionButton
+                                className="min-h-8 min-w-8"
                                 icon="archive"
                                 label={`Arsipkan ${user.name}`}
                                 tone="danger"
                                 onClick={() => setDialog({ action: 'archive', user })}
                             />
                         )}
-                    </>
+                    </span>
                 )}
             </>
         );
@@ -159,7 +166,7 @@ export default function Index(props: UsersIndexProps) {
 
     return (
         <ErpLayout title={title}>
-            <PageHeader eyebrow="Pengguna" title={title} subtitle="Daftar pengguna dan pengelolaan hak akses sistem."
+            <PageHeader eyebrow="Pengguna" title={title} subtitle="Kelola akun dan peran pengguna sistem."
                 actions={auth.permissions['admin.users.manage'] && (
                     <Button href={route('admin.users.create')} routeName="admin.users.create">
                         <Icon name="plus" className="h-4 w-4" /> Tambah Pengguna Baru
@@ -204,7 +211,7 @@ export default function Index(props: UsersIndexProps) {
                                         aria-current={activeTab === value ? 'page' : undefined}
                                         className={`whitespace-nowrap rounded-full px-4 py-1.5 text-center text-small font-semibold transition ${activeTab === value
                                             ? 'bg-primary text-white shadow-sm' : 'text-ink hover:text-primary'}`}>
-                                        {label} ({tabCounts[value]})
+                                        {`${label} (${tabCounts[value]})`}
                                     </AppLink>
                                 ))}
                             </nav>

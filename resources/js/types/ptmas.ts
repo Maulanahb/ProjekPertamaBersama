@@ -74,7 +74,7 @@ export interface SupplyOrderSummaryRow {
     total_sell_amount?: number;
     total_cost_amount?: number | null;
     margin_amount?: number | null;
-    monthly_invoice_id: number | null;
+    monthly_invoice_id?: number | null;
     invoice_number?: string | null;
 }
 
@@ -87,13 +87,13 @@ export interface SupplyOrderItemDetail {
     quantity: number;
     delivered_quantity: number | null;
     effective_quantity: number;
-    po_unit_price: number | null;
+    po_unit_price?: number | null;
     unit_sell_price?: number;
     subtotal_sell?: number;
     unit_cost_price?: number | null;
     subtotal_cost?: number | null;
     is_cost_complete?: boolean;
-    has_price_discrepancy: boolean;
+    has_price_discrepancy?: boolean;
     notes: string | null;
 }
 

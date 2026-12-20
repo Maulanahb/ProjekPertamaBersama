@@ -1,3 +1,4 @@
+import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
@@ -5,11 +6,13 @@ import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
-import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
+import Badge from '@/Components/Ui/Badge';
 import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
+import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface CustomerIntakeDetail {
@@ -52,29 +55,18 @@ interface EditableRow {
     notes: string;
 }
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
-
-const INTAKE_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
-    customer_draft: { label: 'Draft — Belum Dikirim ke PT MAS', variant: 'warning' },
-    needs_review: { label: 'Sudah Dikirim ke Admin PT MAS', variant: 'info' },
-    approved: { label: 'Sudah Disetujui Menjadi Order', variant: 'success' },
-    rejected: { label: 'Ditolak Admin PT MAS', variant: 'danger' },
-};
-
 const PARSER_LABEL: Record<string, string> = {
     gemini_flash: 'Gemini Flash AI',
     local_spreadsheet: 'Parser Excel / CSV',
     local_text_parser: 'Parser Teks Lokal',
     local_pdf_fallback: 'Parser PDF Lokal',
-    manual_review_fallback: 'Input Manual (Preview Dokumen)',
+    manual_review_fallback: 'Input Manual (Pratinjau Dokumen)',
 };
 
 export default function CustomerReviewIntake({ intake, matchedItems, catalog, periodPricing }: Props) {
     const { errors } = usePage().props;
     const isEditable = intake.status === 'customer_draft';
-    const statusBadge = INTAKE_BADGE[intake.status] ?? INTAKE_BADGE.needs_review;
+    const statusBadge = getOrderIntakeStatus(intake.status);
     const orderDate = intake.order_date;
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
@@ -254,16 +246,16 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const isPdf = intake.mime_type === 'application/pdf' || intake.source_type === 'pdf';
 
     return (
-        <ErpLayout title={`Crosscheck Tabel PO #${intake.id}`}>
+        <ErpLayout title={`Periksa Ulang Tabel PO #${intake.id}`}>
             <PageHeader
                 eyebrow={`Portal ${intake.customer_name} · Langkah 2 dari 2`}
-                title="Crosscheck & Revisi Tabel Pesanan"
+                title="Periksa Ulang dan Perbaiki Tabel Pesanan"
                 subtitle="Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah."
                 actions={
                     <AppLink
                         href={route('portal.dashboard')}
                         routeName="portal.dashboard"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                     >
                         <Icon name="arrow-left" className="h-3.5 w-3.5" />
                         Kembali ke Ringkasan
@@ -289,7 +281,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                     }`}
                 >
                     <Icon name={isEditable ? 'pencil' : 'check'} className="h-4 w-4" />
-                    2. Crosscheck &amp; Revisi Tabel
+                    2. Periksa Ulang Tabel
                 </span>
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
                 <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-blue-700' : 'text-muted'}`}>
@@ -331,7 +323,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         <div className="mb-3 flex items-center justify-between gap-2">
                             <h2 className="text-sm font-bold text-ink">Dokumen / Pesan Asli</h2>
                             <Badge variant="neutral">
-                                {PARSER_LABEL[intake.parser_engine ?? ''] ?? intake.source_type.toUpperCase()}
+                                {PARSER_LABEL[intake.parser_engine ?? ''] ?? formatSourceType(intake.source_type)}
                             </Badge>
                         </div>
 
@@ -354,7 +346,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         {intake.has_file && intake.file_url && isPdf && (
                             <iframe
                                 src={intake.file_url}
-                                title="Preview PDF PO"
+                                title="Pratinjau PDF PO"
                                 className="h-[460px] w-full rounded-lg border border-line"
                             />
                         )}
@@ -364,10 +356,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 href={intake.file_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                             >
                                 <Icon name="file" className="h-4 w-4" />
-                                Unduh / Buka File {intake.original_filename || intake.source_type.toUpperCase()}
+                                <span>{`Unduh / Buka Berkas ${intake.original_filename || intake.source_type.toUpperCase()}`}</span>
                             </a>
                         )}
 
@@ -396,13 +388,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             <div>
                                 <label htmlFor="delivery_date" className="mb-1 block text-xs font-semibold text-ink">
                                     Tanggal Kirim <span className="text-red-600">*</span>
+                                    {deliveryDate && <span className="ml-2 font-normal text-muted">{formatCompactDate(deliveryDate)}</span>}
                                 </label>
-                                <input
+                                <DateInput
                                     id="delivery_date"
                                     min={orderDate}
-                                    type="date"
                                     value={deliveryDate}
-                                    onChange={(e) => setDeliveryDate(e.target.value)}
+                                    onChange={setDeliveryDate}
                                     disabled={!isEditable}
                                     required
                                     className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
@@ -434,10 +426,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 {isEditable && (missingUnits > 0 || unmapped > 0 || reviewRows) && (
                                     <div className="mt-2 space-y-1 text-xs">
                                         <div role="status">
-                                            {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {missingUnits} barang sebelum mengirim.</p>}
-                                            {unmapped > 0 && <p>{unmapped} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
+                                            {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {formatDecimal(missingUnits)} barang sebelum mengirim.</p>}
+                                            {unmapped > 0 && <p>{formatDecimal(unmapped)} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
                                         </div>
-                                        <button type="button" onClick={toggleReview} className="font-semibold text-blue-700 underline">
+                                        <button type="button" onClick={toggleReview} className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 font-semibold text-blue-700 underline">
                                             {reviewRows ? 'Tampilkan semua' : 'Tampilkan yang perlu diperiksa'}
                                         </button>
                                     </div>
@@ -447,7 +439,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 <button
                                     type="button"
                                     onClick={addEmptyRow}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                                 >
                                     <Icon name="plus" className="h-3.5 w-3.5" />
                                     Tambah Baris
@@ -463,7 +455,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     <tr>
                                         <th className="px-3 py-2.5">Nama di PO</th>
                                         <th className="px-3 py-2.5">SKU Katalog Kontrak RS</th>
-                                        <th className="w-24 px-3 py-2.5 text-right">Qty</th>
+                                        <th className="w-24 px-3 py-2.5 text-right">Jumlah</th>
                                         <th className="w-24 px-3 py-2.5">Satuan *</th>
                                         <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
@@ -512,6 +504,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 <td className="px-3 py-2 align-top">
                                                     <input
                                                         type="number"
+                                                        aria-label={`Jumlah ${row.raw_name || idx + 1}`}
                                                         step="0.001"
                                                         min="0.001"
                                                         value={row.quantity}
@@ -534,9 +527,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
                                                     {isEditable && suggestedUnit && !row.unit.trim() && (
-                                                        <button type="button" className="mt-1 text-xs font-semibold text-blue-700 underline"
+                                                        <button type="button" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mt-1 text-xs font-semibold text-blue-700 underline"
                                                             onClick={() => updateRow(idx, 'unit', suggestedUnit)}>
-                                                            Gunakan {suggestedUnit}
+                                                            {`Gunakan ${suggestedUnit}`}
                                                         </button>
                                                     )}
                                                 </td>
@@ -553,7 +546,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                                 type="button"
                                                                 onClick={() => removeRow(idx)}
                                                                 title="Hapus baris"
-                                                                className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                                                                aria-label="Hapus baris"
+                                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center justify-center rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                                                             >
                                                                 <Icon name="trash" className="h-3.5 w-3.5" />
                                                             </button>
@@ -588,15 +582,15 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     <button
                                         type="button"
                                         onClick={() => setDeleteOpen(true)}
-                                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
                                     >
                                         <Icon name="trash" className="h-3.5 w-3.5" />
-                                        Batalkan Draft
+                                        Batalkan Draf
                                     </button>
                                     <button
                                         type="submit"
                                         disabled={submitting || missingUnits > 0 || rows.length === 0}
-                                        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-primary-dark disabled:opacity-60"
                                     >
                                         <Icon name="send" className="h-4 w-4" />
                                         {submitting ? 'Mengirim...' : 'Konfirmasi & Kirim ke PT MAS'}
@@ -607,10 +601,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     <AppLink
                                         href={route('portal.orders.show', intake.supply_order_id)}
                                         routeName="portal.orders.show"
-                                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                                     >
                                         <Icon name="eye" className="h-3.5 w-3.5" />
-                                        Lihat Detail Order &amp; Nota
+                                        Lihat Detail Pesanan &amp; Nota
                                     </AppLink>
                                 )
                             )}
@@ -623,12 +617,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 open={deleteOpen}
                 loading={deleting}
                 tone="danger"
-                eyebrow="Batalkan Draft PO"
-                title="Hapus draft pesanan ini?"
-                subjectLabel="Draft PO"
+                eyebrow="Batalkan Draf PO"
+                title="Hapus draf pesanan ini?"
+                subjectLabel="Draf PO"
                 subject={intake.po_number}
-                message="Draft hasil ekstraksi dan file lampiran sementara akan dihapus sehingga Anda bisa mengunggah ulang dari awal."
-                confirmLabel="Ya, Hapus Draft"
+                message="Draf hasil ekstraksi dan berkas lampiran sementara akan dihapus sehingga Anda bisa mengunggah ulang dari awal."
+                confirmLabel="Ya, Hapus Draf"
                 onCancel={() => setDeleteOpen(false)}
                 onConfirm={handleDeleteDraft}
             />

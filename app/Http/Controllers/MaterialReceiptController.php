@@ -37,16 +37,17 @@ class MaterialReceiptController extends Controller
             ? $rawStatus
             : 'all';
 
-        $applySearchAndDate = function (Builder $q) use ($request): void {
+        $canViewPrices = (bool) $request->user()?->isAdmin();
+
+        $applySearchAndDate = function (Builder $q) use ($request, $canViewPrices): void {
             if ($request->filled('search')) {
                 $search = trim((string) $request->input('search'));
                 $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
                 $isStandaloneKeyword = str_contains(mb_strtolower($search), 'langsung');
-                $q->where(function (Builder $sub) use ($search, $like, $isStandaloneKeyword): void {
+                $q->where(function (Builder $sub) use ($search, $like, $isStandaloneKeyword, $canViewPrices): void {
                     $sub->where('receipt_number', $like, "%{$search}%")
                         ->orWhere('po_number_snapshot', $like, "%{$search}%")
                         ->orWhere('supplier_name_snapshot', $like, "%{$search}%")
-                        ->orWhere('notes', $like, "%{$search}%")
                         ->orWhereHas('purchaseOrder', function (Builder $poQuery) use ($search, $like): void {
                             $poQuery->where('order_number', $like, "%{$search}%")
                                 ->orWhereHas('vendor', fn (Builder $vq): Builder => $vq->where('name', $like, "%{$search}%"));
@@ -56,6 +57,10 @@ class MaterialReceiptController extends Controller
                             $dq->where('ingredient_name_snapshot', $like, "%{$search}%")
                                 ->orWhereHas('ingredient', fn (Builder $iq): Builder => $iq->where('name', $like, "%{$search}%"));
                         });
+
+                    if ($canViewPrices) {
+                        $sub->orWhere('notes', $like, "%{$search}%");
+                    }
 
                     if ($isStandaloneKeyword) {
                         $sub->orWhereNull('purchase_order_id');
@@ -320,7 +325,7 @@ class MaterialReceiptController extends Controller
             'canViewPrices' => $canViewPrices,
             'receipt' => [
                 ...$this->receiptHeader($materialReceipt),
-                'notes' => $materialReceipt->notes,
+                'notes' => $canViewPrices ? $materialReceipt->notes : null,
                 'confirmation_notes' => $materialReceipt->confirmation_notes,
                 'cancellation_reason' => $materialReceipt->cancellation_reason,
                 'confirmed_at' => $materialReceipt->confirmed_at?->locale('id')->translatedFormat('d M Y H:i'),
@@ -337,7 +342,7 @@ class MaterialReceiptController extends Controller
                     'unit_price' => $canViewPrices && $detail->unit_price !== null ? (float) $detail->unit_price : null,
                     'condition_label' => $detail->condition->label(),
                     'accepted' => $detail->condition->isAccepted(),
-                    'notes' => $detail->notes,
+                    'notes' => $canViewPrices ? $detail->notes : null,
                 ])->all(),
             ],
         ]);

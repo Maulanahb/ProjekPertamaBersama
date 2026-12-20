@@ -90,7 +90,7 @@ export default function Edit({
                                     Kelola Staf
                                 </span>
                             )}{' '}
-                            guna menjaga keutuhan riwayat transaksi order RS,
+                            guna menjaga keutuhan riwayat transaksi pesanan RS,
                             nota pengiriman, invoice, dan mutasi kartu stok.
                         </div>
                     </div>

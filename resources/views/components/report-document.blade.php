@@ -128,7 +128,7 @@
                 <button type="button" @click="resetAll()" title="Bersihkan tanda tangan dan kembalikan nama ke awal"
                         class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-muted shadow-sm transition hover:bg-slate-50 hover:text-ink cursor-pointer">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    <span>Reset</span>
+                    <span>Atur Ulang</span>
                 </button>
                 <button type="button" @click="openSignModal('signer2', signer2Name, @js($rightRoleTitle))"
                         class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-4 py-2 text-small font-medium text-primary shadow-sm transition hover:bg-primary/10 cursor-pointer">
@@ -143,13 +143,55 @@
             </div>
 
             @if ($fromDate && $toDate)
-            <form method="GET" action="{{ url()->current() }}" class="flex w-full flex-wrap items-center gap-2 border-t border-line/60 pt-3 text-xs">
+            @php
+                $formatIdDate = static fn (string $iso): string => preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $iso, $m) ? "{$m[3]}/{$m[2]}/{$m[1]}" : $iso;
+            @endphp
+            <form method="GET" action="{{ url()->current() }}"
+                  x-data="{
+                      fromIso: @js($fromDate),
+                      toIso: @js($toDate),
+                      fromDisp: @js($formatIdDate($fromDate)),
+                      toDisp: @js($formatIdDate($toDate)),
+                      toId(iso) { return /^(\d{4})-(\d{2})-(\d{2})$/.test(iso) ? iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1') : iso; },
+                      sync(kind, val) {
+                          const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(val.trim());
+                          if (m) {
+                              const iso = `${m[3]}-${m[2]}-${m[1]}`;
+                              if (kind === 'from') this.fromIso = iso; else this.toIso = iso;
+                          }
+                      }
+                  }"
+                  class="flex w-full flex-wrap items-center gap-2 border-t border-line/60 pt-3 text-xs">
                 <label for="filter_from_date" class="font-medium text-muted">Periode:</label>
-                <input id="filter_from_date" type="date" name="from_date" value="{{ $fromDate }}"
-                       class="h-8 rounded-lg border border-line bg-white px-2.5 text-xs text-ink focus:border-primary focus:ring-1 focus:ring-primary">
+                <span class="relative inline-flex items-center">
+                    <input id="filter_from_date" type="text" inputmode="numeric" placeholder="hh/bb/tttt"
+                           x-model="fromDisp" @input="sync('from', fromDisp)"
+                           class="h-8 w-32 rounded-lg border border-line bg-white pl-2.5 pr-7 text-xs text-ink focus:border-primary focus:ring-1 focus:ring-primary">
+                    <input type="hidden" name="from_date" :value="fromIso">
+                    <button type="button" aria-label="Pilih tanggal mulai dari kalender"
+                            @click="$refs.fromPicker.showPicker ? $refs.fromPicker.showPicker() : $refs.fromPicker.click()"
+                            class="absolute right-1.5 text-muted hover:text-primary">
+                        <x-icon name="calendar" class="h-3.5 w-3.5" />
+                    </button>
+                    <input x-ref="fromPicker" type="date" tabindex="-1" aria-hidden="true" :value="fromIso"
+                           @change="fromIso = $event.target.value; fromDisp = toId(fromIso)"
+                           class="pointer-events-none absolute right-1 top-1/2 h-0 w-0 opacity-0">
+                </span>
                 <span class="text-muted">s/d</span>
-                <input id="filter_to_date" type="date" name="to_date" value="{{ $toDate }}" aria-label="Sampai tanggal"
-                       class="h-8 rounded-lg border border-line bg-white px-2.5 text-xs text-ink focus:border-primary focus:ring-1 focus:ring-primary">
+                <span class="relative inline-flex items-center">
+                    <input id="filter_to_date" type="text" inputmode="numeric" placeholder="hh/bb/tttt" aria-label="Sampai tanggal"
+                           x-model="toDisp" @input="sync('to', toDisp)"
+                           class="h-8 w-32 rounded-lg border border-line bg-white pl-2.5 pr-7 text-xs text-ink focus:border-primary focus:ring-1 focus:ring-primary">
+                    <input type="hidden" name="to_date" :value="toIso">
+                    <button type="button" aria-label="Pilih tanggal akhir dari kalender"
+                            @click="$refs.toPicker.showPicker ? $refs.toPicker.showPicker() : $refs.toPicker.click()"
+                            class="absolute right-1.5 text-muted hover:text-primary">
+                        <x-icon name="calendar" class="h-3.5 w-3.5" />
+                    </button>
+                    <input x-ref="toPicker" type="date" tabindex="-1" aria-hidden="true" :value="toIso"
+                           @change="toIso = $event.target.value; toDisp = toId(toIso)"
+                           class="pointer-events-none absolute right-1 top-1/2 h-0 w-0 opacity-0">
+                </span>
                 <button type="submit"
                         class="inline-flex h-8 items-center rounded-lg border border-primary/30 bg-primary/5 px-3 font-semibold text-primary transition hover:bg-primary/10 cursor-pointer">
                     Terapkan
@@ -163,7 +205,7 @@
                     <span><strong>Mode Cetak Fleksibel:</strong> Anda dapat membubuhkan tanda tangan digital (klik <em>Tanda Tangani Digital</em>), atau langsung mencetak dokumen untuk tanda tangan manual (basah) dengan pena. Nama penanggung jawab dapat diedit langsung.</span>
                 </span>
                 <span x-show="signatures.signer1 || signatures.signer2" x-cloak class="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    <span>✓ Ttd Digital Aktif</span>
+                    <span>Ttd Digital Aktif</span>
                 </span>
             </div>
         </div>

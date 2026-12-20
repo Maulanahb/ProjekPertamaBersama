@@ -1,7 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import FilterBar from '@/Components/Tables/FilterBar';
 import Pagination from '@/Components/Tables/Pagination';
@@ -13,7 +13,7 @@ import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatCompactDate } from '@/lib/units';
+import { formatCompactDate, formatDecimal } from '@/lib/units';
 import type { ReceiptsIndexProps } from '@/types/inventory';
 
 const tabs = [
@@ -22,7 +22,6 @@ const tabs = [
     ['rejected', 'Ditolak'],
     ['all', 'Semua'],
 ] as const;
-const quantity = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 
 function PendingOrders({
     orders,
@@ -42,7 +41,7 @@ function PendingOrders({
             <div className="flex flex-wrap items-center justify-between gap-3 p-5">
                 <div>
                     <h2 className="font-display text-h3 text-ink">
-                        Purchase Order Menunggu Penerimaan ({orders.length})
+                        {`Pesanan Pembelian (PO) Menunggu Penerimaan (${orders.length})`}
                     </h2>
                     <p className="text-small text-muted">
                         PO yang masih dipesan atau baru diterima sebagian.
@@ -61,14 +60,14 @@ function PendingOrders({
             <div
                 tabIndex={0}
                 role="region"
-                aria-label="Purchase Order menunggu penerimaan"
+                aria-label="Pesanan pembelian menunggu penerimaan"
                 className="table-region"
             >
                 <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-3 [&_th]:px-5 [&_th]:py-3">
                     <thead className="whitespace-nowrap bg-primary/5 text-label uppercase text-muted">
                         <tr>
                             <th scope="col">Nomor PO</th>
-                            <th scope="col">Supplier</th>
+                            <th scope="col">Vendor</th>
                             <th scope="col">Status PO</th>
                             <th scope="col">Progres Diterima</th>
                             <th scope="col" className="text-right">
@@ -96,15 +95,16 @@ function PendingOrders({
                                     <Badge variant="info">{po.status_label}</Badge>
                                 </td>
                                 <td className="tabular-nums">
-                                    {quantity.format(po.total_accepted)} / {quantity.format(po.total_ordered)}
+                                    {formatDecimal(po.total_accepted, 3)} / {formatDecimal(po.total_ordered, 3)}
                                     <p className="text-small text-warning-text">
-                                        Sisa {quantity.format(po.total_remaining)}
+                                        Sisa {formatDecimal(po.total_remaining, 3)}
                                     </p>
                                 </td>
                                 <td>
                                     <div className="flex justify-end gap-2">
                                         {canCreate && (
                                             <RowActionButton
+                                                className="min-h-8 min-w-8"
                                                 icon="plus"
                                                 tone="primary"
                                                 label={`Catat Penerimaan ${po.order_number}`}
@@ -116,6 +116,7 @@ function PendingOrders({
                                         )}
                                         {canViewPo && (
                                             <RowActionButton
+                                                className="min-h-8 min-w-8"
                                                 icon="eye"
                                                 label={`Detail PO ${po.order_number}`}
                                                 routeName="purchase-orders.show"
@@ -144,6 +145,7 @@ export default function Index({
     const canConfirm = auth.permissions['material-receipts.confirm'];
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
     const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
+    const canViewPrices = Boolean(auth.permissions['ptmas.prices.manage']);
     const filterBar = useRef<HTMLDivElement>(null);
     const orderSelect = useRef<HTMLSelectElement>(null);
     const submitFilters = () => filterBar.current?.querySelector('form')?.requestSubmit();
@@ -172,7 +174,7 @@ export default function Index({
                     <div className="flex flex-wrap items-center gap-3">
                         {statusCounts.pending_confirmation > 0 && (
                             <Badge variant="warning">
-                                {statusCounts.pending_confirmation} Menunggu Konfirmasi
+                                {`${statusCounts.pending_confirmation} Menunggu Konfirmasi`}
                             </Badge>
                         )}
                         {canCreate && (
@@ -205,19 +207,21 @@ export default function Index({
                 <div ref={filterBar}>
                     <FilterBar
                         search={filters.search}
-                        placeholder="Cari no. penerimaan, PO, supplier, bahan, catatan atau 'Langsung'..."
+                        placeholder={canViewPrices
+                            ? "Cari no. penerimaan, PO, vendor, bahan, catatan atau 'Langsung'..."
+                            : "Cari no. penerimaan, PO, vendor, bahan atau 'Langsung'..."}
                         onSearchSubmit={(search) => {
+                            if (!filterBar.current?.querySelector<HTMLInputElement>('#receipt_date')?.reportValidity()) return;
                             const sort = orderSelect.current?.value;
                             visit({ search, date, ...(sort ? { sort } : ordering) });
                         }}
                     >
                         <div className="flex flex-wrap items-end gap-3">
                             <FormField htmlFor="receipt_date" label="Tanggal Terima">
-                                <TextInput
+                                <DateInput
                                     id="receipt_date"
-                                    type="date"
                                     value={date}
-                                    onChange={(event) => setDate(event.target.value)}
+                                    onChange={setDate}
                                 />
                             </FormField>
                             <FormField htmlFor="receipt_order" label="Urutan">
@@ -244,7 +248,7 @@ export default function Index({
                                     routeName="material-receipts.index"
                                     href={route('material-receipts.index', { status: filters.status })}
                                 >
-                                    Reset
+                                    Atur Ulang
                                 </Button>
                             )}
                         </div>
@@ -266,7 +270,7 @@ export default function Index({
                                     aria-current={filters.status === status ? 'page' : undefined}
                                     className={`whitespace-nowrap rounded-lg px-3 py-2 text-small font-semibold ${filters.status === status ? 'bg-primary text-white' : 'text-muted hover:bg-slate-100'}`}
                                 >
-                                    {label} ({statusCounts[status]})
+                                    {`${label} (${statusCounts[status]})`}
                                 </AppLink>
                             ))}
                         </nav>
@@ -293,7 +297,7 @@ export default function Index({
                                         label="Tanggal Terima"
                                         defaultDir="desc"
                                     />
-                                    <th scope="col">Supplier &amp; Referensi</th>
+                                    <th scope="col">Vendor &amp; Referensi</th>
                                     <th scope="col">Ringkasan Bahan</th>
                                     <SortableHeader {...sortProps} column="status" label="Status" />
                                     <th scope="col" className="text-right">
@@ -358,11 +362,11 @@ export default function Index({
                                                     {names.length > 2 && `+${names.length - 2} lainnya`}
                                                 </p>
                                                 <p className="text-small text-success-text">
-                                                    Baik {receipt.good_quantity}
+                                                    Baik {formatDecimal(receipt.good_quantity, 3)}
                                                 </p>
                                                 {receipt.damaged_quantity > 0 && (
                                                     <p className="text-small text-danger-text">
-                                                        Rusak/Ditolak {receipt.damaged_quantity}
+                                                        Rusak/Ditolak {formatDecimal(receipt.damaged_quantity, 3)}
                                                     </p>
                                                 )}
                                             </td>
@@ -388,6 +392,7 @@ export default function Index({
                                             <td>
                                                 <div className="flex justify-end gap-2">
                                                     <RowActionButton
+                                                        className="min-h-8 min-w-8"
                                                         icon={pending && canConfirm ? 'clipboard' : 'eye'}
                                                         tone={pending && canConfirm ? 'success' : 'neutral'}
                                                         label={`${pending && canConfirm ? 'Konfirmasi / Tolak' : 'Detail'} ${receipt.receipt_number}`}
@@ -396,6 +401,7 @@ export default function Index({
                                                     />
                                                     {pending && canCreate && (
                                                         <RowActionButton
+                                                            className="min-h-8 min-w-8"
                                                             icon="pencil"
                                                             tone="primary"
                                                             label={`Edit ${receipt.receipt_number}`}

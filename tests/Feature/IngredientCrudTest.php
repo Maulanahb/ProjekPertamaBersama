@@ -63,15 +63,14 @@ class IngredientCrudTest extends TestCase
         }
     }
 
-    public function test_only_admin_and_gudang_can_access_create_page(): void
+    public function test_only_admin_can_access_create_page(): void
     {
         $this->actingAs($this->admin)->get(route('ingredients.create'))->assertOk();
-        $this->actingAs($this->gudang)->get(route('ingredients.create'))->assertOk();
-
+        $this->actingAs($this->gudang)->get(route('ingredients.create'))->assertForbidden();
         $this->actingAs($this->customerUser)->get(route('ingredients.create'))->assertForbidden();
     }
 
-    public function test_admin_and_gudang_can_store_new_ingredient(): void
+    public function test_only_admin_can_store_new_ingredient_and_gudang_is_forbidden(): void
     {
         $payload = [
             'name' => 'Minyak Kelapa Murni',
@@ -82,7 +81,9 @@ class IngredientCrudTest extends TestCase
             'is_active' => true,
         ];
 
-        $response = $this->actingAs($this->gudang)->post(route('ingredients.store'), $payload);
+        $this->actingAs($this->gudang)->post(route('ingredients.store'), $payload)->assertForbidden();
+
+        $response = $this->actingAs($this->admin)->post(route('ingredients.store'), $payload);
 
         $response->assertRedirect(route('ingredients.index'));
         $response->assertSessionHas('success');
@@ -134,15 +135,19 @@ class IngredientCrudTest extends TestCase
         ]);
     }
 
-    public function test_admin_and_gudang_can_toggle_ingredient_status(): void
+    public function test_only_admin_can_toggle_and_delete_ingredient(): void
     {
         $ingredient = Ingredient::factory()->create(['is_active' => true]);
 
-        $response = $this->actingAs($this->gudang)->patch(route('ingredients.toggle-status', $ingredient));
+        $this->actingAs($this->gudang)->patch(route('ingredients.toggle-status', $ingredient))->assertForbidden();
+        $this->actingAs($this->gudang)->delete(route('ingredients.destroy', $ingredient))->assertForbidden();
+        $this->assertTrue($ingredient->fresh()->is_active);
+
+        $response = $this->actingAs($this->admin)->patch(route('ingredients.toggle-status', $ingredient));
         $response->assertRedirect();
         $this->assertFalse($ingredient->fresh()->is_active);
 
-        $response = $this->actingAs($this->gudang)->patch(route('ingredients.toggle-status', $ingredient));
+        $response = $this->actingAs($this->admin)->patch(route('ingredients.toggle-status', $ingredient));
         $response->assertRedirect();
         $this->assertTrue($ingredient->fresh()->is_active);
     }
@@ -246,7 +251,7 @@ class IngredientCrudTest extends TestCase
             'minimum_stock' => 2,
         ]);
 
-        $response = $this->actingAs($this->gudang)->put(route('ingredients.update', $ingredient), [
+        $response = $this->actingAs($this->admin)->put(route('ingredients.update', $ingredient), [
             'name' => 'Beras Audit Trail',
             'category' => 'Karbohidrat',
             'unit' => 'kg',
@@ -263,7 +268,7 @@ class IngredientCrudTest extends TestCase
         ]);
     }
 
-    public function test_admin_and_gudang_can_open_ingredient_edit_page(): void
+    public function test_only_admin_can_open_ingredient_edit_page_and_gudang_is_read_only(): void
     {
         $ingredient = Ingredient::factory()->create([
             'name' => 'Beras Uji Edit',
@@ -278,21 +283,20 @@ class IngredientCrudTest extends TestCase
                 ->component('Ingredients/Edit')
                 ->where('ingredient.name', 'Beras Uji Edit')
                 ->where('auth.user.role', 'admin')
+                ->where('auth.permissions', fn ($perms) => (bool) ($perms['ingredients.manage'] ?? false) === true)
             );
 
         $this->actingAs($this->gudang)
             ->get(route('ingredients.edit', $ingredient))
+            ->assertForbidden();
+
+        $this->actingAs($this->gudang)
+            ->get(route('ingredients.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Ingredients/Edit')
-                ->where('ingredient.name', 'Beras Uji Edit')
+                ->component('Ingredients/Index')
                 ->where('auth.user.role', 'gudang')
+                ->where('auth.permissions', fn ($perms) => (bool) ($perms['ingredients.manage'] ?? true) === false)
             );
-
-        $editSource = file_get_contents(resource_path('js/Pages/Ingredients/Edit.tsx'));
-        $formSource = file_get_contents(resource_path('js/Pages/Ingredients/IngredientForm.tsx'));
-        $this->assertStringContainsString('Edit Bahan Baku: ${ingredient.name}', $editSource);
-        $this->assertStringContainsString("auth.user?.role === 'gudang'", $formSource);
-        $this->assertStringContainsString("'stock-adjustments.create'", $formSource);
     }
 }

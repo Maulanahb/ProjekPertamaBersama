@@ -4,12 +4,13 @@ import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/Components/Ui/Dialog';
+import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatRupiah } from '@/lib/units';
 import type { PurchasePriceAnalytics, PurchasePriceRiskItem } from '@/types/ptmas';
 
-const linkStyle = 'font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
+const linkStyle = 'inline-flex min-h-8 items-center focus-visible:ring-2 focus-visible:ring-primary font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
 
 function price(value: number | null) {
-    return value === null ? 'Belum tersedia' : `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+    return value === null ? 'Belum tersedia' : formatRupiah(value);
 }
 
 function PurchaseTransactions({ item }: { item: PurchasePriceRiskItem }) {
@@ -47,14 +48,14 @@ function PurchaseTransactions({ item }: { item: PurchasePriceRiskItem }) {
                                 <tr key={`${transaction.receipt_id}-${index}`}>
                                     <th scope="row" className="p-3">
                                         <AppLink href={transaction.receipt_url} className={linkStyle}>{transaction.receipt_number}</AppLink>
-                                        <p className="whitespace-nowrap text-xs font-normal text-muted">Beli {transaction.purchase_date ?? transaction.receipt_date}</p>
+                                        <p className="whitespace-nowrap text-xs font-normal text-muted">Beli {formatCompactDate(transaction.purchase_date ?? transaction.receipt_date)}</p>
                                         {transaction.purchase_date && transaction.purchase_date !== transaction.receipt_date && (
-                                            <p className="whitespace-nowrap text-xs font-normal text-muted">Diterima {transaction.receipt_date}</p>
+                                            <p className="whitespace-nowrap text-xs font-normal text-muted">Diterima {formatCompactDate(transaction.receipt_date)}</p>
                                         )}
-                                        {transaction.confirmed_at && <p className="text-xs font-normal text-muted">Dikonfirmasi {transaction.confirmed_at}</p>}
+                                        {transaction.confirmed_at && <p className="text-xs font-normal text-muted">Dikonfirmasi {formatCompactDateTime(transaction.confirmed_at)}</p>}
                                     </th>
                                     <td className="p-3">{transaction.supplier_name}</td>
-                                    <td className="whitespace-nowrap p-3 text-right">{transaction.quantity.toLocaleString('id-ID')} {transaction.unit}</td>
+                                    <td className="whitespace-nowrap p-3 text-right">{formatDecimal(transaction.quantity, 3)} {transaction.unit}</td>
                                     <td className="whitespace-nowrap p-3 text-right">{price(transaction.unit_price)}</td>
                                     <td className="whitespace-nowrap p-3 text-right">
                                         {transaction.comparable ? price(transaction.normalized_unit_price) : 'Satuan tidak sebanding'}
@@ -85,7 +86,7 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
             <td className="p-3 text-right">
                 <span className="whitespace-nowrap">{price(item.active_sell_price)}</span>
                 {item.active_sell_price !== null && item.active_sell_unit && <p className="text-xs text-muted">per {item.active_sell_unit}</p>}
-                {item.active_price_period_label && <p className="text-xs text-muted">{item.active_price_period_label}</p>}
+                {item.active_price_period_label && <p className="text-xs text-muted">{item.active_price_period_label.split(' s.d. ').map(formatCompactDate).join(' – ')}</p>}
             </td>
             <td className="min-w-44 p-3 text-right">
                 <div className="font-semibold">
@@ -93,7 +94,7 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
                     {latest && !latest.comparable && <span className="text-xs"> / {latest.unit}</span>}
                 </div>
                 <div className="text-xs text-muted">
-                    <p>{item.latest_buy_date}</p>
+                    <p>{formatCompactDate(item.latest_buy_date)}</p>
                     <p>{item.latest_supplier_name}</p>
                     {item.latest_receipt_url && (
                         <AppLink href={item.latest_receipt_url} className={linkStyle}>
@@ -111,12 +112,12 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
             <td className="whitespace-nowrap p-3 text-right">{item.period_transaction_count} / {item.total_transaction_count}</td>
             <td className="min-w-36 p-3 text-right">
                 <Badge variant={item.indicator_variant}>{item.indicator_label}</Badge>
-                {showMargin && <p className="mt-1 font-semibold">{item.risk_margin_pct?.toLocaleString('id-ID')}%</p>}
+                {showMargin && <p className="mt-1 font-semibold">{formatPercent(item.risk_margin_pct)}</p>}
             </td>
             <td className="p-3">
                 <Dialog>
                     <DialogTrigger asChild>
-                        <Button type="button" size="sm" variant="secondary" aria-label={`Rincian pembelian ${item.name}`}>Rincian</Button>
+                        <Button type="button" size="sm" variant="secondary" aria-label={`Rincian pembelian ${item.name}`}>Lihat Rincian</Button>
                     </DialogTrigger>
                     <DialogContent className="max-w-6xl">
                         <PurchaseTransactions item={item} />
@@ -127,19 +128,28 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
     );
 }
 
-const emptyFilters = { query: '', indicator: '' };
+const defaultFilters = { query: '', indicator: 'attention' };
+const attentionCodes = ['loss', 'zero_margin', 'alert', 'caution'];
+const pageSize = 15;
 
 export default function PurchasePriceRiskPanel({ analytics }: { analytics: PurchasePriceAnalytics }) {
-    const [filters, setFilters] = useState(emptyFilters);
+    const [filters, setFilters] = useState(defaultFilters);
+    const [page, setPage] = useState(1);
     const indicators = new Map(analytics.items.map((item) => [item.indicator_code, item.indicator_label]));
     const items = analytics.items.filter((item) =>
-        (!filters.indicator || item.indicator_code === filters.indicator)
+        (filters.indicator === 'attention'
+            ? attentionCodes.includes(item.indicator_code)
+            : !filters.indicator || item.indicator_code === filters.indicator)
         && item.name.toLocaleLowerCase('id-ID').includes(filters.query),
     );
+    const currentPage = Math.min(page, Math.ceil(items.length / pageSize) || 1);
+    const start = (currentPage - 1) * pageSize;
+    const end = Math.min(start + pageSize, items.length);
 
     function applyFilters(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        setPage(1);
         setFilters({
             query: String(form.get('query') ?? '').trim().toLocaleLowerCase('id-ID'),
             indicator: String(form.get('indicator') ?? ''),
@@ -150,39 +160,47 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
         <Card className="mb-6 min-w-0">
             <h2 id="purchase-risk-title" className="font-display text-h3 text-ink">Analisis Risiko Harga Beli</h2>
             <p className="mt-1 text-sm text-ink">
-                Harga jual aktif per {analytics.active_price_as_of} · Periode {analytics.active_price_period_label ?? 'Belum tersedia'}
+                Harga jual aktif per {formatCompactDate(analytics.active_price_as_of)} · Periode {analytics.active_price_period_label?.split(' s.d. ').map(formatCompactDate).join(' – ') ?? 'Belum tersedia'}
             </p>
             <p className="mt-1 text-sm text-muted">
                 Harga minimum, maksimum, dan rata-rata tertimbang hanya mencakup pembelian dengan satuan yang sebanding pada bulan laporan.
                 Indikator risiko tidak mengubah harga jual periode berjalan secara otomatis.
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Ambang margin">
+                <Badge variant="danger">Merugi &lt;0%</Badge>
+                <Badge variant="danger">Waspada 0–&lt;10%</Badge>
+                <Badge variant="warning">Perhatian 10–&lt;15%</Badge>
+                <Badge variant="success">Aman &gt;=15%</Badge>
+            </div>
             <search aria-label="Filter komoditas">
                 <form aria-labelledby="purchase-risk-title" onSubmit={applyFilters} className="my-4 flex flex-wrap items-end gap-3">
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-query" className="mb-1 block text-xs font-semibold text-ink">Nama komoditas</label>
-                        <input id="purchase-query" name="query" type="search" autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-line text-sm" />
+                        <input id="purchase-query" name="query" type="search" autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" />
                     </div>
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-indicator" className="mb-1 block text-xs font-semibold text-ink">Indikator risiko</label>
-                        <select id="purchase-indicator" name="indicator" className="w-full rounded-lg border-line text-sm">
-                            <option value="">Semua indikator</option>
+                        <select id="purchase-indicator" name="indicator" defaultValue={defaultFilters.indicator} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary">
+                            <option value="attention">Perlu Perhatian (Merugi / Waspada / Perhatian)</option>
+                            <option value="">Semua ({analytics.items.length} barang)</option>
                             {Array.from(indicators, ([code, label]) => <option key={code} value={code}>{label}</option>)}
                         </select>
                     </div>
                     <Button type="submit">Terapkan</Button>
                     <Button type="button" variant="outline" onClick={(event) => {
                         event.currentTarget.form?.reset();
-                        setFilters(emptyFilters);
-                    }}>Reset</Button>
+                        setFilters(defaultFilters);
+                        setPage(1);
+                    }}>Atur Ulang</Button>
                 </form>
             </search>
             <p role="status" className="mb-2 text-xs text-muted">
                 {!analytics.items.length ? 'Belum ada komoditas untuk dianalisis.' :
-                    !items.length ? 'Tidak ada komoditas yang sesuai. Ubah atau reset filter.' :
-                    `Menampilkan ${items.length} dari ${analytics.items.length} komoditas.`}
+                    !items.length ? 'Tidak ada komoditas yang sesuai. Ubah atau atur ulang filter.' :
+                    `Menampilkan ${start + 1}–${end} dari ${items.length} barang`}
             </p>
             {items.length > 0 && (
-                <div role="region" aria-labelledby="purchase-risk-title" tabIndex={0} className="max-h-[65vh] overflow-x-auto rounded-lg border border-line">
+                <div key={`${filters.indicator}-${filters.query}-${currentPage}`} role="region" aria-labelledby="purchase-risk-title" tabIndex={0} className="max-h-[65vh] overflow-x-auto rounded-lg border border-line">
                     <table className="w-full text-left text-sm tabular-nums text-ink">
                         <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
                             <tr>
@@ -198,10 +216,16 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
-                            {items.map((item) => <RiskRow key={item.ingredient_id} item={item} />)}
+                            {items.slice(start, end).map((item) => <RiskRow key={item.ingredient_id} item={item} />)}
                         </tbody>
                     </table>
                 </div>
+            )}
+            {items.length > pageSize && (
+                <nav aria-label="Halaman risiko harga beli" className="mt-3 flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</Button>
+                    <Button size="sm" variant="outline" disabled={end === items.length} onClick={() => setPage(currentPage + 1)}>Berikutnya</Button>
+                </nav>
             )}
         </Card>
     );

@@ -1,14 +1,18 @@
+import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useMemo, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import Button from '@/Components/Ui/Button';
 import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatCompactDate, formatRupiah } from '@/lib/units';
 import type { CatalogSkuOption } from '@/types/ptmas';
 
 interface Props {
     poNumber: string;
+    today?: string;
     customer: {
         id: number;
         name: string;
@@ -22,21 +26,20 @@ interface Props {
 
 type OrderTab = 'file' | 'text' | 'catalog' | 'api';
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
-
-export default function CustomerCreateOrder({ poNumber, customer, catalog, repeatItems, apiEndpoint }: Props) {
+export default function CustomerCreateOrder({ poNumber, today, customer, catalog, repeatItems, apiEndpoint }: Props) {
     const { errors } = usePage().props;
+    const todayIso = today || new Date().toISOString().slice(0, 10);
     const defaultTab: OrderTab =
         customer.preferred_intake_channel === 'text' ? 'text' : 'file';
     const [tab, setTab] = useState<OrderTab>(defaultTab);
-    const [deliveryDate, setDeliveryDate] = useState(
-        new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-    );
+    const [deliveryDate, setDeliveryDate] = useState(() => {
+        const base = new Date(`${todayIso}T00:00:00Z`);
+        base.setUTCDate(base.getUTCDate() + 1);
+        return base.toISOString().slice(0, 10);
+    });
     const [notes, setNotes] = useState('');
     const [catalogRows, setCatalogRows] = useState<Array<{ ingredient_id: string; quantity: string; notes: string }>>([
-        { ingredient_id: catalog[0] ? String(catalog[0].id) : '', quantity: '1', notes: '' },
+        { ingredient_id: '', quantity: '1', notes: '' },
     ]);
     const [submittingCatalog, setSubmittingCatalog] = useState(false);
 
@@ -72,15 +75,22 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
         return m;
     }, [catalog]);
 
-    const catalogTotal = useMemo(
-        () =>
-            catalogRows.reduce((sum, r) => {
-                const sku = catalogMap.get(Number(r.ingredient_id));
-                const qty = parseFloat(r.quantity) || 0;
-                return sum + (sku ? sku.contract_price * qty : 0);
-            }, 0),
-        [catalogRows, catalogMap],
-    );
+    const catalogItems = catalogRows.filter((row) => row.ingredient_id && parseFloat(row.quantity) > 0);
+    const allSelectedPriced =
+        catalogItems.length > 0 &&
+        catalogItems.every((row) => {
+            const sku = catalogMap.get(Number(row.ingredient_id));
+            return sku !== undefined && Number.isFinite(sku.contract_price) && sku.contract_price >= 0;
+        });
+    const catalogTotal = catalogItems.reduce((sum, row) => {
+        const sku = catalogMap.get(Number(row.ingredient_id));
+        return sum + (sku?.contract_price ?? 0) * parseFloat(row.quantity);
+    }, 0);
+    const isCatalogDateValid = Boolean(deliveryDate) && deliveryDate >= todayIso;
+    const isCatalogValid = allSelectedPriced && isCatalogDateValid;
+    const hasIntakeContent = tab === 'file' ? Boolean(intakeForm.data.file) : Boolean(intakeForm.data.raw_text.trim());
+    const isIntakeDateValid = Boolean(intakeForm.data.delivery_date) && intakeForm.data.delivery_date >= todayIso;
+    const isIntakeValid = hasIntakeContent && isIntakeDateValid;
 
     const handleRepeatLast = () => {
         if (repeatItems.length === 0) return;
@@ -95,19 +105,18 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
 
     const handleSubmitCatalog = (e: FormEvent) => {
         e.preventDefault();
+        if (!isCatalogValid || submittingCatalog) return;
         setSubmittingCatalog(true);
         router.post(
             '/portal/orders/catalog',
             {
                 delivery_date: deliveryDate,
                 notes: notes || null,
-                items: catalogRows
-                    .filter((r) => r.ingredient_id && parseFloat(r.quantity) > 0)
-                    .map((r) => ({
-                        ingredient_id: Number(r.ingredient_id),
-                        quantity: parseFloat(r.quantity),
-                        notes: r.notes || null,
-                    })),
+                items: catalogItems.map((row) => ({
+                    ingredient_id: Number(row.ingredient_id),
+                    quantity: parseFloat(row.quantity),
+                    notes: row.notes || null,
+                })),
             },
             { onFinish: () => setSubmittingCatalog(false) },
         );
@@ -115,15 +124,40 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
 
     const handleSubmitIntake = (e: FormEvent) => {
         e.preventDefault();
+        if (!isIntakeValid || intakeForm.processing) return;
         intakeForm.post('/portal/orders/intake', { forceFormData: true });
     };
+
+    const intakeSubmit = (
+        <div className="flex flex-wrap items-center justify-end gap-3">
+            {!isIntakeValid && (
+                <p id="intake-requirements" className="text-sm text-muted">
+                    {!hasIntakeContent
+                        ? tab === 'file'
+                            ? 'Pilih berkas PO untuk melanjutkan.'
+                            : 'Tempel teks pesanan untuk melanjutkan.'
+                        : !intakeForm.data.delivery_date
+                          ? 'Pilih tanggal kirim untuk melanjutkan.'
+                          : `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
+                </p>
+            )}
+            <Button
+                type="submit"
+                disabled={!isIntakeValid || intakeForm.processing}
+                aria-describedby={!isIntakeValid ? 'intake-requirements' : undefined}
+            >
+                <Icon name="search" className="h-4 w-4" />
+                {intakeForm.processing ? 'Membaca PO...' : 'Baca dan Periksa PO'}
+            </Button>
+        </div>
+    );
 
     return (
         <ErpLayout title="Kirim Pesanan Bahan">
             <PageHeader
                 eyebrow={`Portal ${customer.name}`}
                 title="Kirim Pesanan Bahan Makanan"
-                subtitle="Pilih cara kirim yang paling nyaman untuk tim Anda — upload dokumen PO, tempel daftar WA, pilih dari katalog harga kontrak, atau integrasi API SIMRS."
+                subtitle="Pilih cara kirim yang paling nyaman untuk tim Anda — unggah dokumen PO, tempel daftar WA, pilih dari katalog harga kontrak, atau integrasi API SIMRS."
             />
 
             <div className="mb-4">
@@ -133,16 +167,20 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
             {/* 4 Mode Tabs */}
             <div className="mb-5 grid gap-2 sm:grid-cols-4">
                 {[
-                    { key: 'file' as OrderTab, label: 'Upload File PO', sub: 'PDF · Foto · Excel · CSV', icon: 'inbox' },
-                    { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Copy-paste catatan belanja', icon: 'file' },
-                    { key: 'catalog' as OrderTab, label: 'Katalog & Repeat', sub: 'Pilih SKU + harga kontrak', icon: 'cart' },
+                    { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'PDF · Foto · Excel · CSV', icon: 'inbox' },
+                    { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Tempel teks catatan belanja', icon: 'file' },
+                    { key: 'catalog' as OrderTab, label: 'Katalog & Ulangi Pesanan', sub: 'Pilih SKU + harga kontrak', icon: 'cart' },
                     { key: 'api' as OrderTab, label: 'Integrasi SIMRS', sub: 'REST API + Bearer Token', icon: 'key' },
                 ].map((item) => (
                     <button
                         key={item.key}
                         type="button"
+                        aria-pressed={tab === item.key}
                         onClick={() => {
                             setTab(item.key);
+                            if (tab === 'file' && item.key !== 'file' && item.key !== 'text') {
+                                intakeForm.setData('file', null);
+                            }
                             if (item.key === 'text') {
                                 intakeForm.setData({ ...intakeForm.data, source_type: 'text', file: null });
                             }
@@ -154,7 +192,7 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                                 });
                             }
                         }}
-                        className={`rounded-xl border p-3.5 text-left transition ${
+                        className={`min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-xl border p-3.5 text-left transition ${
                             tab === item.key
                                 ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
                                 : 'border-line bg-white hover:bg-slate-50'
@@ -173,56 +211,63 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
-                            <input readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
+                            <label htmlFor="file-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim *</label>
-                            <input
-                                type="date" required
+                            <label htmlFor="file-date" className="mb-1 block text-xs font-semibold text-ink">
+                                Tanggal Kirim *
+                                {intakeForm.data.delivery_date && (
+                                    <span className="ml-2 font-normal text-muted">{` (${formatCompactDate(intakeForm.data.delivery_date)})`}</span>
+                                )}
+                            </label>
+                            <DateInput id="file-date" required min={todayIso}
                                 value={intakeForm.data.delivery_date}
-                                onChange={(e) => intakeForm.setData('delivery_date', e.target.value)}
+                                onChange={(iso) => intakeForm.setData('delivery_date', iso)}
                                 className="w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                         </div>
                     </div>
                     <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink">Unggah File PO (.pdf, .xlsx, .csv, .jpg, .png)</label>
-                        <input
-                            type="file"
-                            accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
-                            onChange={(e) => {
-                                const f = e.target.files?.[0] ?? null;
-                                intakeForm.setData((prev) => {
-                                    if (!f) {
-                                        return { ...prev, file: null };
-                                    }
-                                    const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-                                    const nextSource =
-                                        ext === 'pdf'
-                                            ? 'pdf'
-                                            : ['jpg', 'jpeg', 'png', 'webp'].includes(ext)
-                                              ? 'image'
-                                              : ext === 'csv'
-                                                ? 'csv'
-                                                : 'excel';
-                                    return { ...prev, file: f, source_type: nextSource };
-                                });
-                            }}
-                            className="w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
-                            required
-                        />
+                        <span className="mb-1 block text-xs font-semibold text-ink">Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png)</span>
+                        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 focus-within:ring-2 focus-within:ring-primary">
+                            <label
+                                htmlFor="po-file"
+                                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-100"
+                            >
+                                <Icon name="inbox" className="h-3.5 w-3.5" />
+                                Pilih Berkas PO
+                            </label>
+                            <input
+                                id="po-file"
+                                type="file"
+                                className="sr-only"
+                                accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
+                                onChange={(e) => {
+                                    const f = e.target.files?.[0] ?? null;
+                                    intakeForm.setData((prev) => {
+                                        if (!f) {
+                                            return { ...prev, file: null };
+                                        }
+                                        const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+                                        const nextSource =
+                                            ext === 'pdf'
+                                                ? 'pdf'
+                                                : ['jpg', 'jpeg', 'png', 'webp'].includes(ext)
+                                                  ? 'image'
+                                                  : ext === 'csv'
+                                                    ? 'csv'
+                                                    : 'excel';
+                                        return { ...prev, file: f, source_type: nextSource };
+                                    });
+                                }}
+                            />
+                            <span role="status" className="min-w-0 break-all text-xs text-muted">
+                                {intakeForm.data.file?.name || 'Belum ada berkas dipilih'}
+                            </span>
+                        </div>
                     </div>
-                    <div className="flex justify-end">
-                        <button
-                            type="submit"
-                            disabled={intakeForm.processing}
-                            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                        >
-                            <Icon name="search" className="h-4 w-4" />
-                            Ekstrak &amp; Crosscheck Tabel PO
-                        </button>
-                    </div>
+                    {intakeSubmit}
                 </form>
             )}
 
@@ -230,22 +275,26 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
-                            <input readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
+                            <label htmlFor="text-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim *</label>
-                            <input
-                                type="date" required
+                            <label htmlFor="text-date" className="mb-1 block text-xs font-semibold text-ink">
+                                Tanggal Kirim *
+                                {intakeForm.data.delivery_date && (
+                                    <span className="ml-2 font-normal text-muted">{` (${formatCompactDate(intakeForm.data.delivery_date)})`}</span>
+                                )}
+                            </label>
+                            <DateInput id="text-date" required min={todayIso}
                                 value={intakeForm.data.delivery_date}
-                                onChange={(e) => intakeForm.setData('delivery_date', e.target.value)}
+                                onChange={(iso) => intakeForm.setData('delivery_date', iso)}
                                 className="w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                         </div>
                     </div>
                     <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink">Tempel Daftar Belanja / Chat WA</label>
-                        <textarea
+                        <label htmlFor="po-text" className="mb-1 block text-xs font-semibold text-ink">Tempel Daftar Belanja / Pesan WA</label>
+                        <textarea id="po-text"
                             rows={6}
                             value={intakeForm.data.raw_text}
                             onChange={(e) => intakeForm.setData('raw_text', e.target.value)}
@@ -254,16 +303,7 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                             required
                         />
                     </div>
-                    <div className="flex justify-end">
-                        <button
-                            type="submit"
-                            disabled={intakeForm.processing}
-                            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                        >
-                            <Icon name="search" className="h-4 w-4" />
-                            Ekstrak &amp; Crosscheck Tabel Pesanan
-                        </button>
-                    </div>
+                    {intakeSubmit}
                 </form>
             )}
 
@@ -272,18 +312,22 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
                         <div className="grid flex-1 gap-3 sm:grid-cols-2">
                             <div>
-                                <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Kirim</label>
-                                <input
-                                    type="date"
+                                <label htmlFor="catalog-date" className="mb-1 block text-xs font-semibold text-ink">
+                                    Tanggal Kirim
+                                    {deliveryDate && (
+                                        <span className="ml-2 font-normal text-muted">{` (${formatCompactDate(deliveryDate)})`}</span>
+                                    )}
+                                </label>
+                                <DateInput id="catalog-date" min={todayIso}
                                     value={deliveryDate}
-                                    onChange={(e) => setDeliveryDate(e.target.value)}
+                                    onChange={setDeliveryDate}
                                     required
                                     className="w-full rounded-lg border border-line px-3 py-1.5 text-sm"
                                 />
                             </div>
                             <div>
-                                <label className="mb-1 block text-xs font-semibold text-ink">Catatan</label>
-                                <input
+                                <label htmlFor="catalog-notes" className="mb-1 block text-xs font-semibold text-ink">Catatan</label>
+                                <input id="catalog-notes"
                                     type="text"
                                     value={notes}
                                     onChange={(e) => setNotes(e.target.value)}
@@ -296,10 +340,10 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                             <button
                                 type="button"
                                 onClick={handleRepeatLast}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                             >
                                 <Icon name="rotate-ccw" className="h-3.5 w-3.5" />
-                                Salin Order Sebelumnya ({repeatItems.length} item)
+                                <span>{`Ulangi Pesanan Terakhir (${repeatItems.length} item)`}</span>
                             </button>
                         )}
                     </div>
@@ -321,6 +365,7 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                                     />
                                     <input
                                         type="number"
+                                        aria-label={`Jumlah barang baris ${idx + 1}`}
                                         step="0.001"
                                         min="0.001"
                                         value={row.quantity}
@@ -330,6 +375,7 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                                     />
                                     <input
                                         type="text"
+                                        aria-label={`Catatan barang baris ${idx + 1}`}
                                         value={row.notes}
                                         onChange={(e) => setCatalogRows((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: e.target.value } : r)))}
                                         placeholder="Catatan item"
@@ -342,8 +388,10 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                                         {catalogRows.length > 1 && (
                                             <button
                                                 type="button"
+                                                title="Hapus baris"
+                                                aria-label="Hapus baris"
                                                 onClick={() => setCatalogRows((prev) => prev.filter((_, i) => i !== idx))}
-                                                className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center justify-center rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                                             >
                                                 <Icon name="trash" className="h-3.5 w-3.5" />
                                             </button>
@@ -356,8 +404,8 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
 
                     <button
                         type="button"
-                        onClick={() => setCatalogRows((prev) => [...prev, { ingredient_id: catalog[0] ? String(catalog[0].id) : '', quantity: '1', notes: '' }])}
-                        className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                        onClick={() => setCatalogRows((prev) => [...prev, { ingredient_id: '', quantity: '1', notes: '' }])}
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
                     >
                         <Icon name="plus" className="h-3.5 w-3.5" />
                         Tambah Barang
@@ -368,14 +416,25 @@ export default function CustomerCreateOrder({ poNumber, customer, catalog, repea
                             <p className="text-xs text-muted">Estimasi Total Harga Kontrak</p>
                             <p className="text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(catalogTotal)}</p>
                         </div>
-                        <button
-                            type="submit"
-                            disabled={submittingCatalog}
-                            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                        >
-                            <Icon name="check" className="h-4 w-4" />
-                            Kirim Pesanan Katalog
-                        </button>
+                        <div className="flex flex-wrap items-center justify-end gap-3">
+                            {!isCatalogValid && (
+                                <p id="catalog-requirements" className="max-w-md text-sm text-muted">
+                                    {!deliveryDate
+                                        ? 'Pilih tanggal kirim sebelum mengirim pesanan.'
+                                        : deliveryDate < todayIso
+                                          ? `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`
+                                          : 'Pilih minimal 1 item katalog dengan jumlah lebih dari 0 dan harga aktif sebelum mengirim pesanan.'}
+                                </p>
+                            )}
+                            <Button
+                                type="submit"
+                                disabled={!isCatalogValid || submittingCatalog}
+                                aria-describedby={!isCatalogValid ? 'catalog-requirements' : undefined}
+                            >
+                                <Icon name="check" className="h-4 w-4" />
+                                {submittingCatalog ? 'Mengirim...' : 'Kirim Pesanan Katalog'}
+                            </Button>
+                        </div>
                     </div>
                 </form>
             )}

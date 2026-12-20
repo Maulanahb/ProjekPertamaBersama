@@ -77,23 +77,104 @@ export function convertUnitFactor(fromUnit: string, toUnit: string): number {
     return 1;
 }
 
-export function formatRupiah(value: number): string {
-    return `Rp ${Math.round(Number(value) || 0).toLocaleString('id-ID')}`;
+export interface FormatRupiahOptions {
+    signed?: boolean;
+    decimals?: number;
+}
+
+export function formatRupiah(
+    value: number | null | undefined,
+    options?: FormatRupiahOptions,
+): string {
+    const num = Number(value ?? 0);
+    if (!Number.isFinite(num)) {
+        return 'Rp0';
+    }
+
+    const rounded = Math.round(num * 100) / 100;
+    const isNegative = rounded < -0.0001;
+    const isPositive = rounded > 0.0001;
+    const abs = Math.abs(rounded);
+    const hasFraction = Math.abs(abs - Math.round(abs)) > 0.001;
+    const maxDecimals = options?.decimals ?? (hasFraction ? 2 : 0);
+    const minDecimals = options?.decimals !== undefined ? options.decimals : hasFraction ? 2 : 0;
+
+    const formatted = abs.toLocaleString('id-ID', {
+        minimumFractionDigits: minDecimals,
+        maximumFractionDigits: maxDecimals,
+    });
+    const prefix = isNegative ? '-Rp' : options?.signed && isPositive ? '+Rp' : 'Rp';
+
+    return `${prefix}${formatted}`;
+}
+
+export function formatDecimal(
+    value: number | null | undefined,
+    maxDecimals = 2,
+    minDecimals = 0,
+): string {
+    const num = Number(value ?? 0);
+    if (!Number.isFinite(num)) {
+        return '0';
+    }
+
+    return num.toLocaleString('id-ID', {
+        minimumFractionDigits: minDecimals,
+        maximumFractionDigits: maxDecimals,
+    });
+}
+
+export function formatPercent(
+    value: number | null | undefined,
+    maxDecimals = 2,
+    minDecimals = 0,
+): string {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+        return '-';
+    }
+
+    return `${Number(value).toLocaleString('id-ID', {
+        minimumFractionDigits: minDecimals,
+        maximumFractionDigits: maxDecimals,
+    })}%`;
 }
 
 const SHORT_MONTHS_ID: Record<string, string> = {
     januari: 'Jan',
+    january: 'Jan',
+    jan: 'Jan',
     februari: 'Feb',
+    february: 'Feb',
+    feb: 'Feb',
     maret: 'Mar',
+    march: 'Mar',
+    mar: 'Mar',
     april: 'Apr',
+    apr: 'Apr',
     mei: 'Mei',
+    may: 'Mei',
     juni: 'Jun',
+    june: 'Jun',
+    jun: 'Jun',
     juli: 'Jul',
+    july: 'Jul',
+    jul: 'Jul',
     agustus: 'Agu',
+    august: 'Agu',
+    agu: 'Agu',
+    aug: 'Agu',
     september: 'Sep',
+    sep: 'Sep',
     oktober: 'Okt',
+    october: 'Okt',
+    okt: 'Okt',
+    oct: 'Okt',
     november: 'Nov',
+    nov: 'Nov',
     desember: 'Des',
+    december: 'Des',
+    des: 'Des',
+    dec: 'Des',
     '01': 'Jan',
     '02': 'Feb',
     '03': 'Mar',
@@ -113,20 +194,105 @@ export function formatCompactDate(value: string | null | undefined): string {
         return '-';
     }
 
-    const datePart = value.split(',')[0]?.trim() ?? '';
+    const raw = value.trim();
+    const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
+    if (isoMatch) {
+        const [, year, month, day] = isoMatch;
+        return `${Number(day)} ${SHORT_MONTHS_ID[month] ?? month} ${year}`;
+    }
+
+    const datePart = raw.split(',')[0]?.trim() ?? '';
     const slashMatch = datePart.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (slashMatch) {
         const [, day, month, year] = slashMatch;
         return `${Number(day)} ${SHORT_MONTHS_ID[month] ?? month} ${year}`;
     }
 
-    const wordMatch = datePart.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+    const wordMatch = datePart.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:\s+\d{2}:\d{2}.*)?$/);
     if (wordMatch) {
         const [, day, month, year] = wordMatch;
-        const shortMonth =
-            SHORT_MONTHS_ID[month.toLowerCase()] ?? month.slice(0, 3);
+        const shortMonth = SHORT_MONTHS_ID[month.toLowerCase()] ?? month.slice(0, 3);
         return `${Number(day)} ${shortMonth} ${year}`;
     }
 
     return datePart || '-';
+}
+
+export function formatCompactDateTime(value: string | null | undefined): string {
+    if (!value) {
+        return '-';
+    }
+
+    const raw = value.trim();
+    const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}:\d{2})/);
+    if (isoMatch) {
+        const [, year, month, day, time] = isoMatch;
+        return `${Number(day)} ${SHORT_MONTHS_ID[month] ?? month} ${year} ${time}`;
+    }
+
+    const wordTimeMatch = raw.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s+(\d{2}:\d{2})$/);
+    if (wordTimeMatch) {
+        const [, day, month, year, time] = wordTimeMatch;
+        const shortMonth = SHORT_MONTHS_ID[month.toLowerCase()] ?? month.slice(0, 3);
+        return `${Number(day)} ${shortMonth} ${year} ${time}`;
+    }
+
+    return formatCompactDate(raw);
+}
+
+export function formatPeriodMonth(value: string | null | undefined): string {
+    if (!value) {
+        return '-';
+    }
+
+    const raw = value.trim();
+    const ymMatch = raw.match(/^(\d{4})-(\d{2})$/);
+    if (ymMatch) {
+        const [, year, month] = ymMatch;
+        return `${SHORT_MONTHS_ID[month] ?? month} ${year}`;
+    }
+
+    const monthYearMatch = raw.match(/^([A-Za-z]+)\s+(\d{4})$/);
+    if (monthYearMatch) {
+        const [, month, year] = monthYearMatch;
+        return `${SHORT_MONTHS_ID[month.toLowerCase()] ?? month.slice(0, 3)} ${year}`;
+    }
+
+    return raw;
+}
+
+export function daysOverdue(
+    dateStr: string | null | undefined,
+    todayStr?: string,
+): number {
+    if (!dateStr) {
+        return 0;
+    }
+
+    const targetMatch = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!targetMatch) {
+        return 0;
+    }
+
+    const targetUtc = Date.UTC(
+        Number(targetMatch[1]),
+        Number(targetMatch[2]) - 1,
+        Number(targetMatch[3]),
+    );
+
+    let todayUtc: number;
+    const todayMatch = todayStr?.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (todayMatch) {
+        todayUtc = Date.UTC(
+            Number(todayMatch[1]),
+            Number(todayMatch[2]) - 1,
+            Number(todayMatch[3]),
+        );
+    } else {
+        const now = new Date();
+        todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    const diffDays = Math.floor((todayUtc - targetUtc) / 86_400_000);
+    return diffDays > 0 ? diffDays : 0;
 }

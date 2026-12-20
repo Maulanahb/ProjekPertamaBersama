@@ -10,25 +10,25 @@ export default function Show({ supplier }: SupplierProps) {
     const { auth } = usePage().props;
 
     return (
-        <ErpLayout title={`Detail Supplier: ${supplier.name}`}>
+        <ErpLayout title={`Detail Vendor: ${supplier.name}`}>
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <nav
                         className="flex items-center gap-2 text-small font-medium"
-                        aria-label="Breadcrumb"
+                        aria-label="Navigasi lokasi"
                     >
                         <AppLink
                             href={route('suppliers.index')}
                             routeName="suppliers.index"
                             className="text-muted transition hover:text-primary"
                         >
-                            Daftar Supplier
+                            Daftar Vendor
                         </AppLink>
                         <Icon
                             name="chevron-right"
                             className="h-3.5 w-3.5 text-muted"
                         />
-                        <span className="text-primary">Detail Supplier</span>
+                        <span className="text-primary">Detail Vendor</span>
                     </nav>
 
                     <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -79,7 +79,7 @@ export default function Show({ supplier }: SupplierProps) {
                                     d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
                                 />
                             </svg>
-                            Edit Supplier
+                            Ubah Vendor
                         </AppLink>
                     )}
                 </div>
@@ -117,7 +117,7 @@ export default function Show({ supplier }: SupplierProps) {
 
                         <div className="rounded-input border border-line bg-primary/5 p-4 md:col-span-2">
                             <dt className="text-label uppercase text-muted">
-                                Alamat Kantor / Gudang Supplier
+                                Alamat Kantor / Gudang Vendor
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
                                 {supplier.address || '-'}

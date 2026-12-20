@@ -25,9 +25,12 @@ class SupplyOrderController extends Controller
         $user = $request->user();
         $canViewFinancials = $user->isAdmin();
         $status = (string) $request->query('status', '');
+        $search = trim((string) $request->query('search', ''));
 
         $query = SupplyOrder::query()
-            ->with(['customer:id,name,city', 'monthlyInvoice:id,invoice_number'])
+            ->with($canViewFinancials
+                ? ['customer:id,name,city', 'monthlyInvoice:id,invoice_number']
+                : ['customer:id,name,city'])
             ->withCount('items')
             ->latest('delivery_date')
             ->latest('id');
@@ -38,6 +41,19 @@ class SupplyOrderController extends Controller
 
         if ($status !== '' && in_array($status, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
             $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(static function ($sub) use ($search, $like): void {
+                $sub->where('order_number', $like, "%{$search}%")
+                    ->orWhere('nota_number', $like, "%{$search}%")
+                    ->orWhere('external_po_number', $like, "%{$search}%")
+                    ->orWhereHas('customer', static function ($cq) use ($search, $like): void {
+                        $cq->where('name', $like, "%{$search}%")
+                            ->orWhere('city', $like, "%{$search}%");
+                    });
+            });
         }
 
         $orders = $query->limit(60)->get()->map(static function (SupplyOrder $o) use ($canViewFinancials): array {
@@ -54,11 +70,11 @@ class SupplyOrderController extends Controller
                 'delivery_date' => $o->delivery_date->toDateString(),
                 'status' => $o->status,
                 'items_count' => (int) $o->items_count,
-                'monthly_invoice_id' => $o->monthly_invoice_id,
-                'invoice_number' => $o->monthlyInvoice?->invoice_number,
             ];
 
             if ($canViewFinancials) {
+                $row['monthly_invoice_id'] = $o->monthly_invoice_id;
+                $row['invoice_number'] = $o->monthlyInvoice?->invoice_number;
                 $sell = (float) $o->total_sell_amount;
                 $cost = (float) $o->total_cost_amount;
                 $orderComplete = $o->items->isEmpty()
@@ -74,16 +90,25 @@ class SupplyOrderController extends Controller
             return $row;
         })->values()->all();
 
+        $stats = [
+            'pending' => SupplyOrder::query()->where('status', 'pending')->count(),
+            'confirmed' => SupplyOrder::query()->whereIn('status', ['confirmed', 'preparing'])->count(),
+            'delivered' => SupplyOrder::query()->where('status', 'delivered')->count(),
+        ];
+
+        if ($canViewFinancials) {
+            $stats['unbilled_nota'] = SupplyOrder::query()
+                ->whereNull('monthly_invoice_id')
+                ->whereIn('status', ['confirmed', 'preparing', 'delivered'])
+                ->count();
+        }
+
         return Inertia::render('SupplyOrders/Index', [
             'orders' => $orders,
             'canViewFinancials' => $canViewFinancials,
-            'filters' => ['status' => $status],
-            'stats' => [
-                'pending' => SupplyOrder::query()->where('status', 'pending')->count(),
-                'confirmed' => SupplyOrder::query()->whereIn('status', ['confirmed', 'preparing'])->count(),
-                'delivered' => SupplyOrder::query()->where('status', 'delivered')->count(),
-                'unbilled_nota' => SupplyOrder::query()->whereNull('monthly_invoice_id')->whereIn('status', ['confirmed', 'preparing', 'delivered'])->count(),
-            ],
+            'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
+            'filters' => ['status' => $status, 'search' => $search],
+            'stats' => $stats,
         ]);
     }
 
@@ -105,7 +130,9 @@ class SupplyOrderController extends Controller
         $user = $request->user();
         $canViewFinancials = $user->isAdmin();
 
-        $supplyOrder->load(['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number']);
+        $supplyOrder->load($canViewFinancials
+            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number']
+            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock']);
 
         $orderPayload = [
             'id' => $supplyOrder->id,
@@ -121,8 +148,10 @@ class SupplyOrderController extends Controller
             'delivery_date' => $supplyOrder->delivery_date->toDateString(),
             'status' => $supplyOrder->status,
             'notes' => $supplyOrder->notes,
-            'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
-            'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
+            ...($canViewFinancials ? [
+                'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
+                'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
+            ] : []),
             'nota_pdf_url' => $supplyOrder->nota_number ? route('supply-orders.nota-pdf', $supplyOrder) : null,
             'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials): array {
                 $itemRow = [
@@ -134,10 +163,13 @@ class SupplyOrderController extends Controller
                     'quantity' => (float) $it->quantity,
                     'delivered_quantity' => $it->delivered_quantity !== null ? (float) $it->delivered_quantity : null,
                     'effective_quantity' => $it->effectiveQuantity(),
-                    'po_unit_price' => $canViewFinancials && $it->po_unit_price !== null ? (float) $it->po_unit_price : null,
-                    'has_price_discrepancy' => (bool) $it->has_price_discrepancy,
                     'notes' => $it->notes,
                 ];
+
+                if ($canViewFinancials) {
+                    $itemRow['po_unit_price'] = $it->po_unit_price !== null ? (float) $it->po_unit_price : null;
+                    $itemRow['has_price_discrepancy'] = (bool) $it->has_price_discrepancy;
+                }
 
                 if ($canViewFinancials) {
                     $itemComplete = $it->hasCompleteCost();

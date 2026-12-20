@@ -56,7 +56,7 @@ export default function FilterBar({
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder={placeholder}
                         aria-label={placeholder}
-                        className="h-10 w-full rounded-lg border border-line bg-slate-50 pl-10 pr-4 text-sm text-ink placeholder:text-muted/70 focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20"
+                        className="h-10 w-full rounded-lg border border-line bg-slate-50 pl-10 pr-4 text-sm text-ink placeholder:text-muted/70 focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary"
                     />
                     <button type="submit" className="sr-only">
                         Cari
@@ -76,16 +76,13 @@ export default function FilterBar({
                                 preserveState
                                 preserveScroll
                                 aria-current={tab.active ? 'page' : undefined}
-                                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                                className={`inline-flex min-h-8 items-center whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                                     tab.active
                                         ? 'bg-white text-primary shadow-sm'
                                         : 'text-slate-600 hover:text-ink'
                                 }`}
                             >
-                                {tab.label}
-                                {tab.count !== undefined && tab.count !== null
-                                    ? ` (${tab.count})`
-                                    : ''}
+                                {tab.count != null ? `${tab.label} (${tab.count})` : tab.label}
                             </AppLink>
                         ))}
                     </nav>

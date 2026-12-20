@@ -30,6 +30,11 @@ class OrderIntakeController extends Controller
         private readonly OrderIntakeApprovalService $approvalService,
     ) {}
 
+    private function demoPresetsEnabled(): bool
+    {
+        return ! app()->isProduction() && (bool) config('services.ptmas.demo_presets_enabled', false);
+    }
+
     public function index(Request $request): InertiaResponse
     {
         $status = (string) $request->query('status', '');
@@ -75,6 +80,7 @@ class OrderIntakeController extends Controller
             'intakes' => $intakes,
             'customers' => $customers,
             'geminiEnabled' => trim((string) config('services.gemini.api_key', '')) !== '',
+            'demoPresetsEnabled' => $this->demoPresetsEnabled(),
             'filters' => [
                 'status' => $status,
             ],
@@ -166,15 +172,18 @@ class OrderIntakeController extends Controller
      */
     public function demoPreset(Request $request): RedirectResponse
     {
+        abort_unless($this->demoPresetsEnabled(), 403, 'Simulasi demo dinonaktifkan pada lingkungan ini.');
+
         $validated = $request->validate([
             'preset' => ['required', 'in:pdf_pasuruan,image_malang,text_kepanjen,excel_bali'],
         ]);
 
+        $ym = now()->format('Y/m');
         $presets = [
             'pdf_pasuruan' => [
                 'city' => 'Pasuruan',
                 'source_type' => 'pdf',
-                'po' => 'PO/RSB/2026/12/'.random_int(100, 999),
+                'po' => "PO/RSB/{$ym}/".random_int(100, 999),
                 'filename' => 'SIMRS-PO-RSUD-Bangil-Pasuruan.pdf',
                 'raw_text' => "SURAT PESANAN BAHAN MAKANAN (SIMRS PDF)\nRSUD Bangil Pasuruan\nTanggal Kirim: ".now()->addDay()->toDateString()."\n1. Ayam Dada/Paha — 30 kg @ Rp 42.500\n2. Ikan Gurami Fillet — 15 kg @ Rp 44.000 (harga lama)\n3. Sawi Hijau — 10 kg @ Rp 16.500 (harga lama)\n4. Bawang Merah — 7,5 kg\n5. Brokoli — 12 kg",
                 'items' => [
@@ -188,7 +197,7 @@ class OrderIntakeController extends Controller
             'image_malang' => [
                 'city' => 'Malang',
                 'source_type' => 'image',
-                'po' => 'IMG-RSSA-'.random_int(100, 999),
+                'po' => "PO/RSSA/{$ym}/".random_int(100, 999),
                 'filename' => 'foto-nota-gizi-rs-malang.jpg',
                 'raw_text' => "[Hasil Ekstraksi Vision dari Foto Catatan Dapur RS Malang]\n- Ayam Fillet Dada 25 kg\n- Selada Keriting 12 ikat\n- Bayam 30 ikat\n- Parsley 3 ikat\n- Bawang Putih 6,5 kg",
                 'items' => [
@@ -202,7 +211,7 @@ class OrderIntakeController extends Controller
             'text_kepanjen' => [
                 'city' => 'Kepanjen',
                 'source_type' => 'text',
-                'po' => 'WA-KPJ-'.random_int(100, 999),
+                'po' => "PO/RSWH/{$ym}/".random_int(100, 999),
                 'filename' => null,
                 'raw_text' => "Halo Pak Iwan, order RS Wava Husada Kepanjen kirim besok pagi:\n- ayam dada 18 kg\n- brambang merah 4,5 kg\n- buncis baby 6 kg\n- tahu / tempe request khusus 15 pack\n- bayam 20 ikat",
                 'items' => [
@@ -216,7 +225,7 @@ class OrderIntakeController extends Controller
             'excel_bali' => [
                 'city' => 'Denpasar',
                 'source_type' => 'excel',
-                'po' => 'XLS-BALI-'.random_int(100, 999),
+                'po' => "PO/RSKI/{$ym}/".random_int(100, 999),
                 'filename' => 'Rekap-Order-RS-Kasih-Ibu-Bali.xlsx',
                 'raw_text' => "Sheet: ORDER_MINGGU_3 (RS Kasih Ibu Denpasar Bali)\nAyam Dada/Paha | 45 | kg\nGurami Filet | 20 | kg\nJagung manis frozen 1kg GF | 15 | kg\nKeju cheddar | 4 | kg",
                 'items' => [
@@ -229,8 +238,16 @@ class OrderIntakeController extends Controller
         ];
 
         $cfg = $presets[$validated['preset']];
-        $customer = Customer::query()->where('city', $cfg['city'])->first()
-            ?? Customer::query()->firstOrFail();
+        $customer = Customer::query()
+            ->where('is_active', true)
+            ->where('city', $cfg['city'])
+            ->first();
+
+        if (! $customer) {
+            return redirect()
+                ->route('order-intakes.index')
+                ->with('error', "Rumah sakit demo aktif untuk kota {$cfg['city']} belum tersedia.");
+        }
 
         /** @var User $actor */
         $actor = $request->user();
@@ -426,7 +443,8 @@ class OrderIntakeController extends Controller
                 'customer_city' => $orderIntake->customer?->city,
                 'source_type' => $orderIntake->source_type,
                 'parser_engine' => $orderIntake->parser_engine,
-                'po_number' => $orderIntake->parsed_payload['po_number'] ?? sprintf('PO-%06d', $orderIntake->id),
+                'po_number' => $orderIntake->external_po_number
+                    ?: ($orderIntake->parsed_payload['external_po_number'] ?? $orderIntake->parsed_payload['po_number'] ?? sprintf('PO-%06d', $orderIntake->id)),
                 'external_po_number' => $orderIntake->external_po_number,
                 'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? '',
                 'order_date' => $orderDate ?? '',

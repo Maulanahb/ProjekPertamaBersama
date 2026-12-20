@@ -2,12 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { useMemo } from 'react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import {
-    FORM_INPUT_CLASS,
-    FormField,
-    TextareaInput,
-    TextInput,
-} from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, FormField, TextareaInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -136,31 +131,31 @@ export default function Create({
     };
 
     return (
-        <ErpLayout title="Buat Purchase Order">
+        <ErpLayout title="Buat Pesanan Pembelian (PO Vendor)">
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <nav
                         className="flex items-center gap-2 text-small font-medium"
-                        aria-label="Breadcrumb"
+                        aria-label="Navigasi lokasi"
                     >
                         <AppLink
                             href={route('purchase-orders.index')}
                             routeName="purchase-orders.index"
                             className="text-muted transition hover:text-primary"
                         >
-                            Daftar Purchase Order
+                            Daftar PO Vendor
                         </AppLink>
                         <Icon
                             name="chevron-right"
                             className="h-3.5 w-3.5 text-muted"
                         />
                         <span className="text-primary">
-                            Buat Purchase Order
+                            Buat PO Vendor
                         </span>
                     </nav>
 
                     <h1 className="mt-2 text-2xl font-semibold text-ink">
-                        Buat Purchase Order Bahan Baku
+                        Buat Pesanan Pembelian (PO) Bahan Baku
                     </h1>
                     <p className="mt-1 text-small text-muted">
                         Buat pesanan pengadaan bahan baku ke vendor. Nomor PO
@@ -186,7 +181,7 @@ export default function Create({
                     <Card className="w-full sm:p-8">
                         <div className="border-b border-line pb-4">
                             <h2 className="text-lg font-semibold text-ink">
-                                Informasi Purchase Order
+                                Informasi Pesanan Pembelian (PO)
                             </h2>
                         </div>
 
@@ -205,7 +200,7 @@ export default function Create({
 
                             <FormField
                                 htmlFor="vendor_id"
-                                label="Vendor / Supplier"
+                                label="Vendor"
                                 required
                                 error={errors.vendor_id}
                             >
@@ -228,13 +223,10 @@ export default function Create({
                                 required
                                 error={errors.order_date}
                             >
-                                <TextInput
+                                <DateInput
                                     id="order_date"
-                                    type="date"
                                     value={data.order_date}
-                                    onChange={(e) =>
-                                        setData('order_date', e.target.value)
-                                    }
+                                    onChange={(iso) => setData('order_date', iso)}
                                     required
                                 />
                                 <p className="mt-1 text-small text-muted">
@@ -248,13 +240,10 @@ export default function Create({
                                 required
                                 error={errors.expected_date}
                             >
-                                <TextInput
+                                <DateInput
                                     id="expected_date"
-                                    type="date"
                                     value={data.expected_date}
-                                    onChange={(e) =>
-                                        setData('expected_date', e.target.value)
-                                    }
+                                    onChange={(iso) => setData('expected_date', iso)}
                                     required
                                 />
                                 <p className="mt-1 text-small text-muted">
@@ -475,7 +464,7 @@ export default function Create({
                             Batal
                         </Button>
                         <Button type="submit" loading={processing}>
-                            Simpan Purchase Order
+                            Simpan PO Vendor
                         </Button>
                     </div>
                 </form>

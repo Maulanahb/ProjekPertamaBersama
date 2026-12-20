@@ -478,7 +478,7 @@ class MonthlyInvoiceService
     }
 
     /**
-     * Buang draf invoice yang tidak lagi memiliki nota layak (melepaskan semua nota terkait secara atomik).
+     * Buang draf invoice secara atomik (melepaskan semua nota terkait kembali siap tagih).
      *
      * @return array{invoice_number: string, detached_count: int}
      */
@@ -505,19 +505,6 @@ class MonthlyInvoiceService
                 ->where('monthly_invoice_id', $locked->id)
                 ->lockForUpdate()
                 ->get();
-
-            $hasEligibleOrder = $attachedOrders->contains(static function (SupplyOrder $order) use ($locked): bool {
-                return (int) $order->customer_id === (int) $locked->customer_id
-                    && $order->realizationDate()->format('Y-m') === $locked->billing_period
-                    && $order->status === 'delivered'
-                    && ! $order->isBillingDisputed();
-            });
-
-            if ($hasEligibleOrder) {
-                throw ValidationException::withMessages([
-                    'invoice' => 'Draf masih memiliki nota yang layak ditagih. Gunakan Rekap Ulang Draf untuk menyinkronkan nota.',
-                ]);
-            }
 
             $detachedCount = $attachedOrders->count();
             if ($detachedCount > 0) {

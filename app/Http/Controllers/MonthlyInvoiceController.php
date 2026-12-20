@@ -193,13 +193,7 @@ class MonthlyInvoiceController extends Controller
         $today = today();
         $hasPaymentProof = $monthlyInvoice->payment_proof_path !== null
             && Storage::disk('local')->exists($monthlyInvoice->payment_proof_path);
-        $hasEligibleAttachedOrder = $monthlyInvoice->supplyOrders->contains(
-            static fn (SupplyOrder $order): bool => (int) $order->customer_id === (int) $monthlyInvoice->customer_id
-                && $order->realizationDate()->format('Y-m') === $monthlyInvoice->billing_period
-                && $order->status === 'delivered'
-                && ! $order->isBillingDisputed()
-        );
-        $canDiscardDraft = $monthlyInvoice->isDraft() && ! $hasEligibleAttachedOrder;
+        $canDiscardDraft = $monthlyInvoice->isDraft();
 
         return Inertia::render('MonthlyInvoices/Show', [
             'invoice' => [

@@ -91,7 +91,7 @@ class PortalController extends Controller
                 'id' => $it->id,
                 'source_type' => $it->source_type,
                 'parser_engine' => $it->parser_engine,
-                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
+                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
                 'original_filename' => $it->original_filename,
                 'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
@@ -109,7 +109,7 @@ class PortalController extends Controller
             ->map(static fn (OrderIntake $it): array => [
                 'id' => $it->id,
                 'source_type' => $it->source_type,
-                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
+                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
                 'original_filename' => $it->original_filename,
                 'created_at' => $it->created_at?->toIso8601String(),
@@ -272,6 +272,7 @@ class PortalController extends Controller
 
         return Inertia::render('CustomerPortal/CreateOrder', [
             'poNumber' => $poNumber,
+            'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
             'customer' => [
                 'id' => $customer->id,
                 'name' => $customer->name,
@@ -783,9 +784,22 @@ class PortalController extends Controller
             ->values()
             ->all();
 
+        $rawPhone = trim((string) config('mitra.phone_display', ''));
+        $rawEmail = trim((string) config('mitra.email', ''));
+        $phone = ($rawPhone !== '' && $rawPhone !== '0812-3456-7890') ? $rawPhone : null;
+        $email = ($rawEmail !== '' && ! str_ends_with(strtolower($rawEmail), '.test')) ? $rawEmail : null;
+
         return Inertia::render('CustomerPortal/InvoicesIndex', [
             'customerName' => $customer->name,
             'invoices' => $invoices,
+            'paymentGuide' => [
+                'company_name' => (string) config('mitra.name', 'PT MAS Supply'),
+                'phone_display' => $phone,
+                'email' => $email,
+                'hours_label' => ($phone !== null || $email !== null)
+                    ? (string) config('mitra.hours_label', '')
+                    : null,
+            ],
         ]);
     }
 }

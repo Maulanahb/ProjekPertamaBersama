@@ -1,8 +1,10 @@
 import AppLink from '@/Components/Navigation/AppLink';
-import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
+import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatSourceType, getSupplyOrderStatus } from '@/lib/statuses';
+import { formatCompactDate, formatRupiah } from '@/lib/units';
 
 interface Props {
     customer: {
@@ -54,18 +56,6 @@ interface Props {
     }>;
 }
 
-const STATUS_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
-    pending: { label: 'Menunggu Konfirmasi', variant: 'warning' },
-    confirmed: { label: 'Dikonfirmasi', variant: 'info' },
-    preparing: { label: 'Disiapkan Gudang', variant: 'info' },
-    delivered: { label: 'Terkirim', variant: 'success' },
-    cancelled: { label: 'Dibatalkan', variant: 'danger' },
-};
-
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
-
 export default function CustomerPortalDashboard({ customer, stats, recentOrders, draftIntakes = [], pendingIntakes }: Props) {
     return (
         <ErpLayout title={`Portal ${customer.name}`}>
@@ -77,22 +67,22 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                     <AppLink
                         href="/portal/orders/create"
                         routeName="portal.orders.create"
-                        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
                     >
                         <Icon name="plus" className="h-4 w-4" />
-                        Kirim Pesanan Baru
+                        <span>Kirim Pesanan Baru</span>
                     </AppLink>
                 }
             />
 
             <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Order Aktif</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan Aktif</p>
                     <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.active_orders}</p>
                     <p className="mt-0.5 text-xs text-muted">Sedang diproses / disiapkan</p>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">PO Menunggu Review</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="PO: Pesanan Pembelian">PO Menunggu Ditinjau</p>
                     <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_intakes}</p>
                     <p className="mt-0.5 text-xs text-muted">Unggahan PDF/foto/WA/Excel</p>
                 </div>
@@ -104,7 +94,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Tagihan Berjalan</p>
                     <p className="mt-1 text-xl font-bold text-ink tabular-nums">{formatRupiah(stats.unpaid_invoices_total)}</p>
-                    <p className="mt-0.5 text-xs text-muted">Termin pembayaran TOP {customer.payment_term_days} hari</p>
+                    <p className="mt-0.5 text-xs text-muted" title="TOP: Term of Payment (batas waktu pembayaran)">{`Termin pembayaran TOP ${customer.payment_term_days} hari`}</p>
                 </div>
             </div>
 
@@ -112,7 +102,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
                     <div className="mb-2 flex items-center gap-2 text-sm font-bold text-blue-950">
                         <Icon name="pencil" className="h-4 w-4 text-blue-600" />
-                        Draft PO Menunggu Crosscheck Anda ({draftIntakes.length})
+                        <span>{`Periksa Ulang Draf PO (${draftIntakes.length})`}</span>
                     </div>
                     <p className="mb-3 text-xs text-blue-900/80">
                         Periksa &amp; revisi tabel hasil baca otomatis lalu klik Konfirmasi agar pesanan resmi masuk ke antrean PT MAS.
@@ -123,16 +113,16 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
                                 routeName="portal.intakes.review"
-                                className="flex items-center justify-between rounded-lg border border-blue-200 bg-white px-3.5 py-2.5 text-xs transition hover:border-blue-400"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-blue-200 bg-white px-3.5 py-2.5 text-xs transition hover:border-blue-400"
                             >
                                 <div>
-                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draft #${it.id}`}</span>
+                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
                                     <span className="ml-2 text-muted">
-                                        {it.original_filename || it.source_type.toUpperCase()} &middot; {it.items_count} item
+                                        {`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}
                                     </span>
                                 </div>
-                                <span className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white">
-                                    Crosscheck Tabel
+                                <span className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink">
+                                    Periksa PO
                                 </span>
                             </AppLink>
                         ))}
@@ -144,7 +134,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                     <div className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-900">
                         <Icon name="clock" className="h-4 w-4 text-amber-600" />
-                        Dokumen PO Sedang Diverifikasi Admin PT MAS ({pendingIntakes.length})
+                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                         {pendingIntakes.map((it) => (
@@ -152,13 +142,13 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
                                 routeName="portal.intakes.review"
-                                className="flex items-center justify-between rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs transition hover:border-amber-400"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs transition hover:border-amber-400"
                             >
                                 <div>
-                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draft #${it.id}`}</span>
-                                    <span className="ml-2 text-muted">{it.original_filename || it.source_type.toUpperCase()}</span>
+                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
+                                    <span className="ml-2 text-muted">{it.original_filename || formatSourceType(it.source_type)}</span>
                                 </div>
-                                <Badge variant="warning">Lihat Tabel</Badge>
+                                <Badge variant="warning">Tinjau Pesanan</Badge>
                             </AppLink>
                         ))}
                     </div>
@@ -171,19 +161,19 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                     <AppLink
                         href="/portal/orders"
                         routeName="portal.orders.index"
-                        className="text-xs font-semibold text-blue-700 hover:underline"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline"
                     >
-                        Lihat Semua
+                        Lihat Semua Pesanan
                     </AppLink>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[700px] text-left text-sm">
                         <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
-                                <th className="px-4 py-3">Order / Nota</th>
+                                <th className="px-4 py-3">Pesanan / Nota</th>
                                 <th className="px-4 py-3">No. PO RS</th>
                                 <th className="px-4 py-3">Tgl Kirim</th>
-                                <th className="px-4 py-3 text-right">Total Kontrak</th>
+                                <th className="px-4 py-3 text-right">Total Harga Jual</th>
                                 <th className="px-4 py-3">Status</th>
                                 <th className="px-4 py-3 text-right">Aksi</th>
                             </tr>
@@ -197,17 +187,17 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                 </tr>
                             ) : (
                                 recentOrders.map((order) => {
-                                    const meta = STATUS_BADGE[order.status] ?? { label: order.status, variant: 'neutral' as BadgeVariant };
+                                    const meta = getSupplyOrderStatus(order.status);
                                     return (
                                         <tr key={order.id} className="hover:bg-slate-50/70">
                                             <td className="px-4 py-3">
                                                 <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
                                                 {order.nota_number && (
-                                                    <div className="font-mono text-[11px] text-blue-700">Nota: {order.nota_number}</div>
+                                                    <div className="font-mono text-[11px] text-blue-700">{`Nota: ${order.nota_number}`}</div>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3 font-mono text-xs text-muted">{order.external_po_number || '-'}</td>
-                                            <td className="px-4 py-3 text-xs tabular-nums">{order.delivery_date}</td>
+                                            <td className="px-4 py-3 font-mono text-xs text-muted">{order.external_po_number?.trim() || '-'}</td>
+                                            <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(order.delivery_date)}</td>
                                             <td className="px-4 py-3 text-right font-semibold tabular-nums">
                                                 {formatRupiah(order.total_sell_amount)}
                                             </td>
@@ -218,9 +208,9 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                                 <AppLink
                                                     href={`/portal/orders/${order.id}`}
                                                     routeName="portal.orders.show"
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
                                                 >
-                                                    Detail &amp; Nota
+                                                    Lihat Detail
                                                 </AppLink>
                                             </td>
                                         </tr>

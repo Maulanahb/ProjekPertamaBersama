@@ -102,7 +102,8 @@ class DashboardController extends Controller
         $lowStockCount = Ingredient::query()->active()->lowStock()->count();
 
         return Inertia::render('Dashboards/PtMasGudang', [
-            'todayFormatted' => $today->locale('id')->translatedFormat('d F Y'),
+            'today' => $today->toDateString(),
+            'todayFormatted' => $today->locale('id')->translatedFormat('d M Y'),
             'stats' => [
                 'ready_to_fulfill' => count($fulfillmentQueue),
                 'delivered_today' => $deliveredToday,

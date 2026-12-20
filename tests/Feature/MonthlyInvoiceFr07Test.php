@@ -650,42 +650,54 @@ class MonthlyInvoiceFr07Test extends TestCase
         ])->assertRedirect();
         $draft = MonthlyInvoice::query()->sole();
 
-        // 1. Draf masih punya nota layak -> can_discard_draft = false & ditolak
-        $this->actingAs($admin)->get(route('monthly-invoices.show', $draft))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', false));
-
-        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $draft))
-            ->assertSessionHasErrors('invoice');
-        $this->assertDatabaseHas('monthly_invoices', ['id' => $draft->id]);
-
-        // 2. Gudang & Customer selalu ditolak 403
-        $this->actingAs($gudang)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
-        $this->actingAs($customerUser)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
-
-        // 3. Tandai satu-satunya nota berselisih -> refreshDraft tetap tolak, can_discard_draft = true, discardDraft lepas nota & hapus draf
-        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $order), [
-            'billing_dispute_reason' => 'Selisih berat timbang 2 kg',
-        ])->assertSessionHas('success');
-
-        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))
-            ->assertSessionHasErrors('invoice');
+        // 1. Draf dengan nota layak kini boleh dibuang langsung -> nota kembali siap tagih & bukti file dibersihkan
+        Storage::fake('local');
+        $proofPath = 'monthly-invoices/proof-discard.pdf';
+        Storage::disk('local')->put($proofPath, '%PDF-1.4 dummy');
+        $draft->update(['payment_proof_path' => $proofPath, 'payment_proof_name' => 'proof-discard.pdf']);
 
         $this->actingAs($admin)->get(route('monthly-invoices.show', $draft))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', true));
 
+        // 2. Gudang & Customer selalu ditolak 403
+        $this->actingAs($gudang)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
+        $this->actingAs($customerUser)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
+
+        // 3. Buang draf eligible melepas nota kembali siap tagih dan menghapus file bukti
         $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $draft))
             ->assertRedirect(route('monthly-invoices.index'))
             ->assertSessionHas('success');
 
         $this->assertDatabaseMissing('monthly_invoices', ['id' => $draft->id]);
+        $this->assertFalse(Storage::disk('local')->exists($proofPath));
         $order->refresh();
         $this->assertNull($order->monthly_invoice_id);
         $this->assertSame('NT-DISC-01', $order->nota_number);
+
+        // 4. Buat ulang draf lalu tandai nota berselisih -> refreshDraft tolak, discardDraft tetap berhasil
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03',
+        ])->assertRedirect();
+        $disputedDraft = MonthlyInvoice::query()->sole();
+
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $order), [
+            'billing_dispute_reason' => 'Selisih berat timbang 2 kg',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $disputedDraft))
+            ->assertSessionHasErrors('invoice');
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $disputedDraft))
+            ->assertRedirect(route('monthly-invoices.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('monthly_invoices', ['id' => $disputedDraft->id]);
+        $order->refresh();
+        $this->assertNull($order->monthly_invoice_id);
         $this->assertSame('Selisih berat timbang 2 kg', $order->billing_dispute_reason);
 
-        // 4. Invoice final tidak pernah bisa dibuang lewat discard-draft
+        // 5. Invoice final tidak pernah bisa dibuang lewat discard-draft
         $order->update(['billing_dispute_reason' => null]);
         $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
             'customer_id' => $rs->id, 'billing_period' => '2026-03',
@@ -694,6 +706,10 @@ class MonthlyInvoiceFr07Test extends TestCase
         $this->actingAs($admin)->post(route('monthly-invoices.issue', $finalInv), [
             'issue_date' => '2026-03-31',
         ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->get(route('monthly-invoices.show', $finalInv))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', false));
 
         $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $finalInv))
             ->assertSessionHasErrors('invoice');

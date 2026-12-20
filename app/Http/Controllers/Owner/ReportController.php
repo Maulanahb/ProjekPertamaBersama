@@ -35,41 +35,41 @@ class ReportController extends Controller
         $reports = [
             [
                 'icon' => 'package',
-                'title' => 'Laporan Mutasi Persediaan Bahan Gudang',
-                'description' => 'Rekapitulasi stok masuk dari vendor/pasar (IN), pengeluaran pengiriman RS (OUT), koreksi fisik opname, serta saldo akhir per SKU.',
+                'title' => 'Laporan Mutasi Persediaan Bahan',
+                'description' => 'Rekap stok masuk vendor, keluar pengiriman RS, penyesuaian fisik, dan saldo akhir per SKU.',
                 'routeName' => 'reports.inventory',
-                'button' => 'Buka & Cetak Laporan Persediaan (PDF)',
+                'button' => 'Cetak Laporan Persediaan (PDF)',
             ],
             [
                 'icon' => 'bar',
-                'title' => 'Laporan Kartu Stok Detail',
-                'description' => 'Rincian kronologis setiap mutasi masuk, keluar pengiriman RS, dan penyesuaian fisik gudang.',
+                'title' => 'Laporan Kartu Stok',
+                'description' => 'Riwayat kronologis mutasi masuk, keluar pengiriman RS, dan penyesuaian stok gudang.',
                 'routeName' => 'reports.stock-cards',
-                'button' => 'Buka & Cetak Kartu Stok (PDF)',
+                'button' => 'Cetak Kartu Stok (PDF)',
             ],
             [
                 'icon' => 'inbox',
                 'title' => 'Laporan Penerimaan Bahan Vendor',
-                'description' => 'Rekap penerimaan bahan dari PO vendor maupun pasar langsung, jumlah kondisi baik/rusak, dan status konfirmasi Gudang.',
+                'description' => 'Rekap penerimaan dari Pesanan Pembelian (PO) vendor atau pasar langsung beserta kondisi barang.',
                 'routeName' => 'reports.material-receipts',
-                'button' => 'Buka & Cetak Penerimaan (PDF)',
+                'button' => 'Cetak Laporan Penerimaan (PDF)',
             ],
         ];
 
         if ($isAdmin) {
             $reports[] = [
                 'icon' => 'file',
-                'title' => 'Laporan Purchase Order (PO Vendor)',
-                'description' => 'Rekap seluruh Purchase Order pengadaan bahan ke mitra vendor/pasar beserta nominal pembelian dan status pemenuhan.',
+                'title' => 'Laporan Pesanan Pembelian (PO Vendor)',
+                'description' => 'Rekap pesanan pembelian ke vendor beserta nominal belanja dan status pemenuhan.',
                 'routeName' => 'reports.purchase-orders',
-                'button' => 'Buka & Cetak Laporan PO (PDF)',
+                'button' => 'Cetak Laporan PO Vendor (PDF)',
             ];
             $reports[] = [
                 'icon' => 'users',
-                'title' => 'Laporan Rekapitulasi Vendor / Pemasok',
-                'description' => 'Rekap profil vendor pemasok bahan, akumulasi PO, total belanja pengadaan, dan status keaktifan mitra.',
+                'title' => 'Laporan Rekapitulasi Vendor',
+                'description' => 'Profil vendor pemasok, jumlah PO, total belanja, dan status keaktifan.',
                 'routeName' => 'reports.suppliers',
-                'button' => 'Buka & Cetak Laporan Vendor (PDF)',
+                'button' => 'Cetak Laporan Vendor (PDF)',
             ];
         }
 
