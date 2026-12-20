@@ -100,7 +100,7 @@ RS dapat mengirim PDF, Excel, CSV, foto, atau teks melalui portal. Jika pesanan 
 
 Menjaga bukti perubahan dan memastikan hanya versi yang disetujui memengaruhi pekerjaan tim.
 
-**Status implementasi FR-03.05** — Detail pesanan menampilkan selisih kebutuhan sebelum alokasi. Perhitungan kekurangan bersih dan pelepasan cadangan menunggu pencatatan alokasi per PO di FR-04/05. Nomor nota pada tahap Confirmed dianggap nomor draf. Revisi dikunci saat Delivered atau sudah masuk invoice.
+**Status implementasi FR-03.05** — Revisi yang disetujui memperbarui daftar belanja dan melepas cadangan yang melebihi jumlah baru. Alokasi pembelian menunggu FR-05. Nomor nota pada tahap Confirmed dianggap nomor draf. Revisi dikunci saat Delivered atau sudah masuk invoice.
 
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
@@ -119,6 +119,8 @@ Selama menunggu atau jika ditolak, pesanan lama tetap berlaku. Saat disetujui, p
 Setiap revisi wajib memiliki bukti yang terhubung ke PO asal. Simpan permintaan dari akun portal, salinan pesan atau tangkapan layar WhatsApp yang relevan, atau berkas revisi. Untuk telepon, Admin mencatat nama pemberi instruksi, waktu, dan isi permintaan. Hanya Admin yang dapat memproses revisi dengan AI dan mengambil keputusan.
 
 ### FR-04 · Daftar belanja satu halaman
+
+**Status implementasi** — Sisa sementara = jumlah PO aktif − cadangan stok. Alokasi pembelian dan daftar pembelian belum teralokasi menunggu FR-05. Saldo gudang masih agregat. Tanggal masuk terakhir adalah petunjuk pemeriksaan, bukan identitas lot. Petugas memeriksa kelayakan dan kedaluwarsa secara fisik. Pilihan PO berlaku lokal di halaman masing-masing petugas. Gunakan cetak atau unduhan TXT untuk membagikan pilihan Admin.
 
 Admin dan Gudang menggunakan daftar yang sama. Admin menentukan lingkup PO untuk pembelian. Gudang melihat jumlah fisik tanpa harga beli.
 

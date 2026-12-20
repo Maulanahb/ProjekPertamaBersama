@@ -116,6 +116,7 @@ class OrderRevisionService
                     'raw_item_name' => $row['name'], 'unit' => $row['unit'], 'unit_sell_price' => $row['price'], 'unit_cost_price' => $ingredient->standard_price ?? 0,
                 ]);
             }
+            $line->reserved_quantity = min((float) $line->reserved_quantity, $qty);
             $line->fill(['quantity' => $qty, 'delivered_quantity' => null, 'subtotal_sell' => round($qty * $row['price'], 2), 'subtotal_cost' => round($qty * $line->unit_cost_price, 2)])->save();
         }
         $order->recalculateTotals();

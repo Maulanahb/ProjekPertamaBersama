@@ -10,6 +10,10 @@ Nama tabel di bawah mengikuti migrasi dalam `database/migrations` dan pemetaan E
 
 `order_revisions` menyimpan ID pesanan, versi asal, sumber, pesan, perubahan JSON per baris, pengaju, keputusan, alasan, pemutus dan waktu. Versi aktif = 1 + jumlah persetujuan. Pengajuan dan keputusan mengunci pesanan dalam transaksi. Pembatalan baris mempertahankan nilai awal dalam riwayat.
 
+## FR-04 — Cadangan bahan
+
+`supply_order_items.reserved_quantity` menyimpan jumlah stok yang dicadangkan dalam satuan baris PO. Saldo bebas = maksimum dari 0 dan saldo fisik dikurangi seluruh cadangan Confirmed dan Preparing untuk bahan yang sama. Penyimpanan memeriksa ulang pesanan, baris, dan saldo bahan di dalam transaksi dengan penguncian. Cadangan berhenti dihitung setelah pesanan keluar dari status aktif.
+
 ## Tabel Operasional Aktif PT MAS Supply
 
 Ada dua perbedaan penting antara istilah bisnis dan penyimpanan fisik.

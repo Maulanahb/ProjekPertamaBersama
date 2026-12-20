@@ -18,6 +18,7 @@ use App\Http\Controllers\Owner\ReportController;
 use App\Http\Controllers\PricePeriodController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\ShoppingListController;
 use App\Http\Controllers\StockCardController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplyOrderController;
@@ -258,6 +259,11 @@ Route::middleware(['auth', 'role:admin,customer'])->post('/supply-orders/{supply
 Route::middleware(['auth', 'role:admin'])->prefix('supply-orders/{supplyOrder}/revisions')->group(function (): void {
     Route::post('/interpret', [OrderRevisionController::class, 'interpret'])->middleware('throttle:10,1')->name('revisions.interpret');
     Route::post('/{revision}/{decision}', [OrderRevisionController::class, 'decide'])->whereNumber('revision')->whereIn('decision', ['approve', 'reject'])->name('revisions.decide');
+});
+
+Route::middleware(['auth', 'role:admin,gudang'])->group(function (): void {
+    Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
+    Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
 });
 
 Route::middleware(['auth', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {

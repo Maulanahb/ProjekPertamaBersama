@@ -13,6 +13,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -250,6 +251,10 @@ class SupplyOrderController extends Controller
                         $ingredient = Ingredient::query()->lockForUpdate()->find($item->ingredient_id);
                         if ($ingredient instanceof Ingredient) {
                             $newStock = max(0.0, round((float) $ingredient->current_stock - $delta, 2));
+                            $protected = SupplyOrderItem::reservations([$ingredient->id], $item->id)[$ingredient->id] ?? 0;
+                            if ($protected > 0 && $newStock < $protected) {
+                                throw ValidationException::withMessages(['items' => 'Stok '.$ingredient->name.' dicadangkan untuk PO lain. Periksa daftar belanja.']);
+                            }
                             $ingredient->update(['current_stock' => $newStock]);
 
                             IngredientStockTransaction::create([

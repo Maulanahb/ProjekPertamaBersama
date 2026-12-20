@@ -16,6 +16,7 @@ return [
         ['title' => 'Order & Penagihan RS', 'items' => [
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
+            ['label' => 'Daftar Belanja', 'route' => ['shopping-list.index'], 'icon' => 'cart'],
             ['label' => 'Order & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
             ['label' => 'Invoice Bulanan', 'route' => ['monthly-invoices.index'], 'icon' => 'file'],
         ]],
@@ -35,6 +36,7 @@ return [
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
         ['title' => 'Fulfillment RS', 'items' => [
+            ['label' => 'Daftar Belanja', 'route' => ['shopping-list.index'], 'icon' => 'cart'],
             ['label' => 'Antrean Kirim RS', 'route' => ['supply-orders.index'], 'icon' => 'truck'],
         ]],
         ['title' => 'Persediaan', 'items' => [

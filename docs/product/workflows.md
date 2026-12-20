@@ -27,6 +27,12 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 3. Satu pengajuan menunggu keputusan per pesanan. Admin memilih Setujui revisi atau mengisi alasan lalu memilih Tolak. Keputusan tersimpan di riwayat. Hanya persetujuan yang mengubah versi dan total PO. Periksa kembali angka realisasi untuk baris yang berubah.
 4. Selesaikan pengajuan sebelum menandai Delivered. Selisih jumlah pesanan belum memperhitungkan cadangan dan pembelian.
 
+## FR-04 · Daftar belanja
+
+1. Buka Daftar Belanja. Pilih jadwal kirim, cari RS atau nomor PO dan centang pesanan yang akan dibeli. Beralih ke Per PO untuk memeriksa satu pesanan. Pilih Semua tanggal untuk melihat juga keterlambatan.
+2. Buka rincian barang. Stok bebas merupakan saldo bersama setelah cadangan seluruh PO aktif, termasuk di luar filter. Periksa fisik sebelum mengonfirmasi jumlah cadangan. Isi nol untuk melepasnya. Abaikan tidak menyimpan perubahan.
+3. Cetak atau unduh TXT sesuai pilihan. Hanya konfirmasi cadangan mengubah sisa belanja. Pengurangan fisik terjadi saat Delivered. Persetujuan revisi dapat mengurangi atau melepas cadangan.
+
 ## 1. Matriks Akses Modul per Role
 
 | Modul / Alur | Admin | Gudang | Customer (Portal RS) |
