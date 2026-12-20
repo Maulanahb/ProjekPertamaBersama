@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Enums\MaterialCondition;
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\Customer;
@@ -9,6 +11,8 @@ use App\Models\CustomerItemAlias;
 use App\Models\CustomerItemPrice;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
 use App\Models\OperationalExpense;
 use App\Models\OrderIntake;
@@ -17,7 +21,9 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class PtMasDemoSeeder extends Seeder
 {
@@ -96,7 +102,7 @@ class PtMasDemoSeeder extends Seeder
             ],
         );
 
-        User::withTrashed()->updateOrCreate(
+        $gudang = User::withTrashed()->updateOrCreate(
             ['email' => 'gudang@ptmas.test'],
             [
                 'name' => 'Budi Santoso (Gudang PT MAS)',
@@ -138,8 +144,9 @@ class PtMasDemoSeeder extends Seeder
             ['name' => 'RPA Berkah Unggas & Frozen', 'phone' => '081234001002', 'address' => 'Singosari, Kabupaten Malang'],
             ['name' => 'UD Sumber Pangan Sembako', 'phone' => '081234001003', 'address' => 'Blimbing, Malang'],
         ];
+        $vendorsByName = [];
         foreach ($vendors as $v) {
-            Supplier::withTrashed()->updateOrCreate(
+            $vendorsByName[$v['name']] = Supplier::withTrashed()->updateOrCreate(
                 ['name' => $v['name']],
                 array_merge($v, ['is_active' => true, 'deleted_at' => null]),
             );
@@ -195,6 +202,32 @@ class PtMasDemoSeeder extends Seeder
         $slaIkat = $findItem('sla keriting', 'ikat');
         $brokoli = $findItem('brokoli', 'kg');
         $jagungFrozen = $findItem('Jagung manis frozen 1kg GF', 'kg');
+
+        // 4b. Seed 1 periode harga jual terbit (FR-01) untuk bulan berjalan agar harga jual aktif & Analisis Risiko FR-08 terisi
+        $periodStart = now()->startOfMonth()->toDateString();
+        $periodEnd = now()->endOfMonth()->toDateString();
+        if (Schema::hasTable('price_periods') && ! DB::table('price_periods')->whereNotNull('published_at')->where('starts_on', '<=', $periodEnd)->where('ends_on', '>=', $periodStart)->exists()) {
+            $periodPrices = [];
+            foreach ($ingredientsByKey as $ing) {
+                $periodPrices[$ing->id] = [
+                    'name' => $ing->name,
+                    'unit' => $ing->unit,
+                    'price' => round((float) $ing->selling_price, 2),
+                ];
+            }
+
+            if ($periodPrices !== []) {
+                DB::table('price_periods')->insert([
+                    'starts_on' => $periodStart,
+                    'ends_on' => $periodEnd,
+                    'prices' => json_encode($periodPrices, JSON_THROW_ON_ERROR),
+                    'published_at' => now(),
+                    'created_by' => $admin->id,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
 
         // 5. Seed harga kontrak khusus (contoh RS Bali punya kontrak khusus +Rp 1.500 untuk cold-chain luar kota)
         if ($ayam && $gurami) {
@@ -288,6 +321,101 @@ class PtMasDemoSeeder extends Seeder
                     'amount' => $amt,
                     'created_by' => $admin->id,
                 ]);
+            }
+        }
+
+        // 8b. Seed penerimaan barang terkonfirmasi (FR-08.01/02) dengan variasi margin Aman, Perhatian, Waspada, dan Merugi
+        if (
+            MaterialReceipt::withTrashed()->count() === 0
+            && $ayam && $gurami && $sawi && $bawangMerah && $bawangPutih && $bayam && $slaIkat && $brokoli && $jagungFrozen
+        ) {
+            $monthStart = now()->startOfMonth();
+            $todayDay = max(1, (int) now()->format('d'));
+            $demoDate = static fn (int $dayOfMonth): string => $monthStart
+                ->copy()
+                ->addDays(min($dayOfMonth - 1, $todayDay - 1))
+                ->toDateString();
+
+            $rpa = $vendorsByName['RPA Berkah Unggas & Frozen'] ?? null;
+            $gadang = $vendorsByName['Pasar Induk Gadang (Sayur & Buah)'] ?? null;
+            $sembako = $vendorsByName['UD Sumber Pangan Sembako'] ?? null;
+
+            $receiptSeeds = [
+                [
+                    'number' => 'RC-DEMO-0001',
+                    'supplier' => $rpa,
+                    'date' => $demoDate(6),
+                    'notes' => 'Data demo pembelian batch awal protein & frozen.',
+                    'items' => [
+                        [$ayam, 80.0, 34000.0],
+                        [$gurami, 40.0, 41000.0],
+                        [$jagungFrozen, 35.0, 45000.0],
+                    ],
+                ],
+                [
+                    'number' => 'RC-DEMO-0002',
+                    'supplier' => $gadang,
+                    'date' => $demoDate(8),
+                    'notes' => 'Data demo pembelian batch awal sayur & bumbu.',
+                    'items' => [
+                        [$bawangMerah, 20.0, 33000.0],
+                        [$sawi, 25.0, 19500.0],
+                        [$bayam, 60.0, 2500.0],
+                    ],
+                ],
+                [
+                    'number' => 'RC-DEMO-0003',
+                    'supplier' => $rpa,
+                    'date' => $demoDate(14),
+                    'notes' => 'Data demo pembelian ulang protein (harga beli naik).',
+                    'items' => [
+                        [$ayam, 60.0, 35500.0],
+                        [$gurami, 30.0, 43500.0],
+                    ],
+                ],
+                [
+                    'number' => 'RC-DEMO-0004',
+                    'supplier' => $sembako,
+                    'date' => $demoDate(15),
+                    'notes' => 'Data demo pembelian ulang sayur & bumbu (sawi melebihi harga jual).',
+                    'items' => [
+                        [$bawangMerah, 20.0, 37000.0],
+                        [$bawangPutih, 25.0, 34000.0],
+                        [$sawi, 30.0, 24500.0],
+                        [$brokoli, 30.0, 33500.0],
+                        [$slaIkat, 40.0, 11200.0],
+                    ],
+                ],
+            ];
+
+            foreach ($receiptSeeds as $seed) {
+                $supplier = $seed['supplier'];
+                $receipt = MaterialReceipt::create([
+                    'supplier_id' => $supplier?->id,
+                    'supplier_name_snapshot' => $supplier?->name,
+                    'created_by' => $admin->id,
+                    'received_by' => $gudang->id,
+                    'confirmed_by' => $gudang->id,
+                    'confirmed_at' => $seed['date'].' 08:30:00',
+                    'status' => MaterialReceiptStatus::Confirmed->value,
+                    'receipt_number' => $seed['number'],
+                    'receipt_date' => $seed['date'],
+                    'purchase_date' => $seed['date'],
+                    'notes' => $seed['notes'],
+                ]);
+
+                foreach ($seed['items'] as [$ing, $qty, $unitPrice]) {
+                    /** @var Ingredient $ing */
+                    MaterialReceiptDetail::create([
+                        'material_receipt_id' => $receipt->id,
+                        'ingredient_id' => $ing->id,
+                        'ingredient_name_snapshot' => $ing->name,
+                        'quantity' => $qty,
+                        'unit' => $ing->unit,
+                        'unit_price' => $unitPrice,
+                        'condition' => MaterialCondition::Baik,
+                    ]);
+                }
             }
         }
 
