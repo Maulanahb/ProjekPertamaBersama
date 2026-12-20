@@ -15,7 +15,10 @@ return new class extends Migration
             Schema::create('catering_order_details', function (Blueprint $table) {
                 $table->id();
                 $table->foreignId('catering_order_id')->constrained('catering_orders')->cascadeOnDelete();
-                $table->foreignId('product_id')->constrained('products')->cascadeOnDelete();
+                $product = $table->foreignId('product_id');
+                if (Schema::getConnection()->getDriverName() === 'sqlite' || Schema::hasTable('products')) {
+                    $product->constrained('products')->cascadeOnDelete();
+                }
                 $table->integer('quantity');
                 $table->decimal('unit_price', 12, 2);
                 $table->decimal('subtotal', 12, 2);

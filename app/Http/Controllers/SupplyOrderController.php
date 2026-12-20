@@ -101,9 +101,9 @@ class SupplyOrderController extends Controller
         ];
 
         if ($canViewFinancials) {
+            $month = today();
             $stats['unbilled_nota'] = SupplyOrder::query()
-                ->whereNull('monthly_invoice_id')
-                ->whereIn('status', ['confirmed', 'preparing', 'delivered'])
+                ->readyForBilling($month->copy()->startOfMonth()->toDateString(), $month->copy()->endOfMonth()->toDateString())
                 ->count();
         }
 

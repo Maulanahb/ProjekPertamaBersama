@@ -250,13 +250,7 @@ class MonthlyInvoiceService
 
             $eligibleOrders = SupplyOrder::query()
                 ->where('customer_id', $customer->id)
-                ->whereNull('monthly_invoice_id')
-                ->where('status', 'delivered')
-                ->where(function ($query): void {
-                    $query->whereNull('billing_dispute_reason')
-                        ->orWhere('billing_dispute_reason', '');
-                })
-                ->realizedInPeriod($start, $end)
+                ->readyForBilling($start, $end)
                 ->orderBy('delivery_date')
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -340,14 +334,7 @@ class MonthlyInvoiceService
         $end = $month->copy()->endOfMonth()->toDateString();
 
         $customerIds = SupplyOrder::query()
-            ->whereNull('monthly_invoice_id')
-            ->where('status', 'delivered')
-            ->where(function ($query): void {
-                $query->whereNull('billing_dispute_reason')
-                    ->orWhere('billing_dispute_reason', '');
-            })
-            ->realizedInPeriod($start, $end)
-            ->whereHas('customer', static fn ($query) => $query->where('is_active', true))
+            ->readyForBilling($start, $end)
             ->distinct()
             ->orderBy('customer_id')
             ->pluck('customer_id');
@@ -407,13 +394,7 @@ class MonthlyInvoiceService
 
             $newEligible = SupplyOrder::query()
                 ->where('customer_id', $locked->customer_id)
-                ->whereNull('monthly_invoice_id')
-                ->where('status', 'delivered')
-                ->where(function ($query): void {
-                    $query->whereNull('billing_dispute_reason')
-                        ->orWhere('billing_dispute_reason', '');
-                })
-                ->realizedInPeriod($start, $end)
+                ->readyForBilling($start, $end)
                 ->orderBy('delivery_date')
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -571,6 +552,7 @@ class MonthlyInvoiceService
             }
 
             $invalidReasons = [];
+            $lastDelivery = $orders->max(static fn (SupplyOrder $order): Carbon => $order->realizationDate());
             foreach ($orders as $order) {
                 $label = $order->nota_number ?: $order->order_number;
                 if ((int) $order->customer_id !== (int) $locked->customer_id) {
@@ -590,6 +572,15 @@ class MonthlyInvoiceService
                 ]);
             }
 
+            $resolvedIssueDate = $issueDate !== null && trim($issueDate) !== ''
+                ? Carbon::createFromFormat('!Y-m-d', trim($issueDate))
+                : today();
+            if ($resolvedIssueDate->lt($lastDelivery)) {
+                throw ValidationException::withMessages([
+                    'issue_date' => 'Tanggal terbit tidak boleh mendahului pengiriman terakhir pada '.$lastDelivery->format('d/m/Y').'.',
+                ]);
+            }
+
             foreach ($orders as $order) {
                 if (empty($order->nota_number)) {
                     $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
@@ -602,9 +593,6 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Total tagihan tidak boleh bernilai negatif. Periksa kembali koreksi tagihan.']);
             }
 
-            $resolvedIssueDate = $issueDate !== null && trim($issueDate) !== ''
-                ? Carbon::createFromFormat('!Y-m-d', trim($issueDate))
-                : today();
             $termDays = max(0, (int) ($customer->payment_term_days ?? 30));
             $dueDate = $resolvedIssueDate->copy()->addDays($termDays);
 

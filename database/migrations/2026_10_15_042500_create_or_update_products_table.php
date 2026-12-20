@@ -27,6 +27,12 @@ return new class extends Migration
                 $table->decimal('dietary_fiber', 8, 2)->default(0);
                 $table->timestamps();
             });
+
+            if (Schema::getConnection()->getDriverName() !== 'sqlite' && Schema::hasTable('catering_order_details')) {
+                Schema::table('catering_order_details', function (Blueprint $table): void {
+                    $table->foreign('product_id')->references('id')->on('products')->cascadeOnDelete();
+                });
+            }
         } else {
             Schema::table('products', function (Blueprint $table) {
                 if (! Schema::hasColumn('products', 'calories')) {

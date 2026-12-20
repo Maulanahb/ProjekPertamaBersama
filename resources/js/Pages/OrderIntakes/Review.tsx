@@ -75,6 +75,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     })) : originalCatalog, [periodPricing, originalCatalog, priceList]);
     const { errors } = usePage().props;
     const isLocked = intake.status !== 'needs_review';
+    const hasApprovedOrder = intake.status === 'approved' && !!intake.order_number;
     const status = getOrderIntakeStatus(intake.status);
     const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
@@ -358,11 +359,11 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
             </div>
 
             {/* Split-Screen Grid */}
-            <div className="grid gap-6 xl:grid-cols-12">
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 {/* Sisi Kiri: Dokumen / Pesan Asli */}
-                <div className="rounded-xl border border-line bg-white p-5 xl:col-span-4">
-                    <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
-                        <div>
+                <div className="min-w-0 rounded-xl border border-line bg-white p-5 xl:col-span-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                        <div className="min-w-0 break-words">
                             <h2 className="text-sm font-bold text-ink">Dokumen / Sumber Asli</h2>
                             <p className="font-mono text-[11px] text-muted">{intake.original_filename || 'Teks Pesan Masuk'}</p>
                         </div>
@@ -422,7 +423,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 </div>
 
                 {/* Sisi Kanan: Form Verifikasi & Mapping */}
-                <form onSubmit={handleApprove} className="rounded-xl border border-line bg-white p-5 xl:col-span-8">
+                <form onSubmit={handleApprove} className="min-w-0 rounded-xl border border-line bg-white p-5 xl:col-span-8">
                     {!isLocked && <div className="mb-4">
                         {orderDate && !editingDate ? (
                             <div className="flex items-center gap-3 text-sm">
@@ -479,7 +480,9 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     </div>
 
                     <div className="mb-3 flex items-center justify-between">
-                        <h2 className="text-sm font-bold text-ink">Hasil Ekstraksi &amp; Pencocokan Katalog ({rows.length} baris)</h2>
+                        <h2 id="intake-lines" className="text-sm font-bold text-ink">
+                            {hasApprovedOrder ? 'Rincian pesanan saat ini' : 'Hasil Ekstraksi & Pencocokan Katalog'} ({rows.length} baris)
+                        </h2>
                         {!isLocked && (
                             <Button variant="outline" size="sm" onClick={addEmptyRow}>
                                 <Icon name="plus" className="h-3.5 w-3.5" />
@@ -496,16 +499,16 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             </button>
                         </div>
                     )}
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[700px] text-left text-xs">
+                    <div role="region" aria-labelledby="intake-lines" tabIndex={0} className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-primary">
+                        <table aria-labelledby="intake-lines" className="w-full min-w-[700px] text-left text-xs">
                             <thead className="border-b border-line bg-slate-50 font-semibold uppercase tracking-wider text-muted">
                                 <tr>
-                                    <th className="px-2.5 py-2">Nama di PO RS</th>
-                                    <th className="px-2.5 py-2">Barang katalog</th>
-                                    <th className="px-2.5 py-2 w-24">Jumlah</th>
-                                    <th className="px-2.5 py-2 w-20">Satuan</th>
-                                    <th className="px-2.5 py-2 w-32">Harga Kontrak</th>
-                                    <th className="px-2.5 py-2 w-8"></th>
+                                    <th scope="col" className="px-2.5 py-2">Nama di PO RS</th>
+                                    <th scope="col" className="px-2.5 py-2">Barang katalog</th>
+                                    <th scope="col" className="px-2.5 py-2 w-24">Jumlah</th>
+                                    <th scope="col" className="px-2.5 py-2 w-20">Satuan</th>
+                                    <th scope="col" className="px-2.5 py-2 w-32">Harga Kontrak</th>
+                                    <th scope="col" className="relative px-2.5 py-2 w-8"><span className="sr-only">Aksi</span></th>
                                 </tr>
                             </thead>
                             {rows.map((row, idx) => {
@@ -627,7 +630,9 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
 
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
                         <div>
-                            <p className="text-xs font-medium text-muted">Estimasi Total Nota (Harga Kontrak PT MAS)</p>
+                            <p className="text-xs font-medium text-muted">
+                                {hasApprovedOrder ? 'Nilai pesanan sesuai harga kontrak' : 'Estimasi Total Nota (Harga Kontrak PT MAS)'}
+                            </p>
                             <p className="text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(totalEstimate)}</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">

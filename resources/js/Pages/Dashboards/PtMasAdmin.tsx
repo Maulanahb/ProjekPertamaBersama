@@ -16,8 +16,13 @@ import type { OwnerFinancialReport, PurchasePriceAnalytics, TimeReconciliationSu
 
 interface MarketTrendPoint {
     label: string;
+    date?: string;
     buy_price: number;
     contract_price: number | null;
+    source?: 'market_log' | 'purchase_receipt';
+    source_label?: string;
+    receipt_number?: string | null;
+    is_carry_over?: boolean;
 }
 
 interface MarketTrendSeries {
@@ -25,12 +30,16 @@ interface MarketTrendSeries {
     name: string;
     unit: string;
     contract_price: number | null;
-    start_buy_price: number;
-    current_buy_price: number;
-    buy_change_pct: number;
+    start_buy_price: number | null;
+    current_buy_price: number | null;
+    buy_change_pct: number | null;
     spread_rp: number | null;
     spread_pct: number | null;
     margin_alert: 'missing_sell_price' | 'zero_sell_price' | 'missing_buy_data' | 'unit_mismatch' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
+    price_source?: 'market_log' | 'purchase_receipt' | 'master_reference' | 'none';
+    price_source_label?: string;
+    latest_price_date?: string | null;
+    is_carry_over?: boolean;
     points: MarketTrendPoint[];
 }
 
@@ -66,9 +75,9 @@ interface FulfillmentAnalytics {
     exact_count: number;
     short_return_count: number;
     over_count: number;
-    fulfillment_accuracy_pct: number;
-    return_line_rate_pct: number;
-    return_volume_rate_pct: number;
+    fulfillment_accuracy_pct: number | null;
+    return_line_rate_pct: number | null;
+    return_volume_rate_pct: number | null;
     total_short_qty: number;
     short_value_rp: number;
     discrepancies: FulfillmentDiscrepancy[];
@@ -116,7 +125,10 @@ interface Props {
     priceComparisonChart: {
         labels: string[];
         sellPrices: (number | null)[];
-        buyPrices: number[];
+        buyPrices: (number | null)[];
+        sources?: string[];
+        dates?: (string | null)[];
+        isCarryOver?: boolean[];
     };
     marketTrendAnalytics: MarketTrendSeries[];
     topItems: TopItemRow[];
@@ -312,10 +324,14 @@ export default function PtMasAdminDashboard({
         [marketTrendAnalytics, selectedCommodityId],
     );
 
-    // BI Chart #1: Line Chart Time-Series Tren Harga Pasar vs Harga Kontrak
+    // BI Chart #1: Line Chart Time-Series Tren Harga Beli (Log Pasar / Nota Pembelian) vs Harga Kontrak
     const trendLineConfig = useMemo<ChartConfiguration<'line'>>(() => {
         const points = activeTrend?.points ?? [];
         const isRisingDanger = (activeTrend?.buy_change_pct ?? 0) > 0;
+        const buyDatasetLabel =
+            activeTrend?.price_source === 'purchase_receipt'
+                ? 'Harga Beli Nota Penerimaan'
+                : 'Harga Beli Pasar (Log)';
 
         return {
             type: 'line',
@@ -335,7 +351,7 @@ export default function PtMasAdminDashboard({
                         fill: false,
                     },
                     {
-                        label: 'Harga Beli Pasar Harian',
+                        label: buyDatasetLabel,
                         data: points.map((p) => p.buy_price),
                         borderColor: isRisingDanger ? '#E11D48' : '#0891B2',
                         backgroundColor: isRisingDanger ? 'rgba(225, 29, 72, 0.12)' : 'rgba(8, 145, 178, 0.12)',
@@ -356,7 +372,22 @@ export default function PtMasAdminDashboard({
                     legend: { position: 'bottom' },
                     tooltip: {
                         callbacks: {
-                            label: (ctx) => `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
+                            label: (ctx) => {
+                                if (ctx.raw === null || ctx.raw === undefined) {
+                                    return `${ctx.dataset.label}: Belum tersedia`;
+                                }
+                                const point = points[ctx.dataIndex];
+                                const base = `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`;
+                                if (ctx.datasetIndex === 1 && point) {
+                                    const extras = [
+                                        point.source_label,
+                                        point.receipt_number ? `Nota ${point.receipt_number}` : null,
+                                        point.is_carry_over ? 'harga terakhir sebelum periode' : null,
+                                    ].filter(Boolean);
+                                    return extras.length > 0 ? `${base} (${extras.join(', ')})` : base;
+                                }
+                                return base;
+                            },
                         },
                     },
                 },
@@ -372,7 +403,7 @@ export default function PtMasAdminDashboard({
         };
     }, [activeTrend]);
 
-    // BI Chart #1b: Snapshot Bar Dual-Pricing Komoditas Utama
+    // BI Chart #1b: Snapshot Bar Dual-Pricing Komoditas Utama sesuai bulan terpilih
     const dualPricingBarConfig = useMemo<ChartConfiguration<'bar'>>(
         () => ({
             type: 'bar',
@@ -386,7 +417,7 @@ export default function PtMasAdminDashboard({
                         borderRadius: 5,
                     },
                     {
-                        label: 'Harga Beli Pasar',
+                        label: 'Harga Beli (Log / Nota)',
                         data: priceComparisonChart.buyPrices,
                         backgroundColor: 'rgba(6, 182, 212, 0.65)',
                         borderRadius: 5,
@@ -400,7 +431,24 @@ export default function PtMasAdminDashboard({
                     legend: { position: 'bottom' },
                     tooltip: {
                         callbacks: {
-                            label: (ctx) => `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
+                            label: (ctx) => {
+                                if (ctx.raw === null || ctx.raw === undefined) {
+                                    return `${ctx.dataset.label}: Belum tersedia`;
+                                }
+                                const base = `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`;
+                                if (ctx.datasetIndex === 1) {
+                                    const source = priceComparisonChart.sources?.[ctx.dataIndex];
+                                    const rawDate = priceComparisonChart.dates?.[ctx.dataIndex];
+                                    const carry = priceComparisonChart.isCarryOver?.[ctx.dataIndex];
+                                    const extras = [
+                                        source,
+                                        rawDate ? formatCompactDate(rawDate) : null,
+                                        carry ? 'harga terakhir sebelum periode' : null,
+                                    ].filter(Boolean);
+                                    return extras.length > 0 ? `${base} (${extras.join(', ')})` : base;
+                                }
+                                return base;
+                            },
                         },
                     },
                 },
@@ -679,7 +727,7 @@ export default function PtMasAdminDashboard({
                     <p className="text-xs font-semibold uppercase tracking-wider">Estimasi Laba Operasional</p>
                     <p className="mt-1.5 text-xl font-bold tabular-nums">{complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}</p>
                     <p className="mt-1 text-xs">
-                        {`Margin: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'} · Akurasi: ${formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}`}
+                        {`Margin: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'} · Akurasi: ${fulfillmentAnalytics.fulfillment_accuracy_pct === null ? 'Belum tersedia' : formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}`}
                     </p>
                 </div>
             </div>
@@ -725,9 +773,9 @@ export default function PtMasAdminDashboard({
                         <Icon name="inbox" className="h-3.5 w-3.5" />
                         <span>{`Intake PO (${summary.pending_intakes})`}</span>
                     </Button>
-                    <Button variant="outline" size="sm" href="/monthly-invoices" routeName="monthly-invoices.index">
+                    <Button variant="outline" size="sm" href={`/monthly-invoices?billing_period=${period}`} routeName="monthly-invoices.index">
                         <Icon name="file" className="h-3.5 w-3.5" />
-                        <span>{`Rekap Invoice (${summary.unbilled_notas})`}</span>
+                        <span>{`Rekap Invoice ${formatPeriodMonth(period)} (${summary.unbilled_notas})`}</span>
                     </Button>
                 </div>
             </div>
@@ -749,16 +797,23 @@ export default function PtMasAdminDashboard({
                     aria-labelledby="dashboard-tab-overview"
                 >
             {/* Baris 2: BI #1 — Tren Kenaikan Harga Pasar vs Harga Kontrak + Perbandingan Kontrak vs Pasar */}
-            <div className="mb-6 grid gap-6 lg:grid-cols-12">
+            <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                         <div>
-                            <h2 className="text-sm font-bold text-ink">Tren Kenaikan Harga Pasar vs Harga Kontrak RS</h2>
+                            <h2 className="text-sm font-bold text-ink">Tren Harga Beli vs Harga Kontrak RS</h2>
                             <p className="text-xs text-muted">
-                                Pantau pergerakan harga pasar harian terhadap plafon harga kontrak yang terkunci.
+                                {`Harga pasar atau nota pembelian hingga ${formatPeriodMonth(period)}.`}
                             </p>
                         </div>
-                        {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {activeTrend?.price_source_label && (
+                                <Badge variant={activeTrend.price_source === 'purchase_receipt' ? 'info' : activeTrend.price_source === 'market_log' ? 'neutral' : 'warning'}>
+                                    {activeTrend.price_source_label}
+                                </Badge>
+                            )}
+                            {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
+                        </div>
                     </div>
 
                     {marketTrendAnalytics.length > 0 && (
@@ -777,17 +832,19 @@ export default function PtMasAdminDashboard({
                                         }`}
                                     >
                                         {item.name}
-                                        <span
-                                            className={`ml-1.5 font-mono text-[10px] ${
-                                                isActive
-                                                    ? 'text-blue-100'
-                                                    : item.buy_change_pct > 0
-                                                      ? 'text-red-600'
-                                                      : 'text-emerald-700'
-                                            }`}
-                                        >
-                                            {item.buy_change_pct > 0 ? '+' : ''}{formatPercent(item.buy_change_pct)}
-                                        </span>
+                                        {item.buy_change_pct !== null && (
+                                            <span
+                                                className={`ml-1.5 font-mono text-[10px] ${
+                                                    isActive
+                                                        ? 'text-blue-100'
+                                                        : item.buy_change_pct > 0
+                                                          ? 'text-red-600'
+                                                          : 'text-emerald-700'
+                                                }`}
+                                            >
+                                                {item.buy_change_pct > 0 ? '+' : ''}{formatPercent(item.buy_change_pct)}
+                                            </span>
+                                        )}
                                     </button>
                                 );
                             })}
@@ -803,14 +860,41 @@ export default function PtMasAdminDashboard({
                                 </p>
                             </div>
                             <div>
-                                <p className="text-[10px] font-semibold uppercase text-muted">Pasar Terkini</p>
-                                <p className="font-mono font-bold text-ink tabular-nums">
-                                    {formatRupiah(activeTrend.current_buy_price)}{' '}
-                                    <span className={activeTrend.buy_change_pct > 0 ? 'text-red-600' : 'text-emerald-700'}>
-                                        ({activeTrend.buy_change_pct > 0 ? '+' : ''}
-                                        {formatPercent(activeTrend.buy_change_pct)})
-                                    </span>
+                                <p className="text-[10px] font-semibold uppercase text-muted">
+                                    {activeTrend.price_source === 'purchase_receipt'
+                                        ? 'Harga Beli Nota'
+                                        : activeTrend.price_source === 'master_reference'
+                                          ? 'Acuan Master'
+                                          : 'Harga Beli Terakhir'}
                                 </p>
+                                <p className="font-mono font-bold text-ink tabular-nums">
+                                    {activeTrend.current_buy_price === null ? (
+                                        'Belum tersedia'
+                                    ) : (
+                                        <>
+                                            {formatRupiah(activeTrend.current_buy_price)}{' '}
+                                            {activeTrend.buy_change_pct !== null && activeTrend.points.length > 0 && (
+                                                <span className={activeTrend.buy_change_pct > 0 ? 'text-red-600' : 'text-emerald-700'}>
+                                                    ({activeTrend.buy_change_pct > 0 ? '+' : ''}
+                                                    {formatPercent(activeTrend.buy_change_pct)})
+                                                </span>
+                                            )}
+                                        </>
+                                    )}
+                                </p>
+                                {activeTrend.latest_price_date && (
+                                    <p className="mt-0.5 text-[11px] text-muted">
+                                        {`Tercatat ${formatCompactDate(activeTrend.latest_price_date)}${activeTrend.is_carry_over ? ` · harga terakhir sebelum ${formatPeriodMonth(period)}` : ''}`}
+                                    </p>
+                                )}
+                                {activeTrend.points.length === 1 &&
+                                    activeTrend.start_buy_price !== null &&
+                                    activeTrend.current_buy_price !== null &&
+                                    activeTrend.start_buy_price !== activeTrend.current_buy_price && (
+                                        <p className="mt-0.5 text-[11px] text-muted">
+                                            {`Sebelumnya ${formatRupiah(activeTrend.start_buy_price)}`}
+                                        </p>
+                                    )}
                             </div>
                             <div>
                                 <p className="text-[10px] font-semibold uppercase text-muted">Sisa Selisih Margin</p>
@@ -825,33 +909,51 @@ export default function PtMasAdminDashboard({
                         </div>
                     )}
 
-                    <div className="h-[235px]">
-                        <ChartCanvas
-                            config={trendLineConfig}
-                            ariaLabel={`Grafik tren kenaikan harga beli pasar dibanding harga kontrak untuk ${activeTrend?.name ?? 'komoditas utama'}`}
-                        />
-                    </div>
+                    {!activeTrend || activeTrend.points.length === 0 ? (
+                        <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
+                            {activeTrend?.price_source === 'master_reference'
+                                ? `Belum ada riwayat harga hingga ${formatPeriodMonth(period)}. Harga master hanya digunakan sebagai acuan.`
+                                : `Belum ada catatan harga pasar atau nota pembelian hingga ${formatPeriodMonth(period)}.`}
+                        </div>
+                    ) : (
+                        <div className="h-[235px]">
+                            <ChartCanvas
+                                config={trendLineConfig}
+                                ariaLabel={`Grafik tren ${activeTrend.price_source_label ?? 'harga beli'} dibanding harga kontrak untuk ${activeTrend.name}`}
+                            />
+                        </div>
+                    )}
                 </div>
 
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div>
-                            <h2 className="text-sm font-bold text-ink">Perbandingan Kontrak vs Pasar</h2>
-                            <p className="text-xs text-muted">Selisih batang menunjukkan margin kotor per satuan.</p>
+                            <h2 className="text-sm font-bold text-ink">Perbandingan Kontrak vs Pasar / Nota</h2>
+                            <p className="text-xs text-muted">
+                                {`Harga terakhir hingga ${formatPeriodMonth(period)} dari log pasar atau nota penerimaan.`}
+                            </p>
                         </div>
-                        <Badge variant="info">Kontrak vs Pasar</Badge>
+                        <Badge variant="info">Kontrak vs Beli</Badge>
                     </div>
-                    <div className="h-[310px]">
-                        <ChartCanvas
-                            config={dualPricingBarConfig}
-                            ariaLabel="Grafik batang perbandingan harga kontrak jual dengan harga beli pasar lintas komoditas"
-                        />
-                    </div>
+                    {priceComparisonChart.labels.length === 0 ||
+                    (priceComparisonChart.buyPrices.every((p) => p === null) &&
+                        priceComparisonChart.sellPrices.every((p) => p === null)) ? (
+                        <div className="flex h-[310px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
+                            {`Belum ada catatan harga pasar atau nota pembelian hingga ${formatPeriodMonth(period)}.`}
+                        </div>
+                    ) : (
+                        <div className="h-[310px]">
+                            <ChartCanvas
+                                config={dualPricingBarConfig}
+                                ariaLabel="Grafik batang perbandingan harga kontrak jual dengan harga beli log pasar atau nota penerimaan lintas komoditas"
+                            />
+                        </div>
+                    )}
                 </div>
             </div>
 
             {/* Baris 3: BI #2 — Perbandingan Margin per Rumah Sakit */}
-            <div className="mb-6 grid gap-6 lg:grid-cols-12">
+            <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div>
@@ -917,7 +1019,7 @@ export default function PtMasAdminDashboard({
             </div>
 
             {/* Baris 4: BI #3 (Top Item) & BI #4 (Rasio Retur & Akurasi Kirim) */}
-            <div className="mb-6 grid gap-6 lg:grid-cols-12">
+            <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -1018,34 +1120,58 @@ export default function PtMasAdminDashboard({
                         </div>
                         <Badge
                             variant={
-                                fulfillmentAnalytics.return_line_rate_pct > 15
-                                    ? 'danger'
-                                    : fulfillmentAnalytics.return_line_rate_pct > 5
-                                      ? 'warning'
-                                      : 'success'
+                                fulfillmentAnalytics.delivered_lines_count === 0 || fulfillmentAnalytics.return_line_rate_pct === null
+                                    ? 'neutral'
+                                    : fulfillmentAnalytics.return_line_rate_pct > 15
+                                      ? 'danger'
+                                      : fulfillmentAnalytics.return_line_rate_pct > 5
+                                        ? 'warning'
+                                        : 'success'
                             }
                         >
-                            {`Retur ${formatPercent(fulfillmentAnalytics.return_line_rate_pct)}`}
+                            {fulfillmentAnalytics.delivered_lines_count === 0 || fulfillmentAnalytics.return_line_rate_pct === null
+                                ? 'Belum tersedia'
+                                : `Retur ${formatPercent(fulfillmentAnalytics.return_line_rate_pct)}`}
                         </Badge>
                     </div>
 
                     <div className="mb-3 grid grid-cols-3 gap-2 rounded-lg border border-line bg-slate-50/70 p-2.5 text-center text-xs">
                         <div>
                             <p className="text-[10px] font-semibold uppercase text-muted">Akurasi Kirim</p>
-                            <p className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
-                                {formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}
+                            <p
+                                className={`font-mono text-sm font-bold tabular-nums ${
+                                    fulfillmentAnalytics.fulfillment_accuracy_pct === null ? 'text-muted' : 'text-emerald-700'
+                                }`}
+                            >
+                                {fulfillmentAnalytics.fulfillment_accuracy_pct === null
+                                    ? 'Belum tersedia'
+                                    : formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}
                             </p>
                         </div>
                         <div>
                             <p className="text-[10px] font-semibold uppercase text-muted">Baris Retur</p>
-                            <p className="font-mono text-sm font-bold text-red-600 tabular-nums">
-                                {formatPercent(fulfillmentAnalytics.return_line_rate_pct)}
+                            <p
+                                className={`font-mono text-sm font-bold tabular-nums ${
+                                    fulfillmentAnalytics.delivered_lines_count === 0 || fulfillmentAnalytics.return_line_rate_pct === null
+                                        ? 'text-muted'
+                                        : 'text-red-600'
+                                }`}
+                            >
+                                {fulfillmentAnalytics.delivered_lines_count === 0 || fulfillmentAnalytics.return_line_rate_pct === null
+                                    ? 'Belum tersedia'
+                                    : formatPercent(fulfillmentAnalytics.return_line_rate_pct)}
                             </p>
                         </div>
                         <div>
                             <p className="text-[10px] font-semibold uppercase text-muted">Dampak Retur</p>
-                            <p className="font-mono text-sm font-bold text-amber-700 tabular-nums">
-                                {formatCompactRp(fulfillmentAnalytics.short_value_rp)}
+                            <p
+                                className={`font-mono text-sm font-bold tabular-nums ${
+                                    fulfillmentAnalytics.delivered_lines_count === 0 ? 'text-muted' : 'text-amber-700'
+                                }`}
+                            >
+                                {fulfillmentAnalytics.delivered_lines_count === 0
+                                    ? 'Belum tersedia'
+                                    : formatCompactRp(fulfillmentAnalytics.short_value_rp)}
                             </p>
                         </div>
                     </div>
@@ -1068,7 +1194,11 @@ export default function PtMasAdminDashboard({
                             {`Lihat catatan selisih & retur terbaru (${fulfillmentAnalytics.discrepancies.length})`}
                         </summary>
                         <div className="mt-3">
-                            {fulfillmentAnalytics.discrepancies.length === 0 ? (
+                            {fulfillmentAnalytics.delivered_lines_count === 0 ? (
+                                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-muted">
+                                    Belum ada pengiriman terselesaikan pada periode ini sehingga belum ada catatan selisih.
+                                </p>
+                            ) : fulfillmentAnalytics.discrepancies.length === 0 ? (
                                 <p className="rounded-lg bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
                                     Seluruh baris pengiriman pada periode ini diterima 100% sesuai jumlah PO.
                                 </p>

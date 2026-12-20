@@ -43,7 +43,7 @@ export default function RowActionButton({
     className,
 }: RowActionButtonProps) {
     const classes = cn(
-        'inline-flex items-center justify-center rounded-lg border shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+        'relative inline-flex items-center justify-center rounded-lg border shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
         text
             ? 'min-h-8 gap-1 px-2.5 py-1 text-xs font-semibold [@media(pointer:coarse)]:min-h-11'
             : 'h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',

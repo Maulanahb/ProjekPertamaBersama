@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
+import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -42,7 +43,7 @@ function estimate(value: number | null, complete: boolean, percentage = false) {
 function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
     const entries = [
         ['Omzet Realisasi', 'Tanggal kirim aktual', data.realized_revenue, `${data.realized_orders_count} pesanan`],
-        ['Pembelian Aktual', 'Tanggal beli terverifikasi', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
+        ['Pembelian Aktual', 'Jumlah dibeli × harga satuan pada nota', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
         ['Kas Masuk', 'Tanggal pelunasan invoice', data.cash_in_total, `${data.cash_in_count} invoice`],
         ['Piutang Akhir Periode', 'Invoice final yang belum lunas pada akhir periode. Draf tidak dihitung.', data.period_end_receivables_total, `${data.period_end_receivables_count} invoice`],
         ['Biaya Operasional', 'Tanggal pengeluaran, hanya di tingkat usaha', data.operational_expenses_total, `${data.operational_expenses_count} pengeluaran`],
@@ -66,15 +67,26 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
                     </div>
                 ))}
             </dl>
-            {data.purchases_missing_price_count > 0 && (
-                <p className="mt-4 rounded-lg bg-warning-bg p-3 text-sm text-warning-text">
-                    Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.
-                </p>
+            <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-sm sm:grid-cols-2">
+                <div>
+                    <dt className="text-muted">Nilai fisik diterima (layak dan rusak)</dt>
+                    <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Selisih pembelian dan penerimaan</dt>
+                    <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</dd>
+                </div>
+            </dl>
+            {(data.period_purchase_difference > 0 || data.purchases_missing_price_count > 0) && (
+                <Alert role="status" variant="warning" className="mt-3">
+                    <AlertDescription>
+                        {data.period_purchase_difference > 0 && <p>Jumlah yang diterima kurang dari jumlah pada nota. Selisih ini tidak menambah stok atau HPP.</p>}
+                        {data.purchases_missing_price_count > 0 && <p>Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.</p>}
+                    </AlertDescription>
+                </Alert>
             )}
             {(data.purchases_fallback_receipt_date_count ?? 0) > 0 && data.purchases_date_basis_note && (
-                <p className="mt-3 rounded-lg bg-slate-100 p-3 text-sm text-ink">
-                    {data.purchases_date_basis_note}
-                </p>
+                <p className="mt-3 text-sm text-muted">{data.purchases_date_basis_note}</p>
             )}
         </Card>
     );
@@ -119,10 +131,11 @@ function BusinessSummary({ business }: { business: OwnerFinancialReport['busines
     );
 }
 
-function ReportTable({ title, columns, actions, children }: {
+function ReportTable({ title, columns, actions, leftColumns = [], children }: {
     title: string;
     columns: string[];
     actions?: string;
+    leftColumns?: number[];
     children: ReactNode;
 }) {
     const id = useId();
@@ -133,7 +146,7 @@ function ReportTable({ title, columns, actions, children }: {
                 <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
                     <tr>
                         {columns.map((label, index) => (
-                            <th key={label} scope="col" className={index === 0 ? 'p-3' : 'p-3 text-right'}>{label}</th>
+                            <th key={label} scope="col" className={index === 0 || leftColumns.includes(index) ? 'p-3 text-left' : 'p-3 text-right'}>{label}</th>
                         ))}
                         {actions && <th scope="col" className="p-3">{actions}</th>}
                     </tr>
@@ -220,37 +233,102 @@ function ReportDetails({ row }: { row: ReportRow }) {
                 </ReportTable>
             ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>}
 
-            {byItem && (
-                <div className="space-y-3">
-                    {row.physical_allocation_available === false && row.physical_allocation_note && (
-                        <p className="rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
-                            {row.physical_allocation_note}
-                        </p>
-                    )}
-                    {row.purchase_sources.length > 0 ? (
-                        <ReportTable title="Riwayat Penerimaan Layak (Bukan Alokasi Aktual)" columns={['Penerimaan dan pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}>
-                            {row.purchase_sources.map((source, index) => {
-                                const purchaseDate = source.purchase_date ?? source.receipt_date;
-                                return (
-                                    <tr key={`${source.receipt_id}-${index}`}>
-                                        <th scope="row">
-                                            <AppLink href={source.receipt_url} className={linkStyle}>{source.receipt_number}</AppLink>
-                                            <div className="text-xs font-normal text-muted">{source.supplier_name}</div>
-                                        </th>
-                                        <td>
-                                            <div>{formatCompactDate(purchaseDate)}</div>
-                                            {source.purchase_date && source.purchase_date !== source.receipt_date && (
-                                                <div className="text-xs text-muted">Diterima {formatCompactDate(source.receipt_date)}</div>
-                                            )}
-                                        </td>
-                                        <td>{formatDecimal(source.quantity, 3)} {source.unit}</td>
-                                        <td>{source.unit_price === null ? 'Belum tersedia' : formatRupiah(source.unit_price)}</td>
-                                    </tr>
-                                );
-                            })}
-                        </ReportTable>
-                    ) : <p className="text-sm text-muted">Belum ada penerimaan layak terkonfirmasi sampai tanggal realisasi periode ini.</p>}
-                </div>
+            {byItem && <ItemReceipts row={row} />}
+        </div>
+    );
+}
+
+function ItemReceipts({ row }: { row: OwnerReportItemRow }) {
+    const allocations = row.physical_allocations ?? [];
+    const hasAllocations = row.physical_allocation_available === true && allocations.length > 0;
+    const isCompleteAllocation = row.physical_allocation_status === 'complete';
+    const purchaseSourcesTable = row.purchase_sources.length > 0 ? (
+        <ReportTable
+            title="Riwayat penerimaan umum"
+            columns={['Penerimaan dan pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}
+        >
+            {row.purchase_sources.map((source, index) => {
+                const purchaseDate = source.purchase_date ?? source.receipt_date;
+                return (
+                    <tr key={`${source.receipt_id}-${index}`}>
+                        <th scope="row">
+                            <AppLink href={source.receipt_url} className={linkStyle}>{source.receipt_number}</AppLink>
+                            <div className="text-xs font-normal text-muted">{source.supplier_name}</div>
+                        </th>
+                        <td>
+                            <div>{formatCompactDate(purchaseDate)}</div>
+                            {source.purchase_date && source.purchase_date !== source.receipt_date && (
+                                <div className="text-xs text-muted">Diterima {formatCompactDate(source.receipt_date)}</div>
+                            )}
+                        </td>
+                        <td>{formatDecimal(source.quantity, 3)} {source.unit}</td>
+                        <td>{source.unit_price === null ? 'Belum tersedia' : formatRupiah(source.unit_price)}</td>
+                    </tr>
+                );
+            })}
+        </ReportTable>
+    ) : (
+        <p className="text-sm text-muted">Belum ada penerimaan layak terkonfirmasi sampai tanggal realisasi periode ini.</p>
+    );
+
+    return (
+        <div className="flex flex-col gap-4">
+            {row.physical_allocation_note && (
+                <Alert role="status" variant={isCompleteAllocation ? 'success' : 'warning'}>
+                    <AlertTitle>
+                        {isCompleteAllocation ? 'Alokasi fisik lengkap' : hasAllocations ? 'Alokasi fisik sebagian' : 'Belum ada alokasi fisik'}
+                    </AlertTitle>
+                    <AlertDescription>{row.physical_allocation_note}</AlertDescription>
+                </Alert>
+            )}
+
+            {hasAllocations && (
+                <ReportTable
+                    title="Alokasi Fisik Aktual per Pesanan"
+                    columns={['Pesanan, nota & RS', 'Penerimaan & pemasok', 'Tanggal beli', 'Jumlah alokasi', 'Harga beli per satuan']}
+                    leftColumns={[1, 2]}
+                >
+                    {allocations.map((alloc) => {
+                        const purchaseDate = alloc.purchase_date ?? alloc.receipt_date;
+                        return (
+                            <tr key={alloc.allocation_id}>
+                                <th scope="row">
+                                    <div>{alloc.customer_name}</div>
+                                    <div className="mt-0.5 text-xs font-normal text-muted">
+                                        <AppLink href={alloc.order_url} className={linkStyle}>
+                                            {alloc.nota_number}
+                                        </AppLink>
+                                        {alloc.nota_number !== alloc.order_number && ` · ${alloc.order_number}`}
+                                        {alloc.external_po_number && <p>PO {alloc.external_po_number}</p>}
+                                    </div>
+                                </th>
+                                <td className="text-left">
+                                    <AppLink href={alloc.receipt_url} className={linkStyle}>{alloc.receipt_number}</AppLink>
+                                    <div className="text-xs text-muted">{alloc.supplier_name}</div>
+                                </td>
+                                <td className="text-left">
+                                    <div>{formatCompactDate(purchaseDate)}</div>
+                                    {alloc.purchase_date && alloc.receipt_date && alloc.purchase_date !== alloc.receipt_date && (
+                                        <div className="text-xs text-muted">Diterima {formatCompactDate(alloc.receipt_date)}</div>
+                                    )}
+                                </td>
+                                <td>{formatDecimal(alloc.quantity, 3)} {alloc.unit}</td>
+                                <td>{alloc.unit_price === null ? 'Belum tersedia' : formatRupiah(alloc.unit_price)}</td>
+                            </tr>
+                        );
+                    })}
+                </ReportTable>
+            )}
+
+            {hasAllocations && isCompleteAllocation ? (
+                <details className="rounded-lg border border-line bg-slate-50/50 p-3">
+                    <summary className="cursor-pointer select-none text-sm font-semibold text-primary hover:underline">
+                        Lihat riwayat penerimaan umum
+                    </summary>
+                    <div className="mt-3">{purchaseSourcesTable}</div>
+                </details>
+            ) : (
+                purchaseSourcesTable
             )}
         </div>
     );
