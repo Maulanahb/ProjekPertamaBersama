@@ -41,8 +41,8 @@
   .page {
     inline-size: min(100%, 960px);
     margin-inline: auto;
-    padding-block: 28px 36px;
-    padding-inline: 20px;
+    padding-block: 16px 20px;
+    padding-inline: 16px;
     container: pipeline-page / inline-size;
   }
 
@@ -51,9 +51,9 @@
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-end;
-    gap: 12px;
-    margin-block-end: 20px;
-    padding-block-end: 14px;
+    gap: 10px;
+    margin-block-end: 14px;
+    padding-block-end: 10px;
     border-block-end: 2px solid var(--border);
   }
 
@@ -98,17 +98,61 @@
     color: var(--ink-muted);
   }
 
+  .problem-solution {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    padding: 11px 14px;
+    margin-block-end: 10px;
+    container: ps-box / inline-size;
+  }
+
+  .ps-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @container ps-box (inline-size < 540px) {
+    .ps-grid { grid-template-columns: 1fr; }
+  }
+
+  .ps-card {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 4px);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ps-problem {
+    font-size: 0.78rem;
+    color: #991b1b;
+    font-weight: 600;
+  }
+
+  .ps-solution {
+    font-size: 0.78rem;
+    color: var(--ink);
+  }
+
+  .ps-solution strong {
+    color: var(--sapphire);
+  }
+
   .pipeline {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 7px;
   }
 
   .stage {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 16px 18px;
+    padding: 12px 14px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     container: stage-card / inline-size;
   }
@@ -123,8 +167,8 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-block-end: 12px;
+    gap: 6px;
+    margin-block-end: 9px;
   }
 
   .stage-title-group {
@@ -164,6 +208,61 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     color: var(--ink-soft);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cost-badge {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--emerald-bg);
+    color: var(--emerald);
+    border: 1px solid #86efac;
+  }
+
+  .cost-badge-blue {
+    background: var(--accent-bg);
+    color: var(--sapphire);
+    border-color: #93c5fd;
+  }
+
+  .cost-inline {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--emerald-bg);
+    color: var(--emerald);
+    border: 1px solid #bbf7d0;
+    margin-block-start: 6px;
+  }
+
+  .cost-summary {
+    background: linear-gradient(180deg, #f8fafc 0%, var(--surface) 100%);
+    border: 1.5px solid var(--sapphire);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    container: cost-box / inline-size;
+  }
+
+  .cost-kpi {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--sapphire);
+    margin-block: 2px 4px;
+  }
+
+  @container cost-box (inline-size < 540px) {
+    .grid-3 { grid-template-columns: 1fr; }
   }
 
   .grid-2, .grid-3, .grid-4 {
@@ -175,7 +274,7 @@
   .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
-  @container stage-card (inline-size < 640px) {
+  @container stage-card (inline-size < 540px) {
     .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .grid-3 { grid-template-columns: 1fr; }
     .grid-2 { grid-template-columns: 1fr; }
@@ -189,7 +288,7 @@
     background: var(--surface-subtle);
     border: 1px solid var(--border);
     border-radius: calc(var(--radius) - 4px);
-    padding: 11px 12px;
+    padding: 8px 10px;
     min-inline-size: 0;
   }
 
@@ -307,8 +406,8 @@
   <header class="hero">
     <div>
       <div class="hero-kicker">PT MAS Supply · FoodFlow Vol 2</div>
-      <h1>Arsitektur &amp; Pipeline Data End-to-End</h1>
-      <p class="hero-sub">Dari PO Multi-Format &amp; Nota Belanja Pasar hingga BI Margin dan Antarmuka 3 Peran Terisolasi</p>
+      <h1>Arsitektur, Masalah-Solusi &amp; Pipeline Biaya End-to-End</h1>
+      <p class="hero-sub">Pemetaan Masalah Mitra ke Solusi Teknis, Alur Data PO/Nota hingga BI Margin, serta Estimasi Biaya per Tahap</p>
     </div>
     <div class="hero-meta">
       <span class="chip">Laravel 13 · PHP 8.4</span>
@@ -316,6 +415,34 @@
       <span class="chip">PostgreSQL (Pilot)</span>
     </div>
   </header>
+
+  <section class="problem-solution" aria-label="Masalah Mitra dan Solusi yang Diterapkan">
+    <div class="stage-header">
+      <div class="stage-title-group">
+        <span class="badge badge-primary">Konteks Bisnis</span>
+        <h2 class="stage-title">Masalah Mitra PT MAS &amp; Solusi yang Diterapkan</h2>
+      </div>
+      <span class="stage-ref">300-500 SKU · Multi-RS (Malang, Kepanjen, Pasuruan, Bali) · Made-to-Order</span>
+    </div>
+    <div class="ps-grid">
+      <div class="ps-card">
+        <div class="ps-problem">Masalah 1: PO tiap RS beda format (PDF, Excel, foto, WA) &amp; SOP berbeda -> input manual rawan salah.</div>
+        <div class="ps-solution"><strong>Solusi (FR-02, FR-03):</strong> Hybrid AI Vision + Parser Lokal Excel/CSV + Portal RS opsional &amp; revisi WA berversi, tanpa memaksa RS ubah SOP.</div>
+      </div>
+      <div class="ps-card">
+        <div class="ps-problem">Masalah 2: Rekap belanja harian ratusan item &amp; perubahan mendadak sering tumpang tindih / beli ganda.</div>
+        <div class="ps-solution"><strong>Solusi (FR-04, FR-05):</strong> Daftar Belanja otomatis Gabungan &amp; Per PO, cadangan stok layak, AI Nota pasar, serta alokasi pembelian per PO RS.</div>
+      </div>
+      <div class="ps-card">
+        <div class="ps-problem">Masalah 3: Nota pengiriman harian &amp; invoice bulanan dibuat terpisah -> selisih data &amp; duplikasi rekonsiliasi.</div>
+        <div class="ps-solution"><strong>Solusi (FR-06, FR-07):</strong> Satu alur transaksi: PO disetujui -&gt; timbang aktual -&gt; Nota PDF otomatis -&gt; rekap Invoice Bulanan anti-duplikat per RS.</div>
+      </div>
+      <div class="ps-card">
+        <div class="ps-problem">Masalah 4: Harga beli pasar fluktuatif harian vs harga jual kontrak periode -> HPP &amp; laba sulit dipantau.</div>
+        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, riwayat harga beli terpisah (bebas akses Gudang/RS), HPP moving average &amp; Dashboard BI Margin.</div>
+      </div>
+    </div>
+  </section>
 
   <div class="pipeline" role="region" aria-label="Diagram Pipeline Data PT MAS Supply">
 
@@ -326,7 +453,10 @@
           <span class="badge badge-cyan">1. Input</span>
           <h2 class="stage-title">Sumber Dokumen &amp; Kanal Masuk (Multi-Format)</h2>
         </div>
-        <span class="stage-ref">FR-02 · FR-03 · FR-05</span>
+        <div class="stage-ref">
+          <span>FR-02 · FR-03 · FR-05</span>
+          <span class="cost-badge">Storage + Backup: ~Rp25rb-65rb/bln</span>
+        </div>
       </div>
       <div class="grid-3">
         <div class="node">
@@ -360,23 +490,26 @@
           <span class="badge badge-primary">2. AI &amp; Parser</span>
           <h2 class="stage-title">Hybrid Extraction Pipeline (Smart Router + Fallback)</h2>
         </div>
-        <span class="stage-ref">Laravel Services · Zero Single Point of Failure</span>
+        <div class="stage-ref">
+          <span class="cost-badge">Ops AI: Rp15rb-85rb/bln</span>
+          <span class="cost-badge cost-badge-blue">Dev: Rp6-10,5 jt</span>
+        </div>
       </div>
       <div class="grid-3">
         <div class="node">
-          <div class="node-title">Jalur Lokal (Rp0)</div>
-          <p class="node-desc">Excel (.xlsx) &amp; CSV dibaca langsung via ZipArchive/SimpleXML. Teks terstruktur via parser lokal tanpa token AI.</p>
-          <span class="code-pill">SpreadsheetOrderParser</span>
+          <div class="node-title">Jalur Lokal (Excel/CSV)</div>
+          <p class="node-desc">Excel (.xlsx) &amp; CSV dibaca langsung via ZipArchive/SimpleXML (~30% dokumen). Akurasi angka 100% tanpa token.</p>
+          <span class="cost-inline">Ops: Rp0 / bulan</span>
         </div>
         <div class="node node-focus">
-          <div class="node-title">Jalur AI Multimodal</div>
-          <p class="node-desc">PDF scan, foto PO, teks WA acak, revisi WA &amp; foto nota pasar diekstrak menjadi JSON terstruktur siap validasi.</p>
-          <span class="code-pill">Gemini Flash-Lite (Kandidat: Qwen-VL / GPT-4o-mini)</span>
+          <div class="node-title">Jalur AI Multimodal (~1.050 dok/bln)</div>
+          <p class="node-desc">PDF scan, foto PO, teks WA, revisi WA &amp; nota pasar -&gt; JSON. Gemini Flash-Lite Rp15rb-50rb · Qwen-VL Rp10rb-40rb · GPT-4o-mini Rp20rb-85rb.</p>
+          <span class="cost-inline">Ops: Rp15rb - Rp85rb / bln</span>
         </div>
         <div class="node">
           <div class="node-title">Jalur Manual (Anti-Macet)</div>
-          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual tetap terbuka tanpa membuang draf.</p>
-          <span class="code-pill">NFR-01 Always-On Fallback</span>
+          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual langsung terbuka tanpa membuang draf.</p>
+          <span class="cost-inline">Ops: Rp0 (NFR-01 Fallback)</span>
         </div>
       </div>
       <div class="rule-bar">
@@ -402,7 +535,11 @@
           <span class="badge badge-amber">3. Validasi &amp; Operasi</span>
           <h2 class="stage-title">Human-in-the-Loop Crosscheck hingga Realisasi Kirim</h2>
         </div>
-        <span class="stage-ref">FR-02 · FR-03 · FR-04 · FR-05 · FR-06</span>
+        <div class="stage-ref">
+          <span>FR-01 · FR-03 · FR-04 · FR-06</span>
+          <span class="cost-badge">Ops: Rp0 (di server inti)</span>
+          <span class="cost-badge cost-badge-blue">Dev: Rp6-10 jt</span>
+        </div>
       </div>
       <div class="grid-4">
         <div class="node">
@@ -437,21 +574,25 @@
     <section class="stage">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-emerald">4. Data &amp; BI</span>
-          <h2 class="stage-title">Database Transaksional &amp; Mesin Analitik Margin</h2>
+          <span class="badge badge-emerald">4. Data, Hosting &amp; BI</span>
+          <h2 class="stage-title">Server, Database Transaksional &amp; Mesin Analitik Margin</h2>
         </div>
-        <span class="stage-ref">PostgreSQL Terindeks · FR-07 &amp; FR-08</span>
+        <div class="stage-ref">
+          <span>FR-07 &amp; FR-08</span>
+          <span class="cost-badge">Server: Rp87rb-750rb/bln</span>
+          <span class="cost-badge cost-badge-blue">Dev: Rp4,5-8 jt</span>
+        </div>
       </div>
       <div class="grid-2">
         <div class="node">
-          <div class="node-title">Database Inti &amp; Penyimpanan Arsip</div>
-          <p class="node-desc">Menyimpan periode harga jual, PO berversi, alokasi pembelian, nota kirim, invoice bulanan berbasis tanggal realisasi (anti-duplikat), biaya operasional (ongkir/BBM), serta audit trail + backup harian.</p>
-          <span class="code-pill">Pilot: query PostgreSQL langsung (Data Warehouse hanya jika beban &gt;100rb baris/bln)</span>
+          <div class="node-title">Hosting Server &amp; Database Inti (PostgreSQL)</div>
+          <p class="node-desc">Menyimpan periode harga, PO berversi, alokasi beli, nota kirim, invoice bulanan (anti-duplikat), biaya operasional, &amp; audit trail. VPS Lokal (Biznet GIO/IDCloudHost/Hostinger JKT) Rp87rb-245rb/bln · SGP (Lightsail/DO) Rp165rb-390rb/bln · Laravel Cloud Rp550rb-750rb/bln.</p>
+          <span class="cost-inline">Hemat biaya: tanpa Data Warehouse terpisah saat pilot</span>
         </div>
         <div class="node">
           <div class="node-title">Mesin BI (MarginAnalyticsService)</div>
           <p class="node-desc">Menghitung Omzet Delivered terkoreksi, estimasi HPP Moving Average, Laba Kotor/Operasional 3 tingkat (Usaha, RS, Barang), Piutang vs Kas Masuk, dan Peringatan Risiko Harga 7 tingkat (&ge;15% Aman hingga &lt;0% Merugi).</p>
-          <span class="code-pill">Snapshot Biaya Historis + Guard Biaya Belum Lengkap</span>
+          <span class="cost-inline">Ops BI: Rp0 tambahan (query terindeks real-time)</span>
         </div>
       </div>
     </section>
@@ -469,10 +610,13 @@
     <section class="stage">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge">5. Frontend</span>
+          <span class="badge">5. Frontend &amp; QA</span>
           <h2 class="stage-title">Antarmuka Web React 19 + Tailwind v3 (Isolasi 3 Peran)</h2>
         </div>
-        <span class="stage-ref">Role Isolation Enforced · 331 PHPUnit Tests</span>
+        <div class="stage-ref">
+          <span class="cost-badge">Domain/SSL: ~Rp20rb/bln</span>
+          <span class="cost-badge cost-badge-blue">Dev Setup, Portal &amp; QA: Rp5,5-9,5 jt</span>
+        </div>
       </div>
       <div class="grid-3">
         <div class="node">
@@ -486,6 +630,34 @@
         <div class="node">
           <div class="role-label role-rs">Portal Rumah Sakit</div>
           <p class="node-desc">Unggah PO &amp; cek draf, ajukan revisi, pantau status kirim, unduh Nota &amp; Invoice PDF. <strong>Terkunci pada RS sendiri</strong>, bebas data modal internal.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- RINGKASAN BIAYA PIPELINE -->
+    <section class="cost-summary" aria-label="Ringkasan Biaya Pengembangan dan Operasional">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge badge-primary">Ringkasan Biaya &amp; RAB</span>
+          <h2 class="stage-title">Total Estimasi Biaya Pengembangan, Operasional Bulanan &amp; ROI</h2>
+        </div>
+        <span class="stage-ref">Asumsi beban: ~1.500 dok/bln (~1.050 AI + ~450 Excel lokal)</span>
+      </div>
+      <div class="grid-3">
+        <div class="node">
+          <div class="node-title">Operasional Cloud + AI / Bulan</div>
+          <div class="cost-kpi">Rp185rb - Rp550rb</div>
+          <p class="node-desc">Hemat VPS Lokal ~Rp185rb-205rb · Standar Produksi ~Rp405rb-550rb · Managed Laravel Cloud ~Rp710rb-910rb. (&lt;0,2% omzet bulanan).</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Harga Jual Pengembangan (1x)</div>
+          <div class="cost-kpi">Rp22 jt - Rp38 jt</div>
+          <p class="node-desc">Pilot Rp22 jt · Standar B2B Rp38 jt (Rekomendasi) · Komersial Rp60 jt. Opsi Hybrid: Setup Rp10-15 jt + Rp1,5-2,5 jt/bln (include cloud &amp; support).</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Estimasi Balik Modal (ROI)</div>
+          <div class="cost-kpi">6 - 10 Bulan</div>
+          <p class="node-desc">Menekan 1% selisih nota/margin dari omzet Rp350 jt/bln = hemat Rp3,5 jt/bln + hemat ~1,5-2 jam input admin per hari.</p>
         </div>
       </div>
     </section>

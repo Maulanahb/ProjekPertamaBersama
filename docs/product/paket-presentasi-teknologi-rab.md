@@ -8,7 +8,16 @@
 
 ## 1. Ringkasan Eksekutif & Arsitektur Pipeline
 
-PT MAS Supply mengelola pasokan harian 300-500 jenis bahan pangan (sayur, hewani, nabati, sembako) ke berbagai rumah sakit (Malang, Kepanjen, Pasuruan, hingga Bali) dengan model **Made-to-Order**. Tantangan utamanya adalah format PO rumah sakit yang sangat beragam (PDF, Excel, foto, teks WhatsApp), fluktuasi harga beli pasar harian dibanding harga jual kontrak per periode, serta risiko duplikasi saat rekap nota menjadi invoice bulanan.
+PT MAS Supply mengelola pasokan harian 300-500 jenis bahan pangan (sayur, hewani, nabati, sembako) ke berbagai rumah sakit (Malang, Kepanjen, Pasuruan, hingga Bali) dengan model **Made-to-Order**.
+
+### Pemetaan Masalah Mitra -> Solusi yang Diterapkan
+
+| No. | Masalah Lapangan Mitra PT MAS | Solusi yang Diterapkan di Sistem | Modul Terkait |
+| --- | --- | --- | --- |
+| 1 | Format PO tiap RS berbeda (PDF, Excel, foto, chat WA) dan tiap RS punya SOP sendiri sehingga pengetikan ulang rawan salah/terlewat. | Hybrid AI Vision (PDF/foto/WA) + Parser Lokal Excel/CSV (Rp0) + Portal RS opsional + fallback manual; RS tidak dipaksa mengubah SOP. | FR-02, FR-03 |
+| 2 | Pengelolaan 300-500 SKU, rekap belanja harian lintas RS, dan revisi mendadak rawan beli ganda atau terlewat. | Master SKU terpusat, revisi pesanan berversi, Daftar Belanja otomatis (Gabungan & Per PO), cadangan stok layak, serta alokasi pembelian pasar ke PO tujuan. | FR-01, FR-03, FR-04, FR-05 |
+| 3 | Pembuatan nota pengiriman dan invoice bulanan masih terpisah sehingga memicu duplikasi dan selisih saat rekonsiliasi akhir bulan. | Single source of truth: PO disetujui -> timbang aktual -> Nota PDF otomatis -> rekap Invoice Bulanan per RS berbasis tanggal realisasi (anti-duplikat). | FR-06, FR-07 |
+| 4 | Harga beli pasar berfluktuasi setiap hari sedangkan harga jual ke RS dikunci per periode, sehingga HPP, margin, dan laba sulit dipantau Owner. | Harga jual periode terkunci per tanggal PO, pencatatan harga beli aktual terpisah (terisolasi dari Gudang & RS), HPP moving average, biaya operasional (ongkir), serta Dashboard BI Margin & peringatan risiko harga 7 tingkat. | FR-01, FR-05, FR-08 |
 
 ### Alur Pipeline End-to-End (Sudah Berjalan di `main`, 331 Tes PHPUnit Lulus)
 
