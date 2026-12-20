@@ -14,6 +14,10 @@ Nama tabel di bawah mengikuti migrasi dalam `database/migrations` dan pemetaan E
 
 `supply_order_items.reserved_quantity` menyimpan jumlah stok yang dicadangkan dalam satuan baris PO. Saldo bebas = maksimum dari 0 dan saldo fisik dikurangi seluruh cadangan Confirmed dan Preparing untuk bahan yang sama. Penyimpanan memeriksa ulang pesanan, baris, dan saldo bahan di dalam transaksi dengan penguncian. Cadangan berhenti dihitung setelah pesanan keluar dari status aktif.
 
+## FR-06 — Realisasi
+
+`supply_orders.delivered_by` menyimpan petugas saat realisasi pertama bersama `delivered_at`. Pembatalan menyimpan `cancelled_at`, `cancelled_by` dan `cancellation_reason`.
+
 ## Tabel Operasional Aktif PT MAS Supply
 
 Ada dua perbedaan penting antara istilah bisnis dan penyimpanan fisik.

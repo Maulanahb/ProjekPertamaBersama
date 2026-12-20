@@ -267,6 +267,8 @@ Route::middleware(['auth', 'active', 'role:admin,gudang'])->group(function (): v
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
 });
 
+Route::middleware(['auth', 'active', 'role:admin'])->post('/supply-orders/{supplyOrder}/cancel', [SupplyOrderController::class, 'cancel'])->name('supply-orders.cancel');
+
 Route::middleware(['auth', 'active', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {
 
     Route::get('/', [SupplyOrderController::class, 'index'])->name('index');

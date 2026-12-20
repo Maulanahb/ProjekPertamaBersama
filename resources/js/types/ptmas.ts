@@ -80,6 +80,8 @@ export interface SupplyOrderSummaryRow {
 }
 
 export interface SupplyOrderItemDetail {
+    available_quantity?: number;
+    reserved_quantity?: number;
     id: number;
     ingredient_id: number | null;
     ingredient_name: string | null;

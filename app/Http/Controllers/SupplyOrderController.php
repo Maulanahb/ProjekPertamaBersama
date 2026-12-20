@@ -15,7 +15,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -112,7 +111,11 @@ class SupplyOrderController extends Controller
 
         $supplyOrder->load(['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number']);
 
+        $reservedElsewhere = SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id);
         $orderPayload = [
+            'today' => today()->toDateString(),
+            'realization_date' => $supplyOrder->delivered_at?->toDateString(),
+            'cancellation_reason' => $canViewFinancials ? $supplyOrder->cancellation_reason : null,
             'id' => $supplyOrder->id,
             'order_number' => $supplyOrder->order_number,
             'nota_number' => $supplyOrder->nota_number,
@@ -129,8 +132,10 @@ class SupplyOrderController extends Controller
             'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
             'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
             'nota_pdf_url' => $supplyOrder->nota_number ? route('supply-orders.nota-pdf', $supplyOrder) : null,
-            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials): array {
+            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $reservedElsewhere): array {
                 $itemRow = [
+                    'reserved_quantity' => (float) $it->reserved_quantity,
+                    'available_quantity' => max(0, round((float) $it->ingredient?->current_stock - ($reservedElsewhere[$it->ingredient_id] ?? 0), 3)),
                     'id' => $it->id,
                     'ingredient_id' => $it->ingredient_id,
                     'ingredient_name' => $it->ingredient?->name,
@@ -207,10 +212,32 @@ class SupplyOrderController extends Controller
     /**
      * Gudang (atau Admin) mencatat qty timbang aktual & memproses pengiriman RS tanpa akses ubah harga.
      */
+    public function cancel(Request $request, SupplyOrder $supplyOrder): RedirectResponse
+    {
+        $reason = $request->validate(['reason' => 'required|string|max:500'])['reason'];
+
+        return DB::transaction(function () use ($supplyOrder, $request, $reason): RedirectResponse {
+            $order = SupplyOrder::lockForUpdate()->findOrFail($supplyOrder->id);
+            $revisions = app(OrderRevisionService::class);
+            if (! $revisions->editable($order) || $revisions->history($order)->where('status', 'pending')->exists()) {
+                return back()->with('error', 'Pesanan sudah terkunci atau masih memiliki pengajuan revisi.');
+            }
+            $order->items()->update(['reserved_quantity' => 0]);
+            $order->status = 'cancelled';
+            $order->cancelled_at = now();
+            $order->cancelled_by = $request->user()->id;
+            $order->cancellation_reason = $reason;
+            $order->save();
+
+            return back()->with('success', 'Pesanan dibatalkan. Cadangan dilepas dan transaksi pembelian tetap tersimpan.');
+        });
+    }
+
     public function fulfill(Request $request, SupplyOrder $supplyOrder): RedirectResponse
     {
         $validated = $request->validate([
             'status' => ['required', 'in:preparing,delivered'],
+            'realization_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['required', 'integer', 'distinct'],
             'items.*.delivered_quantity' => ['required', 'numeric', 'min:0'],
@@ -535,10 +562,12 @@ class SupplyOrderController extends Controller
                 $item->update($itemUpdates);
             }
 
+            $firstDelivery = $validated['status'] === 'delivered' && $lockedOrder->status !== 'delivered';
             $lockedOrder->update([
                 'status' => $validated['status'],
+                'delivered_by' => $firstDelivery ? $actor->id : $lockedOrder->delivered_by,
                 'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
-                'delivered_at' => $validated['status'] === 'delivered' ? ($lockedOrder->delivered_at ?? now()) : $lockedOrder->delivered_at,
+                'delivered_at' => $firstDelivery ? now()->setDateFrom($validated['realization_date'] ?? today()) : $lockedOrder->delivered_at,
             ]);
 
             $lockedOrder->recalculateTotals();

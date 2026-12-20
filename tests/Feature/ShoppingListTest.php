@@ -36,5 +36,18 @@ class ShoppingListTest extends TestCase
         $this->actingAs($admin)->post($url, ['version' => 1, 'message' => 'Jadi 2 kg', 'changes' => [['line' => $data['line'], 'action' => 'set', 'quantity' => 2]]])->assertSessionHasNoErrors();
         $this->post("$url/1/approve")->assertSessionHasNoErrors();
         $this->get('/shopping-list?all=1')->assertInertia(fn ($p) => $p->has('rows', 2)->where('rows.0.lines.0.reserved', 2)->where('rows.1.lines.0.free', 3)->where('rows.0.changes.0.delta', -18));
+        $payload = ['status' => 'delivered', 'realization_date' => today()->toDateString(), 'items' => [['id' => $second->items->first()->id, 'delivered_quantity' => 4]]];
+        $this->post("/supply-orders/{$second->id}/fulfill", $payload)->assertSessionHas('error');
+        $this->assertEquals(5, $rice->refresh()->current_stock);
+        $payload['items'][0]['delivered_quantity'] = 3;
+        $this->post("/supply-orders/{$second->id}/fulfill", $payload)->assertSessionHas('success');
+        $this->assertEquals(2, $rice->refresh()->current_stock);
+        $this->assertSame($admin->id, $second->refresh()->delivered_by);
+        $this->assertSame(today()->toDateString(), $second->realizationDate()->toDateString());
+        $this->post("/supply-orders/{$second->id}/cancel", ['reason' => 'Terlambat'])->assertSessionHas('error');
+        $this->post("/supply-orders/{$first->id}/cancel", ['reason' => 'RS membatalkan'])->assertSessionHas('success');
+        $this->assertEquals(0, $first->items()->sole()->reserved_quantity);
+        $this->assertSame('cancelled', $first->refresh()->status);
+        $this->assertEquals(2, $rice->refresh()->current_stock);
     }
 }

@@ -20,6 +20,9 @@ interface Props {
         source_type: string;
         order_date: string;
         delivery_date: string;
+        today: string;
+        realization_date: string | null;
+        cancellation_reason: string | null;
         status: string;
         notes: string | null;
         monthly_invoice_id: number | null;
@@ -50,6 +53,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
         return init;
     });
     const [saving, setSaving] = useState(false);
+    const [realization, setRealization] = useState(order.realization_date ?? order.today);
 
     const handleConfirm = () => {
         router.post(`/supply-orders/${order.id}/confirm`);
@@ -62,6 +66,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
             `/supply-orders/${order.id}/fulfill`,
             {
                 status: nextStatus,
+                realization_date: nextStatus === 'delivered' && !order.realization_date ? realization : null,
                 items: order.items.map((it) => ({
                     id: it.id,
                     delivered_quantity: parseFloat(qtyMap[it.id] ?? String(it.quantity)) || 0,
@@ -113,6 +118,18 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                 }
             />
             <OrderRevision orderId={order.id} />
+            {order.cancellation_reason && <p className="break-words p-3 text-sm text-red-800">Pembatalan · {order.cancellation_reason}</p>}
+            {canViewFinancials && (canConfirm || (canFulfill && order.status !== 'delivered')) && <details className="rounded-xl border border-line bg-white p-4 text-sm">
+                <summary className="cursor-pointer font-semibold text-red-700">Batalkan pesanan</summary>
+                <form className="mt-3 space-y-3" onSubmit={e=>{
+                    e.preventDefault();
+                    router.post('/supply-orders/'+order.id+'/cancel',{reason: String(new FormData(e.currentTarget).get('reason'))});
+                }}>
+                    <p>Pesanan akan keluar dari daftar belanja dan seluruh cadangannya dilepas. Pembelian tetap tercatat.</p>
+                    <label className="block">Alasan pembatalan <input required maxLength={500} name="reason" className="rounded-lg border-line" /></label>
+                    <button className="rounded-lg bg-red-700 px-3 py-2 text-white">Konfirmasi pembatalan PO</button>
+                </form>
+            </details>}
 
             {canViewFinancials ? (
                 <div className="mb-6 grid gap-4 sm:grid-cols-4">
@@ -161,6 +178,13 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
             )}
 
             <form onSubmit={(e) => handleFulfill(e, 'delivered')} className="rounded-xl border border-line bg-white overflow-hidden">
+                {order.status === 'delivered' ? <p className="p-4 text-sm">Tanggal realisasi · {order.realization_date ?? 'Belum tercatat'}</p> : canFulfill && (
+                    <div className="flex flex-wrap items-center gap-4 border-b border-line p-4 text-sm">
+                        <label>Tanggal realisasi kirim <input type="date" required max={order.today} value={realization} onChange={e=>setRealization(e.target.value)} className="rounded-lg border-line" /></label>
+                        <button type="button" className="font-semibold text-blue-700" onClick={()=>setQtyMap(Object.fromEntries(order.items.map(item=>[item.id,String(item.quantity)])))}>Isi sesuai PO</button>
+                        <a href="/shopping-list" className="text-blue-700">Periksa daftar belanja</a>
+                    </div>
+                )}
                 <div className="border-b border-line px-5 py-3.5 flex items-center justify-between">
                     <h2 className="text-sm font-bold text-ink">Rincian Item &amp; Timbang Aktual ({order.items.length} baris)</h2>
                     {order.invoice_number && (
@@ -185,6 +209,9 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                                 <tr key={item.id}>
                                     <td className="px-4 py-2.5">
                                         <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
+                                        {canFulfill && order.status !== 'delivered' && <div className="text-xs text-slate-600">
+                                            Tersedia {item.available_quantity} · Cadangan PO {item.reserved_quantity} · Kurang {Math.max(0, Number((item.quantity - (item.available_quantity ?? 0)).toFixed(3)))} {item.unit}
+                                        </div>}
                                         {item.raw_item_name !== item.ingredient_name && (
                                             <div className="text-[11px] text-muted">Nama PO RS: {item.raw_item_name}</div>
                                         )}

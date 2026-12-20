@@ -32,6 +32,7 @@ class SupplyOrder extends Model
         'confirmed_by',
         'confirmed_at',
         'delivered_at',
+        'delivered_by',
     ];
 
     protected function casts(): array

@@ -335,8 +335,8 @@ Fitur inti tetap masuk MVP. Aturan berikut perlu dikonfirmasi sebelum tim menguj
 
 | Anggota | Tanggung jawab utama | Estimasi awal |
 |---|---|---:|
-| Maul | FR-01–03, periode harga, surat penawaran, ekstraksi PO, dua jalur input, bukti dan versi revisi, AI nota FR-05, pengujian dan review kode | 103 jam |
-| Zaki | FR-04–08, agregasi dan alokasi belanja, integrasi nota, koreksi jumlah, invoice, pelunasan, indikator harga, laporan dan pengujian | 111 jam |
+| Maul | FR-07–08, invoice, pelunasan, indikator harga, HPP, laporan dan pengujian | Estimasi ulang |
+| Zaki | FR-01–06, harga periode, PO, revisi, belanja, AI nota, alokasi, realisasi, nota dan pengujian | Estimasi ulang |
 | Syafrida | Audit skema, ERD, migrasi, indeks, integritas transaksi, validasi master barang, kamus data dan dokumentasi teknis | 86 jam |
 | Mutiara | QA dan dokumentasi, data uji beserta hasil acuan, evaluasi AI, pengujian regresi, laporan bug, UAT dan panduan | 93 jam |
 | Yola | Navigasi tiga peran, komponen UI, portal, tabel harga, pemeriksaan PO, revisi, belanja, invoice, dashboard dan tampilan seluler | 96 jam |
