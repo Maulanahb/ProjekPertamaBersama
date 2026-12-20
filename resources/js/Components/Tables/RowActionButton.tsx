@@ -12,6 +12,7 @@ export type RowActionTone =
 export interface RowActionButtonProps {
     icon: string;
     label: string;
+    text?: string;
     tone?: RowActionTone;
     href?: string;
     routeName?: string | null;
@@ -34,6 +35,7 @@ const TONE_CLASSES: Record<RowActionTone, string> = {
 export default function RowActionButton({
     icon,
     label,
+    text,
     tone = 'neutral',
     href,
     routeName,
@@ -41,7 +43,10 @@ export default function RowActionButton({
     className,
 }: RowActionButtonProps) {
     const classes = cn(
-        'inline-flex h-8 w-8 items-center justify-center rounded-lg border shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+        'inline-flex items-center justify-center rounded-lg border shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+        text
+            ? 'min-h-8 gap-1 px-2.5 py-1 text-xs font-semibold [@media(pointer:coarse)]:min-h-11'
+            : 'h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
         TONE_CLASSES[tone],
         className,
     );
@@ -49,7 +54,7 @@ export default function RowActionButton({
     const content = (
         <>
             <Icon name={icon} className="h-4 w-4" />
-            <span className="sr-only">{label}</span>
+            {text ?? <span className="sr-only">{label}</span>}
         </>
     );
 

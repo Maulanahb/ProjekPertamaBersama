@@ -4,18 +4,8 @@ import AppLink from '@/Components/Navigation/AppLink';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
 import type { IngredientShowProps } from '@/types/ingredient';
-
-function formatNumber(value: number): string {
-    return value.toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    });
-}
-
-function formatRupiah(value: number): string {
-    return `Rp ${Math.round(value).toLocaleString('id-ID')}`;
-}
 
 export default function Show({ ingredient }: IngredientShowProps) {
     const { auth } = usePage().props;
@@ -28,7 +18,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                 <div>
                     <nav
                         className="flex items-center gap-2 text-small font-medium"
-                        aria-label="Breadcrumb"
+                        aria-label="Navigasi lokasi"
                     >
                         <AppLink
                             href={route('ingredients.index')}
@@ -66,7 +56,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                     <AppLink
                         href={route('ingredients.index')}
                         routeName="ingredients.index"
-                        className="inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                     >
                         <Icon name="arrow-left" className="h-4 w-4" />
                         Kembali ke Daftar
@@ -76,7 +66,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                         <AppLink
                             href={route('ingredients.edit', ingredient.id)}
                             routeName="ingredients.edit"
-                            className="inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark"
                         >
                             Edit Bahan Baku
                         </AppLink>
@@ -98,7 +88,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                         <p className="mt-1 text-small">
                             Persediaan saat ini 0,00 {ingredient.unit},
                             sementara batas stok minimum adalah{' '}
-                            {formatNumber(ingredient.minimum_stock)}{' '}
+                            {formatDecimal(ingredient.minimum_stock, 2, 2)}{' '}
                             {ingredient.unit}. Segera lakukan pengadaan atau
                             pemesanan ke supplier.
                         </p>
@@ -113,12 +103,12 @@ export default function Show({ ingredient }: IngredientShowProps) {
                         </p>
                         <p className="mt-1 text-small">
                             Persediaan saat ini (
-                            {formatNumber(ingredient.current_stock)}{' '}
+                            {formatDecimal(ingredient.current_stock, 2, 2)}{' '}
                             {ingredient.unit}) berada di bawah atau menyentuh
                             batas minimum (
-                            {formatNumber(ingredient.minimum_stock)}{' '}
+                            {formatDecimal(ingredient.minimum_stock, 2, 2)}{' '}
                             {ingredient.unit}). Dibutuhkan restock minimal{' '}
-                            {formatNumber(ingredient.stock_deficit)}{' '}
+                            {formatDecimal(ingredient.stock_deficit, 2, 2)}{' '}
                             {ingredient.unit}.
                         </p>
                     </div>
@@ -128,7 +118,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                     <p className="text-small text-muted">
                         Terdaftar di sistem sejak{' '}
                         <span className="font-medium text-ink">
-                            {ingredient.created_at_formatted ?? '-'}
+                            {formatCompactDate(ingredient.created_at_formatted)}
                         </span>
                     </p>
 
@@ -177,7 +167,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                                 Stok Saat Ini
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
-                                {formatNumber(ingredient.current_stock)}{' '}
+                                {formatDecimal(ingredient.current_stock, 2, 2)}{' '}
                                 {ingredient.unit}
                             </dd>
                         </div>
@@ -187,7 +177,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                                 Batas Minimum
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
-                                {formatNumber(ingredient.minimum_stock)}{' '}
+                                {formatDecimal(ingredient.minimum_stock, 2, 2)}{' '}
                                 {ingredient.unit}
                             </dd>
                         </div>

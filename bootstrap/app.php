@@ -72,7 +72,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
             $render = static function (Request $request) use ($status, $e): Response {
                 $user = $request->user();
-                if ($user !== null) {
+                if ($user !== null && HandleInertiaRequests::supportsHistoryEncryption($request)) {
                     Inertia::encryptHistory();
                 }
 

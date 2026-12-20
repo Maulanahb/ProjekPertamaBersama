@@ -28,7 +28,7 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 | Secondary / Accent | `secondary` / `accent` | `#0284C7` / `#06B6D4` | Aksen sekunder & seri grafik BI |
 | Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
 | Ink | `ink` | `#0F172A` | Teks utama & judul |
-| Muted | `muted` | `#64748B` | Label sekunder & metadata |
+| Muted | `muted` | `#475569` | Label sekunder & metadata (kontras >=7:1 pada `#F8FAFC`/`#FFFFFF`) |
 | Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
 | Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
 | Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
@@ -76,10 +76,10 @@ Aplikasi menggunakan **Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3**
 Gunakan ulang komponen berikut sebelum membuat elemen baru:
 
 - **UI Dasar (`Components/Ui/`)**: `Button`, `Badge`, `Card`, `Combobox`, `Dialog` (berbasis Radix UI Dialog), `Icon` (Lucide React), `PageHeader`.
-- **Tabel & Filter (`Components/Tables/`)**: `FilterBar`, `SortableHeader`, `RowActionButton`, `Pagination`. Selalu bungkus tabel dalam `.table-region` atau kontainer `overflow-x-auto` agar viewport `1024px–1279px` dan mobile tidak overflow horizontal.
-- **Form (`Components/Forms/`)**: `FormInputs` (label selalu terlihat, border `border-slate-300`, ring fokus `primary-container/20`, error validasi terikat ke field).
-- **Feedback (`Components/Feedback/`)**: `ConfirmDialog` (wajib untuk aksi destruktif/perubahan status kritis), `ErrorSummary`, `FlashAlert`, `LogoutDialog`.
-- **Analitik (`Components/Charts/`)**: `ChartCanvas` (wrapper Chart.js untuk Dashboard Margin BI di [PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)).
+- **Tabel & Filter (`Components/Tables/`)**: `FilterBar`, `SortableHeader`, `RowActionButton` (mendukung mode ikon-saja maupun ikon+teks melalui prop `text` seperti di [Ingredients/Index.tsx](resources/js/Pages/Ingredients/Index.tsx)), `Pagination`. Selalu bungkus tabel dalam `.table-region` atau kontainer `overflow-x-auto` agar viewport `1024px–1279px` dan mobile tidak overflow horizontal.
+- **Form (`Components/Forms/`)**: `FormInputs` (`TextInput`, `TextareaInput`, `DateInput` format Indonesia `DD/MM/YYYY` dengan nilai kanonis ISO `YYYY-MM-DD`, serta `MonthInput` pilihan bulan Indonesia + tahun bernilai `YYYY-MM`; label selalu terlihat, border `border-line`, ring fokus 2px `primary`, validasi `:user-invalid` setelah interaksi).
+- **Feedback (`Components/Feedback/`)**: `ConfirmDialog` (wajib untuk aksi destruktif/perubahan status kritis), `ErrorSummary`, `FlashAlert`, `LogoutDialog` (pemulihan penuh terhadap HTTP 419/jaringan/pembatalan).
+- **Analitik (`Components/Charts/`)**: `ChartCanvas` (wrapper Chart.js pada 3 tab beranda `Ringkasan & Grafik`, `Laporan Keuangan`, `Harga & Operasional` di [PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)).
 
 ---
 
@@ -97,7 +97,7 @@ Gunakan ulang komponen berikut sebelum membuat elemen baru:
 
 ## 6. Standar Aksesibilitas, Responsivitas & Anti-Slop
 
-- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), dialog mendukung tombol `Escape` dan focus trap (Radix Dialog).
+- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), dialog mendukung tombol `Escape` dan focus trap (Radix Dialog), dan frasa dinamis di dalam `Badge`/elemen `inline-flex` dirender sebagai satu string utuh agar pembaca layar tidak menggabungkan kata tanpa spasi.
 - **Reduced Motion**: patuhi `@media (prefers-reduced-motion: reduce)` yang sudah tersedia di `resources/css/app.css`.
 - **Responsivitas**: uji pada desktop (`>=1280px`), laptop kompak (`1024px–1279px`, padding tabel otomatis dikompakkan oleh `.table-region`), tablet (`768px`), dan mobile (`360px–430px`).
 - **Anti-Slop**:

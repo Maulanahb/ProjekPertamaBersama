@@ -85,7 +85,7 @@ class ProfileController extends Controller
                 'enabled' => $canUseTwoFactor && $user->hasTwoFactorEnabled(),
                 'pending' => $canUseTwoFactor && $user->hasPendingTwoFactorSetup(),
                 'confirmedAtFormatted' => $canUseTwoFactor && $user->two_factor_confirmed_at
-                    ? $user->two_factor_confirmed_at->timezone('Asia/Jakarta')->format('d M Y, H:i')
+                    ? $user->two_factor_confirmed_at->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y, H:i')
                     : null,
                 'formattedSecret' => $formattedSecret,
                 'provisioningUri' => $provisioningUri,

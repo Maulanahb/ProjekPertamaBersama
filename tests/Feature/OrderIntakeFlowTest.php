@@ -15,6 +15,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class OrderIntakeFlowTest extends TestCase
@@ -223,9 +224,28 @@ class OrderIntakeFlowTest extends TestCase
         $this->assertDatabaseCount('supply_orders', 0);
     }
 
+    public function test_demo_preset_is_hidden_and_blocked_when_flag_disabled(): void
+    {
+        config()->set('services.ptmas.demo_presets_enabled', false);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $this->actingAs($admin)
+            ->get(route('order-intakes.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('OrderIntakes/Index')
+                ->where('demoPresetsEnabled', false)
+            );
+
+        $this->actingAs($admin)
+            ->post(route('order-intakes.demo-preset'), ['preset' => 'pdf_pasuruan'])
+            ->assertForbidden();
+    }
+
     public function test_admin_can_load_demo_preset_for_four_hospital_formats_without_api_key(): void
     {
         config()->set('services.gemini.api_key', '');
+        config()->set('services.ptmas.demo_presets_enabled', true);
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         Customer::query()->create(['name' => 'RSUD Bangil Pasuruan', 'email' => 'logistik@rspasuruan.test', 'city' => 'Pasuruan', 'is_active' => true]);
         Ingredient::query()->create(['name' => 'ayam dada/paha', 'category' => 'Hewani & Frozen', 'unit' => 'kg', 'minimum_stock' => 5, 'current_stock' => 20, 'standard_price' => 35000, 'selling_price' => 42500, 'is_active' => true]);
@@ -237,7 +257,14 @@ class OrderIntakeFlowTest extends TestCase
         $intake = OrderIntake::query()->latest('id')->first();
         $this->assertNotNull($intake);
         $this->assertSame('pdf', $intake->source_type);
+        $this->assertStringStartsWith('PO/RSB/', (string) $intake->external_po_number);
         $this->assertNotEmpty($intake->parsed_payload['items'] ?? []);
         $response->assertRedirect(route('order-intakes.review', $intake));
+
+        // Preset untuk kota tanpa RS aktif harus ditolak, bukan dipasang ke RS kota lain
+        $this->actingAs($admin)->post(route('order-intakes.demo-preset'), [
+            'preset' => 'image_malang',
+        ])->assertRedirect(route('order-intakes.index'))->assertSessionHas('error');
+        $this->assertSame(1, OrderIntake::query()->count());
     }
 }

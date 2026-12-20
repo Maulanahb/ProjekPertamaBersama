@@ -15,7 +15,7 @@ export default function Show({ customer }: CustomerShowProps) {
                 <div>
                     <nav
                         className="flex items-center gap-2 text-small font-medium"
-                        aria-label="Breadcrumb"
+                        aria-label="Navigasi lokasi"
                     >
                         <AppLink
                             href={route('customers.index')}
@@ -111,9 +111,7 @@ export default function Show({ customer }: CustomerShowProps) {
                                 Kanal PO Utama &amp; Termin
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
-                                {(customer.preferred_intake_channel || 'manual').toUpperCase()}{' '}
-                                &middot; TOP {customer.payment_term_days ?? 30}{' '}
-                                hari
+                                {`${(customer.preferred_intake_channel || 'manual').toUpperCase()} · TOP ${customer.payment_term_days ?? 30} hari`}
                             </dd>
                         </div>
 

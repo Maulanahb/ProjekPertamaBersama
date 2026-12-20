@@ -66,26 +66,35 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
                     </DialogDescription>
 
                     <div className="mt-4">
-                        <label
-                            htmlFor="ingredient_csv_file"
-                            className="block text-small font-medium text-ink"
-                        >
+                        <span className="block text-small font-medium text-ink">
                             Berkas CSV
-                        </label>
-                        <input
-                            id="ingredient_csv_file"
-                            type="file"
-                            name="csv"
-                            accept=".csv,.txt,text/csv"
-                            required
-                            onChange={(event) =>
-                                setData(
-                                    'csv',
-                                    event.target.files?.[0] ?? null,
-                                )
-                            }
-                            className="mt-1.5 block w-full rounded-input border border-line bg-white p-2.5 text-small text-ink file:mr-3 file:rounded-full file:border-0 file:bg-primary file:px-4 file:py-1.5 file:text-small file:font-medium file:text-white hover:file:bg-primary-dark"
-                        />
+                        </span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-input border border-dashed border-line bg-canvas p-2.5 focus-within:ring-2 focus-within:ring-primary">
+                            <label
+                                htmlFor="ingredient_csv_file"
+                                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                            >
+                                <Icon name="inbox" className="h-3.5 w-3.5" />
+                                Pilih Berkas CSV
+                            </label>
+                            <input
+                                id="ingredient_csv_file"
+                                type="file"
+                                name="csv"
+                                accept=".csv,.txt,text/csv"
+                                required
+                                onChange={(event) =>
+                                    setData(
+                                        'csv',
+                                        event.target.files?.[0] ?? null,
+                                    )
+                                }
+                                className="sr-only"
+                            />
+                            <span role="status" className="min-w-0 break-all text-small text-muted">
+                                {data.csv?.name || 'Belum ada berkas dipilih'}
+                            </span>
+                        </div>
                         {errors.csv && (
                             <p className="mt-1.5 text-small text-danger-text">
                                 {errors.csv}

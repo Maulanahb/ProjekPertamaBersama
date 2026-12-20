@@ -1,3 +1,4 @@
+import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
@@ -5,10 +6,14 @@ import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
 import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { getOrderIntakeStatus } from '@/lib/statuses';
+import { formatSourceType } from '@/lib/statuses';
+import { formatCompactDate, formatRupiah } from '@/lib/units';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface IntakeDetail {
@@ -57,10 +62,6 @@ interface EditableRow {
     candidates: MatchedIntakeItem['candidates'];
 }
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
-
 export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled }: Props) {
     const [editingDate, setEditingDate] = useState(false);
     const [orderDate, setOrderDate] = useState(intake.order_date);
@@ -74,6 +75,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     })) : originalCatalog, [periodPricing, originalCatalog, priceList]);
     const { errors } = usePage().props;
     const isLocked = intake.status !== 'needs_review';
+    const status = getOrderIntakeStatus(intake.status);
     const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
@@ -114,9 +116,21 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     });
     const [rows, setRows] = useState<EditableRow[]>(() => matchedItems.map(toRow));
 
+    const busyReason = gemini.processing ? 'Gemini sedang membaca pesan.' : submitting ? 'Pesanan sedang diproses.' : '';
+    const messageReason = busyReason || (!geminiEnabled
+        ? 'Gemini belum dikonfigurasi. Gunakan Tambah Baris.'
+        : !gemini.data.raw_text.trim() ? 'Tempel pesan WhatsApp terlebih dahulu.' : '');
+    const ingredientReason = busyReason || (!orderDate ? 'Isi tanggal PO terlebih dahulu.'
+        : priceError || (fallback ? 'Terbitkan periode harga untuk tanggal PO ini sebelum menambah bahan baku.' : ''));
+    const approvalReason = busyReason || (!rows.length ? 'Tambahkan minimal satu baris barang.'
+        : !orderDate ? 'Isi tanggal PO terlebih dahulu.'
+        : rows.some(row => !row.ingredient_id) ? 'Cocokkan semua barang dengan katalog.'
+        : periodPricing && rows.some(row => row.ingredient_id && !priceList[row.ingredient_id])
+            ? priceError || 'Pastikan setiap barang memiliki harga terbit untuk tanggal PO ini.' : '');
+
     const readMessage = (event: FormEvent) => {
         event.preventDefault();
-        if (gemini.processing || submitting) return;
+        if (messageReason) return;
         gemini.post(`/order-intakes/${intake.id}/gemini`, {
             preserveScroll: true,
             onSuccess: ({ props }) => {
@@ -150,7 +164,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
             const {prices, fallback: source, startsOn, endsOn} = await response.json();
             if (controller.signal.aborted) return;
             setPriceError('');
-            setFallback(source ? {source, label: `harga periode ${startsOn} sampai ${endsOn}`} : null);
+            setFallback(source ? {source, label: `harga periode ${formatCompactDate(startsOn)} sampai ${formatCompactDate(endsOn)}`} : null);
             setPriceList(prices);
             setRows(previous => previous.map(row => {
                 const price = row.ingredient_id ? prices[row.ingredient_id]?.price : undefined;
@@ -222,6 +236,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
 
     const handleApprove = (e: FormEvent) => {
         e.preventDefault();
+        if (isLocked || approvalReason) return;
         setSubmitting(true);
         router.post(
             `/order-intakes/${intake.id}/approve`,
@@ -246,9 +261,11 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     };
 
     const handleReject = () => {
+        if (isLocked || busyReason) return;
+        setSubmitting(true);
         router.post(`/order-intakes/${intake.id}/reject`, {
             notes: notes || 'Ditolak pada layar review split-screen',
-        });
+        }, { onFinish: () => setSubmitting(false) });
     };
 
     const [editing, setEditing] = useState<number | null>(null);
@@ -293,19 +310,19 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     };
 
     return (
-        <ErpLayout title={`Review Intake #${intake.id}`}>
+        <ErpLayout title={`Tinjau PO #${intake.id}`}>
             <PageHeader
-                eyebrow={`${intake.po_number} · ${intake.source_type.toUpperCase()} (${intake.parser_engine ?? 'parser'})`}
-                title={`Review PO — ${intake.customer_name}`}
+                eyebrow={`${intake.po_number} · ${formatSourceType(intake.source_type)}`}
+                title={`Tinjau PO — ${intake.customer_name}`}
                 subtitle="Periksa barang, jumlah, satuan, dan harga. Untuk barang yang belum terpetakan, cari di katalog atau tambahkan bahan baku baru."
                 actions={
                     <AppLink
                         href="/order-intakes"
                         routeName="order-intakes.index"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                     >
                         <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                        Kembali ke Inbox
+                        Kembali ke Antrean PO
                     </AppLink>
                 }
             />
@@ -318,7 +335,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                         <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                         <div>
                             <p className="font-semibold">Terdeteksi Potensi Duplikasi PO</p>
-                            {intake.previous_url && <a className="underline" href={intake.previous_url} target="_blank" rel="noreferrer">Periksa PO terdahulu</a>}
+                            {intake.previous_url && <a className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center underline" href={intake.previous_url} target="_blank" rel="noreferrer">Periksa PO terdahulu</a>}
                             <p className="text-xs">Berkas dengan hash sama atau nomor PO eksternal yang identik pernah diunggah untuk RS ini.</p>
                         </div>
                     </div>
@@ -354,10 +371,10 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 href={intake.file_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                                className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
                             >
                                 <Icon name="external" className="h-3.5 w-3.5" />
-                                Buka Asli
+                                Buka Dokumen Asli
                             </a>
                         )}
                     </div>
@@ -373,7 +390,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     {intake.has_file && intake.file_url && intake.mime_type === 'application/pdf' && (
                         <iframe
                             src={intake.file_url}
-                            title="Preview PDF PO"
+                            title="Pratinjau PDF PO"
                             className="mb-4 h-[360px] w-full rounded-lg border border-line"
                         />
                     )}
@@ -384,15 +401,14 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             <p className="text-xs text-muted">Pesan dikirim ke Gemini untuk dibaca. Hasilnya ditambahkan satu kali di bawah baris manual. Periksa kembali jumlah dan satuan.</p>
                             <textarea id="gemini-message" rows={6} required maxLength={20000}
                                 placeholder={'Ayam fillet 8 kg\nBayam 12 ikat'}
-                                className="w-full rounded-lg border-line text-sm"
-                                disabled={gemini.processing || !geminiEnabled}
+                                className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                aria-describedby={messageReason ? 'gemini-reason' : undefined} disabled={gemini.processing || !geminiEnabled}
                                 value={gemini.data.raw_text} onChange={e => gemini.setData('raw_text', e.target.value)} />
-                            {!geminiEnabled && <p className="text-sm">Gemini belum dikonfigurasi. Gunakan Tambah Baris.</p>}
+                            {messageReason && <p id="gemini-reason" role="status" className="text-sm text-muted">{messageReason}</p>}
                             {gemini.errors.raw_text && <p role="alert" className="text-sm text-red-700">{gemini.errors.raw_text}</p>}
-                            <button type="submit" disabled={!geminiEnabled || submitting || gemini.processing || !gemini.data.raw_text.trim()}
-                                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                            <Button type="submit" disabled={!!messageReason} aria-describedby={messageReason ? 'gemini-reason' : undefined}>
                                 {gemini.processing ? 'Membaca pesan…' : 'Baca dengan Gemini'}
-                            </button>
+                            </Button>
                         </form>
                     )}
                     <div className="rounded-lg border border-line bg-slate-50 p-3.5">
@@ -410,74 +426,72 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     {!isLocked && <div className="mb-4">
                         {orderDate && !editingDate ? (
                             <div className="flex items-center gap-3 text-sm">
-                                <span>Tanggal PO <strong>{new Date(orderDate + 'T00:00:00').toLocaleDateString('id-ID', {day:'numeric',month:'long',year:'numeric'})}</strong></span>
-                                <button type="button" className="font-semibold text-blue-700 underline" onClick={() => setEditingDate(true)}>Koreksi</button>
+                                <span>Tanggal PO <strong>{formatCompactDate(orderDate)}</strong></span>
+                                <button type="button" className="min-h-8 font-semibold text-primary underline focus-visible:ring-2 focus-visible:ring-primary" onClick={() => setEditingDate(true)}>Koreksi Tanggal</button>
                             </div>
                         ) : (
-                        <label className="text-sm font-semibold">{intake.order_date ? 'Tanggal PO' : 'Tanggal PO tidak terbaca. Isi sesuai pesanan.'}
-                            <input type="date" required max={deliveryDate} value={orderDate} onChange={e=>{
-                                setEditingDate(true);
-                                setOrderDate(e.target.value);
-                                setFallback(null);
-                                setPriceList({});
-                                setPriceError('');
-                                if (periodPricing) setRows(previous=>previous.map(row=>({...row,unit_sell_price:''})));
-                            }} className="ml-3 rounded-lg border-line text-sm"/>
-                        </label>
+                            <div className="flex flex-wrap items-center gap-3 text-sm font-semibold">
+                                <label htmlFor="review-order-date">{intake.order_date ? 'Tanggal PO' : 'Tanggal PO tidak terbaca. Isi sesuai pesanan.'}</label>
+                                <DateInput id="review-order-date" required max={deliveryDate} value={orderDate} onChange={(iso) => {
+                                    setEditingDate(true);
+                                    setOrderDate(iso);
+                                    setFallback(null);
+                                    setPriceList({});
+                                    setPriceError('');
+                                    if (periodPricing) setRows(previous => previous.map(row => ({ ...row, unit_sell_price: '' })));
+                                }} className="rounded-lg text-sm" />
+                            </div>
                         )}
                         {fallback && <p role="status" className="mt-2 text-sm text-amber-800">
                             Menggunakan {fallback.label}. Menyetujui PO juga menyetujui harga tersebut.
                         </p>}
-                        {periodPricing && !fallback && <p role="status" className="mt-2 text-sm">{priceError || (rows.some(row=>!row.ingredient_id || !priceList[row.ingredient_id]) ? 'Pilih tanggal dan barang dengan harga terbit sebelum menyetujui.' : 'Harga sesuai periode PO.')}</p>}
+                        {periodPricing && !fallback && <p role="status" className="mt-2 text-sm">{priceError || (!orderDate || rows.some(row => !row.ingredient_id || !priceList[row.ingredient_id]) ? 'Pilih tanggal dan barang dengan harga terbit sebelum menyetujui.' : 'Harga sesuai periode PO.')}</p>}
                     </div>}
                     <div className="mb-4 grid gap-4 border-b border-line pb-4 sm:grid-cols-3">
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Nomor PO Eksternal RS</label>
-                            <input
+                            <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">Nomor PO Eksternal RS</label>
+                            <input id="review-external" readOnly={isLocked}
                                 type="text"
                                 value={externalPo}
                                 onChange={(e) => setExternalPo(e.target.value)}
-                                className="w-full rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-ink"
+                                className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-ink"
                             />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
-                            <input
-                                type="date"
+                            <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
+                            <DateInput id="review-delivery" readOnly={isLocked}
                                 value={deliveryDate}
-                                onChange={(e) => setDeliveryDate(e.target.value)}
+                                onChange={setDeliveryDate}
                                 required
-                                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
+                                className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
                             />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs font-semibold text-ink">Catatan Order</label>
-                            <input
+                            <label htmlFor="review-notes" className="mb-1 block text-xs font-semibold text-ink">Catatan Pesanan</label>
+                            <input id="review-notes" readOnly={isLocked}
                                 type="text"
                                 value={notes}
                                 onChange={(e) => setNotes(e.target.value)}
                                 placeholder="Catatan kirim / armada"
-                                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
+                                className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
                             />
                         </div>
                     </div>
 
                     <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-sm font-bold text-ink">Hasil Ekstraksi &amp; Pencocokan Katalog ({rows.length} baris)</h2>
-                        <button
-                            type="button"
-                            onClick={addEmptyRow}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                        >
-                            <Icon name="plus" className="h-3.5 w-3.5" />
-                            Tambah Baris
-                        </button>
+                        {!isLocked && (
+                            <Button variant="outline" size="sm" onClick={addEmptyRow}>
+                                <Icon name="plus" className="h-3.5 w-3.5" />
+                                Tambah Baris
+                            </Button>
+                        )}
                     </div>
 
                     {!isLocked && (issueCount > 0 || onlyIssues) && (
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                             <span role="status">{issueCount} baris perlu diperiksa</span>
-                            <button type="button" className="font-semibold underline" onClick={() => setOnlyIssues(!onlyIssues)}>
+                            <button type="button" className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary font-semibold underline" onClick={() => setOnlyIssues(!onlyIssues)}>
                                 {onlyIssues ? 'Tampilkan semua' : 'Tampilkan yang bermasalah'}
                             </button>
                         </div>
@@ -507,11 +521,11 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                     <tbody key={idx} className="border-b border-line last:border-0">
                                         <tr className={row.price_discrepancy ? 'bg-amber-50/50' : ''}>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input
+                                                <input readOnly={isLocked} aria-label={`Nama barang baris ${idx + 1}`}
                                                     type="text"
                                                     value={row.raw_name}
                                                     onChange={(e) => updateRow(idx, 'raw_name', e.target.value)}
-                                                    className="w-full rounded border border-line px-2 py-1 text-xs font-medium text-ink"
+                                                    className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 text-xs font-medium text-ink"
                                                     required
                                                 />
                                                 <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -523,55 +537,61 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                 </div>
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <Combobox
-                                                    value={String(row.ingredient_id ?? '')}
-                                                    options={options}
-                                                    placeholder="Cari barang katalog"
-                                                    matchKeywordsOnly
-                                                    onValueChange={value => handleSelectSku(idx, value)}
-                                                    searchPlaceholder="Cari nama barang atau kategori..."
-                                                    emptyText="Barang tidak ditemukan di katalog."
-                                                    disabled={isLocked}
-                                                    className="min-w-[200px] max-w-[320px] px-2 py-1.5 text-xs"
-                                                />
+                                                {isLocked ? (
+                                                    row.ingredient_id ? catalogById.get(row.ingredient_id)?.name ?? row.raw_name : 'Belum terpetakan'
+                                                ) : (
+                                                    <Combobox
+                                                        value={String(row.ingredient_id ?? '')}
+                                                        options={options}
+                                                        placeholder="Cari barang katalog"
+                                                        matchKeywordsOnly
+                                                        onValueChange={value => handleSelectSku(idx, value)}
+                                                        searchPlaceholder="Cari nama barang atau kategori..."
+                                                        emptyText="Barang tidak ditemukan di katalog."
+                                                        className="min-w-[200px] max-w-[320px] px-2 py-1.5 text-xs"
+                                                    />
+                                                )}
                                                 {!isLocked && issues[idx] && <p className="mt-1 font-semibold text-amber-800">{issues[idx]}</p>}
                                                 {!isLocked && !row.ingredient_id && (
-                                                    <button type="button" className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:border-line disabled:bg-slate-50 disabled:text-muted"
-                                                        disabled={!orderDate || !!fallback || !!priceError || gemini.processing || submitting}
-                                                        onClick={() => openIngredient(idx)}>
-                                                        {!orderDate ? 'Isi tanggal PO dahulu' : fallback || priceError ? 'Terbitkan periode untuk barang baru' : 'Tambah bahan baku'}
-                                                    </button>
+                                                    <div className="mt-1.5">
+                                                        <Button variant="outline" size="sm" disabled={!!ingredientReason}
+                                                            aria-describedby={ingredientReason ? `ingredient-reason-${idx}` : undefined}
+                                                            onClick={() => openIngredient(idx)}>
+                                                            Tambah Bahan Baku
+                                                        </Button>
+                                                        {ingredientReason && <p id={`ingredient-reason-${idx}`} className="mt-1 text-muted">{ingredientReason}</p>}
+                                                    </div>
                                                 )}
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input
+                                                <input readOnly={isLocked} aria-label={`Jumlah baris ${idx + 1}`}
                                                     type="number"
                                                     step="0.001"
                                                     min="0.001"
                                                     value={row.quantity}
                                                     onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
-                                                    className="w-full rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums"
+                                                    className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums"
                                                     required
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input
+                                                <input readOnly={isLocked} aria-label={`Satuan baris ${idx + 1}`}
                                                     type="text"
                                                     value={row.unit}
                                                     onChange={(e) => updateRow(idx, 'unit', e.target.value)}
-                                                    className="w-full rounded border border-line px-2 py-1 font-mono text-xs"
+                                                    className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 font-mono text-xs"
                                                     required
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input
+                                                <input aria-label={`Harga jual baris ${idx + 1}`}
                                                     type="number"
                                                     step="0.01"
                                                     min="0"
                                                     value={row.unit_sell_price}
                                                     readOnly
                                                     title="Harga jual mengikuti barang dan periode PO"
-                                                    className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums ${
+                                                    className={`w-full focus-visible:ring-2 focus-visible:ring-primary rounded border px-2 py-1 text-right font-mono text-xs tabular-nums ${
                                                         row.ingredient_id !== null
                                                             ? 'border-blue-200 bg-blue-50/70 font-semibold text-blue-800 cursor-not-allowed'
                                                             : 'border-line bg-white text-ink'
@@ -580,14 +600,13 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => removeRow(idx)}
-                                                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                                                    title="Hapus baris"
-                                                >
-                                                    <Icon name="trash" className="h-3.5 w-3.5" />
-                                                </button>
+                                                {!isLocked && (
+                                                    <button type="button" onClick={() => removeRow(idx)}
+                                                        className="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-muted hover:bg-danger-bg hover:text-danger-text focus-visible:ring-2 focus-visible:ring-primary"
+                                                        title="Hapus baris" aria-label={`Hapus baris ${idx + 1} ${row.raw_name}`}>
+                                                        <Icon name="trash" className="h-4 w-4" />
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                         <tr>
@@ -611,46 +630,43 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             <p className="text-xs font-medium text-muted">Estimasi Total Nota (Harga Kontrak PT MAS)</p>
                             <p className="text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(totalEstimate)}</p>
                         </div>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
                             {isLocked ? (
-                                <Badge variant={intake.status === 'approved' ? 'success' : 'danger'}>
-                                    {intake.status === 'approved' ? `Sudah Masuk Order (${intake.order_number ?? ''})` : 'Sudah Ditolak'}
+                                <Badge variant={status.variant}>
+                                    {intake.order_number ? `${status.label} (${intake.order_number})` : status.label}
                                 </Badge>
                             ) : (
                                 <>
-                                    <button
-                                        type="button"
-                                        disabled={gemini.processing} onClick={handleReject}
-                                        className="rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                    >
-                                        Tolak Draft
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={gemini.processing || submitting || rows.length === 0 || rows.some(row => !row.ingredient_id || (periodPricing && !priceList[row.ingredient_id]))}
-                                        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
-                                    >
+                                    <Button variant="danger" disabled={!!busyReason}
+                                        aria-describedby={busyReason ? 'approval-reason' : undefined} onClick={handleReject}>
+                                        Tolak Draf
+                                    </Button>
+                                    <Button type="submit" disabled={!!approvalReason}
+                                        aria-describedby={approvalReason ? 'approval-reason' : undefined}>
                                         <Icon name="check" className="h-4 w-4" />
-                                        {submitting ? 'Menyimpan...' : 'Setujui -> Masuk Order & Nota'}
-                                    </button>
+                                        Setujui &amp; Buat Pesanan
+                                    </Button>
                                 </>
                             )}
                         </div>
                     </div>
+                    {!isLocked && approvalReason && (
+                        <p id="approval-reason" role="status" className="mt-2 text-sm text-muted sm:text-right">{approvalReason}</p>
+                    )}
                 </form>
             </div>
             <Dialog open={editing !== null} onOpenChange={open => { if (!open && !ingredient.processing) setEditing(null); }}>
                 <DialogContent>
                     <DialogTitle>Tambah bahan baku</DialogTitle>
                     <DialogDescription className="mt-2">
-                        Harga akan ditambahkan ke periode tanggal PO {orderDate} untuk semua RS.
+                        Harga akan ditambahkan ke periode tanggal PO {formatCompactDate(orderDate)} untuk semua RS.
                         {' '}Periksa harga usulan dari PO. Barang tetap tersimpan meski PO ditolak.
                     </DialogDescription>
                     <form className="mt-4 space-y-3" onSubmit={saveIngredient}>
                         {(['name','category','unit','selling_price'] as const).map(field => (
                             <label key={field} className="block text-sm font-medium">
                                 {{name:'Nama bahan baku', category:'Kategori (opsional)', unit:'Satuan', selling_price:'Harga jual (Rp)'}[field]}
-                                <input className="mt-1 block w-full rounded-lg border-line text-sm" required={field !== 'category'}
+                                <input className="mt-1 block w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" required={field !== 'category'}
                                     type={field === 'selling_price' ? 'number' : 'text'} min="0.01" step="0.01"
                                     value={ingredient.data[field]} disabled={ingredient.processing}
                                     onChange={event => ingredient.setData(field, event.target.value)} />
@@ -658,11 +674,12 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             </label>
                         ))}
                         {ingredient.errors.order_date && <p role="alert" className="text-sm text-red-700">{ingredient.errors.order_date}</p>}
-                        <div className="flex justify-end gap-3 pt-2 text-sm font-semibold">
-                            <button type="button" disabled={ingredient.processing} onClick={() => setEditing(null)}>Batal</button>
-                            <button type="submit" disabled={ingredient.processing} className="rounded-lg bg-blue-600 px-4 py-2 text-white">
-                                {ingredient.processing ? 'Menyimpan…' : 'Simpan dan gunakan'}
-                            </button>
+                        {ingredient.processing && <p id="ingredient-saving" role="status" className="text-sm text-muted">Bahan baku sedang disimpan.</p>}
+                        <div className="flex flex-wrap justify-end gap-3 pt-2">
+                            <Button variant="outline" disabled={ingredient.processing}
+                                aria-describedby={ingredient.processing ? 'ingredient-saving' : undefined} onClick={() => setEditing(null)}>Batal</Button>
+                            <Button type="submit" disabled={ingredient.processing}
+                                aria-describedby={ingredient.processing ? 'ingredient-saving' : undefined}>Simpan dan Gunakan</Button>
                         </div>
                     </form>
                 </DialogContent>

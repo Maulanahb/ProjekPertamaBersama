@@ -1,13 +1,15 @@
 import { Form, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { getMonthlyInvoiceStatus } from '@/lib/statuses';
+import { formatCompactDate, formatPeriodMonth, formatRupiah } from '@/lib/units';
 import type { BillingCandidateCategory, BillingCandidateOrder, MonthlyInvoiceBillingSummary, MonthlyInvoiceRow } from '@/types/ptmas';
 
 interface Props {
@@ -44,10 +46,6 @@ interface Props {
     };
 }
 
-const formatRupiah = new Intl.NumberFormat('id-ID', {
-    style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 2,
-}).format;
-
 const categoryVariants: Record<BillingCandidateCategory, BadgeVariant> = {
     eligible: 'success',
     cancelled: 'danger',
@@ -56,14 +54,7 @@ const categoryVariants: Record<BillingCandidateCategory, BadgeVariant> = {
     not_delivered: 'neutral',
 };
 
-const statuses = [
-    ['', 'Semua'],
-    ['draft', 'Draf'],
-    ['issued', 'Diterbitkan'],
-    ['sent', 'Terkirim'],
-    ['overdue', 'Lewat Jatuh Tempo'],
-    ['paid', 'Lunas'],
-];
+const statuses = ['', 'draft', 'issued', 'sent', 'overdue', 'paid'];
 
 function DisputeForm({ order }: { order: BillingCandidateOrder }) {
     const disputed = Boolean(order.billing_dispute_reason);
@@ -142,24 +133,23 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 {!customers.length && <option value="">Belum ada rumah sakit aktif</option>}
                                 {customers.map((rs) => (
                                     <option value={rs.id} key={rs.id}>
-                                        {rs.name}{rs.city && ` (${rs.city})`}
-                                        {period === selection.billing_period && ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih`}
+                                        {`${rs.name}${rs.city ? ` (${rs.city})` : ''}${period === selection.billing_period ? ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih` : ''}`}
                                     </option>
                                 ))}
                             </select>
                         </FormField>
                         <FormField htmlFor="period" label="Bulan realisasi" required>
-                            <TextInput
-                                id="period" name="billing_period" type="month" required value={period}
-                                onChange={(event) => setPeriod(event.target.value)}
+                            <MonthInput
+                                id="period" name="billing_period" required value={period}
+                                onChange={setPeriod}
                             />
                         </FormField>
-                        <Button type="submit" className="min-h-11" loading={searching} disabled={!customers.length}>Tampilkan Nota</Button>
+                        <Button type="submit" variant="outline" className="min-h-11" loading={searching} disabled={!customers.length}>Tampilkan Nota</Button>
                     </form>
                 </search>
                 {changed && <p role="status" className="text-sm text-warning-text">Pilih Tampilkan Nota untuk menerapkan perubahan sebelum menyiapkan draf.</p>}
                 <h3 id="candidate-heading" className="text-sm font-semibold text-ink">
-                    {selection.customer_name ?? 'Belum ada RS terpilih'} / {selection.billing_period}
+                    {`${selection.customer_name ?? 'Belum ada RS terpilih'} / ${formatPeriodMonth(selection.billing_period)}`}
                 </h3>
                 <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3 xl:grid-cols-5">
                     {counts.map(([label, count]) => (
@@ -171,20 +161,44 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                 </dl>
                 {draft && (
                     <p className="rounded-input border border-info-border bg-info-bg p-3 text-sm text-info-text">
-                        Draf {draft.invoice_number} sudah memuat {draft.nota_count} nota senilai {formatRupiah(draft.total_amount)}.
+                        {`Draf ${draft.invoice_number} sudah memuat ${draft.nota_count} nota senilai ${formatRupiah(draft.total_amount)}.`}
                         Nota baru yang siap ditagih akan ditambahkan ke draf ini.{' '}
-                        <AppLink href={`/monthly-invoices/${draft.id}`} routeName="monthly-invoices.show" className="font-semibold underline">
+                        <AppLink href={`/monthly-invoices/${draft.id}`} routeName="monthly-invoices.show" className="inline-flex min-h-8 items-center font-semibold underline focus-visible:ring-2 focus-visible:ring-primary">
                             Buka Draf
                         </AppLink>
                     </p>
                 )}
+                <Form
+                    method="post" action="/monthly-invoices/generate" aria-label="Siapkan draf invoice"
+                    transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, notes: data.notes })}
+                    className="grid items-end gap-4 border-t border-line pt-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <div>
+                                <p className="text-xs text-muted">{`Siap ditagih dari ${selection.eligible_count} nota`}</p>
+                                <p className="text-xl font-bold tabular-nums text-primary">{formatRupiah(selection.eligible_total)}</p>
+                            </div>
+                            <FormField htmlFor="draft-notes" label="Catatan internal draf — tidak tercetak di PDF (opsional)" error={errors.notes}>
+                                <TextInput id="draft-notes" name="notes" maxLength={1000} />
+                            </FormField>
+                            <Button type="submit" className="min-h-11" loading={processing}
+                                disabled={searching || changed || !selection.customer_id || selection.eligible_count === 0}>
+                                Siapkan Draf Invoice
+                            </Button>
+                            {selection.eligible_count === 0 && (
+                                <p className="text-sm text-muted lg:col-span-full">Draf tidak dapat disiapkan karena tidak ada nota yang siap ditagih.</p>
+                            )}
+                        </>
+                    )}
+                </Form>
             </div>
 
             <div className="table-region max-h-[60vh] overflow-x-auto border-y border-line" tabIndex={0} role="region" aria-labelledby="candidate-heading">
                 <table className="w-full min-w-[1120px] text-left text-small text-ink">
                     <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
                         <tr>
-                            <th scope="col">No. Nota / Order</th>
+                            <th scope="col">No. Nota / Pesanan</th>
                             <th scope="col">Tgl Realisasi</th>
                             <th scope="col">Tgl PO</th>
                             <th scope="col">Ref. PO RS</th>
@@ -204,8 +218,8 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                     {order.nota_number || order.order_number}
                                     {order.nota_number && <p className="mt-1 font-normal text-muted">{order.order_number}</p>}
                                 </th>
-                                <td className="whitespace-nowrap tabular-nums">{order.delivery_date}</td>
-                                <td className="whitespace-nowrap tabular-nums">{order.order_date}</td>
+                                <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.delivery_date)}</td>
+                                <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.order_date)}</td>
                                 <td className="max-w-44 break-words">{order.external_po_number || '-'}</td>
                                 <td><Badge variant={categoryVariants[order.category]}>{order.category_label}</Badge></td>
                                 <td className="min-w-52 max-w-xs break-words">
@@ -215,8 +229,8 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatRupiah(order.total_sell_amount)}</td>
                                 <td className="text-xs">
                                     <div className="flex gap-3 whitespace-nowrap font-semibold text-primary">
-                                        <AppLink href={order.order_url} routeName="supply-orders.show" className="hover:underline">Lihat Order</AppLink>
-                                        {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="hover:underline">Sumber PO</AppLink>}
+                                        <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Pesanan</AppLink>
+                                        {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Sumber PO</AppLink>}
                                     </div>
                                     {order.status === 'delivered' && (order.category === 'eligible' || order.category === 'disputed' || (order.category === 'already_billed' && order.invoice_status === 'draft')) && (
                                         <DisputeForm key={order.billing_dispute_reason ? 'disputed' : 'clear'} order={order} />
@@ -227,37 +241,21 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                     </tbody>
                 </table>
             </div>
-
-            <Form
-                method="post" action="/monthly-invoices/generate" aria-label="Siapkan draf invoice"
-                transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, notes: data.notes })}
-                className="grid items-end gap-4 p-5 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
-            >
-                {({ processing, errors }) => (
-                    <>
-                        <div>
-                            <p className="text-xs text-muted">Siap ditagih dari {selection.eligible_count} nota</p>
-                            <p className="text-xl font-bold tabular-nums text-primary">{formatRupiah(selection.eligible_total)}</p>
-                        </div>
-                        <FormField htmlFor="draft-notes" label="Catatan internal draf — tidak tercetak di PDF (opsional)" error={errors.notes}>
-                            <TextInput id="draft-notes" name="notes" maxLength={1000} />
-                        </FormField>
-                        <Button type="submit" className="min-h-11" loading={processing}
-                            disabled={searching || changed || !selection.customer_id || selection.eligible_count === 0}>
-                            Siapkan Draf Invoice
-                        </Button>
-                        {selection.eligible_count === 0 && (
-                            <p className="text-sm text-muted lg:col-span-full">Draf tidak dapat disiapkan karena tidak ada nota yang siap ditagih.</p>
-                        )}
-                    </>
-                )}
-            </Form>
         </Card>
     );
 }
 
 export default function MonthlyInvoicesIndex({ invoices, customers, defaultPeriod, filters, billingSummary, selection }: Props) {
     const { errors } = usePage().props;
+    const [invoiceSearch, setInvoiceSearch] = useState('');
+    const invoiceNeedle = invoiceSearch.trim().toLowerCase();
+    const visibleInvoices = invoiceNeedle
+        ? invoices.filter((inv) =>
+              [inv.invoice_number, inv.customer_name, inv.billing_period, formatPeriodMonth(inv.billing_period)].some((v) =>
+                  v?.toLowerCase().includes(invoiceNeedle),
+              ),
+          )
+        : invoices;
     const metrics = [
         { label: 'Piutang Aktif', total: billingSummary.receivable_total, count: billingSummary.receivable_count, color: 'text-primary' },
         { label: 'Lewat Jatuh Tempo', total: billingSummary.overdue_total, count: billingSummary.overdue_count, color: 'text-danger-text' },
@@ -278,7 +276,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                         <Card key={label} padding={false} className="p-4">
                             <dt className="text-sm font-medium text-ink">{label}</dt>
                             <dd className={`mt-2 break-words text-xl font-bold tabular-nums ${color}`}>{formatRupiah(total)}</dd>
-                            <dd className="mt-1 text-xs text-muted">{count} invoice</dd>
+                            <dd className="mt-1 text-xs text-muted">{`${count} invoice`}</dd>
                         </Card>
                     ))}
                 </dl>
@@ -290,21 +288,44 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
 
                 <Card padding={false} className="overflow-hidden">
                     <div className="space-y-3 border-b border-line p-5">
-                        <h2 id="invoice-list" className="text-h3 text-ink">Daftar Invoice ({invoices.length})</h2>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h2 id="invoice-list" className="text-h3 text-ink">{`Daftar Invoice (${visibleInvoices.length})`}</h2>
+                            <div className="w-full sm:w-72">
+                                <TextInput
+                                    type="search"
+                                    aria-label="Cari nomor invoice, rumah sakit, atau periode"
+                                    placeholder="Cari no. invoice, RS, atau periode"
+                                    value={invoiceSearch}
+                                    onChange={(event) => setInvoiceSearch(event.target.value)}
+                                />
+                            </div>
+                        </div>
                         <nav aria-label="Filter status invoice" className="flex flex-wrap gap-2">
-                            {statuses.map(([status, label]) => (
+                            {statuses.map((status) => (
                                 <AppLink
                                     key={status}
                                     href={`/monthly-invoices?${new URLSearchParams({ ...filters, status })}`}
                                     routeName="monthly-invoices.index"
                                     preserveScroll
                                     aria-current={filters.status === status ? 'page' : undefined}
-                                    className={`rounded-btn px-3 py-2 text-small font-semibold ${filters.status === status
-                                        ? 'bg-primary text-white' : 'bg-canvas text-ink hover:bg-primary-soft'}`}
+                                    className={`inline-flex min-h-8 items-center rounded-btn border focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-small font-semibold ${filters.status === status
+                                        ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-slate-50'}`}
                                 >
-                                    {label}
+                                    {!status ? 'Semua' : status === 'overdue' ? 'Lewat Jatuh Tempo' : getMonthlyInvoiceStatus(status).label}
                                 </AppLink>
                             ))}
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                    setInvoiceSearch('');
+                                    if (filters.status) {
+                                        router.get('/monthly-invoices', {}, { preserveScroll: true });
+                                    }
+                                }}
+                            >
+                                Atur Ulang
+                            </Button>
                         </nav>
                     </div>
                     <div className="table-region max-h-[65vh] overflow-x-auto" tabIndex={0} role="region" aria-labelledby="invoice-list">
@@ -323,31 +344,32 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-line [&_td]:px-4 [&_td]:py-3">
-                                {!invoices.length && (
-                                    <tr><td colSpan={9} className="text-center text-muted">Tidak ada invoice dengan status ini.</td></tr>
+                                {!visibleInvoices.length && (
+                                    <tr><td colSpan={9} className="text-center text-muted">Tidak ada invoice yang sesuai filter.</td></tr>
                                 )}
-                                {invoices.map((inv) => (
+                                {visibleInvoices.map((inv) => (
                                     <tr key={inv.id} className="hover:bg-canvas">
                                         <th scope="row" className="px-4 py-3 font-mono text-xs">{inv.invoice_number}</th>
                                         <td className="font-semibold">{inv.customer_name}</td>
-                                        <td className="tabular-nums">{inv.billing_period}</td>
+                                        <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
                                         <td className="space-y-1 whitespace-nowrap tabular-nums">
-                                            <p className="text-xs text-muted">TOP {inv.payment_term_days} hari</p>
-                                            <p>{inv.due_date}</p>
-                                            {inv.is_overdue && <Badge variant="danger">Lewat {inv.overdue_days} hari</Badge>}
+                                            <p className="text-xs text-muted">{`TOP ${inv.payment_term_days} hari`}</p>
+                                            <p>{formatCompactDate(inv.due_date)}</p>
+                                            {inv.is_overdue && <Badge variant="danger">{`Lewat ${inv.overdue_days} hari`}</Badge>}
                                         </td>
-                                        <td className="text-right tabular-nums">{inv.nota_count}</td>
+                                        <td className="whitespace-nowrap text-right tabular-nums">{`${inv.nota_count} nota`}</td>
                                         <td className="whitespace-nowrap text-right tabular-nums">{inv.adjustment_amount !== 0 ? formatRupiah(inv.adjustment_amount) : '-'}</td>
                                         <td className="whitespace-nowrap text-right font-bold tabular-nums">{formatRupiah(inv.total_amount)}</td>
                                         <td>
-                                            <Badge variant={inv.status === 'paid' ? 'success' : inv.status === 'draft' ? 'neutral' : 'info'}>
-                                                {inv.status_label}
-                                            </Badge>
+                                            <Badge variant={getMonthlyInvoiceStatus(inv.status).variant}>{getMonthlyInvoiceStatus(inv.status).label}</Badge>
                                         </td>
                                         <td>
-                                            <div className="flex gap-3 font-semibold text-primary">
-                                                <AppLink href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show" className="hover:underline">Detail</AppLink>
-                                                <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer" className="hover:underline">PDF</a>
+                                            <div className="flex gap-2 whitespace-nowrap">
+                                                <Button variant="outline" size="sm" href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show">Lihat Detail</Button>
+                                                <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"
+                                                    className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                                                    Unduh PDF
+                                                </a>
                                             </div>
                                         </td>
                                     </tr>

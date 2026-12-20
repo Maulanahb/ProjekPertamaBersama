@@ -107,7 +107,7 @@ export default function Login({
                         Masuk ke Sistem PT MAS
                     </h1>
                     <p className="mt-1 text-sm text-muted">
-                        Portal manajemen supply bahan makanan, intake PO, nota &amp; invoice rumah sakit.
+                        Portal manajemen pasokan bahan pangan, penerimaan PO, nota, dan invoice rumah sakit.
                     </p>
                 </>
             }

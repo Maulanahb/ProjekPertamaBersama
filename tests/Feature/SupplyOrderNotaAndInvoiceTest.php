@@ -2,9 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MaterialCondition;
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
@@ -211,5 +215,129 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $invPdf = $this->actingAs($admin)->get(route('monthly-invoices.pdf', $invoice));
         $invPdf->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $invPdf->headers->get('content-type'));
+    }
+
+    public function test_gudang_supply_orders_and_receipts_hide_billing_and_admin_price_notes(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Isolasi Gudang', 'is_active' => true]);
+        $ing = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'kg']);
+
+        $invoice = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202612-9999',
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-12',
+            'issue_date' => '2026-12-20',
+            'due_date' => '2027-01-19',
+            'payment_term_days' => 30,
+            'status' => 'issued',
+            'nota_count' => 1,
+            'total_amount' => 250000,
+            'created_by' => $admin->id,
+        ]);
+
+        $order = SupplyOrder::query()->create([
+            'order_number' => 'SO-ISO-01',
+            'nota_number' => 'NT-ISO-01',
+            'customer_id' => $rs->id,
+            'monthly_invoice_id' => $invoice->id,
+            'source_type' => 'portal',
+            'order_date' => '2026-12-18',
+            'delivery_date' => '2026-12-19',
+            'status' => 'delivered',
+            'created_by' => $admin->id,
+        ]);
+
+        $order->items()->create([
+            'ingredient_id' => $ing->id,
+            'raw_item_name' => $ing->name,
+            'unit' => 'kg',
+            'quantity' => 5,
+            'delivered_quantity' => 5,
+            'unit_sell_price' => 20000,
+            'unit_cost_price' => 24000,
+            'po_unit_price' => 18000,
+            'has_price_discrepancy' => true,
+        ]);
+
+        $this->actingAs($gudang)
+            ->get(route('supply-orders.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('SupplyOrders/Index')
+                ->where('canViewFinancials', false)
+                ->missing('stats.unbilled_nota')
+                ->missing('orders.0.monthly_invoice_id')
+                ->missing('orders.0.invoice_number')
+            );
+
+        $this->actingAs($gudang)
+            ->get(route('supply-orders.index', ['search' => 'SO-ISO-01']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('orders', 1)
+                ->where('orders.0.order_number', 'SO-ISO-01')
+            );
+
+        $this->actingAs($gudang)
+            ->get(route('supply-orders.show', $order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('SupplyOrders/Show')
+                ->where('canViewFinancials', false)
+                ->missing('order.monthly_invoice_id')
+                ->missing('order.invoice_number')
+                ->missing('order.items.0.po_unit_price')
+                ->missing('order.items.0.has_price_discrepancy')
+            );
+
+        $receipt = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-ISO-01',
+            'receipt_date' => '2026-12-18',
+            'status' => MaterialReceiptStatus::Confirmed->value,
+            'notes' => 'Rahasia margin sawi melebihi harga jual',
+            'confirmation_notes' => 'Barang diterima segar',
+            'created_by' => $admin->id,
+            'received_by' => $gudang->id,
+            'confirmed_by' => $gudang->id,
+        ]);
+
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $receipt->id,
+            'ingredient_id' => $ing->id,
+            'ingredient_name_snapshot' => $ing->name,
+            'quantity' => 10,
+            'unit' => 'kg',
+            'unit_price' => 24500,
+            'condition' => MaterialCondition::Baik,
+            'notes' => 'Harga pasar naik 20% di atas harga jual RS',
+        ]);
+
+        $this->actingAs($gudang)
+            ->get(route('material-receipts.show', $receipt))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('MaterialReceipts/Show')
+                ->where('canViewPrices', false)
+                ->where('receipt.notes', null)
+                ->where('receipt.confirmation_notes', 'Barang diterima segar')
+                ->where('receipt.details.0.notes', null)
+                ->where('receipt.details.0.unit_price', null)
+            );
+
+        $this->actingAs($gudang)
+            ->get(route('material-receipts.index', ['search' => 'melebihi harga jual']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('receipts.data', 0));
+
+        $this->actingAs($admin)
+            ->get(route('material-receipts.show', $receipt))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('MaterialReceipts/Show')
+                ->where('receipt.notes', 'Rahasia margin sawi melebihi harga jual')
+                ->where('receipt.details.0.notes', 'Harga pasar naik 20% di atas harga jual RS')
+            );
     }
 }

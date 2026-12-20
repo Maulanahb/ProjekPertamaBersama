@@ -48,7 +48,7 @@ class MonthlyInvoiceController extends Controller
         if ($statusFilter === 'overdue') {
             $invoiceQuery
                 ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
-                ->whereDate('due_date', '<', $today->toDateString());
+                ->where('due_date', '<', $today->toDateString());
         } elseif ($statusFilter !== '') {
             $invoiceQuery->where('status', $statusFilter);
         }
@@ -134,7 +134,7 @@ class MonthlyInvoiceController extends Controller
     public function generate(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'customer_id' => ['required', 'exists:customers,id'],
+            'customer_id' => ['required', 'integer', 'exists:customers,id'],
             'billing_period' => ['required', 'regex:'.MonthlyInvoiceService::PERIOD_PATTERN],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
@@ -193,13 +193,7 @@ class MonthlyInvoiceController extends Controller
         $today = today();
         $hasPaymentProof = $monthlyInvoice->payment_proof_path !== null
             && Storage::disk('local')->exists($monthlyInvoice->payment_proof_path);
-        $hasEligibleAttachedOrder = $monthlyInvoice->supplyOrders->contains(
-            static fn (SupplyOrder $order): bool => (int) $order->customer_id === (int) $monthlyInvoice->customer_id
-                && $order->realizationDate()->format('Y-m') === $monthlyInvoice->billing_period
-                && $order->status === 'delivered'
-                && ! $order->isBillingDisputed()
-        );
-        $canDiscardDraft = $monthlyInvoice->isDraft() && ! $hasEligibleAttachedOrder;
+        $canDiscardDraft = $monthlyInvoice->isDraft();
 
         return Inertia::render('MonthlyInvoices/Show', [
             'invoice' => [
@@ -298,8 +292,10 @@ class MonthlyInvoiceController extends Controller
     public function issue(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
     {
         $validated = $request->validate([
-            'issue_date' => ['nullable', 'date_format:Y-m-d'],
+            'issue_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'issue_date.before_or_equal' => 'Tanggal terbit tidak boleh melebihi hari ini.',
         ]);
 
         /** @var User $actor */
@@ -340,10 +336,11 @@ class MonthlyInvoiceController extends Controller
         $validated = $request->validate([
             'delta_amount' => ['required', 'numeric', 'not_in:0'],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
-            'operation_id' => ['nullable', 'string', 'max:64'],
+            'operation_id' => ['required', 'string', 'min:3', 'max:64'],
         ], [
             'delta_amount.not_in' => 'Nominal koreksi tidak boleh 0.',
             'reason.required' => 'Alasan koreksi wajib diisi.',
+            'operation_id.required' => 'ID operasi koreksi wajib disertakan untuk mencegah duplikasi.',
         ]);
 
         /** @var User $actor */
@@ -353,7 +350,7 @@ class MonthlyInvoiceController extends Controller
             (float) $validated['delta_amount'],
             $validated['reason'],
             $actor,
-            $validated['operation_id'] ?? null,
+            (string) $validated['operation_id'],
         );
 
         if (! $result['applied']) {
@@ -444,13 +441,13 @@ class MonthlyInvoiceController extends Controller
         /** @var User $user */
         $user = $request->user();
         if ($user->isCustomer()) {
+            if ((int) $user->customer_id !== (int) $monthlyInvoice->customer_id) {
+                abort(403, 'Akses Ditolak: Invoice ini milik rumah sakit lain.');
+            }
+
             $monthlyInvoice->loadMissing('customer:id,is_active');
             if (! ($monthlyInvoice->customer?->is_active ?? false)) {
                 abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
-            }
-
-            if ((int) $user->customer_id !== (int) $monthlyInvoice->customer_id) {
-                abort(403, 'Akses Ditolak: Invoice ini milik rumah sakit lain.');
             }
 
             if (! $monthlyInvoice->isFinal()) {

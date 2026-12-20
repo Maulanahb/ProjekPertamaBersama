@@ -1,6 +1,11 @@
 import { router } from '@inertiajs/react';
+import { useState } from 'react';
+import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
+import Button from '@/Components/Ui/Button';
+import { formatSourceType, getSupplyOrderStatus, SUPPLY_ORDER_STATUS } from '@/lib/statuses';
+import { daysOverdue, formatCompactDate, formatRupiah } from '@/lib/units';
 import AppLink from '@/Components/Navigation/AppLink';
-import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
+import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -9,63 +14,61 @@ import type { SupplyOrderSummaryRow } from '@/types/ptmas';
 interface Props {
     orders: SupplyOrderSummaryRow[];
     canViewFinancials: boolean;
-    filters: { status: string };
+    today?: string;
+    filters: { status: string; search?: string };
     stats: {
         pending: number;
         confirmed: number;
         delivered: number;
-        unbilled_nota: number;
+        unbilled_nota?: number;
     };
 }
 
-const STATUS_META: Record<string, { label: string; variant: BadgeVariant }> = {
-    pending: { label: 'Menunggu Konfirmasi', variant: 'warning' },
-    confirmed: { label: 'Siap Disiapkan', variant: 'info' },
-    preparing: { label: 'Sedang Ditimbang', variant: 'info' },
-    delivered: { label: 'Terkirim', variant: 'success' },
-    cancelled: { label: 'Dibatalkan', variant: 'danger' },
-};
+export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, stats, today }: Props) {
+    const [search, setSearch] = useState(filters.search ?? '');
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + Math.round(value).toLocaleString('id-ID');
-}
+    function applyFilters(nextStatus: string, nextSearch: string) {
+        const params: Record<string, string> = {};
+        if (nextStatus) params.status = nextStatus;
+        if (nextSearch.trim()) params.search = nextSearch.trim();
+        router.get('/supply-orders', params, { preserveState: true, preserveScroll: true });
+    }
 
-export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, stats }: Props) {
     return (
-        <ErpLayout title={canViewFinancials ? 'Order & Nota Kirim RS' : 'Antrean Kirim RS'}>
+        <ErpLayout title={canViewFinancials ? 'Pesanan & Nota Kirim RS' : 'Antrean Kirim RS'}>
             <PageHeader
-                eyebrow={canViewFinancials ? 'Database Order Terpadu PT MAS' : 'Fulfillment Gudang PT MAS'}
-                title={canViewFinancials ? 'Order & Nota Pengiriman Rumah Sakit' : 'Antrean Persiapan & Pengiriman RS'}
+                eyebrow={canViewFinancials ? 'Database Pesanan Terpadu PT MAS' : 'Pengiriman Gudang PT MAS'}
+                title={canViewFinancials ? 'Pesanan & Nota Pengiriman Rumah Sakit' : 'Antrean Persiapan & Pengiriman RS'}
                 subtitle={
                     canViewFinancials
-                        ? 'Seluruh PO dari PDF, foto, WA, Excel, dan Portal RS bermuara di sini — 1 klik cetak Nota harian dan siap direkap ke Invoice akhir bulan.'
-                        : 'Input timbang aktual (kg/satuan) dan cetak surat jalan tanpa akses perubahan harga.'
+                        ? 'Seluruh PO (Pesanan Pembelian) dari PDF, foto, WA, Excel, dan Portal RS bermuara di sini untuk penerbitan Nota dan Invoice bulanan.'
+                        : 'Input timbang aktual dan cetak Surat Jalan (SJ) tanpa akses harga beli.'
                 }
                 actions={
                     canViewFinancials ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <AppLink
                                 href="/order-intakes"
                                 routeName="order-intakes.index"
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                             >
                                 <Icon name="inbox" className="h-4 w-4" />
-                                Intake PO Masuk
+                                Buka Intake PO
                             </AppLink>
                             <AppLink
                                 href="/monthly-invoices"
                                 routeName="monthly-invoices.index"
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="file" className="h-4 w-4" />
-                                Rekap Invoice ({stats.unbilled_nota} Nota)
+                                <span>{`Rekap Invoice (${stats.unbilled_nota} Nota)`}</span>
                             </AppLink>
                         </div>
                     ) : null
                 }
             />
 
-            <div className="mb-6 grid gap-4 sm:grid-cols-4">
+            <div className={`mb-6 grid gap-4 ${canViewFinancials ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Konfirmasi</p>
                     <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending}</p>
@@ -78,45 +81,65 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Sudah Terkirim</p>
                     <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered}</p>
                 </div>
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Belum Di-Invoice</p>
-                    <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota}</p>
-                </div>
+                {canViewFinancials && (
+                    <div className="rounded-xl border border-line bg-white p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Belum Di-Invoice</p>
+                        <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota}</p>
+                    </div>
+                )}
             </div>
 
             <div className="rounded-xl border border-line bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-                    <h2 className="text-sm font-bold text-ink">Daftar Order Seragam ({orders.length})</h2>
-                    <div className="flex flex-wrap gap-1.5">
-                        {[
-                            { key: '', label: 'Semua' },
-                            { key: 'pending', label: 'Pending' },
-                            { key: 'confirmed', label: 'Antrean Kirim' },
-                            { key: 'delivered', label: 'Terkirim' },
-                        ].map((tab) => (
-                            <button
-                                key={tab.key}
-                                type="button"
-                                onClick={() => router.get('/supply-orders', tab.key ? { status: tab.key } : {}, { preserveState: true })}
-                                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                                    filters.status === tab.key
-                                        ? 'bg-blue-600 text-white'
-                                        : 'border border-line bg-white text-slate-600 hover:bg-slate-50'
-                                }`}
-                            >
-                                {tab.label}
-                            </button>
-                        ))}
-                    </div>
+                    <h2 className="text-sm font-bold text-ink">{`Daftar Pesanan (${orders.length})`}</h2>
+                    <form
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            applyFilters(filters.status, search);
+                        }}
+                        className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
+                    >
+                        <TextInput
+                            type="search"
+                            aria-label="Cari nomor pesanan, PO, atau rumah sakit"
+                            placeholder="Cari pesanan (SO), nota (NT), PO, atau RS"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                        />
+                        <select
+                            aria-label="Status pesanan"
+                            className={FORM_INPUT_CLASS}
+                            value={filters.status}
+                            onChange={(event) => applyFilters(event.target.value, search)}
+                        >
+                            <option value="">Semua status</option>
+                            {Object.entries(SUPPLY_ORDER_STATUS).map(([status, meta]) => (
+                                <option key={status} value={status}>{meta.label}</option>
+                            ))}
+                        </select>
+                        <Button type="submit" variant="outline">Cari</Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setSearch('');
+                                if (filters.status || filters.search) {
+                                    applyFilters('', '');
+                                }
+                            }}
+                        >
+                            Atur Ulang
+                        </Button>
+                    </form>
                 </div>
 
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[820px] text-left text-sm">
                         <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
-                                <th className="px-4 py-3">Order &amp; Nota</th>
+                                <th className="px-4 py-3"><abbr title="Pesanan Suplai (SO)">Pesanan</abbr> &amp; <abbr title="Nota Pengiriman (NT)">Nota</abbr></th>
                                 <th className="px-4 py-3">Rumah Sakit</th>
-                                <th className="px-4 py-3">Sumber / PO RS</th>
+                                <th className="px-4 py-3">Sumber / <abbr title="Pesanan Pembelian Rumah Sakit">No. PO RS</abbr></th>
                                 <th className="px-4 py-3">Tgl Kirim</th>
                                 <th className="px-4 py-3 text-right">Item</th>
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Total Kontrak</th>}
@@ -126,8 +149,18 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
+                            {orders.length === 0 && (
+                                <tr>
+                                    <td colSpan={canViewFinancials ? 9 : 7} className="p-6 text-center text-muted">
+                                        Tidak ada pesanan yang sesuai. Coba ubah atau atur ulang filter.
+                                    </td>
+                                </tr>
+                            )}
                             {orders.map((order) => {
-                                const meta = STATUS_META[order.status] ?? { label: order.status, variant: 'neutral' as BadgeVariant };
+                                const meta = getSupplyOrderStatus(order.status);
+                                const closed = order.status === 'delivered' || order.status === 'cancelled';
+                                const canPrepare = order.status === 'confirmed' || order.status === 'preparing';
+                                const overdue = closed ? 0 : daysOverdue(order.delivery_date, today);
                                 return (
                                     <tr key={order.id} className="hover:bg-slate-50/70">
                                         <td className="px-4 py-3">
@@ -141,10 +174,10 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                             {order.customer_city && <div className="text-xs text-muted">{order.customer_city}</div>}
                                         </td>
                                         <td className="px-4 py-3">
-                                            <Badge variant="neutral">{order.source_type}</Badge>
+                                            <Badge variant="neutral">{formatSourceType(order.source_type)}</Badge>
                                             <div className="mt-1 font-mono text-[11px] text-muted">{order.external_po_number || '-'}</div>
                                         </td>
-                                        <td className="px-4 py-3 text-xs tabular-nums">{order.delivery_date}</td>
+                                        <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(order.delivery_date)}</td>
                                         <td className="px-4 py-3 text-right tabular-nums">{order.items_count}</td>
                                         {canViewFinancials && (
                                             <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">
@@ -159,29 +192,39 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                             </td>
                                         )}
                                         <td className="px-4 py-3">
-                                            <Badge variant={meta.variant}>{meta.label}</Badge>
-                                            {order.invoice_number && (
+                                            <div className="flex flex-wrap gap-1">
+                                                <Badge variant={meta.variant}>{meta.label}</Badge>
+                                                {overdue > 0 && <Badge variant="danger">{`Lewat ${overdue} hari`}</Badge>}
+                                            </div>
+                                            {canViewFinancials && order.invoice_number && (
                                                 <div className="mt-1 font-mono text-[10px] text-emerald-700">{order.invoice_number}</div>
                                             )}
                                         </td>
                                         <td className="px-4 py-3 text-right">
-                                            <div className="flex items-center justify-end gap-1.5">
-                                                <AppLink
+                                            <div className="flex whitespace-nowrap items-center justify-end gap-1.5">
+                                                <Button
                                                     href={`/supply-orders/${order.id}`}
                                                     routeName="supply-orders.show"
-                                                    className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                    size="sm"
+                                                    variant={!canViewFinancials && canPrepare ? 'primary' : 'outline'}
                                                 >
-                                                    {canViewFinancials ? 'Detail' : 'Timbang'}
-                                                </AppLink>
+                                                    {canViewFinancials
+                                                        ? 'Detail'
+                                                        : canPrepare
+                                                          ? 'Timbang & Siapkan'
+                                                          : closed
+                                                            ? 'Detail Timbang'
+                                                            : 'Detail'}
+                                                </Button>
                                                 {order.nota_number && (
                                                     <a
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
                                                     >
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
-                                                        {canViewFinancials ? 'Nota' : 'SJ'}
+                                                        {canViewFinancials ? 'Nota PDF' : 'Surat Jalan'}
                                                     </a>
                                                 )}
                                             </div>

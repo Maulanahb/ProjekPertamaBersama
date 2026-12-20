@@ -195,7 +195,7 @@
     [type="tel"]:focus,
     select:focus,
     textarea:focus {
-        @apply border-primary-container ring-[3px] ring-primary-container/20;
+        @apply border-primary ring-2 ring-primary;
     }
 
     [type="checkbox"],

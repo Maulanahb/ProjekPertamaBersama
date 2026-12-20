@@ -192,4 +192,25 @@ class AuthenticationTest extends TestCase
 
         $blockedResponse->assertStatus(429);
     }
+
+    public function test_inertia_history_encryption_respects_secure_context_and_gudang_nav_badges_are_inline(): void
+    {
+        $gudang = User::factory()->gudang()->create();
+
+        $plainVirtualHost = $this->actingAs($gudang)
+            ->get('http://foodflow.test/gudang/dashboard')
+            ->assertOk();
+        $this->assertFalse((bool) ($plainVirtualHost->viewData('page')['encryptHistory'] ?? false));
+        $this->assertArrayNotHasKey('nav-badges', $plainVirtualHost->viewData('page')['deferredProps'] ?? []);
+
+        $loopback = $this->actingAs($gudang)
+            ->get('http://127.0.0.1/gudang/dashboard')
+            ->assertOk();
+        $this->assertTrue((bool) ($loopback->viewData('page')['encryptHistory'] ?? false));
+
+        $httpsHost = $this->actingAs($gudang)
+            ->get('https://foodflow.test/gudang/dashboard')
+            ->assertOk();
+        $this->assertTrue((bool) ($httpsHost->viewData('page')['encryptHistory'] ?? false));
+    }
 }

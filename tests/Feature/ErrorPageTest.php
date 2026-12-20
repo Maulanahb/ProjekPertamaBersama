@@ -29,7 +29,7 @@ class ErrorPageTest extends TestCase
             )->assertSee('<meta name="robots" content="noindex, nofollow">', false);
 
         $source = (string) file_get_contents(resource_path('js/Pages/Errors/NotFound.tsx'));
-        foreach (['Halaman Tidak Ditemukan', 'Kembali ke Halaman Depan', 'Masuk ke Sistem', 'requestedPath', 'Kembali ke Dashboard', 'window.history.back()'] as $text) {
+        foreach (['Halaman Tidak Ditemukan', 'Kembali ke Halaman Depan', 'Masuk ke Sistem', 'requestedPath', 'Kembali ke Beranda', 'window.history.back()'] as $text) {
             $this->assertStringContainsString($text, $source);
         }
     }
@@ -144,6 +144,6 @@ class ErrorPageTest extends TestCase
         $this->assertStringContainsString('<ErrorPage', $source);
         $shared = (string) file_get_contents(resource_path('js/Pages/Errors/NotFound.tsx'));
         $this->assertStringContainsString('Halaman Sebelumnya', $shared);
-        $this->assertStringContainsString('Kembali ke Dashboard', $shared);
+        $this->assertStringContainsString('Kembali ke Beranda', $shared);
     }
 }

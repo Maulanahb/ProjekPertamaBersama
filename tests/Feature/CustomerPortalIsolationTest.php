@@ -14,6 +14,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -428,5 +429,64 @@ class CustomerPortalIsolationTest extends TestCase
             'external_po_number' => 'SIMRS-BALI-901',
             'source_type' => 'api',
         ]);
+    }
+
+    public function test_inactive_rs_cannot_download_own_order_intake_file_and_valid_file_sets_security_headers(): void
+    {
+        Storage::fake('local');
+        $rs = Customer::factory()->create(['name' => 'RS File Guard', 'is_active' => true]);
+        $customerUser = User::factory()->customer($rs->id)->create(['status' => 'aktif']);
+
+        $pdfPath = 'order-intakes/po-guard.pdf';
+        Storage::disk('local')->put($pdfPath, "%PDF-1.4\n%%EOF");
+        $pdfIntake = OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $customerUser->id,
+            'source_type' => 'pdf',
+            'file_path' => $pdfPath,
+            'original_filename' => 'po-guard.pdf',
+            'file_hash' => hash('sha256', "%PDF-1.4\n%%EOF"),
+            'status' => 'needs_review',
+        ]);
+
+        $xlsxPath = 'order-intakes/po-guard.csv';
+        Storage::disk('local')->put($xlsxPath, "item,qty\nAyam,10\n");
+        $csvIntake = OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $customerUser->id,
+            'source_type' => 'excel',
+            'file_path' => $xlsxPath,
+            'original_filename' => 'po-guard.csv',
+            'file_hash' => hash('sha256', "item,qty\nAyam,10\n"),
+            'status' => 'needs_review',
+        ]);
+
+        // RS aktif mendapat 200 beserta header keamanan (PDF inline iframe-safe, non-gambar/non-PDF attachment)
+        $pdfRes = $this->actingAs($customerUser)->get(route('order-intakes.file', $pdfIntake));
+        $pdfRes->assertOk();
+        $this->assertSame('nosniff', $pdfRes->headers->get('X-Content-Type-Options'));
+        $this->assertStringContainsString("frame-ancestors 'self'", (string) $pdfRes->headers->get('Content-Security-Policy'));
+        $this->assertStringStartsWith('inline;', strtolower((string) $pdfRes->headers->get('Content-Disposition')));
+        $this->assertStringContainsString('application/pdf', strtolower((string) $pdfRes->headers->get('Content-Type')));
+
+        $csvRes = $this->actingAs($customerUser)->get(route('order-intakes.file', $csvIntake));
+        $csvRes->assertOk();
+        $this->assertSame('nosniff', $csvRes->headers->get('X-Content-Type-Options'));
+        $this->assertSame("default-src 'none'; sandbox", $csvRes->headers->get('Content-Security-Policy'));
+        $this->assertStringStartsWith('attachment;', strtolower((string) $csvRes->headers->get('Content-Disposition')));
+
+        // RS dinonaktifkan -> 403 pada lampiran PO miliknya sendiri, dan RS lain tidak mendapat bocoran status nonaktif RS ini
+        $otherRs = Customer::factory()->create(['name' => 'RS Lain Aktif', 'is_active' => true]);
+        $otherCustomer = User::factory()->customer($otherRs->id)->create(['status' => 'aktif']);
+        $rs->update(['is_active' => false]);
+        $this->actingAs($customerUser)->get(route('order-intakes.file', $pdfIntake))->assertForbidden();
+        $crossTenantRes = $this->actingAs($otherCustomer)->get(route('order-intakes.file', $pdfIntake));
+        $crossTenantRes->assertForbidden();
+        $this->assertStringNotContainsString('sedang nonaktif', (string) $crossTenantRes->getContent());
+
+        // Akun customer dinonaktifkan -> ditolak middleware active
+        $rs->update(['is_active' => true]);
+        $customerUser->update(['status' => UserStatus::TidakAktif]);
+        $this->actingAs($customerUser)->get(route('order-intakes.file', $pdfIntake))->assertRedirect(route('login'));
     }
 }

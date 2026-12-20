@@ -50,26 +50,26 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
     };
 
     return (
-        <ErpLayout title={`Detail Purchase Order ${order.order_number}`}>
+        <ErpLayout title={`Detail PO Vendor ${order.order_number}`}>
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
                 <div>
                     <nav
                         className="flex items-center gap-2 text-small font-medium"
-                        aria-label="Breadcrumb"
+                        aria-label="Navigasi lokasi"
                     >
                         <AppLink
                             href={route('purchase-orders.index')}
                             routeName="purchase-orders.index"
                             className="text-muted transition hover:text-primary"
                         >
-                            Daftar Purchase Order
+                            Daftar PO Vendor
                         </AppLink>
                         <Icon
                             name="chevron-right"
                             className="h-3.5 w-3.5 text-muted"
                         />
                         <span className="text-primary">
-                            Detail Purchase Order
+                            Detail PO Vendor
                         </span>
                     </nav>
 
@@ -195,7 +195,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
 
                         <div className="rounded-input border border-line bg-primary/5 p-4">
                             <dt className="text-label uppercase text-muted">
-                                Vendor / Supplier
+                                Vendor
                             </dt>
                             <dd className="mt-1.5 text-body font-medium text-ink">
                                 {order.vendor_name}
@@ -255,7 +255,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                     <div
                         tabIndex={0}
                         role="region"
-                        aria-label="Rincian bahan baku purchase order"
+                        aria-label="Rincian bahan baku PO Vendor"
                         className="overflow-x-auto"
                     >
                         <table className="min-w-full text-body">
@@ -421,7 +421,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                         <div
                             tabIndex={0}
                             role="region"
-                            aria-label="Riwayat penerimaan bahan purchase order"
+                            aria-label="Riwayat penerimaan bahan PO Vendor"
                             className="overflow-x-auto"
                         >
                             <table className="min-w-full text-body">
@@ -522,19 +522,19 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                 loading={updating}
                 tone={isCancel ? 'danger' : 'primary'}
                 eyebrow={
-                    isCancel ? 'Batalkan PO' : 'Perbarui Status Purchase Order'
+                    isCancel ? 'Batalkan PO' : 'Perbarui Status PO Vendor'
                 }
                 title={
                     isCancel
-                        ? 'Batalkan Purchase Order?'
-                        : 'Perbarui Status Purchase Order?'
+                        ? 'Batalkan Pesanan Pembelian (PO)?'
+                        : 'Perbarui Status PO Vendor?'
                 }
-                subjectLabel="Purchase Order"
+                subjectLabel="PO Vendor"
                 subject={order.order_number}
                 message={
                     isCancel
-                        ? `Purchase Order ${order.order_number} akan diubah menjadi Dibatalkan. Pastikan pembatalan ini memang disengaja.`
-                        : `Status Purchase Order ${order.order_number} akan diubah menjadi ${targetLabel}.`
+                        ? `Pesanan Pembelian (PO) ${order.order_number} akan diubah menjadi Dibatalkan. Pastikan pembatalan ini memang disengaja.`
+                        : `Status PO Vendor ${order.order_number} akan diubah menjadi ${targetLabel}.`
                 }
                 confirmLabel={isCancel ? 'Ya, Batalkan PO' : 'Ya, Simpan Status'}
                 onCancel={() => {

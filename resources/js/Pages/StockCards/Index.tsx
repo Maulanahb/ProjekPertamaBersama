@@ -1,7 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { FormField, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
@@ -14,9 +14,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatCompactDate, formatDecimal } from '@/lib/units';
 import type { StockCardsIndexProps, StockTransaction } from '@/types/inventory';
 
-const stockFormat = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const tabs = [
     ['', 'Semua Jenis'],
     ['in', 'Stok Masuk'],
@@ -32,8 +32,8 @@ function mutation(tx: StockTransaction) {
         label: incoming ? 'Masuk' : outgoing ? 'Keluar' : 'Penyesuaian',
         variant: incoming ? 'success' : outgoing ? 'danger' : 'info',
         color: incoming ? 'text-success-text' : negative ? 'text-danger-text' : 'text-ink',
-        quantity: `${negative ? '-' : '+'}${stockFormat.format(Math.abs(tx.quantity))} ${tx.unit}`,
-        balance: tx.balance_after === null ? '-' : `${stockFormat.format(tx.balance_after)} ${tx.unit}`,
+        quantity: `${negative ? '-' : '+'}${formatDecimal(Math.abs(tx.quantity), 3, 2)} ${tx.unit}`,
+        balance: tx.balance_after === null ? '-' : `${formatDecimal(tx.balance_after, 3, 2)} ${tx.unit}`,
     } as const;
 }
 
@@ -44,7 +44,7 @@ function Source({ source }: { source: StockTransaction['source'] }) {
                 <AppLink
                     href={source.href}
                     routeName={source.route_name}
-                    className="font-medium text-primary hover:underline"
+                    className="inline-flex min-h-8 items-center font-medium text-primary hover:underline"
                 >
                     {source.label}
                 </AppLink>
@@ -74,7 +74,7 @@ function TransactionDialog({ tx, close }: { tx: StockTransaction; close: () => v
                     <div>
                         <dt>Tanggal &amp; Waktu</dt>
                         <dd>
-                            {tx.transaction_date ?? '-'} {tx.time}
+                            {formatCompactDate(tx.transaction_date)} {tx.time}
                         </dd>
                     </div>
                     <div>
@@ -150,7 +150,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                             routeName="stock-adjustments.create"
                             href={route('stock-adjustments.create', { ingredient_id: selected?.id })}
                         >
-                            <Icon name="plus" className="h-4 w-4" /> Penyesuaian Fisik
+                            <Icon name="plus" className="h-4 w-4" /> Buat Penyesuaian Fisik
                         </Button>
                     )
                 }
@@ -170,37 +170,29 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                         { value: '', label: 'Semua Bahan Baku' },
                                         ...ingredients.map((ingredient) => ({
                                             value: String(ingredient.id),
-                                            label: `${ingredient.name} (Saldo ${stockFormat.format(ingredient.current_stock)} ${ingredient.unit})`,
+                                            label: `${ingredient.name} (Saldo ${formatDecimal(ingredient.current_stock, 3, 2)} ${ingredient.unit})`,
                                         })),
                                     ]}
                                 />
                             </FormField>
                         </div>
                         <FormField htmlFor="from_date" label="Dari Tanggal">
-                            <TextInput
+                            <DateInput
                                 id="from_date"
-                                type="date"
                                 value={filters.from_date}
-                                onChange={(event) => filterBy({ from_date: event.target.value })}
+                                onChange={(iso) => filterBy({ from_date: iso })}
                             />
                         </FormField>
                         <FormField htmlFor="to_date" label="Sampai Tanggal">
-                            <TextInput
+                            <DateInput
                                 id="to_date"
-                                type="date"
                                 value={filters.to_date}
-                                onChange={(event) => filterBy({ to_date: event.target.value })}
+                                onChange={(iso) => filterBy({ to_date: iso })}
                             />
                         </FormField>
-                        {hasFilter && (
-                            <Button
-                                variant="outline"
-                                routeName="stock-cards.index"
-                                href={route('stock-cards.index')}
-                            >
-                                <Icon name="rotate-ccw" className="h-4 w-4" /> Reset filter
-                            </Button>
-                        )}
+                        <Button variant="outline" routeName="stock-cards.index" href={route('stock-cards.index')}>
+                            <Icon name="rotate-ccw" className="h-4 w-4" /> Atur Ulang
+                        </Button>
                     </div>
                     <nav
                         aria-label="Filter jenis mutasi"
@@ -232,7 +224,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                         <div className="sm:text-right">
                             <p className="text-label uppercase text-muted">Saldo Fisik Saat Ini</p>
                             <p className="text-xl font-semibold tabular-nums text-primary">
-                                {stockFormat.format(selected.current_stock)} {selected.unit}
+                                {formatDecimal(selected.current_stock, 3, 2)} {selected.unit}
                             </p>
                         </div>
                     </Card>
@@ -241,16 +233,24 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                     {transactions.data.length === 0 ? (
                         <div className="p-8 text-center text-small text-muted">
                             <Icon name="inbox" className="mx-auto mb-2 h-7 w-7" />
-                            <p>Belum ada riwayat mutasi stok yang sesuai dengan filter.</p>
-                            {hasFilter && (
-                                <AppLink
-                                    routeName="stock-cards.index"
-                                    href={route('stock-cards.index')}
-                                    className="mt-2 inline-block font-semibold text-primary"
-                                >
-                                    Reset filter
-                                </AppLink>
-                            )}
+                            <p className="font-semibold text-ink">
+                                {hasFilter ? 'Tidak ada mutasi yang sesuai dengan filter.' : 'Belum ada mutasi stok.'}
+                            </p>
+                            <p className="mt-1">
+                                Mutasi tercatat otomatis saat Gudang mengonfirmasi penerimaan bahan atau mengirim pesanan suplai.
+                            </p>
+                            <div className="mt-3 flex flex-wrap justify-center gap-2">
+                                {hasFilter && (
+                                    <Button variant="outline" routeName="stock-cards.index" href={route('stock-cards.index')}>
+                                        Atur Ulang Filter
+                                    </Button>
+                                )}
+                                {auth.permissions['material-receipts.view'] && (
+                                    <Button variant="outline" routeName="material-receipts.index" href={route('material-receipts.index')}>
+                                        Buka Penerimaan Bahan
+                                    </Button>
+                                )}
+                            </div>
                         </div>
                     ) : (
                         <>
@@ -263,7 +263,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                                 <div>
                                                     <p className="font-semibold">{tx.ingredient_name}</p>
                                                     <p className="text-muted">
-                                                        {tx.transaction_date} {tx.time}
+                                                        {formatCompactDate(tx.transaction_date)} {tx.time}
                                                     </p>
                                                 </div>
                                                 <Badge variant={entry.variant}>{entry.label}</Badge>
@@ -289,6 +289,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                                     </p>
                                                 </div>
                                                 <RowActionButton
+                                                    className="min-h-8 min-w-8"
                                                     icon="eye"
                                                     label={`Detail mutasi ${tx.ingredient_name}`}
                                                     onClick={() => setDetail(tx)}
@@ -348,7 +349,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                                 return (
                                                     <tr key={tx.id} className="hover:bg-slate-50">
                                                         <td>
-                                                            {tx.transaction_date ?? '-'}
+                                                            {formatCompactDate(tx.transaction_date)}
                                                             <p className="text-xs text-muted">{tx.time}</p>
                                                         </td>
                                                         <td className="min-w-36 font-medium">
@@ -386,6 +387,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                                         <td>{tx.operator ?? '-'}</td>
                                                         <td>
                                                             <RowActionButton
+                                                                className="min-h-8 min-w-8"
                                                                 icon="eye"
                                                                 label={`Detail mutasi ${tx.ingredient_name}`}
                                                                 onClick={() => setDetail(tx)}

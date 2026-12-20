@@ -1,6 +1,6 @@
 <?php
 
-$dashboard = ['label' => 'Dashboard', 'route' => 'dashboard', 'icon' => 'grid'];
+$dashboard = ['label' => 'Beranda', 'route' => 'dashboard', 'icon' => 'grid'];
 $kartuStok = ['label' => 'Kartu Stok', 'route' => ['stock-cards.index'], 'icon' => 'bar'];
 $purchaseOrder = ['label' => 'PO Vendor', 'route' => ['purchase-orders.index', 'purchase-orders.create'], 'icon' => 'file'];
 $penerimaan = ['label' => 'Penerimaan Bahan', 'route' => ['material-receipts.index'], 'icon' => 'inbox'];
@@ -8,15 +8,15 @@ $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 
 
 return [
 
-    // 1. Admin & Owner PT MAS — Pusat Kendali, Margin, Smart Intake, Kontrak Harga, Nota & Invoice
+    // 1. Admin & Pemilik PT MAS — Pusat Kendali, Margin, Intake PO, Harga Jual, Nota & Invoice
     'admin' => [
         ['title' => 'Utama', 'items' => [
-            ['label' => 'Dashboard & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
+            ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
-        ['title' => 'Order & Penagihan RS', 'items' => [
+        ['title' => 'Pesanan & Penagihan RS', 'items' => [
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
-            ['label' => 'Order & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
+            ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
             ['label' => 'Invoice Bulanan', 'route' => ['monthly-invoices.index'], 'icon' => 'file'],
         ]],
         ['title' => 'Master Data', 'items' => [
@@ -34,7 +34,7 @@ return [
     // 2. Gudang & Pengiriman — Operasional Fisik, Timbang Aktual & Retur (Harga Beli & Margin Dikunci)
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
-        ['title' => 'Fulfillment RS', 'items' => [
+        ['title' => 'Pengiriman RS', 'items' => [
             ['label' => 'Antrean Kirim RS', 'route' => ['supply-orders.index'], 'icon' => 'truck'],
         ]],
         ['title' => 'Persediaan', 'items' => [
@@ -45,13 +45,13 @@ return [
         ['title' => 'Laporan', 'items' => [$laporan]],
     ],
 
-    // 3. Customer (Portal Rumah Sakit — Opsional, Isolasi Data per customer_id)
+    // 3. Customer (Portal Rumah Sakit — Isolasi Data per customer_id)
     'customer' => [
         ['title' => 'Portal Rumah Sakit', 'items' => [
             ['label' => 'Ringkasan RS', 'route' => ['portal.dashboard'], 'icon' => 'grid'],
             ['label' => 'Kirim Pesanan', 'route' => ['portal.orders.create'], 'icon' => 'cart'],
             ['label' => 'Riwayat & Nota', 'route' => ['portal.orders.index'], 'icon' => 'file'],
-            ['label' => 'Daftar Harga Kontrak', 'route' => ['portal.catalog'], 'icon' => 'package'],
+            ['label' => 'Daftar Harga Jual', 'route' => ['portal.catalog'], 'icon' => 'package'],
             ['label' => 'Invoice Bulanan', 'route' => ['portal.invoices.index'], 'icon' => 'clipboard'],
         ]],
     ],

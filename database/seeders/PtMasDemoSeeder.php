@@ -11,6 +11,7 @@ use App\Models\CustomerItemAlias;
 use App\Models\CustomerItemPrice;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
+use App\Models\IngredientStockTransaction;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
@@ -345,7 +346,7 @@ class PtMasDemoSeeder extends Seeder
                     'number' => 'RC-DEMO-0001',
                     'supplier' => $rpa,
                     'date' => $demoDate(6),
-                    'notes' => 'Data demo pembelian batch awal protein & frozen.',
+                    'notes' => 'Penerimaan batch awal protein & frozen.',
                     'items' => [
                         [$ayam, 80.0, 34000.0],
                         [$gurami, 40.0, 41000.0],
@@ -356,7 +357,7 @@ class PtMasDemoSeeder extends Seeder
                     'number' => 'RC-DEMO-0002',
                     'supplier' => $gadang,
                     'date' => $demoDate(8),
-                    'notes' => 'Data demo pembelian batch awal sayur & bumbu.',
+                    'notes' => 'Penerimaan batch awal sayur & bumbu.',
                     'items' => [
                         [$bawangMerah, 20.0, 33000.0],
                         [$sawi, 25.0, 19500.0],
@@ -367,7 +368,7 @@ class PtMasDemoSeeder extends Seeder
                     'number' => 'RC-DEMO-0003',
                     'supplier' => $rpa,
                     'date' => $demoDate(14),
-                    'notes' => 'Data demo pembelian ulang protein (harga beli naik).',
+                    'notes' => 'Penerimaan ulang stok protein.',
                     'items' => [
                         [$ayam, 60.0, 35500.0],
                         [$gurami, 30.0, 43500.0],
@@ -377,7 +378,7 @@ class PtMasDemoSeeder extends Seeder
                     'number' => 'RC-DEMO-0004',
                     'supplier' => $sembako,
                     'date' => $demoDate(15),
-                    'notes' => 'Data demo pembelian ulang sayur & bumbu (sawi melebihi harga jual).',
+                    'notes' => 'Penerimaan ulang stok sayur & bumbu.',
                     'items' => [
                         [$bawangMerah, 20.0, 37000.0],
                         [$bawangPutih, 25.0, 34000.0],
@@ -488,30 +489,59 @@ class PtMasDemoSeeder extends Seeder
             ]);
 
             // 2 Nota RS Malang (1 sudah masuk Invoice contoh, 1 sedang disiapkan Gudang)
+            $issuedTimestamp = now()->subDays(2);
             $invMalang = MonthlyInvoice::create([
                 'invoice_number' => 'INV-202612-0001',
                 'customer_id' => $customers['Malang']->id,
                 'billing_period' => now()->format('Y-m'),
-                'issue_date' => now()->subDays(2)->toDateString(),
+                'issue_date' => $issuedTimestamp->toDateString(),
                 'due_date' => now()->addDays(28)->toDateString(),
+                'payment_term_days' => 30,
                 'status' => 'issued',
                 'total_amount' => 0,
                 'nota_count' => 1,
+                'issued_at' => $issuedTimestamp,
+                'issued_by' => $admin->id,
                 'notes' => 'Rekap pengiriman termin 1 RS Saiful Anwar Malang',
                 'created_by' => $admin->id,
             ]);
 
-            $malangDone = $createOrder('SO-20261211-0003', 'NT-20261211-0003', $customers['Malang'], 'PO-RSSA-1211', 'image', 'delivered', 7, [
+            $malangDone = $createOrder('SO-20261211-0003', 'NT-20261211-0003', $customers['Malang'], 'PO/RSSA/2026/12/011', 'image', 'delivered', 7, [
                 [$ayam, 50.0, 50.0],
                 [$slaIkat, 20.0, 20.0],
                 [$sawi, 15.0, 15.0],
                 [$bawangMerah, 10.0, 10.0],
             ]);
             $malangDone->update(['monthly_invoice_id' => $invMalang->id]);
-            $invMalang->update(['total_amount' => $malangDone->total_sell_amount, 'nota_count' => 1]);
+            $malangTotal = round((float) $malangDone->total_sell_amount, 2);
+            $invMalang->update([
+                'total_amount' => $malangTotal,
+                'nota_count' => 1,
+                'audit_trail' => [
+                    [
+                        'type' => 'draft_created',
+                        'at' => $issuedTimestamp->copy()->subHour()->toIso8601String(),
+                        'actor_id' => $admin->id,
+                        'actor_name' => $admin->name,
+                        'detail' => 'Draf invoice disiapkan dari 1 nota terealisasi periode '.now()->format('Y-m').'.',
+                        'nota_count' => 1,
+                        'total_amount' => $malangTotal,
+                    ],
+                    [
+                        'type' => 'issued',
+                        'at' => $issuedTimestamp->toIso8601String(),
+                        'actor_id' => $admin->id,
+                        'actor_name' => $admin->name,
+                        'detail' => 'Invoice diterbitkan (1 nota, jatuh tempo '.now()->addDays(28)->toDateString().', termin 30 hari). Piutang tercatat.',
+                        'total_amount' => $malangTotal,
+                        'issue_date' => $issuedTimestamp->toDateString(),
+                        'due_date' => now()->addDays(28)->toDateString(),
+                    ],
+                ],
+            ]);
 
             // 1 Order RS Kasih Ibu Denpasar Bali (delivered, termasuk contoh retur/susut perjalanan cold-chain agar BI Retur hidup)
-            $createOrder('SO-20261215-0005', 'NT-20261215-0005', $customers['Denpasar'], 'XLS-BALI-1215', 'excel', 'delivered', 3, [
+            $createOrder('SO-20261215-0005', 'NT-20261215-0005', $customers['Denpasar'], 'PO/RSKI/2026/12/015', 'excel', 'delivered', 3, [
                 [$ayam, 45.0, 45.0],
                 [$gurami, 20.0, 20.0],
                 [$sawi, 15.0, 13.5],
@@ -519,7 +549,7 @@ class PtMasDemoSeeder extends Seeder
             ]);
 
             // 1 Order RS Kepanjen berstatus confirmed -> muncul di Antrean Kirim Gudang untuk demo timbang aktual
-            $createOrder('SO-20261218-0004', 'NT-20261218-0004', $customers['Kepanjen'], 'WA-KPJ-1218', 'text', 'confirmed', 0, [
+            $createOrder('SO-20261218-0004', 'NT-20261218-0004', $customers['Kepanjen'], 'PO/RSWH/2026/12/018', 'text', 'confirmed', 0, [
                 [$ayam, 25.0, null],
                 [$bayam, 25.0, null],
                 [$bawangMerah, 5.5, null],
@@ -527,21 +557,81 @@ class PtMasDemoSeeder extends Seeder
             ]);
         }
 
+        // 9b. Seed mutasi Kartu Stok dari penerimaan terkonfirmasi & pengiriman terkirim agar Kartu Stok sinkron
+        if (IngredientStockTransaction::query()->count() === 0) {
+            $receipts = MaterialReceipt::query()
+                ->with('details')
+                ->where('status', MaterialReceiptStatus::Confirmed->value)
+                ->orderBy('receipt_date')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($receipts as $receipt) {
+                foreach ($receipt->details as $detail) {
+                    if (! $detail->ingredient_id || ! $detail->condition->isAccepted()) {
+                        continue;
+                    }
+
+                    IngredientStockTransaction::create([
+                        'ingredient_id' => $detail->ingredient_id,
+                        'transaction_type' => 'in',
+                        'quantity' => (float) $detail->quantity,
+                        'transaction_date' => $receipt->receipt_date?->toDateString() ?? now()->toDateString(),
+                        'reference_type' => 'material_receipt',
+                        'reference_id' => $receipt->id,
+                        'notes' => "Penerimaan {$receipt->receipt_number}",
+                        'created_by' => $gudang->id,
+                    ]);
+                }
+            }
+
+            $deliveredOrders = SupplyOrder::query()
+                ->with('items')
+                ->where('status', 'delivered')
+                ->orderBy('delivery_date')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($deliveredOrders as $order) {
+                foreach ($order->items as $item) {
+                    if (! $item->ingredient_id) {
+                        continue;
+                    }
+
+                    $qty = $item->effectiveQuantity();
+                    if ($qty <= 0) {
+                        continue;
+                    }
+
+                    IngredientStockTransaction::create([
+                        'ingredient_id' => $item->ingredient_id,
+                        'transaction_type' => 'out',
+                        'quantity' => $qty,
+                        'transaction_date' => $order->delivery_date->toDateString(),
+                        'reference_type' => 'supply_order',
+                        'reference_id' => $order->id,
+                        'notes' => "Pengiriman {$order->order_number}",
+                        'created_by' => $gudang->id,
+                    ]);
+                }
+            }
+        }
+
         // 10. Seed 1 Intake Pending Review siap demo Split-Screen langsung
         if (OrderIntake::query()->count() === 0 && $ayam && $sawi && $slaIkat && $gurami) {
-            $sampleWa = "PO/RSB/2026/12/025\nPengiriman besok pagi:\n- Ayam Fillet Dada 20 kg\n- Selada Keriting 10 ikat\n- Sawi Hijau 8,5 kg @16500\n- Ikan Gurami Fillet 12 kg\n- Parsley 4 ikat";
+            $sampleWa = "PO/RSSA/2026/12/025\nPengiriman besok pagi:\n- Ayam Fillet Dada 20 kg\n- Selada Keriting 10 ikat\n- Sawi Hijau 8,5 kg @16500\n- Ikan Gurami Fillet 12 kg\n- Parsley 4 ikat";
             OrderIntake::create([
                 'customer_id' => $customers['Malang']->id,
                 'uploaded_by' => $custMalang->id,
                 'source_type' => 'text',
                 'parser_engine' => 'local_text_parser',
-                'external_po_number' => 'PO/RSB/2026/12/025',
+                'external_po_number' => 'PO/RSSA/2026/12/025',
                 'delivery_date' => now()->addDay()->toDateString(),
                 'raw_text' => $sampleWa,
                 'file_hash' => hash('sha256', $sampleWa),
                 'status' => 'needs_review',
                 'parsed_payload' => [
-                    'external_po_number' => 'PO/RSB/2026/12/025',
+                    'external_po_number' => 'PO/RSSA/2026/12/025',
                     'delivery_date' => now()->addDay()->toDateString(),
                     'items' => [
                         ['raw_name' => 'Ayam Fillet Dada', 'quantity' => 20.0, 'unit' => 'kg', 'po_unit_price' => null, 'notes' => null],
