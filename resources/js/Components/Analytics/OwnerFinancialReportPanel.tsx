@@ -276,7 +276,7 @@ function ItemReceipts({ row }: { row: OwnerReportItemRow }) {
             {row.physical_allocation_note && (
                 <Alert role="status" variant={isCompleteAllocation ? 'success' : 'warning'}>
                     <AlertTitle>
-                        {isCompleteAllocation ? 'Alokasi fisik lengkap' : hasAllocations ? 'Alokasi fisik sebagian' : 'Belum ada alokasi fisik'}
+                        {row.physical_allocation_status === 'excess' ? 'Alokasi fisik berlebih' : isCompleteAllocation ? 'Alokasi fisik lengkap' : hasAllocations ? 'Alokasi fisik sebagian' : 'Belum ada alokasi fisik'}
                     </AlertTitle>
                     <AlertDescription>{row.physical_allocation_note}</AlertDescription>
                 </Alert>

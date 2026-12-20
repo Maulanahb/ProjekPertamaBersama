@@ -155,5 +155,11 @@ class HospitalSupplyCycleTest extends TestCase
             ->where('timeReconciliation.realized_revenue', 0)
             ->where('timeReconciliation.cash_in_total', 1290000)
             ->where('timeReconciliation.period_end_receivables_total', 0));
+
+        $chicken->update(['is_active' => false]);
+        $this->get(route('order-intakes.review', $second->intake_id))->assertInertia(fn (Assert $page) => $page
+            ->where('matchedItems.0.matched_name', $chicken->name)
+            ->where('matchedItems.0.match_status', 'exact_master')
+            ->where('catalog', fn ($catalog) => ! collect($catalog)->contains('id', $chicken->id)));
     }
 }

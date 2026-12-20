@@ -602,9 +602,9 @@ class SupplyOrderController extends Controller
             }
 
             $firstDelivery = $validated['status'] === 'delivered' && $lockedOrder->status !== 'delivered';
-            if ($firstDelivery) {
+            if ($validated['status'] === 'delivered') {
                 foreach ($rowsWithDelta as $row) {
-                    if ($row['delivered_qty'] < $row['item']->reserved_quantity) {
+                    if ($firstDelivery || $row['delivered_qty'] < $row['previous_delivered']) {
                         $row['item']->trimReceiptAllocations($row['delivered_qty']);
                     }
                 }

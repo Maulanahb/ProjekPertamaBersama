@@ -381,7 +381,7 @@ class OrderIntakeController extends Controller
         if ($approvedOrder || (is_array($savedMatched) && count($savedMatched) > 0)) {
             $ids = collect($savedMatched)->pluck('ingredient_id')->filter()->unique()->all();
             $ingMap = $ids !== []
-                ? Ingredient::query()->where('is_active', true)->whereIn('id', $ids)->get()->keyBy('id')
+                ? Ingredient::query()->when(! $approvedOrder, fn ($query) => $query->where('is_active', true))->whereIn('id', $ids)->get()->keyBy('id')
                 : collect();
 
             $matchedItems = collect($savedMatched)->map(function (array $row) use ($ingMap, $prices, $approvedOrder): array {

@@ -35,7 +35,7 @@ interface MarketTrendSeries {
     buy_change_pct: number | null;
     spread_rp: number | null;
     spread_pct: number | null;
-    margin_alert: 'missing_sell_price' | 'zero_sell_price' | 'missing_buy_data' | 'unit_mismatch' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
+    margin_alert: 'ambiguous_price' | 'missing_sell_price' | 'zero_sell_price' | 'missing_buy_data' | 'unit_mismatch' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
     price_source?: 'market_log' | 'purchase_receipt' | 'master_reference' | 'none';
     price_source_label?: string;
     latest_price_date?: string | null;
@@ -176,6 +176,7 @@ const EXPENSE_LABELS: Record<string, string> = {
 };
 
 const ALERT_META = {
+    ambiguous_price: { label: 'Urutan harga beli belum pasti', variant: 'warning' },
     missing_sell_price: { label: 'Harga belum tersedia', variant: 'info' },
     zero_sell_price: { label: 'Harga jual nol', variant: 'warning' },
     missing_buy_data: { label: 'Belum ada data', variant: 'neutral' },
@@ -869,7 +870,7 @@ export default function PtMasAdminDashboard({
                                 </p>
                                 <p className="font-mono font-bold text-ink tabular-nums">
                                     {activeTrend.current_buy_price === null ? (
-                                        'Belum tersedia'
+                                        activeTrend.margin_alert === 'ambiguous_price' ? 'Beberapa harga pada hari yang sama' : 'Belum tersedia'
                                     ) : (
                                         <>
                                             {formatRupiah(activeTrend.current_buy_price)}{' '}

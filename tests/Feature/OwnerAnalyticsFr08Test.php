@@ -241,8 +241,9 @@ class OwnerAnalyticsFr08Test extends TestCase
         $analytics = $res->viewData('page')['props']['purchasePriceAnalytics']['items'];
         $byName = collect($analytics)->keyBy('name');
 
-        // Aman (>=15%), same-day ambiguous dipertahankan semua & rata-rata tertimbang = (10*80k + 10*85k)/20 = 82.500
-        $this->assertSame('safe', $byName['Item safe']['indicator_code']);
+        $this->assertSame('ambiguous_price', $byName['Item safe']['indicator_code']);
+        $this->assertNull($byName['Item safe']['latest_buy_price']);
+        $this->assertNull($byName['Item safe']['latest_receipt_id']);
         $this->assertEquals(82500.0, (float) $byName['Item safe']['weighted_avg_buy_price']);
         $this->assertTrue($byName['Item safe']['same_day_order_ambiguous']);
         $this->assertCount(2, $byName['Item safe']['transactions']);
@@ -872,7 +873,7 @@ class OwnerAnalyticsFr08Test extends TestCase
         $res = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
         $byName = collect($res->viewData('page')['props']['purchasePriceAnalytics']['items'])->keyBy('name');
 
-        $this->assertSame('caution', $byName['Item 85004']['indicator_code']);
+        $this->assertSame('ambiguous_price', $byName['Item 85004']['indicator_code']);
         $this->assertTrue($byName['Item 85004']['same_day_order_ambiguous']);
         $this->assertCount(3, $byName['Item 85004']['transactions']);
         $this->assertSame('alert', $byName['Item 90004']['indicator_code']);
@@ -1671,6 +1672,63 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertEquals(245000, $ingredient->inventory_value);
     }
 
+    public function test_receipt_precision_and_conflicting_prices_are_independent_of_input_order(): void
+    {
+        $this->travelTo('2026-12-20');
+        $admin = User::factory()->admin()->create();
+        $supplier = Supplier::query()->create(['name' => 'Pasar', 'is_active' => true]);
+        $ingredient = Ingredient::factory()->create(['unit' => 'gram', 'is_active' => true]);
+        $this->publishTestPrices([$ingredient->id => 35]);
+        foreach ([35004, 28000, 42000] as $index => $price) {
+            $receipt = MaterialReceipt::query()->create([
+                'receipt_number' => "RC-PREC-$index", 'supplier_id' => $supplier->id,
+                'receipt_date' => '2026-12-19', 'purchase_date' => '2026-12-19',
+                'status' => MaterialReceiptStatus::Confirmed, 'created_by' => $admin->id,
+                'confirmed_at' => now(), 'confirmed_by' => $admin->id,
+            ]);
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $receipt->id, 'ingredient_id' => $ingredient->id,
+                'quantity' => 1, 'unit' => 'kg', 'unit_price' => $price, 'condition' => MaterialCondition::Baik,
+            ]);
+            $props = $this->actingAs($admin)->get('/admin/margin?period=2026-12')->assertOk()->viewData('page')['props'];
+            $trend = $props['marketTrendAnalytics'][0];
+            $expected = $index === 0 ? 'loss' : 'ambiguous_price';
+            $this->assertSame($expected, $trend['margin_alert']);
+            $this->assertSame($expected, $props['purchasePriceAnalytics']['items'][0]['indicator_code']);
+            $this->assertCount($index + 1, $trend['points']);
+            if ($index > 0) {
+                $this->assertNull($trend['current_buy_price']);
+                $this->assertNull($trend['buy_change_pct']);
+                $this->assertNull($trend['spread_pct']);
+            }
+        }
+    }
+
+    public function test_note_price_matches_physical_precision_and_missing_price_is_not_a_shortage(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $service = app(MaterialReceiptService::class);
+        $receipt = $service->createDraft([
+            'shop' => 'Pasar', 'purchase_date' => '2026-03-31', 'receipt_date' => '2026-03-31',
+            'invoice_total' => 100003.30, 'items' => [[
+                'ingredient_id' => $ingredient->id, 'unit' => 'kg', 'bought' => 10,
+                'good_quantity' => 8, 'unit_price' => 10000.333,
+            ]],
+        ], $admin);
+        $service->confirmReceipt($receipt, User::factory()->gudang()->create());
+        $this->actingAs($admin)->get('/admin/margin?period=2026-03')->assertInertia(fn (Assert $page) => $page
+            ->where('timeReconciliation.period_received_total', 80002.64)
+            ->where('timeReconciliation.period_purchase_difference', 20000.66));
+        $receipt->details()->update(['unit_price' => 15000]);
+        $this->get('/admin/margin?period=2026-03')->assertInertia(fn (Assert $page) => $page
+            ->where('timeReconciliation.period_purchase_difference', 20000.66));
+        $receipt->details()->update(['unit_price' => null]);
+        $this->get('/admin/margin?period=2026-03')->assertInertia(fn (Assert $page) => $page
+            ->where('timeReconciliation.purchases_missing_price_count', 1)
+            ->where('timeReconciliation.period_purchase_difference', 20000.66));
+    }
+
     public function test_shortage_uses_the_verified_subtotal_for_fractional_quantities(): void
     {
         $admin = User::factory()->admin()->create();
@@ -2011,5 +2069,18 @@ class OwnerAnalyticsFr08Test extends TestCase
             $this->assertStringNotContainsString('36000', $json);
             $this->assertStringNotContainsString('31000', $json);
         }
+
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderA), [
+            'status' => 'delivered', 'items' => [
+                ['id' => $itemAAyam->id, 'delivered_quantity' => 8],
+                ['id' => $itemATelur->id, 'delivered_quantity' => 5],
+            ],
+        ])->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->assertEquals(8, $itemAAyam->refresh()->delivered_quantity);
+        $this->assertEquals(8, DB::table('receipt_allocations')->where('supply_order_item_id', $itemAAyam->id)->sum('quantity'));
+
+        DB::table('receipt_allocations')->where('supply_order_item_id', $itemAAyam->id)->update(['quantity' => 10]);
+        $props = $this->actingAs($admin)->get('/admin/margin?period=2026-12')->viewData('page')['props'];
+        $this->assertSame('excess', collect($props['ownerReport']['by_item'])->firstWhere('ingredient_id', $ayam->id)['physical_allocation_status']);
     }
 }

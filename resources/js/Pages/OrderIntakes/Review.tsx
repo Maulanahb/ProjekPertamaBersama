@@ -52,6 +52,7 @@ interface Props {
 
 interface EditableRow {
     raw_name: string;
+    matched_name?: string | null;
     ingredient_id: number | null;
     unit: string;
     quantity: string;
@@ -106,6 +107,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const gemini = useForm({ raw_text: '' });
     const toRow = (m: MatchedIntakeItem): EditableRow => ({
             raw_name: m.raw_name,
+        matched_name: m.matched_name,
             ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
             unit: m.unit,
             quantity: m.quantity > 0 ? String(m.quantity) : '',
@@ -541,7 +543,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 {isLocked ? (
-                                                    row.ingredient_id ? catalogById.get(row.ingredient_id)?.name ?? row.raw_name : 'Belum terpetakan'
+                                                    row.ingredient_id ? catalogById.get(row.ingredient_id)?.name ?? row.matched_name ?? row.raw_name : 'Belum terpetakan'
                                                 ) : (
                                                     <Combobox
                                                         value={String(row.ingredient_id ?? '')}

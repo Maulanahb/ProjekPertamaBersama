@@ -629,7 +629,7 @@ class MaterialReceiptService
             if ($bought < $received || (isset($row['bought']) && ! isset($row['unit_price']))) {
                 throw ValidationException::withMessages(["items.$index.bought" => 'Periksa harga beli dan jumlah nota. Jumlah nota tidak boleh kurang dari jumlah diterima.']);
             }
-            $subtotal = round($bought * ($row['unit_price'] ?? 0), 2);
+            $subtotal = round($bought * round((float) ($row['unit_price'] ?? 0), 2), 2);
             $total += $subtotal;
             $difference = $difference || (isset($row['written']) && round($row['written'], 2) != $subtotal);
             $rows[] = ['ingredient_id' => $row['ingredient_id'], 'bought' => $bought, 'short' => round($bought - $received, 3), 'written' => $row['written'] ?? null, 'subtotal' => $subtotal];

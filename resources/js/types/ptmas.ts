@@ -318,7 +318,7 @@ export interface OwnerReportItemRow {
     hospitals: OwnerReportItemHospitalBreakdown[];
     notas: OwnerReportNotaTrace[];
     physical_allocation_available?: boolean;
-    physical_allocation_status?: 'complete' | 'partial' | 'none';
+    physical_allocation_status?: 'excess' | 'complete' | 'partial' | 'none';
     physical_allocated_qty?: number;
     physical_unallocated_qty?: number | null;
     physical_allocation_note?: string | null;
@@ -350,6 +350,7 @@ export interface OwnerFinancialReport {
 }
 
 export type PurchasePriceRiskCode =
+    | 'ambiguous_price'
     | 'safe'
     | 'caution'
     | 'alert'
