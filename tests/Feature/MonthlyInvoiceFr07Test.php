@@ -1,0 +1,700 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Customer;
+use App\Models\Ingredient;
+use App\Models\MonthlyInvoice;
+use App\Models\OrderIntake;
+use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class MonthlyInvoiceFr07Test extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_selection_classifies_all_nota_states_and_prevents_empty_invoice(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['payment_term_days' => 30]);
+        $otherRs = Customer::factory()->create();
+
+        $existingInvoice = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202602-0001',
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-02',
+            'issue_date' => '2026-02-10',
+            'due_date' => '2026-03-12',
+            'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED,
+            'total_amount' => 100000,
+            'nota_count' => 1,
+            'created_by' => $admin->id,
+        ]);
+
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-CANCEL', 'nota_number' => 'NT-CANCEL', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-05', 'status' => 'cancelled', 'total_sell_amount' => 50000,
+        ]);
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-BILLED', 'nota_number' => 'NT-BILLED', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-06', 'status' => 'delivered',
+            'monthly_invoice_id' => $existingInvoice->id, 'total_sell_amount' => 100000,
+        ]);
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-DISPUTE', 'nota_number' => 'NT-DISPUTE', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-02', 'delivery_date' => '2026-02-07', 'status' => 'delivered',
+            'billing_dispute_reason' => 'Selisih qty retur 2 kg', 'total_sell_amount' => 200000,
+        ]);
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-CONF', 'nota_number' => 'NT-CONF', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-03', 'delivery_date' => '2026-02-08', 'status' => 'confirmed', 'total_sell_amount' => 300000,
+        ]);
+
+        // Tidak ada nota eligible -> generate tidak boleh membuat invoice kosong
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-02',
+        ])->assertSessionHas('warning');
+        $this->assertSame(1, MonthlyInvoice::query()->count());
+
+        // Tambah 1 nota eligible + 1 nota RS lain (tidak boleh ikut)
+        $eligible = SupplyOrder::query()->create([
+            'order_number' => 'SO-OK', 'nota_number' => 'NT-OK', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-04', 'delivery_date' => '2026-02-09', 'status' => 'delivered', 'total_sell_amount' => 450000,
+        ]);
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-OTHER', 'nota_number' => 'NT-OTHER', 'customer_id' => $otherRs->id,
+            'order_date' => '2026-02-04', 'delivery_date' => '2026-02-09', 'status' => 'delivered', 'total_sell_amount' => 999999,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('monthly-invoices.index', ['customer_id' => $rs->id, 'billing_period' => '2026-02']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('MonthlyInvoices/Index')
+                ->where('selection.eligible_count', 1)
+                ->where('selection.eligible_total', 450000)
+                ->where('selection.cancelled_count', 1)
+                ->where('selection.already_billed_count', 1)
+                ->where('selection.disputed_count', 1)
+                ->where('selection.not_delivered_count', 1)
+                ->where('selection.orders.4.id', $eligible->id)
+            );
+    }
+
+    public function test_draft_refresh_multi_period_prices_dispute_block_and_drill_down_links(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['payment_term_days' => 14]);
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam', 'unit' => 'kg', 'standard_price' => 30000, 'selling_price' => 40000]);
+
+        $janPeriodId = DB::table('price_periods')->insertGetId([
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-01-31',
+            'prices' => json_encode([$ayam->id => ['name' => 'Ayam', 'unit' => 'kg', 'price' => 40000]]),
+            'published_at' => now(),
+            'created_by' => $admin->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $febPeriodId = DB::table('price_periods')->insertGetId([
+            'starts_on' => '2026-02-01',
+            'ends_on' => '2026-02-28',
+            'prices' => json_encode([$ayam->id => ['name' => 'Ayam', 'unit' => 'kg', 'price' => 44000]]),
+            'published_at' => now(),
+            'created_by' => $admin->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $intake = OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $admin->id,
+            'source_type' => 'pdf',
+            'status' => 'approved',
+            'external_po_number' => 'PO-JAN-31',
+        ]);
+
+        // UAT-02: PO 31 Jan kirim 1 Feb mempertahankan harga Januari (40.000)
+        $orderJanPrice = SupplyOrder::query()->create([
+            'order_number' => 'SO-JAN-PRICE', 'nota_number' => 'NT-JAN-PRICE',
+            'customer_id' => $rs->id, 'intake_id' => $intake->id, 'external_po_number' => 'PO-JAN-31',
+            'order_date' => '2026-01-31', 'delivery_date' => '2026-02-01', 'status' => 'delivered',
+            'total_sell_amount' => 400000, 'total_cost_amount' => 300000,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderJanPrice->id, 'price_period_id' => $janPeriodId, 'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam', 'unit' => 'kg', 'quantity' => 10, 'delivered_quantity' => 10,
+            'unit_sell_price' => 40000, 'unit_cost_price' => 30000, 'subtotal_sell' => 400000, 'subtotal_cost' => 300000,
+        ]);
+
+        // PO 2 Feb kirim 3 Feb memakai harga Februari (44.000)
+        $orderFebPrice = SupplyOrder::query()->create([
+            'order_number' => 'SO-FEB-PRICE', 'nota_number' => 'NT-FEB-PRICE',
+            'customer_id' => $rs->id, 'order_date' => '2026-02-02', 'delivery_date' => '2026-02-03', 'status' => 'delivered',
+            'total_sell_amount' => 440000, 'total_cost_amount' => 300000,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderFebPrice->id, 'price_period_id' => $febPeriodId, 'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam', 'unit' => 'kg', 'quantity' => 10, 'delivered_quantity' => 10,
+            'unit_sell_price' => 44000, 'unit_cost_price' => 30000, 'subtotal_sell' => 440000, 'subtotal_cost' => 300000,
+        ]);
+
+        // Rekap -> draf memuat 2 nota dengan total 840.000 (harga tiap periode dipertahankan)
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-02',
+        ])->assertRedirect();
+
+        $draft = MonthlyInvoice::query()->sole();
+        $this->assertSame(MonthlyInvoice::STATUS_DRAFT, $draft->status);
+        $this->assertSame(2, $draft->nota_count);
+        $this->assertEquals(840000.0, (float) $draft->total_amount);
+
+        // Rekap ulang tanpa nota baru tidak menggandakan nota atau membuat draf baru
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-02',
+        ])->assertSessionHas('warning');
+        $this->assertSame(1, MonthlyInvoice::query()->count());
+
+        // Tandai 1 nota berselisih saat masih di dalam draf -> penerbitan wajib ditolak
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $orderFebPrice), [
+            'billing_dispute_reason' => 'Timbangan RS berbeda 0,5 kg',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $draft))
+            ->assertSessionHasErrors('invoice');
+        $this->assertSame(MonthlyInvoice::STATUS_DRAFT, $draft->refresh()->status);
+
+        // Tambah 1 nota baru, refresh draf -> nota berselisih dilepas, nota baru masuk
+        $orderNew = SupplyOrder::query()->create([
+            'order_number' => 'SO-FEB-NEW', 'nota_number' => 'NT-FEB-NEW',
+            'customer_id' => $rs->id, 'order_date' => '2026-02-05', 'delivery_date' => '2026-02-06', 'status' => 'delivered',
+            'total_sell_amount' => 100000, 'total_cost_amount' => 70000,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))
+            ->assertSessionHas('success');
+
+        $draft->refresh();
+        $this->assertSame(2, $draft->nota_count);
+        $this->assertEquals(500000.0, (float) $draft->total_amount);
+        $this->assertNull($orderFebPrice->refresh()->monthly_invoice_id);
+        $this->assertSame($draft->id, $orderNew->refresh()->monthly_invoice_id);
+
+        // Drill-down US-08 ke order, nota PDF, dan sumber intake PO + periode harga
+        $this->actingAs($admin)
+            ->get(route('monthly-invoices.show', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('MonthlyInvoices/Show')
+                ->where('invoice.orders.0.order_url', route('supply-orders.show', $orderJanPrice))
+                ->where('invoice.orders.0.nota_pdf_url', route('supply-orders.nota-pdf', $orderJanPrice))
+                ->where('invoice.orders.0.intake_url', route('order-intakes.review', $intake))
+                ->where('invoice.orders.0.price_period_labels.0', '2026-01-01 s.d. 2026-01-31')
+            );
+    }
+
+    public function test_issue_sent_overdue_corrections_proof_mismatch_and_paid_lifecycle(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now()->setDate(2026, 2, 28)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['payment_term_days' => 10]);
+        $order = SupplyOrder::query()->create([
+            'order_number' => 'SO-LIFE-01', 'nota_number' => 'NT-LIFE-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-20', 'delivery_date' => '2026-02-21', 'status' => 'delivered',
+            'total_sell_amount' => 1000000, 'total_cost_amount' => 800000,
+        ]);
+
+        // 1. Draf tidak dihitung sebagai piutang
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-02',
+        ])->assertRedirect();
+        $invoice = MonthlyInvoice::query()->sole();
+
+        $this->actingAs($admin)->get(route('monthly-invoices.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('billingSummary.draft_count', 1)
+                ->where('billingSummary.receivable_count', 0)
+                ->where('billingSummary.receivable_total', 0)
+            );
+
+        // 2. Terbitkan -> piutang timbul 1x, due_date = issue_date + 10 hari
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $invoice), [
+            'issue_date' => '2026-02-28',
+        ])->assertSessionHas('success');
+
+        $invoice->refresh();
+        $this->assertSame(MonthlyInvoice::STATUS_ISSUED, $invoice->status);
+        $this->assertSame('2026-03-10', $invoice->due_date->toDateString());
+        $this->assertSame(10, $invoice->payment_term_days);
+        $this->assertSame($admin->id, $invoice->issued_by);
+
+        // 3. Unduh PDF tidak mengubah status ke Terkirim
+        $this->actingAs($admin)->get(route('monthly-invoices.pdf', $invoice))->assertOk();
+        $this->assertSame(MonthlyInvoice::STATUS_ISSUED, $invoice->refresh()->status);
+
+        // 4. Tandai Terkirim (idempoten)
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-sent', $invoice), [
+            'sent_note' => 'Dikirim via WA ke keuangan RS',
+        ])->assertSessionHas('success');
+        $firstSentAt = $invoice->refresh()->sent_at;
+        $this->assertSame(MonthlyInvoice::STATUS_SENT, $invoice->status);
+
+        $this->travel(1)->day();
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-sent', $invoice))
+            ->assertSessionHas('info');
+        $this->assertTrue($firstSentAt->equalTo($invoice->refresh()->sent_at));
+
+        // 5. Koreksi pasca-terbit (-50.000) tidak mengubah nilai nota asli dan mencatat audit
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $invoice), [
+            'delta_amount' => -50000,
+            'reason' => 'Potongan klaim sayur layu yang disetujui',
+        ])->assertSessionHas('success');
+
+        $invoice->refresh();
+        $this->assertEquals(-50000.0, (float) $invoice->adjustment_amount);
+        $this->assertEquals(950000.0, (float) $invoice->total_amount);
+        $this->assertEquals(1000000.0, (float) $order->refresh()->total_sell_amount);
+
+        // 6. Lewat jatuh tempo -> flag overdue aktif tanpa mengubah total tagihan
+        $this->travelTo(now()->setDate(2026, 3, 15)->startOfDay());
+        $this->actingAs($admin)->get(route('monthly-invoices.show', $invoice))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('invoice.is_overdue', true)
+                ->where('invoice.overdue_days', 5)
+                ->where('invoice.total_amount', 950000)
+            );
+
+        // 7. Unggah bukti saja -> file tersimpan privat, status TETAP sent (belum lunas)
+        $proofFile = UploadedFile::fake()->create('bukti-transfer.pdf', 120, 'application/pdf');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $invoice), [
+            'payment_proof' => $proofFile,
+        ])->assertSessionHas('info');
+
+        $invoice->refresh();
+        $this->assertSame(MonthlyInvoice::STATUS_SENT, $invoice->status);
+        $this->assertNotNull($invoice->payment_proof_path);
+        Storage::disk('local')->assertExists($invoice->payment_proof_path);
+        $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $invoice))->assertOk();
+
+        // 8. Nominal bayar tidak cocok -> status tetap belum lunas + catat payment_check_note & audit
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
+            'paid_date' => '2026-03-15',
+            'paid_amount' => 900000,
+            'payment_reference' => 'TRF-SALAH-01',
+        ])->assertSessionHas('warning');
+
+        $invoice->refresh();
+        $this->assertSame(MonthlyInvoice::STATUS_SENT, $invoice->status);
+        $this->assertNotNull($invoice->payment_check_note);
+
+        // 9. Nominal cocok -> Lunas, piutang berkurang 1x, koreksi ditolak setelah lunas
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
+            'paid_date' => '2026-03-15',
+            'paid_amount' => 950000,
+            'payment_reference' => 'TRF-OK-01',
+        ])->assertSessionHas('success');
+
+        $invoice->refresh();
+        $this->assertSame(MonthlyInvoice::STATUS_PAID, $invoice->status);
+        $this->assertEquals(950000.0, (float) $invoice->paid_amount);
+        $this->assertNull($invoice->payment_check_note);
+        $this->assertFalse($invoice->isOverdue());
+
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $invoice), [
+            'delta_amount' => 10000,
+            'reason' => 'Coba ubah setelah lunas',
+        ])->assertSessionHasErrors('invoice');
+
+        // Pengulangan pelunasan bersifat idempoten
+        $this->travel(1)->day();
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
+            'paid_date' => '2026-03-16',
+            'paid_amount' => 950000,
+        ])->assertSessionHas('info');
+
+        $this->actingAs($admin)->get(route('monthly-invoices.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('billingSummary.receivable_count', 0)
+                ->where('billingSummary.overdue_count', 0)
+                ->where('billingSummary.paid_count', 1)
+                ->where('billingSummary.paid_total', 950000)
+            );
+    }
+
+    public function test_role_isolation_blocks_gudang_and_hides_drafts_and_private_proofs_from_customers(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rsA = Customer::factory()->create();
+        $rsB = Customer::factory()->create();
+        $userA = User::factory()->customer($rsA->id)->create();
+        $userB = User::factory()->customer($rsB->id)->create();
+
+        $orderA = SupplyOrder::query()->create([
+            'order_number' => 'SO-ISO-A', 'nota_number' => 'NT-ISO-A', 'customer_id' => $rsA->id,
+            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-05', 'status' => 'delivered',
+            'total_sell_amount' => 300000, 'total_cost_amount' => 210000,
+        ]);
+
+        $draftA = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202602-0100', 'customer_id' => $rsA->id, 'billing_period' => '2026-02',
+            'issue_date' => '2026-02-10', 'due_date' => '2026-03-12', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_DRAFT, 'total_amount' => 300000, 'nota_count' => 1, 'created_by' => $admin->id,
+        ]);
+        $orderA->update(['monthly_invoice_id' => $draftA->id]);
+
+        $proofPath = 'payment-proofs/secret-proof.pdf';
+        Storage::disk('local')->put($proofPath, '%PDF-1.4 fake');
+        $finalA = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202602-0101', 'customer_id' => $rsA->id, 'billing_period' => '2026-02',
+            'issue_date' => '2026-02-10', 'due_date' => '2026-02-20', 'payment_term_days' => 10,
+            'status' => MonthlyInvoice::STATUS_SENT, 'total_amount' => 500000, 'nota_count' => 1,
+            'payment_proof_path' => $proofPath, 'payment_proof_name' => 'secret-proof.pdf', 'created_by' => $admin->id,
+        ]);
+
+        // Gudang dilarang akses seluruh rute invoice & penanda selisih tagihan
+        $this->actingAs($gudang)->get(route('monthly-invoices.index'))->assertForbidden();
+        $this->actingAs($gudang)->post(route('monthly-invoices.generate'), ['customer_id' => $rsA->id, 'billing_period' => '2026-02'])->assertForbidden();
+        $this->actingAs($gudang)->get(route('monthly-invoices.show', $finalA))->assertForbidden();
+        $this->actingAs($gudang)->post(route('monthly-invoices.issue', $draftA))->assertForbidden();
+        $this->actingAs($gudang)->post(route('monthly-invoices.mark-sent', $finalA))->assertForbidden();
+        $this->actingAs($gudang)->post(route('monthly-invoices.corrections.store', $finalA), ['delta_amount' => 1000, 'reason' => 'Test'])->assertForbidden();
+        $this->actingAs($gudang)->get(route('monthly-invoices.payment-proof', $finalA))->assertForbidden();
+        $this->actingAs($gudang)->get(route('monthly-invoices.pdf', $finalA))->assertForbidden();
+        $this->actingAs($gudang)->patch(route('supply-orders.billing-dispute', $orderA), ['billing_dispute_reason' => 'Test'])->assertForbidden();
+
+        // RS A tidak melihat draf di dashboard, daftar order, detail order, daftar invoice, maupun PDF draf
+        $this->actingAs($userA)->get(route('monthly-invoices.pdf', $draftA))->assertForbidden();
+        $this->actingAs($userA)->get(route('monthly-invoices.payment-proof', $finalA))->assertForbidden();
+        $this->actingAs($userA)->get(route('portal.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stats.unpaid_invoices_total', 500000)
+                ->where('recentOrders.0.monthly_invoice_id', null)
+                ->where('recentOrders.0.invoice_number', null)
+            );
+        $this->actingAs($userA)->get(route('portal.orders.show', $orderA))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('order.monthly_invoice_id', null)
+                ->where('order.invoice_pdf_url', null)
+            );
+        $this->actingAs($userA)->get(route('portal.invoices.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('invoices', 1)
+                ->where('invoices.0.id', $finalA->id)
+                ->missing('invoices.0.notes')
+                ->missing('invoices.0.payment_proof_url')
+                ->missing('invoices.0.audit_trail')
+            );
+
+        // RS A bisa unduh PDF invoice final miliknya tanpa bocor modal/biaya; RS B tetap 403
+        $pdfRes = $this->actingAs($userA)->get(route('monthly-invoices.pdf', $finalA));
+        $pdfRes->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfRes->headers->get('content-type'));
+        $this->actingAs($userB)->get(route('monthly-invoices.pdf', $finalA))->assertForbidden();
+    }
+
+    public function test_review_fixes_cover_inactive_rs_realization_date_scheduler_idempotency_top_zero_and_pdf_contents(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now()->setDate(2026, 2, 1)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $inactiveRs = Customer::factory()->inactive()->create();
+        $inactiveRsUser = User::factory()->customer($inactiveRs->id)->create();
+        $inactiveInvoice = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202602-0900', 'customer_id' => $inactiveRs->id, 'billing_period' => '2026-02',
+            'issue_date' => '2026-02-01', 'due_date' => '2026-02-01', 'payment_term_days' => 0,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'total_amount' => 100000, 'nota_count' => 1, 'created_by' => $admin->id,
+        ]);
+
+        // H1: RS nonaktif ditolak 403 saat unduh PDF meski akun user aktif
+        $this->actingAs($inactiveRsUser)->get(route('monthly-invoices.pdf', $inactiveInvoice))->assertForbidden();
+
+        // M3 & H3: TOP 0 hari (COD) dan bulan realisasi memakai delivered_at bila tersedia
+        $rs = Customer::factory()->create(['payment_term_days' => 0]);
+        $rolledOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-ROLL-01', 'nota_number' => 'NT-ROLL-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-01-30', 'delivery_date' => '2026-01-31',
+            'delivered_at' => '2026-02-01 09:00:00', 'status' => 'delivered',
+            'total_sell_amount' => 250000, 'total_cost_amount' => 175000,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-01',
+        ])->assertSessionHas('warning');
+
+        // H4: Scheduler command membuat draf otomatis dengan actor sistem (created_by = null) secara idempoten
+        $this->artisan('ptmas:generate-monthly-invoice-drafts', ['period' => '2026-02'])
+            ->assertSuccessful();
+        $this->artisan('ptmas:generate-monthly-invoice-drafts', ['period' => '2026-02'])
+            ->assertSuccessful();
+
+        $draft = MonthlyInvoice::query()->where('customer_id', $rs->id)->sole();
+        $this->assertNull($draft->created_by);
+        $this->assertSame(MonthlyInvoice::STATUS_DRAFT, $draft->status);
+        $this->assertSame(0, $draft->payment_term_days);
+        $this->assertSame('2026-02-01', $draft->due_date->toDateString());
+        $this->assertSame($draft->id, $rolledOrder->refresh()->monthly_invoice_id);
+
+        // M2: refresh-draft menolak bila seluruh nota dilepas (draf tidak boleh kosong)
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $rolledOrder), [
+            'billing_dispute_reason' => 'Cek ulang qty aktual',
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))
+            ->assertSessionHasErrors('invoice');
+        $this->assertSame($draft->id, $rolledOrder->refresh()->monthly_invoice_id);
+
+        // Clear dispute lalu koreksi idempoten (H2) & koreksi positif kedua (audit append-only)
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $rolledOrder), [
+            'billing_dispute_reason' => null,
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $draft), [
+            'delta_amount' => 25000, 'reason' => 'Tambahan biaya kemasan dingin', 'operation_id' => 'op-dup-1',
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $draft), [
+            'delta_amount' => 25000, 'reason' => 'Tambahan biaya kemasan dingin', 'operation_id' => 'op-dup-1',
+        ])->assertSessionHas('info');
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $draft), [
+            'delta_amount' => 15000, 'reason' => 'Tambahan susulan disetujui', 'operation_id' => 'op-dup-2',
+        ])->assertSessionHas('success');
+
+        $draft->refresh();
+        $this->assertEquals(290000.0, (float) $draft->total_amount);
+        $correctionAudits = array_values(array_filter($draft->audit_trail, static fn (array $e): bool => ($e['type'] ?? '') === 'correction'));
+        $this->assertCount(2, $correctionAudits);
+
+        // M2: refresh-draft menolak bila total menjadi negatif
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $draft), [
+            'delta_amount' => -200000, 'reason' => 'Koreksi sementara besar', 'operation_id' => 'op-neg-1',
+        ])->assertSessionHas('success');
+        $extraOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-EXTRA-01', 'nota_number' => 'NT-EXTRA-01', 'customer_id' => $rs->id,
+            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-01', 'status' => 'delivered',
+            'total_sell_amount' => 50000, 'total_cost_amount' => 30000,
+        ]);
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))->assertSessionHas('success');
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $rolledOrder), [
+            'billing_dispute_reason' => 'Tahan nota utama',
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))
+            ->assertSessionHasErrors('invoice');
+        $this->assertSame($draft->id, $rolledOrder->refresh()->monthly_invoice_id);
+        $this->assertSame($draft->id, $extraOrder->refresh()->monthly_invoice_id);
+
+        // Kembalikan koreksi & dispute lalu uji idempotensi issue, M3 overdue TOP 0, M4 status sent & paid_date <= today
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $rolledOrder), [
+            'billing_dispute_reason' => null,
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $draft), [
+            'delta_amount' => 160000, 'reason' => 'Penyesuaian kembali', 'operation_id' => 'op-pos-restore',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $draft), [
+            'issue_date' => '2026-02-01', 'notes' => 'Catatan internal admin rahasia',
+        ])->assertSessionHas('success');
+        $firstIssuedAt = $draft->refresh()->issued_at;
+        $this->travel(1)->hour();
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $draft), [
+            'issue_date' => '2026-02-02',
+        ])->assertSessionHas('info');
+        $this->assertTrue($firstIssuedAt->equalTo($draft->refresh()->issued_at));
+        $this->assertSame('2026-02-01', $draft->due_date->toDateString());
+        $this->assertFalse($draft->isOverdue());
+
+        // M4: pelunasan ditolak saat masih issued & ditolak saat tanggal bayar di masa depan
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $draft), [
+            'paid_date' => '2026-02-01', 'paid_amount' => $draft->total_amount,
+        ])->assertSessionHasErrors('invoice');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-sent', $draft))->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $draft), [
+            'paid_date' => '2026-02-05', 'paid_amount' => $draft->total_amount,
+        ])->assertSessionHasErrors('paid_date');
+
+        // M3: besok (2 Feb) invoice TOP 0 menjadi overdue 1 hari tanpa ubah total
+        $this->travelTo(now()->setDate(2026, 2, 2)->startOfDay());
+        $this->assertTrue($draft->refresh()->isOverdue());
+        $this->assertSame(1, $draft->overdueDays());
+
+        // L2: ekstensi berbahaya dengan MIME palsu ditolak & tidak meninggalkan file di disk lokal
+        $badFile = UploadedFile::fake()->create('bukti.php', 10, 'application/pdf');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $draft), [
+            'payment_proof' => $badFile,
+        ])->assertSessionHasErrors('payment_proof');
+        $this->assertSame([], Storage::disk('local')->allFiles('payment-proofs'));
+
+        // L2: normalisasi nama unduhan mengikuti ekstensi tersimpan
+        $goodProof = UploadedFile::fake()->create('transfer-rs.jpg', 50, 'image/jpeg');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $draft), [
+            'payment_proof' => $goodProof,
+        ])->assertSessionHas('info');
+        $proofDownload = $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $draft));
+        $proofDownload->assertOk();
+        $this->assertSame('nosniff', $proofDownload->headers->get('X-Content-Type-Options'));
+        $this->assertStringContainsString('.jpg', (string) $proofDownload->headers->get('Content-Disposition'));
+
+        // Anti-leak isi HTML/PDF Blade: memuat tanggal realisasi aktual (01/02/2026) tanpa bocor modal/notes/bukti
+        $draft->load(['customer', 'supplyOrders.items']);
+        $rendered = view('pdf.ptmas-invoice', ['invoice' => $draft, 'printedAt' => now()])->render();
+        $this->assertStringContainsString('01/02/2026', $rendered);
+        $this->assertStringNotContainsString('Catatan internal admin rahasia', $rendered);
+        $this->assertStringNotContainsString('175000', $rendered);
+        $this->assertStringNotContainsString('transfer-rs.jpg', $rendered);
+    }
+
+    public function test_payment_proof_security_headers_and_paid_invoice_proof_immutability(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now()->setDate(2026, 4, 10)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Proof Guard', 'payment_term_days' => 14, 'is_active' => true]);
+
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-PF-01', 'nota_number' => 'NT-PF-01', 'customer_id' => $rs->id,
+            'source_type' => 'portal', 'order_date' => '2026-03-10', 'delivery_date' => '2026-03-12',
+            'delivered_at' => '2026-03-12 09:00:00', 'status' => 'delivered',
+            'total_sell_amount' => 250000, 'total_cost_amount' => 180000, 'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03', 'notes' => 'Catatan internal rahasia',
+        ])->assertRedirect();
+        $invoice = MonthlyInvoice::query()->sole();
+
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $invoice), [
+            'issue_date' => '2026-03-31',
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-sent', $invoice))->assertSessionHas('success');
+
+        // 1. Bukti PDF wajib diunduh sebagai attachment + header CSP sandbox & nosniff
+        $pdfProof = UploadedFile::fake()->create('bukti-transfer.pdf', 30, 'application/pdf');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $invoice), [
+            'payment_proof' => $pdfProof,
+        ])->assertSessionHas('info');
+
+        $pdfDownload = $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $invoice))->assertOk();
+        $this->assertStringContainsString('attachment', strtolower((string) $pdfDownload->headers->get('Content-Disposition')));
+        $this->assertStringContainsString('.pdf', (string) $pdfDownload->headers->get('Content-Disposition'));
+        $this->assertSame('nosniff', $pdfDownload->headers->get('X-Content-Type-Options'));
+        $this->assertSame("default-src 'none'; sandbox", $pdfDownload->headers->get('Content-Security-Policy'));
+
+        // 2. Bukti gambar tetap inline dengan CSP sandbox & nosniff
+        $imgProof = UploadedFile::fake()->create('bukti-transfer.png', 20, 'image/png');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $invoice), [
+            'payment_proof' => $imgProof,
+        ])->assertSessionHas('info');
+
+        $imgResponse = $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $invoice))->assertOk();
+        $this->assertStringContainsString('inline', strtolower((string) $imgResponse->headers->get('Content-Disposition')));
+        $this->assertSame('nosniff', $imgResponse->headers->get('X-Content-Type-Options'));
+        $this->assertSame("default-src 'none'; sandbox", $imgResponse->headers->get('Content-Security-Policy'));
+
+        // 3. Setelah Lunas, unggah bukti ulang ditolak 422, bukti & audit lama tidak berubah, file baru dibersihkan
+        $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
+            'paid_date' => '2026-04-10', 'paid_amount' => 250000,
+        ])->assertSessionHas('success');
+
+        $paidInvoice = $invoice->fresh();
+        $originalPath = $paidInvoice->payment_proof_path;
+        $originalAuditCount = count($paidInvoice->audit_trail ?? []);
+
+        $newProof = UploadedFile::fake()->create('timpa-bukti.pdf', 25, 'application/pdf');
+        $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $paidInvoice), [
+            'payment_proof' => $newProof,
+        ])->assertSessionHasErrors('invoice');
+
+        $paidInvoice->refresh();
+        $this->assertSame($originalPath, $paidInvoice->payment_proof_path);
+        $this->assertCount($originalAuditCount, $paidInvoice->audit_trail ?? []);
+        $this->assertSame([$originalPath], Storage::disk('local')->allFiles('payment-proofs'));
+    }
+
+    public function test_discard_draft_detaches_disputed_orders_and_blocks_eligible_or_final_invoices(): void
+    {
+        $this->travelTo(now()->setDate(2026, 4, 1)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Discard Draft', 'payment_term_days' => 14, 'is_active' => true]);
+        $customerUser = User::factory()->customer($rs->id)->create();
+
+        $order = SupplyOrder::query()->create([
+            'order_number' => 'SO-DISC-01', 'nota_number' => 'NT-DISC-01', 'customer_id' => $rs->id,
+            'source_type' => 'portal', 'order_date' => '2026-03-10', 'delivery_date' => '2026-03-12',
+            'delivered_at' => '2026-03-12 09:00:00', 'status' => 'delivered',
+            'total_sell_amount' => 180000, 'total_cost_amount' => 120000, 'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03',
+        ])->assertRedirect();
+        $draft = MonthlyInvoice::query()->sole();
+
+        // 1. Draf masih punya nota layak -> can_discard_draft = false & ditolak
+        $this->actingAs($admin)->get(route('monthly-invoices.show', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', false));
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $draft))
+            ->assertSessionHasErrors('invoice');
+        $this->assertDatabaseHas('monthly_invoices', ['id' => $draft->id]);
+
+        // 2. Gudang & Customer selalu ditolak 403
+        $this->actingAs($gudang)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
+        $this->actingAs($customerUser)->delete(route('monthly-invoices.discard-draft', $draft))->assertForbidden();
+
+        // 3. Tandai satu-satunya nota berselisih -> refreshDraft tetap tolak, can_discard_draft = true, discardDraft lepas nota & hapus draf
+        $this->actingAs($admin)->patch(route('supply-orders.billing-dispute', $order), [
+            'billing_dispute_reason' => 'Selisih berat timbang 2 kg',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('monthly-invoices.refresh-draft', $draft))
+            ->assertSessionHasErrors('invoice');
+
+        $this->actingAs($admin)->get(route('monthly-invoices.show', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('invoice.can_discard_draft', true));
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $draft))
+            ->assertRedirect(route('monthly-invoices.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('monthly_invoices', ['id' => $draft->id]);
+        $order->refresh();
+        $this->assertNull($order->monthly_invoice_id);
+        $this->assertSame('NT-DISC-01', $order->nota_number);
+        $this->assertSame('Selisih berat timbang 2 kg', $order->billing_dispute_reason);
+
+        // 4. Invoice final tidak pernah bisa dibuang lewat discard-draft
+        $order->update(['billing_dispute_reason' => null]);
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-03',
+        ])->assertRedirect();
+        $finalInv = MonthlyInvoice::query()->sole();
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $finalInv), [
+            'issue_date' => '2026-03-31',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->delete(route('monthly-invoices.discard-draft', $finalInv))
+            ->assertSessionHasErrors('invoice');
+        $this->assertDatabaseHas('monthly_invoices', ['id' => $finalInv->id]);
+    }
+}

@@ -32,6 +32,7 @@ class StoreMaterialReceiptRequest extends FormRequest
         return [
             'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:vendors,id'],
+            'purchase_date' => ['nullable', 'date'],
             'receipt_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
@@ -63,6 +64,7 @@ class StoreMaterialReceiptRequest extends FormRequest
         return [
             'purchase_order_id.exists' => 'Purchase Order yang dipilih tidak ditemukan.',
             'supplier_id.exists' => 'Supplier yang dipilih tidak ditemukan.',
+            'purchase_date.date' => 'Format tanggal pembelian tidak valid.',
             'receipt_date.required' => 'Tanggal penerimaan wajib diisi.',
             'receipt_date.date' => 'Format tanggal penerimaan tidak valid.',
             'items.required' => 'Minimal satu baris bahan baku wajib dimasukkan.',

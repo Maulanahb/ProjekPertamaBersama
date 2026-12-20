@@ -41,7 +41,7 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
     ->name('dashboard');
 
 // 1. Admin & Owner PT MAS
-Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'admin'])->name('dashboard');
 
     // Manajemen Pengguna (3 Peran PT MAS: Admin & Owner, Gudang, Portal RS)
@@ -179,7 +179,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 });
 
 // Penerimaan Bahan Baku dari Vendor & Konfirmasi Fisik Gudang
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('material-receipts.index');
@@ -210,7 +210,7 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // Kartu Mutasi Stok Bahan & Stock Opname Fisik (Tulis khusus Gudang; Admin monitoring)
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/stock-cards', [StockCardController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('stock-cards.index');
@@ -255,45 +255,57 @@ Route::middleware(['auth', 'role:admin,customer'])
     ->name('order-intakes.file');
 
 // 2. Supply Orders & Nota Pengiriman (Admin + Gudang fulfillment; Nota PDF juga diakses Customer pemilik)
-Route::middleware(['auth', 'role:admin,customer'])->post('/supply-orders/{supplyOrder}/revisions', [OrderRevisionController::class, 'store'])->name('revisions.store');
-Route::middleware(['auth', 'role:admin'])->prefix('supply-orders/{supplyOrder}/revisions')->group(function (): void {
+
+Route::middleware(['auth', 'active', 'role:admin,customer'])->post('/supply-orders/{supplyOrder}/revisions', [OrderRevisionController::class, 'store'])->name('revisions.store');
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('supply-orders/{supplyOrder}/revisions')->group(function (): void {
     Route::post('/interpret', [OrderRevisionController::class, 'interpret'])->middleware('throttle:10,1')->name('revisions.interpret');
     Route::post('/{revision}/{decision}', [OrderRevisionController::class, 'decide'])->whereNumber('revision')->whereIn('decision', ['approve', 'reject'])->name('revisions.decide');
 });
 
-Route::middleware(['auth', 'role:admin,gudang'])->group(function (): void {
+Route::middleware(['auth', 'active', 'role:admin,gudang'])->group(function (): void {
     Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
 });
 
-Route::middleware(['auth', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin,gudang'])->prefix('supply-orders')->name('supply-orders.')->group(function () {
+
     Route::get('/', [SupplyOrderController::class, 'index'])->name('index');
     Route::get('/{supplyOrder}', [SupplyOrderController::class, 'show'])->name('show');
     Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])->name('fulfill');
 });
 
-Route::middleware(['auth', 'role:admin'])
-    ->post('/supply-orders/{supplyOrder}/confirm', [SupplyOrderController::class, 'confirm'])
-    ->name('supply-orders.confirm');
+Route::middleware(['auth', 'active', 'role:admin'])->group(function () {
+    Route::post('/supply-orders/{supplyOrder}/confirm', [SupplyOrderController::class, 'confirm'])
+        ->name('supply-orders.confirm');
+    Route::patch('/supply-orders/{supplyOrder}/billing-dispute', [SupplyOrderController::class, 'updateBillingDispute'])
+        ->name('supply-orders.billing-dispute');
+});
 
-Route::middleware(['auth', 'role:admin,gudang,customer'])
+Route::middleware(['auth', 'active', 'role:admin,gudang,customer'])
     ->get('/supply-orders/{supplyOrder}/nota-pdf', [SupplyOrderController::class, 'notaPdf'])
     ->name('supply-orders.nota-pdf');
 
-// 3. Monthly Invoices (Rekap Bulanan Anti-Duplikat — Admin kelola, Customer pemilik unduh PDF)
-Route::middleware(['auth', 'role:admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
+// 3. Monthly Invoices (Rekap Bulanan Anti-Duplikat — Admin kelola, Customer pemilik unduh PDF final)
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
     Route::get('/', [MonthlyInvoiceController::class, 'index'])->name('index');
     Route::post('/generate', [MonthlyInvoiceController::class, 'generate'])->name('generate');
     Route::get('/{monthlyInvoice}', [MonthlyInvoiceController::class, 'show'])->name('show');
+    Route::post('/{monthlyInvoice}/refresh-draft', [MonthlyInvoiceController::class, 'refreshDraft'])->name('refresh-draft');
+    Route::delete('/{monthlyInvoice}/draft', [MonthlyInvoiceController::class, 'discardDraft'])->name('discard-draft');
+    Route::post('/{monthlyInvoice}/issue', [MonthlyInvoiceController::class, 'issue'])->name('issue');
+    Route::post('/{monthlyInvoice}/mark-sent', [MonthlyInvoiceController::class, 'markSent'])->name('mark-sent');
+    Route::post('/{monthlyInvoice}/corrections', [MonthlyInvoiceController::class, 'storeCorrection'])->name('corrections.store');
+    Route::post('/{monthlyInvoice}/payment-proof', [MonthlyInvoiceController::class, 'uploadPaymentProof'])->name('payment-proof.upload');
+    Route::get('/{monthlyInvoice}/payment-proof', [MonthlyInvoiceController::class, 'paymentProof'])->name('payment-proof');
     Route::post('/{monthlyInvoice}/mark-paid', [MonthlyInvoiceController::class, 'markPaid'])->name('mark-paid');
 });
 
-Route::middleware(['auth', 'role:admin,customer'])
+Route::middleware(['auth', 'active', 'role:admin,customer'])
     ->get('/monthly-invoices/{monthlyInvoice}/pdf', [MonthlyInvoiceController::class, 'pdf'])
     ->name('monthly-invoices.pdf');
 
 // 4. Portal Web Customer Rumah Sakit (Isolasi ketat berbasis user.customer_id)
-Route::middleware(['auth', 'role:customer'])->prefix('portal')->name('portal.')->group(function () {
+Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('portal.')->group(function () {
     Route::get('/dashboard', [PortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/catalog', [PortalController::class, 'catalog'])->name('catalog');
     Route::get('/orders', [PortalController::class, 'ordersIndex'])->name('orders.index');

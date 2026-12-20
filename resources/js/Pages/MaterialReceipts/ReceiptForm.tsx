@@ -33,6 +33,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
     const form = useForm({
         purchase_order_id: String((receipt ? poId : selectedPo?.id) ?? ''),
         supplier_id: String((receipt ? receipt.supplier_id : selectedPo?.vendor_id) ?? ''),
+        purchase_date: 'today' in props ? (selectedPo?.order_date ?? props.today) : (props.receipt.purchase_date ?? ''),
         receipt_date: 'today' in props ? props.today : (props.receipt.receipt_date ?? ''),
         notes: receipt?.notes ?? '',
         items: initialItems?.length ? initialItems : [blankRow()],
@@ -52,6 +53,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
             ...data,
             purchase_order_id: value,
             supplier_id: String(po?.vendor_id ?? ''),
+            purchase_date: po?.order_date ?? data.purchase_date,
             items: po?.items.length ? po.items : [blankRow()],
         });
         form.clearErrors();
@@ -125,7 +127,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 </div>
                 <Card>
                     <h2 className="mb-4 font-display text-h3 text-ink">Informasi Penerimaan</h2>
-                    <div className="grid gap-5 lg:grid-cols-3">
+                    <div className="grid gap-5 lg:grid-cols-2">
                         <FormField
                             htmlFor="purchase_order_id"
                             label="Referensi Purchase Order (Opsional)"
@@ -172,6 +174,18 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             )}
                         </FormField>
                         <FormField
+                            htmlFor="purchase_date"
+                            label="Tanggal Pembelian (Opsional)"
+                            error={errors.purchase_date}
+                        >
+                            <TextInput
+                                id="purchase_date"
+                                type="date"
+                                value={data.purchase_date}
+                                onChange={(event) => setData('purchase_date', event.target.value)}
+                            />
+                        </FormField>
+                        <FormField
                             htmlFor="receipt_date"
                             label="Tanggal Penerimaan"
                             required
@@ -185,7 +199,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                 onChange={(event) => setData('receipt_date', event.target.value)}
                             />
                         </FormField>
-                        <div className="lg:col-span-3">
+                        <div className="lg:col-span-2">
                             <FormField
                                 htmlFor="notes"
                                 label="Catatan Umum / Surat Jalan / Alasan Kelebihan PO (Opsional)"
@@ -249,12 +263,26 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                                     const next = activeIngredients.find(
                                                         (entry) => String(entry.id) === id,
                                                     );
-                                                    updateItem(index, {
-                                                        ingredient_id: id,
-                                                        unit: next?.unit ?? '',
-                                                        unit_price:
-                                                            item.unit_price || next?.standard_price || '',
-                                                    });
+                                                    const activePo = purchaseOrders.find(
+                                                        (order) => String(order.id) === data.purchase_order_id,
+                                                    );
+                                                    const poItem = activePo?.items.find(
+                                                        (entry) => entry.ingredient_id === id,
+                                                    );
+                                                    updateItem(
+                                                        index,
+                                                        data.purchase_order_id
+                                                            ? {
+                                                                  ingredient_id: id,
+                                                                  unit: poItem?.unit || next?.unit || '',
+                                                                  unit_price: poItem?.unit_price ?? '',
+                                                              }
+                                                            : {
+                                                                  ingredient_id: id,
+                                                                  unit: next?.unit ?? '',
+                                                                  unit_price: next?.standard_price ?? '',
+                                                              },
+                                                    );
                                                 }}
                                             />
                                         </FormField>
@@ -307,9 +335,17 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                             id={`${prefix}.unit`}
                                             value={item.unit}
                                             placeholder="kg / L / pcs"
-                                            onChange={(event) =>
-                                                updateItem(index, { unit: event.target.value })
-                                            }
+                                            onChange={(event) => {
+                                                const nextUnit = event.target.value;
+                                                const unitChanged =
+                                                    nextUnit.trim().toLowerCase() !== item.unit.trim().toLowerCase();
+                                                updateItem(
+                                                    index,
+                                                    unitChanged
+                                                        ? { unit: nextUnit, unit_price: '' }
+                                                        : { unit: nextUnit },
+                                                );
+                                            }}
                                         />
                                         {factor !== 1 && (
                                             <p className="mt-1 text-xs text-warning-text">
@@ -335,6 +371,11 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                                     updateItem(index, { unit_price: event.target.value })
                                                 }
                                             />
+                                            {data.purchase_order_id && item.unit_price === '' && (
+                                                <p className="mt-1 text-xs text-muted">
+                                                    Kosongkan untuk memakai konversi otomatis harga PO sesuai satuan ini.
+                                                </p>
+                                            )}
                                         </FormField>
                                     </div>
                                     <div className="xl:col-span-3">

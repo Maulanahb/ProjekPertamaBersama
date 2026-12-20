@@ -242,6 +242,7 @@ class MaterialReceiptController extends Controller
                 'receipt_number' => $materialReceipt->receipt_number,
                 'purchase_order_id' => $materialReceipt->purchase_order_id,
                 'supplier_id' => $materialReceipt->supplier_id,
+                'purchase_date' => $materialReceipt->purchase_date?->format('Y-m-d'),
                 'receipt_date' => $materialReceipt->receipt_date?->format('Y-m-d'),
                 'notes' => $materialReceipt->notes,
             ],
@@ -343,7 +344,7 @@ class MaterialReceiptController extends Controller
     }
 
     /**
-     * @return array{id: int, receipt_number: string, receipt_date: ?string, status: string, status_label: string, status_short_label: string, status_variant: string, purchase_order_id: ?int, po_number: ?string, supplier_name: ?string, creator_name: ?string, confirmer_name: ?string, rejection_reason: ?string}
+     * @return array{id: int, receipt_number: string, purchase_date: ?string, receipt_date: ?string, status: string, status_label: string, status_short_label: string, status_variant: string, purchase_order_id: ?int, po_number: ?string, supplier_name: ?string, creator_name: ?string, confirmer_name: ?string, rejection_reason: ?string}
      */
     private function receiptHeader(MaterialReceipt $receipt): array
     {
@@ -352,6 +353,7 @@ class MaterialReceiptController extends Controller
         return [
             'id' => $receipt->id,
             'receipt_number' => $receipt->receipt_number,
+            'purchase_date' => $receipt->purchase_date?->locale('id')->translatedFormat('d F Y'),
             'receipt_date' => $receipt->receipt_date?->locale('id')->translatedFormat('d F Y'),
             'status' => $status->value,
             'status_label' => $status->label(),
@@ -457,6 +459,7 @@ class MaterialReceiptController extends Controller
                 return [
                     'id' => $po->id,
                     'order_number' => $po->order_number,
+                    'order_date' => $po->order_date?->format('Y-m-d'),
                     'vendor_id' => $po->vendor_id,
                     'vendor_name' => $po->vendor?->name,
                     'status_label' => $po->status->label(),

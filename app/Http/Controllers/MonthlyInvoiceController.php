@@ -11,8 +11,12 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MonthlyInvoiceController extends Controller
 {
@@ -20,63 +24,110 @@ class MonthlyInvoiceController extends Controller
         private readonly MonthlyInvoiceService $invoiceService,
     ) {}
 
-    public function index(): InertiaResponse
+    public function index(Request $request): InertiaResponse
     {
-        $invoices = MonthlyInvoice::query()
-            ->with('customer:id,name,city')
-            ->latest('id')
+        $rawPeriod = trim((string) $request->query('billing_period', ''));
+        $selectedPeriod = preg_match(MonthlyInvoiceService::PERIOD_PATTERN, $rawPeriod)
+            ? $rawPeriod
+            : now()->format('Y-m');
+        $rawStatus = trim((string) $request->query('status', ''));
+        $allowedStatuses = [
+            MonthlyInvoice::STATUS_DRAFT,
+            MonthlyInvoice::STATUS_ISSUED,
+            MonthlyInvoice::STATUS_SENT,
+            MonthlyInvoice::STATUS_PAID,
+            'overdue',
+        ];
+        $statusFilter = in_array($rawStatus, $allowedStatuses, true) ? $rawStatus : '';
+        $today = today();
+
+        $invoiceQuery = MonthlyInvoice::query()
+            ->with('customer:id,name,city,payment_term_days')
+            ->latest('id');
+
+        if ($statusFilter === 'overdue') {
+            $invoiceQuery
+                ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
+                ->whereDate('due_date', '<', $today->toDateString());
+        } elseif ($statusFilter !== '') {
+            $invoiceQuery->where('status', $statusFilter);
+        }
+
+        $invoices = $invoiceQuery
             ->get()
-            ->map(static fn (MonthlyInvoice $inv): array => [
-                'id' => $inv->id,
-                'invoice_number' => $inv->invoice_number,
-                'customer_id' => $inv->customer_id,
-                'customer_name' => $inv->customer?->name ?? '-',
-                'customer_city' => $inv->customer?->city,
-                'billing_period' => $inv->billing_period,
-                'issue_date' => $inv->issue_date->toDateString(),
-                'due_date' => $inv->due_date->toDateString(),
-                'status' => $inv->status,
-                'total_amount' => (float) $inv->total_amount,
-                'nota_count' => (int) $inv->nota_count,
-                'paid_at' => $inv->paid_at?->toDateTimeString(),
-                'notes' => $inv->notes,
-            ])
+            ->map(static fn (MonthlyInvoice $inv): array => self::serializeInvoiceRow($inv, $today))
             ->values()
             ->all();
 
-        $defaultPeriod = now()->format('Y-m');
-        $periodStart = now()->startOfMonth()->toDateString();
-        $periodEnd = now()->endOfMonth()->toDateString();
+        $month = $this->invoiceService->validatePeriod($selectedPeriod);
+        $periodStart = $month->copy()->startOfMonth()->toDateString();
+        $periodEnd = $month->copy()->endOfMonth()->toDateString();
+
+        $deliveredStats = SupplyOrder::query()
+            ->whereNull('monthly_invoice_id')
+            ->where('status', 'delivered')
+            ->realizedInPeriod($periodStart, $periodEnd)
+            ->get(['customer_id', 'total_sell_amount', 'billing_dispute_reason'])
+            ->groupBy('customer_id');
 
         $customers = Customer::query()
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'city', 'payment_term_days'])
-            ->map(static function (Customer $c) use ($periodStart, $periodEnd): array {
-                $unbilled = SupplyOrder::query()
-                    ->where('customer_id', $c->id)
-                    ->whereNull('monthly_invoice_id')
-                    ->where('status', 'delivered')
-                    ->whereDate('delivery_date', '>=', $periodStart)
-                    ->whereDate('delivery_date', '<=', $periodEnd)
-                    ->get();
+            ->map(static function (Customer $c) use ($deliveredStats): array {
+                $orders = $deliveredStats->get($c->id, collect());
+                $eligible = $orders->filter(static fn (SupplyOrder $o): bool => ! $o->isBillingDisputed());
+                $disputed = $orders->filter(static fn (SupplyOrder $o): bool => $o->isBillingDisputed());
 
                 return [
                     'id' => $c->id,
                     'name' => $c->name,
                     'city' => $c->city,
                     'payment_term_days' => (int) ($c->payment_term_days ?? 30),
-                    'unbilled_nota_count' => $unbilled->count(),
-                    'unbilled_total' => (float) $unbilled->sum('total_sell_amount'),
+                    'unbilled_nota_count' => $eligible->count(),
+                    'unbilled_total' => round((float) $eligible->sum('total_sell_amount'), 2),
+                    'disputed_nota_count' => $disputed->count(),
                 ];
             })
             ->values()
             ->all();
 
+        $requestedCustomerId = (int) $request->query('customer_id', 0);
+        $validCustomerIds = array_column($customers, 'id');
+        if ($requestedCustomerId > 0 && in_array($requestedCustomerId, $validCustomerIds, true)) {
+            $selectedCustomerId = $requestedCustomerId;
+        } else {
+            $firstWithUnbilled = collect($customers)->firstWhere('unbilled_nota_count', '>', 0);
+            $selectedCustomerId = $firstWithUnbilled['id'] ?? ($customers[0]['id'] ?? 0);
+        }
+
+        $selection = $selectedCustomerId > 0
+            ? $this->invoiceService->inspectPeriodCandidates($selectedCustomerId, $selectedPeriod)
+            : [
+                'customer_id' => null,
+                'customer_name' => null,
+                'billing_period' => $selectedPeriod,
+                'eligible_count' => 0,
+                'eligible_total' => 0.0,
+                'cancelled_count' => 0,
+                'already_billed_count' => 0,
+                'disputed_count' => 0,
+                'not_delivered_count' => 0,
+                'existing_draft' => null,
+                'orders' => [],
+            ];
+
         return Inertia::render('MonthlyInvoices/Index', [
             'invoices' => $invoices,
             'customers' => $customers,
-            'defaultPeriod' => $defaultPeriod,
+            'defaultPeriod' => now()->format('Y-m'),
+            'filters' => [
+                'customer_id' => $selectedCustomerId > 0 ? (string) $selectedCustomerId : '',
+                'billing_period' => $selectedPeriod,
+                'status' => $statusFilter,
+            ],
+            'billingSummary' => $this->invoiceService->billingSummary($today),
+            'selection' => $selection,
         ]);
     }
 
@@ -100,70 +151,318 @@ class MonthlyInvoiceController extends Controller
         );
 
         if (! $invoice instanceof MonthlyInvoice) {
-            return back()->with('warning', 'Tidak ada Nota terkirim/terkonfirmasi baru yang belum masuk invoice pada periode tersebut (mencegah duplikasi).');
+            return back()->with('warning', 'Tidak ada Nota terkirim yang memenuhi syarat dan belum masuk invoice pada periode tersebut (mencegah invoice kosong atau duplikasi).');
         }
 
         return redirect()
             ->route('monthly-invoices.show', $invoice)
-            ->with('success', "Invoice {$invoice->invoice_number} berhasil dibuat dari {$invoice->nota_count} Nota tanpa selisih.");
+            ->with('success', "Draf invoice {$invoice->invoice_number} disiapkan dari {$invoice->nota_count} Nota. Periksa rincian sebelum menerbitkan.");
     }
 
     public function show(MonthlyInvoice $monthlyInvoice): InertiaResponse
     {
-        $monthlyInvoice->load(['customer', 'supplyOrders.items']);
+        $monthlyInvoice->load([
+            'customer',
+            'creator:id,name',
+            'issuer:id,name',
+            'sender:id,name',
+            'payer:id,name',
+            'supplyOrders' => static fn ($q) => $q->orderBy('delivery_date')->orderBy('id'),
+            'supplyOrders.items',
+            'supplyOrders.intake:id,external_po_number',
+        ]);
+
+        $periodIds = $monthlyInvoice->supplyOrders
+            ->flatMap(static fn (SupplyOrder $o) => $o->items->pluck('price_period_id'))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $periodLabelsById = [];
+        if ($periodIds !== []) {
+            $periodRows = DB::table('price_periods')
+                ->whereIn('id', $periodIds)
+                ->get(['id', 'starts_on', 'ends_on']);
+
+            foreach ($periodRows as $row) {
+                $periodLabelsById[(int) $row->id] = "{$row->starts_on} s.d. {$row->ends_on}";
+            }
+        }
+
+        $today = today();
+        $hasPaymentProof = $monthlyInvoice->payment_proof_path !== null
+            && Storage::disk('local')->exists($monthlyInvoice->payment_proof_path);
+        $hasEligibleAttachedOrder = $monthlyInvoice->supplyOrders->contains(
+            static fn (SupplyOrder $order): bool => (int) $order->customer_id === (int) $monthlyInvoice->customer_id
+                && $order->realizationDate()->format('Y-m') === $monthlyInvoice->billing_period
+                && $order->status === 'delivered'
+                && ! $order->isBillingDisputed()
+        );
+        $canDiscardDraft = $monthlyInvoice->isDraft() && ! $hasEligibleAttachedOrder;
 
         return Inertia::render('MonthlyInvoices/Show', [
             'invoice' => [
                 'id' => $monthlyInvoice->id,
                 'invoice_number' => $monthlyInvoice->invoice_number,
+                'customer_id' => $monthlyInvoice->customer_id,
                 'customer_name' => $monthlyInvoice->customer?->name ?? '-',
                 'customer_city' => $monthlyInvoice->customer?->city,
                 'customer_address' => $monthlyInvoice->customer?->address,
                 'billing_period' => $monthlyInvoice->billing_period,
                 'issue_date' => $monthlyInvoice->issue_date->toDateString(),
                 'due_date' => $monthlyInvoice->due_date->toDateString(),
+                'payment_term_days' => $monthlyInvoice->resolvedPaymentTermDays(),
                 'status' => $monthlyInvoice->status,
-                'total_amount' => (float) $monthlyInvoice->total_amount,
+                'status_label' => $monthlyInvoice->statusLabel(),
+                'can_discard_draft' => $canDiscardDraft,
+                'nota_subtotal' => $monthlyInvoice->notaSubtotal(),
+                'adjustment_amount' => round((float) ($monthlyInvoice->adjustment_amount ?? 0), 2),
+                'total_amount' => round((float) $monthlyInvoice->total_amount, 2),
                 'nota_count' => (int) $monthlyInvoice->nota_count,
+                'is_overdue' => $monthlyInvoice->isOverdue($today),
+                'overdue_days' => $monthlyInvoice->overdueDays($today),
+                'issued_at' => $monthlyInvoice->issued_at?->locale('id')->translatedFormat('d M Y H:i'),
+                'issued_by_name' => $monthlyInvoice->issuer?->name,
+                'sent_at' => $monthlyInvoice->sent_at?->locale('id')->translatedFormat('d M Y H:i'),
+                'sent_by_name' => $monthlyInvoice->sender?->name,
                 'paid_at' => $monthlyInvoice->paid_at?->locale('id')->translatedFormat('d M Y H:i'),
+                'paid_date' => $monthlyInvoice->paid_date?->toDateString(),
+                'paid_amount' => $monthlyInvoice->paid_amount !== null ? round((float) $monthlyInvoice->paid_amount, 2) : null,
+                'paid_by_name' => $monthlyInvoice->payer?->name,
+                'payment_reference' => $monthlyInvoice->payment_reference,
+                'has_payment_proof' => $hasPaymentProof,
+                'payment_proof_name' => $hasPaymentProof ? $monthlyInvoice->payment_proof_name : null,
+                'payment_proof_url' => $hasPaymentProof ? route('monthly-invoices.payment-proof', $monthlyInvoice) : null,
+                'payment_check_note' => $monthlyInvoice->payment_check_note,
                 'notes' => $monthlyInvoice->notes,
                 'pdf_url' => route('monthly-invoices.pdf', $monthlyInvoice),
-                'orders' => $monthlyInvoice->supplyOrders->map(static fn (SupplyOrder $o): array => [
-                    'id' => $o->id,
-                    'order_number' => $o->order_number,
-                    'nota_number' => $o->nota_number,
-                    'external_po_number' => $o->external_po_number,
-                    'delivery_date' => $o->delivery_date->toDateString(),
-                    'items_count' => $o->items->count(),
-                    'total_sell_amount' => (float) $o->total_sell_amount,
-                ])->values()->all(),
+                'audit_trail' => is_array($monthlyInvoice->audit_trail) ? array_values($monthlyInvoice->audit_trail) : [],
+                'orders' => $monthlyInvoice->supplyOrders->map(static function (SupplyOrder $o) use ($periodLabelsById): array {
+                    $labels = $o->items
+                        ->pluck('price_period_id')
+                        ->filter()
+                        ->unique()
+                        ->map(static fn ($id): ?string => $periodLabelsById[(int) $id] ?? null)
+                        ->filter()
+                        ->values()
+                        ->all();
+
+                    return [
+                        'id' => $o->id,
+                        'order_number' => $o->order_number,
+                        'nota_number' => $o->nota_number,
+                        'external_po_number' => $o->external_po_number,
+                        'intake_id' => $o->intake_id,
+                        'order_date' => $o->order_date->toDateString(),
+                        'delivery_date' => $o->realizationDate()->toDateString(),
+                        'status' => $o->status,
+                        'items_count' => $o->items->count(),
+                        'total_sell_amount' => round((float) $o->total_sell_amount, 2),
+                        'billing_dispute_reason' => $o->billing_dispute_reason,
+                        'price_period_labels' => $labels,
+                        'order_url' => route('supply-orders.show', $o),
+                        'nota_pdf_url' => $o->nota_number ? route('supply-orders.nota-pdf', $o) : null,
+                        'intake_url' => $o->intake_id !== null ? route('order-intakes.review', $o->intake_id) : null,
+                    ];
+                })->values()->all(),
             ],
+            'today' => $today->toDateString(),
         ]);
     }
 
-    public function markPaid(MonthlyInvoice $monthlyInvoice): RedirectResponse
+    public function refreshDraft(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
     {
-        $updated = MonthlyInvoice::query()
-            ->whereKey($monthlyInvoice->id)
-            ->where('status', '!=', 'paid')
-            ->update(['status' => 'paid', 'paid_at' => now()]);
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->refreshDraft($monthlyInvoice, $actor);
 
-        if ($updated === 0) {
-            return back()->with('info', "Invoice {$monthlyInvoice->invoice_number} sudah berstatus lunas.");
+        if ($result['added_count'] === 0 && $result['removed_count'] === 0) {
+            return back()->with('info', 'Draf sudah sinkron. Tidak ada nota baru atau nota yang perlu dilepas.');
         }
 
-        return back()->with('success', "Invoice {$monthlyInvoice->invoice_number} ditandai LUNAS.");
+        return back()->with('success', "Draf diperbarui: {$result['added_count']} nota ditambahkan, {$result['removed_count']} nota dilepas.");
+    }
+
+    public function discardDraft(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->discardDraft($monthlyInvoice, $actor);
+
+        return redirect()
+            ->route('monthly-invoices.index')
+            ->with('success', "Draf {$result['invoice_number']} dibuang dan {$result['detached_count']} nota dilepas kembali.");
+    }
+
+    public function issue(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        $validated = $request->validate([
+            'issue_date' => ['nullable', 'date_format:Y-m-d'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->issue(
+            $monthlyInvoice,
+            $actor,
+            $validated['issue_date'] ?? null,
+            $request->exists('notes') ? (string) ($validated['notes'] ?? '') : null,
+        );
+
+        if (! $result['changed']) {
+            return back()->with('info', "Invoice {$monthlyInvoice->invoice_number} sudah diterbitkan sebelumnya.");
+        }
+
+        return back()->with('success', "Invoice {$monthlyInvoice->invoice_number} resmi diterbitkan. Piutang tercatat.");
+    }
+
+    public function markSent(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        $validated = $request->validate([
+            'sent_note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->markSent($monthlyInvoice, $actor, $validated['sent_note'] ?? null);
+
+        if (! $result['changed']) {
+            return back()->with('info', "Invoice {$monthlyInvoice->invoice_number} sudah berstatus {$result['invoice']->statusLabel()}.");
+        }
+
+        return back()->with('success', "Invoice {$monthlyInvoice->invoice_number} ditandai Terkirim.");
+    }
+
+    public function storeCorrection(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        $validated = $request->validate([
+            'delta_amount' => ['required', 'numeric', 'not_in:0'],
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'operation_id' => ['nullable', 'string', 'max:64'],
+        ], [
+            'delta_amount.not_in' => 'Nominal koreksi tidak boleh 0.',
+            'reason.required' => 'Alasan koreksi wajib diisi.',
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->recordCorrection(
+            $monthlyInvoice,
+            (float) $validated['delta_amount'],
+            $validated['reason'],
+            $actor,
+            $validated['operation_id'] ?? null,
+        );
+
+        if (! $result['applied']) {
+            return back()->with('info', 'Koreksi ini sudah tercatat sebelumnya.');
+        }
+
+        return back()->with('success', "Koreksi tagihan {$monthlyInvoice->invoice_number} tersimpan beserta jejak audit.");
+    }
+
+    public function uploadPaymentProof(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        $request->validate([
+            'payment_proof' => ['required', 'file', 'max:5120', 'mimes:pdf,jpg,jpeg,png,webp', 'extensions:pdf,jpg,jpeg,png,webp'],
+        ], [
+            'payment_proof.mimes' => 'Bukti transfer harus berupa PDF, JPG, JPEG, PNG, atau WEBP.',
+            'payment_proof.extensions' => 'Ekstensi file bukti transfer harus PDF, JPG, JPEG, PNG, atau WEBP.',
+            'payment_proof.max' => 'Ukuran file bukti transfer maksimal 5 MB.',
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->invoiceService->attachPaymentProof($monthlyInvoice, $request->file('payment_proof'), $actor);
+
+        return back()->with('info', 'Bukti transfer tersimpan privat. Invoice tetap belum lunas sampai dana diverifikasi.');
+    }
+
+    public function paymentProof(MonthlyInvoice $monthlyInvoice): StreamedResponse
+    {
+        if ($monthlyInvoice->payment_proof_path === null || ! Storage::disk('local')->exists($monthlyInvoice->payment_proof_path)) {
+            abort(404, 'Bukti pembayaran tidak ditemukan.');
+        }
+
+        $rawName = $monthlyInvoice->payment_proof_name ?: basename($monthlyInvoice->payment_proof_path);
+        $safeName = preg_replace('/["\r\n\\\\\/]+/', '_', $rawName) ?: 'bukti-pembayaran';
+        $storedExt = strtolower((string) pathinfo($monthlyInvoice->payment_proof_path, PATHINFO_EXTENSION));
+        $baseName = trim((string) pathinfo($safeName, PATHINFO_FILENAME));
+        $downloadName = $baseName !== '' ? $baseName : 'bukti-pembayaran';
+        if ($storedExt !== '') {
+            $downloadName .= '.'.$storedExt;
+        }
+
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ];
+
+        if ($storedExt === 'pdf') {
+            return Storage::disk('local')->download($monthlyInvoice->payment_proof_path, $downloadName, $headers);
+        }
+
+        return Storage::disk('local')->response($monthlyInvoice->payment_proof_path, $downloadName, $headers);
+    }
+
+    public function markPaid(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
+    {
+        $validated = $request->validate([
+            'paid_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'paid_amount' => ['required', 'numeric', 'min:0'],
+            'payment_reference' => ['nullable', 'string', 'max:120'],
+            'payment_proof' => ['nullable', 'file', 'max:5120', 'mimes:pdf,jpg,jpeg,png,webp', 'extensions:pdf,jpg,jpeg,png,webp'],
+        ], [
+            'paid_date.required' => 'Tanggal bayar wajib diisi.',
+            'paid_date.before_or_equal' => 'Tanggal bayar tidak boleh melebihi hari ini.',
+            'paid_amount.required' => 'Nominal dana masuk wajib diisi.',
+            'payment_proof.mimes' => 'Bukti transfer harus berupa PDF, JPG, JPEG, PNG, atau WEBP.',
+            'payment_proof.extensions' => 'Ekstensi file bukti transfer harus PDF, JPG, JPEG, PNG, atau WEBP.',
+            'payment_proof.max' => 'Ukuran file bukti transfer maksimal 5 MB.',
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $this->invoiceService->recordPayment(
+            $monthlyInvoice,
+            $validated,
+            $actor,
+            $request->file('payment_proof'),
+        );
+
+        return match ($result['outcome']) {
+            'paid' => back()->with('success', $result['message']),
+            'already_paid' => back()->with('info', $result['message']),
+            default => back()->with('warning', $result['message']),
+        };
     }
 
     public function pdf(Request $request, MonthlyInvoice $monthlyInvoice): Response
     {
         /** @var User $user */
         $user = $request->user();
-        if ($user->isCustomer() && (int) $user->customer_id !== (int) $monthlyInvoice->customer_id) {
-            abort(403, 'Akses Ditolak: Invoice ini milik rumah sakit lain.');
+        if ($user->isCustomer()) {
+            $monthlyInvoice->loadMissing('customer:id,is_active');
+            if (! ($monthlyInvoice->customer?->is_active ?? false)) {
+                abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
+            }
+
+            if ((int) $user->customer_id !== (int) $monthlyInvoice->customer_id) {
+                abort(403, 'Akses Ditolak: Invoice ini milik rumah sakit lain.');
+            }
+
+            if (! $monthlyInvoice->isFinal()) {
+                abort(403, 'Akses Ditolak: Draf invoice belum diterbitkan untuk rumah sakit.');
+            }
         }
 
-        $monthlyInvoice->load(['customer', 'supplyOrders.items']);
+        $monthlyInvoice->load([
+            'customer',
+            'supplyOrders' => static fn ($q) => $q->orderBy('delivery_date')->orderBy('id'),
+            'supplyOrders.items',
+        ]);
 
         $pdf = Pdf::loadView('pdf.ptmas-invoice', [
             'invoice' => $monthlyInvoice,
@@ -171,5 +470,40 @@ class MonthlyInvoiceController extends Controller
         ])->setPaper('a4', 'portrait');
 
         return $pdf->stream($monthlyInvoice->invoice_number.'.pdf');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function serializeInvoiceRow(MonthlyInvoice $inv, ?Carbon $today = null, bool $includeNotes = true): array
+    {
+        $row = [
+            'id' => $inv->id,
+            'invoice_number' => $inv->invoice_number,
+            'customer_id' => $inv->customer_id,
+            'customer_name' => $inv->customer?->name ?? '-',
+            'customer_city' => $inv->customer?->city,
+            'billing_period' => $inv->billing_period,
+            'issue_date' => $inv->issue_date->toDateString(),
+            'due_date' => $inv->due_date->toDateString(),
+            'payment_term_days' => $inv->resolvedPaymentTermDays(),
+            'status' => $inv->status,
+            'status_label' => $inv->statusLabel(),
+            'nota_subtotal' => $inv->notaSubtotal(),
+            'adjustment_amount' => round((float) ($inv->adjustment_amount ?? 0), 2),
+            'total_amount' => round((float) $inv->total_amount, 2),
+            'nota_count' => (int) $inv->nota_count,
+            'is_overdue' => $inv->isOverdue($today),
+            'overdue_days' => $inv->overdueDays($today),
+            'paid_at' => $inv->paid_at?->toDateTimeString(),
+            'paid_date' => $inv->paid_date?->toDateString(),
+            'paid_amount' => $inv->paid_amount !== null ? round((float) $inv->paid_amount, 2) : null,
+        ];
+
+        if ($includeNotes) {
+            $row['notes'] = $inv->notes;
+        }
+
+        return $row;
     }
 }

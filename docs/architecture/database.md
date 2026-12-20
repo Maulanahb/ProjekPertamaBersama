@@ -64,7 +64,7 @@ erDiagram
 | --- | --- |
 | `users` | `email`, `password`, `role`, `status`, `customer_id` opsional, `google_id`, `two_factor_secret`, `two_factor_recovery_codes`, `two_factor_confirmed_at`, `deleted_at`. Peran `admin`, `gudang`, `customer`. Status `aktif` atau `tidak_aktif`. |
 | `customers` | Profil RS dengan `name`, `email`, `phone`, `address`, `city`, `preferred_intake_channel`, `payment_term_days` dan `is_active`. Identitas RS membatasi data portal. |
-| `ingredients` | SKU dengan `name`, `category`, `unit`, `current_stock`, `minimum_stock`, `is_active`, `standard_price` untuk harga beli dan `selling_price` sebagai data lama untuk inisialisasi draf pertama. |
+| `ingredients` | SKU dengan `name`, `category`, `unit`, `current_stock`, `minimum_stock`, `is_active`, `standard_price` untuk harga beli, `average_unit_cost`, `inventory_value`, dan `cost_incomplete` untuk metode pilot HPP rata-rata tertimbang bergerak, serta `selling_price` sebagai data lama untuk inisialisasi draf pertama. |
 | `customer_item_prices` | `contract_price` desimal (14,2), `is_active`. Kombinasi `customer_id`, `ingredient_id` dan `effective_period` unik. Periode menggunakan `YYYY-MM`. |
 | `customer_item_aliases` | `alias_name`, `normalized_alias`, `unit_hint`, `ingredient_id` dan `created_by`. Indeks `customer_id` bersama `normalized_alias` mendukung pencarian per RS. |
 | `ingredient_price_logs` | `ingredient_id`, `price_type`, `old_price`, `new_price`, `changed_by`, `reason` dan `recorded_at`. Analisis pasar memfilter `buy_market`. |
@@ -74,10 +74,10 @@ erDiagram
 | Tabel | Kolom utama dan aturan |
 | --- | --- |
 | `order_intakes` | `customer_id`, `uploaded_by`, `source_type`, `parser_engine`, `external_po_number`, `delivery_date`, `file_path`, `file_hash`, `is_duplicate`, `raw_text`, `parsed_payload` dan `supply_order_id`. Status aplikasi meliputi `customer_draft`, `needs_review`, `approved` dan `rejected`. |
-| `supply_orders` | `order_number` unik, `nota_number` unik jika diisi, `customer_id`, `intake_id` dan `monthly_invoice_id` opsional untuk dua relasi terakhir, `order_date`, `delivery_date`, `total_sell_amount` dan `total_cost_amount`. Status yang dikenali meliputi `pending`, `confirmed`, `preparing`, `delivered`, `cancelled`. |
-| `supply_order_items` | `supply_order_id`, `ingredient_id` opsional, `raw_item_name`, `unit`, `quantity` dan `delivered_quantity` desimal (10,3), `po_unit_price`, `unit_sell_price`, `unit_cost_price`, `subtotal_sell`, `subtotal_cost`, `has_price_discrepancy` dan `notes`. |
-| `monthly_invoices` | `invoice_number` unik, `customer_id`, `billing_period`, `issue_date`, `due_date`, `total_amount`, `nota_count` dan `paid_at`. Status `issued` atau `paid`. Indeks RS dan periode tidak unik. |
-| `operational_expenses` | `expense_date`, `category`, `description`, `amount` desimal (15,2) dan `created_by`. Indeks tanggal dan kategori. |
+| `supply_orders` | `order_number` unik, `nota_number` unik jika diisi, `customer_id`, `intake_id` dan `monthly_invoice_id` opsional untuk dua relasi terakhir, `order_date`, `delivery_date`, `total_sell_amount`, `total_cost_amount` dan `billing_dispute_reason` opsional untuk menahan nota berselisih dari penagihan. Status yang dikenali meliputi `pending`, `confirmed`, `preparing`, `delivered`, `cancelled`. |
+| `supply_order_items` | `supply_order_id`, `ingredient_id` opsional, `raw_item_name`, `unit`, `quantity` dan `delivered_quantity` desimal (10,3), `po_unit_price`, `unit_sell_price`, `unit_cost_price`, `unit_cost_snapshot` desimal (14,4) untuk presisi HPP historis, `subtotal_sell`, `subtotal_cost`, `is_cost_complete` untuk menandai kelengkapan HPP baris, `has_price_discrepancy` dan `notes`. |
+| `monthly_invoices` | `invoice_number` unik, `customer_id`, `billing_period`, `issue_date`, `due_date`, `payment_term_days`, `total_amount`, `adjustment_amount`, `nota_count`, `issued_at`/`issued_by`, `sent_at`/`sent_by`, `paid_at`, `paid_date`, `paid_amount`, `paid_by`, `payment_reference`, `payment_proof_path`, `payment_proof_name`, `payment_check_note`, dan `audit_trail` (JSON append-only). Status `draft`, `issued`, `sent`, atau `paid`. Indeks `['status', 'due_date']` mendukung pantauan jatuh tempo. |
+| `operational_expenses` | `expense_date`, `category` (`shipping`, `manpower`, `waste`, `transport`, `other`), `description`, `amount` desimal (15,2) dan `created_by`. Indeks tanggal dan kategori. |
 
 `supply_orders.intake_id` merupakan kunci asing opsional. Penunjuk balik `order_intakes.supply_order_id` berupa bilangan tanpa batasan kunci asing pada migrasi tersebut. Layanan persetujuan mengunci dokumen sumber untuk mencegah persetujuan berulang. Untuk penagihan, `monthly_invoice_id` yang sudah terisi mengecualikan pesanan dari pemilihan berikutnya.
 
@@ -88,7 +88,7 @@ erDiagram
 | `vendors` | `name`, `phone`, `email`, `address`, `notes`, `is_active` dan `deleted_at`. |
 | `purchase_orders` | `order_number` unik, `vendor_id`, `created_by`, `order_date`, `expected_date`, `total_amount`. `PurchaseOrderStatus` mencakup `draft`, `ordered`, `partially_received`, `received`, `cancelled`. |
 | `purchase_order_details` | `purchase_order_id`, `ingredient_id`, `quantity`, `unit`, `price`, `subtotal` dan `notes`. |
-| `material_receipts` | `receipt_number` unik, `receipt_date`, `purchase_order_id` dan `supplier_id` opsional, nama vendor dan nomor PO saat pencatatan, pelaku dan waktu keputusan. `MaterialReceiptStatus` mencakup `pending_confirmation`, `confirmed`, `rejected`, `cancelled`. |
+| `material_receipts` | `receipt_number` unik, `receipt_date`, `purchase_date` opsional (berindeks; jatuh ke `purchase_orders.order_date` lalu `receipt_date`), `purchase_order_id` dan `supplier_id` opsional, nama vendor dan nomor PO saat pencatatan, pelaku dan waktu keputusan. `MaterialReceiptStatus` mencakup `pending_confirmation`, `confirmed`, `rejected`, `cancelled`. |
 | `material_receipt_details` | `material_receipt_id`, `ingredient_id`, `ingredient_name_snapshot`, `quantity`, `unit`, `unit_price` dan `condition`. Hanya `baik` menambah stok. Kondisi lain adalah `rusak`, `kedaluwarsa` dan `tidak_sesuai`. |
 | `ingredient_stock_transactions` | `ingredient_id`, `transaction_type`, `quantity`, `transaction_date`, `created_by` dan `notes`. Pasangan `reference_type` dan `reference_id` menghubungkan mutasi dengan dokumen sumber secara logis. |
 

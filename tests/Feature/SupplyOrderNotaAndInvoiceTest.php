@@ -66,22 +66,33 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->travelTo(now()->setDate(2026, 3, 31));
         SupplyOrder::query()->create([
             'customer_id' => $customer->id, 'order_number' => 'SO-FEB', 'status' => 'delivered',
-            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-28',
+            'order_date' => '2026-02-01', 'delivery_date' => '2026-02-28', 'total_sell_amount' => 150000,
         ]);
         $this->post(route('monthly-invoices.generate'), [
             'customer_id' => $customer->id, 'billing_period' => '2026-02',
         ])->assertSessionHas('success');
         $invoice = MonthlyInvoice::query()->sole();
         $pay = route('monthly-invoices.mark-paid', $invoice);
-        $this->post($pay)->assertSessionHas('success');
+        $paymentPayload = ['paid_date' => '2026-03-31', 'paid_amount' => 150000];
+        $this->post($pay, $paymentPayload)->assertSessionHasErrors('invoice');
+        $this->assertSame(MonthlyInvoice::STATUS_DRAFT, $invoice->refresh()->status);
+        $this->post(route('monthly-invoices.issue', $invoice))->assertSessionHas('success');
+        $this->assertSame(MonthlyInvoice::STATUS_ISSUED, $invoice->refresh()->status);
+        $this->post($pay, $paymentPayload)->assertSessionHasErrors('invoice');
+        $this->assertSame(MonthlyInvoice::STATUS_ISSUED, $invoice->refresh()->status);
+        $this->post(route('monthly-invoices.mark-sent', $invoice))->assertSessionHas('success');
+        $this->assertSame(MonthlyInvoice::STATUS_SENT, $invoice->refresh()->status);
+        $this->post($pay, $paymentPayload)->assertSessionHas('success');
         $firstPayment = $invoice->refresh()->paid_at;
         $this->travel(1)->day();
-        $this->post($pay)->assertSessionHas('info');
+        $this->post($pay, $paymentPayload)->assertSessionHas('info');
         $this->assertTrue($firstPayment->equalTo($invoice->refresh()->paid_at));
     }
 
     public function test_po_confirms_to_nota_pdf_gudang_fulfills_without_seeing_cost_and_monthly_invoice_prevents_duplicates(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 16)->startOfDay());
+
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $rs = Customer::query()->create([
@@ -99,6 +110,8 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             'minimum_stock' => 10,
             'current_stock' => 100,
             'standard_price' => 35000,
+            'average_unit_cost' => 35000,
+            'inventory_value' => 3500000,
             'selling_price' => 42500,
             'is_active' => true,
         ]);

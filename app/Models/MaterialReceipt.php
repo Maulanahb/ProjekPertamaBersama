@@ -40,6 +40,7 @@ class MaterialReceipt extends Model
         'cancellation_reason',
         'receipt_number',
         'receipt_date',
+        'purchase_date',
         'status',
         'notes',
     ];
@@ -61,6 +62,7 @@ class MaterialReceipt extends Model
     {
         return [
             'receipt_date' => 'date',
+            'purchase_date' => 'date',
             'confirmed_at' => 'datetime',
             'rejected_at' => 'datetime',
             'cancelled_at' => 'datetime',
@@ -98,6 +100,24 @@ class MaterialReceipt extends Model
     public function isLocked(): bool
     {
         return ! $this->isPendingConfirmation();
+    }
+
+    public function effectivePurchaseDate(): Carbon
+    {
+        if ($this->purchase_date !== null) {
+            return $this->purchase_date->copy()->startOfDay();
+        }
+
+        if ($this->purchaseOrder?->order_date !== null) {
+            return $this->purchaseOrder->order_date->copy()->startOfDay();
+        }
+
+        return ($this->receipt_date ?? Carbon::today())->copy()->startOfDay();
+    }
+
+    public function usesReceiptDateFallback(): bool
+    {
+        return $this->purchase_date === null && $this->purchaseOrder?->order_date === null;
     }
 
     /**

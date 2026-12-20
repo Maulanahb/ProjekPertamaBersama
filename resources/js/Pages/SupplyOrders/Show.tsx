@@ -26,8 +26,9 @@ interface Props {
         invoice_number: string | null;
         nota_pdf_url: string | null;
         total_sell_amount?: number;
-        total_cost_amount?: number;
-        margin_amount?: number;
+        total_cost_amount?: number | null;
+        margin_amount?: number | null;
+        is_cost_complete?: boolean;
         items: SupplyOrderItemDetail[];
     };
     canViewFinancials: boolean;
@@ -126,12 +127,20 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                         <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(order.total_sell_amount ?? 0)}</p>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs text-muted">Modal Beli Pasar (Internal)</p>
-                        <p className="mt-1 text-lg font-bold text-ink tabular-nums">{formatRupiah(order.total_cost_amount ?? 0)}</p>
+                        <p className="text-xs text-muted">Estimasi HPP (Pilot)</p>
+                        <p className="mt-1 text-lg font-bold text-ink tabular-nums">
+                            {order.is_cost_complete === false || order.total_cost_amount === null || order.total_cost_amount === undefined
+                                ? 'Biaya belum lengkap'
+                                : formatRupiah(order.total_cost_amount)}
+                        </p>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs text-muted">Gross Margin Order</p>
-                        <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">{formatRupiah(order.margin_amount ?? 0)}</p>
+                        <p className="text-xs text-muted">Estimasi Laba Kotor</p>
+                        <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
+                            {order.is_cost_complete === false || order.margin_amount === null || order.margin_amount === undefined
+                                ? 'Biaya belum lengkap'
+                                : formatRupiah(order.margin_amount)}
+                        </p>
                     </div>
                 </div>
             ) : (
@@ -167,7 +176,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                                 <th className="px-4 py-3 text-right w-36">Qty Timbang Aktual</th>
                                 <th className="px-4 py-3">Satuan</th>
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Harga Kontrak</th>}
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Modal Pasar</th>}
+                                {canViewFinancials && <th className="px-4 py-3 text-right">Est. Biaya Satuan</th>}
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Subtotal Jual</th>}
                             </tr>
                         </thead>
@@ -215,7 +224,9 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                                     )}
                                     {canViewFinancials && (
                                         <td className="px-4 py-2.5 text-right font-mono text-xs text-muted tabular-nums">
-                                            {formatRupiah(item.unit_cost_price ?? 0)}
+                                            {item.is_cost_complete === false || item.unit_cost_price === null || item.unit_cost_price === undefined
+                                                ? 'Belum lengkap'
+                                                : formatRupiah(item.unit_cost_price)}
                                         </td>
                                     )}
                                     {canViewFinancials && (

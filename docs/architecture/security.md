@@ -12,7 +12,7 @@ Setiap permintaan harus lolos pemeriksaan identitas, status akun, kewenangan per
 
 `IngredientController` mengirim nilai pengganti nol untuk harga katalog Gudang. `MaterialReceiptController` mengirim `canViewPrices=false` dan `unit_price=null` pada detail untuk Gudang. Pengujian harus memeriksa nilai di respons server, termasuk ketika kolom visual tersembunyi.
 
-`PortalController` memeriksa keterikatan pengguna dengan RS aktif. Rute bersama untuk berkas PO, nota dan PDF tagihan membandingkan identitas RS pada objek dengan akun pelanggan. Pada pembuatan pesanan API, server mengambil RS dari akun pelanggan walaupun klien mengirim ID berbeda.
+`PortalController` memeriksa keterikatan pengguna dengan RS aktif. Rute bersama untuk berkas PO, nota dan PDF tagihan membandingkan identitas RS pada objek dengan akun pelanggan; rute PDF invoice juga menolak RS nonaktif dan draf invoice (403). Grup rute ERP invoice, sengketa, PDF, dan portal dilindungi middleware `active`. Bukti transfer pembayaran (`GET/POST /monthly-invoices/{id}/payment-proof`) memvalidasi MIME dan ekstensi, disimpan privat di penyimpanan lokal, dinormalisasi ekstensi unduhannya, dan dibatasi khusus Admin. Pada pembuatan pesanan API, server mengambil RS dari akun pelanggan walaupun klien mengirim ID berbeda.
 
 ## Identitas dan sesi
 

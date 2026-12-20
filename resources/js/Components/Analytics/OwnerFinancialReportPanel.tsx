@@ -1,0 +1,385 @@
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import AppLink from '@/Components/Navigation/AppLink';
+import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
+import Card from '@/Components/Ui/Card';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/Components/Ui/Dialog';
+import { formatRupiah } from '@/lib/units';
+import type {
+    OwnerFinancialReport,
+    OwnerReportHospitalItemBreakdown,
+    OwnerReportHospitalRow,
+    OwnerReportItemHospitalBreakdown,
+    OwnerReportItemRow,
+    OwnerReportNotaTrace,
+    TimeReconciliationSummary,
+} from '@/types/ptmas';
+
+interface Props {
+    period: string;
+    report: OwnerFinancialReport;
+    reconciliation: TimeReconciliationSummary;
+}
+
+type ReportRow = OwnerReportHospitalRow | OwnerReportItemRow;
+type BreakdownRow = OwnerReportHospitalItemBreakdown | OwnerReportItemHospitalBreakdown;
+
+const tabs = ['Ringkasan Usaha', 'Per Rumah Sakit', 'Per Barang'];
+const financialColumns = ['Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor', 'Estimasi Margin Kotor'];
+const linkStyle = 'font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
+
+export function formatRevenue(value: number) {
+    return `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+}
+
+export function formatInvoiceAdjustment(value = 0) {
+    if (Math.abs(value) < 0.01) return null;
+    return `${value > 0 ? '+' : '-'}${formatRevenue(Math.abs(value))}`;
+}
+
+function estimate(value: number | null, complete: boolean, percentage = false) {
+    if (!complete) return 'Belum lengkap';
+    if (value === null) return 'Tidak tersedia';
+    return percentage ? `${value.toLocaleString('id-ID')}%` : formatRupiah(value);
+}
+
+function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
+    const entries = [
+        ['Omzet Realisasi', 'Tanggal kirim aktual', data.realized_revenue, `${data.realized_orders_count} pesanan`],
+        ['Pembelian Aktual', 'Tanggal beli terverifikasi', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
+        ['Kas Masuk', 'Tanggal pelunasan invoice', data.cash_in_total, `${data.cash_in_count} invoice`],
+        ['Piutang Akhir Periode', 'Invoice final yang belum lunas pada akhir periode. Draf tidak dihitung.', data.period_end_receivables_total, `${data.period_end_receivables_count} invoice`],
+        ['Biaya Operasional', 'Tanggal pengeluaran, hanya di tingkat usaha', data.operational_expenses_total, `${data.operational_expenses_count} pengeluaran`],
+    ] as const;
+
+    return (
+        <Card className="mb-6 min-w-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-display text-h3 text-ink">Rekonsiliasi Waktu</h2>
+                <p className="text-xs tabular-nums text-muted">{data.period_start} hingga {data.period_end}</p>
+            </div>
+            <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                {entries.map(([label, basis, amount, count]) => (
+                    <div key={label} className="border-t border-line pt-3">
+                        <dt className="text-sm font-semibold text-ink">{label}</dt>
+                        <dd className="mt-1 text-xs text-muted">
+                            <span className="block break-words text-base font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
+                            {count}
+                            <span className="mt-1 block">{basis}</span>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            {data.purchases_missing_price_count > 0 && (
+                <p className="mt-4 rounded-lg bg-warning-bg p-3 text-sm text-warning-text">
+                    Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.
+                </p>
+            )}
+            {(data.purchases_fallback_receipt_date_count ?? 0) > 0 && data.purchases_date_basis_note && (
+                <p className="mt-3 rounded-lg bg-slate-100 p-3 text-sm text-ink">
+                    {data.purchases_date_basis_note}
+                </p>
+            )}
+        </Card>
+    );
+}
+
+function BusinessSummary({ business }: { business: OwnerFinancialReport['business'] }) {
+    const complete = business.is_cost_complete;
+    const adjustment = business.invoice_adjustment ?? 0;
+    const correction = formatInvoiceAdjustment(adjustment);
+    const entries = [
+        ...(correction ? [
+            ['Omzet Bruto Nota', formatRevenue(business.gross_revenue ?? business.total_revenue - adjustment)],
+            ['Koreksi Invoice Final', correction],
+        ] : []),
+        [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRevenue(business.total_revenue)],
+        ['Estimasi HPP', estimate(business.estimated_cogs, complete)],
+        ['Estimasi Laba Kotor', estimate(business.estimated_gross_profit, complete), estimate(business.estimated_gross_margin_pct, complete, true)],
+        ['Biaya Operasional', formatRupiah(business.operational_expenses)],
+        ['Estimasi Laba Operasional', estimate(business.estimated_operating_profit, complete), estimate(business.estimated_operating_margin_pct, complete, true)],
+    ] as const;
+
+    return (
+        <>
+            <dl className="divide-y divide-line text-sm text-ink">
+                {entries.map(([label, value, margin]) => (
+                    <div key={label} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold">
+                        <dt>{label}</dt>
+                        <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
+                            {margin && <span className="text-xs font-medium text-muted">Estimasi Margin · {margin}</span>}
+                            <span className="min-w-32 font-semibold">{value}</span>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            {correction && (
+                <p className="mt-3 text-sm text-muted">
+                    Koreksi invoice susulan memperbarui omzet bulan realisasi. Piutang akhir periode tetap sesuai catatan pada akhir bulan tersebut.
+                </p>
+            )}
+        </>
+    );
+}
+
+function ReportTable({ title, columns, actions, children }: {
+    title: string;
+    columns: string[];
+    actions?: string;
+    children: ReactNode;
+}) {
+    const id = useId();
+    return (
+        <div className="max-h-[60vh] overflow-x-auto rounded-lg border border-line" tabIndex={0} role="region" aria-labelledby={id}>
+            <table className="w-full text-left text-sm tabular-nums text-ink">
+                <caption id={id} className="px-3 py-3 text-left font-bold">{title}</caption>
+                <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
+                    <tr>
+                        {columns.map((label, index) => (
+                            <th key={label} scope="col" className={index === 0 ? 'p-3' : 'p-3 text-right'}>{label}</th>
+                        ))}
+                        {actions && <th scope="col" className="p-3">{actions}</th>}
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-line text-right [&_td]:whitespace-nowrap [&_td]:p-3 [&_th]:min-w-40 [&_th]:p-3 [&_th]:text-left">
+                    {children}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+function FinancialCells({ row }: { row: ReportRow | BreakdownRow | OwnerReportNotaTrace }) {
+    const adjustment = 'invoice_adjustment' in row ? row.invoice_adjustment ?? 0 : 0;
+    const correction = formatInvoiceAdjustment(adjustment);
+    return (
+        <>
+            <td>
+                {formatRevenue(row.revenue)}
+                {correction && 'invoice_adjustment' in row && (
+                    <div className="text-xs text-muted">
+                        Bruto {formatRevenue(row.gross_revenue ?? row.revenue - adjustment)} · Koreksi {correction}
+                    </div>
+                )}
+            </td>
+            <td>{estimate(row.estimated_cogs, row.is_cost_complete)}</td>
+            <td>{estimate(row.estimated_gross_profit, row.is_cost_complete)}</td>
+            {'estimated_gross_margin_pct' in row && (
+                <td>{estimate(row.estimated_gross_margin_pct, row.is_cost_complete, true)}</td>
+            )}
+        </>
+    );
+}
+
+function ReportDetails({ row }: { row: ReportRow }) {
+    const byItem = 'item_key' in row;
+    const breakdown = byItem ? row.hospitals : row.items;
+
+    return (
+        <div className="mt-5 space-y-5">
+            {breakdown.length > 0 ? (
+                <ReportTable
+                    title={byItem ? 'Kontribusi per Rumah Sakit' : 'Rincian Barang'}
+                    columns={[byItem ? 'Rumah Sakit' : 'Barang', 'Jumlah', ...financialColumns]}
+                >
+                    {breakdown.map((entry) => (
+                        <tr key={'item_key' in entry ? entry.item_key : entry.customer_id}>
+                            <th scope="row">
+                                {'name' in entry ? entry.name : entry.customer_name}
+                                {!entry.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
+                            </th>
+                            <td>{entry.qty.toLocaleString('id-ID')} {'unit' in entry ? entry.unit : byItem && row.unit}</td>
+                            <FinancialCells row={entry} />
+                        </tr>
+                    ))}
+                </ReportTable>
+            ) : <p className="text-sm text-muted">Belum ada rincian penjualan.</p>}
+
+            {row.notas.length > 0 ? (
+                <ReportTable title="Jejak Nota" columns={['Nota dan pesanan', 'Tanggal kirim', 'Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor']} actions="Dokumen">
+                    {row.notas.map((nota, index) => (
+                        <tr key={`${nota.order_id}-${index}`}>
+                            <th scope="row">
+                                {nota.nota_number}
+                                <div className="text-xs font-normal text-muted">
+                                    {nota.customer_name && <p>{nota.customer_name}</p>}
+                                    <p>{nota.order_number} · {nota.order_date}</p>
+                                    {nota.external_po_number && <p>PO {nota.external_po_number}</p>}
+                                    {nota.qty != null && <p>{nota.qty.toLocaleString('id-ID')} {nota.unit}</p>}
+                                </div>
+                                {!nota.is_cost_complete && <Badge variant="warning">Biaya belum lengkap</Badge>}
+                            </th>
+                            <td>{nota.realization_date}</td>
+                            <FinancialCells row={nota} />
+                            <td className="text-left">
+                                <div className="flex flex-col items-start gap-2 text-xs">
+                                    <AppLink href={nota.order_url} className={linkStyle}>Lihat Order</AppLink>
+                                    {nota.nota_pdf_url && <a href={nota.nota_pdf_url} className={linkStyle}>Nota PDF</a>}
+                                    {nota.intake_url && <AppLink href={nota.intake_url} className={linkStyle}>Sumber PO</AppLink>}
+                                </div>
+                            </td>
+                        </tr>
+                    ))}
+                </ReportTable>
+            ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>}
+
+            {byItem && (
+                <div className="space-y-3">
+                    {row.physical_allocation_available === false && row.physical_allocation_note && (
+                        <p className="rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                            {row.physical_allocation_note}
+                        </p>
+                    )}
+                    {row.purchase_sources.length > 0 ? (
+                        <ReportTable title="Riwayat Penerimaan Layak (Bukan Alokasi Aktual)" columns={['Penerimaan dan pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}>
+                            {row.purchase_sources.map((source, index) => {
+                                const purchaseDate = source.purchase_date ?? source.receipt_date;
+                                return (
+                                    <tr key={`${source.receipt_id}-${index}`}>
+                                        <th scope="row">
+                                            <AppLink href={source.receipt_url} className={linkStyle}>{source.receipt_number}</AppLink>
+                                            <div className="text-xs font-normal text-muted">{source.supplier_name}</div>
+                                        </th>
+                                        <td>
+                                            <div>{purchaseDate}</div>
+                                            {source.purchase_date && source.purchase_date !== source.receipt_date && (
+                                                <div className="text-xs text-muted">Diterima {source.receipt_date}</div>
+                                            )}
+                                        </td>
+                                        <td>{source.quantity.toLocaleString('id-ID')} {source.unit}</td>
+                                        <td>{source.unit_price === null ? 'Belum tersedia' : formatRupiah(source.unit_price)}</td>
+                                    </tr>
+                                );
+                            })}
+                        </ReportTable>
+                    ) : <p className="text-sm text-muted">Belum ada penerimaan layak terkonfirmasi sampai tanggal realisasi periode ini.</p>}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boolean }) {
+    if (!rows.length) return <p className="text-sm text-muted">Belum ada pengiriman pada periode ini.</p>;
+
+    return (
+        <ReportTable
+            title={byItem ? 'Penjualan per Barang' : 'Penjualan per Rumah Sakit'}
+            columns={[byItem ? 'Barang' : 'Rumah Sakit', ...(byItem ? ['Jumlah'] : []), 'Pesanan', ...financialColumns]}
+            actions="Aksi"
+        >
+            {rows.map((row) => {
+                const name = 'name' in row ? row.name : row.customer_name;
+                return (
+                    <tr key={'item_key' in row ? row.item_key : row.customer_id}>
+                        <th scope="row">
+                            {name}
+                            {'city' in row && <div className="text-xs font-normal text-muted">{row.city}</div>}
+                            {!row.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
+                        </th>
+                        {'qty' in row && <td>{row.qty.toLocaleString('id-ID')} {row.unit}</td>}
+                        <td>{row.orders_count}</td>
+                        <FinancialCells row={row} />
+                        <td className="text-left">
+                            <Dialog>
+                                <DialogTrigger asChild>
+                                    <Button type="button" variant="secondary" size="sm" aria-label={`Rincian ${name}`}>Rincian</Button>
+                                </DialogTrigger>
+                                <DialogContent className="max-w-6xl text-left">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <DialogTitle>{name} {'unit' in row && `(${row.unit})`}</DialogTitle>
+                                        <DialogClose asChild><Button type="button" size="sm" variant="outline">Tutup</Button></DialogClose>
+                                    </div>
+                                    <DialogDescription>
+                                        {row.orders_count} pesanan dengan omzet {formatRevenue(row.revenue)}.
+                                        {!row.is_cost_complete && ` Biaya belum lengkap untuk ${row.incomplete_lines_count} baris.`}
+                                    </DialogDescription>
+                                    <ReportDetails row={row} />
+                                </DialogContent>
+                            </Dialog>
+                        </td>
+                    </tr>
+                );
+            })}
+        </ReportTable>
+    );
+}
+
+export default function OwnerFinancialReportPanel({ period, report, reconciliation }: Props) {
+    const { business } = report;
+    const unallocated = formatInvoiceAdjustment(report.unallocated_invoice_adjustment);
+    const [activeTab, setActiveTab] = useState(0);
+    const id = useId();
+
+    function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+        let next: number;
+        switch (event.key) {
+            case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+            case 'ArrowRight': next = (index + 1) % tabs.length; break;
+            case 'Home': next = 0; break;
+            case 'End': next = tabs.length - 1; break;
+            default: return;
+        }
+        event.preventDefault();
+        document.getElementById(`${id}-tab-${next}`)?.focus();
+        setActiveTab(next);
+    }
+
+    return (
+        <>
+            <Reconciliation data={reconciliation} />
+            <Card className="mb-6 min-w-0">
+                <h2 className="font-display text-h3 text-ink">Laporan Keuangan Periode {period}</h2>
+                <p className="mt-1 text-sm text-muted">Metode HPP · {report.hpp_method_label}</p>
+                {!business.is_cost_complete && (
+                    <div role="status" className="mt-4 rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-text">
+                        <Badge variant="warning">Biaya belum lengkap</Badge>
+                        <p className="mt-2">
+                            Omzet terverifikasi <strong>{formatRevenue(business.total_revenue)}</strong>.
+                            Biaya untuk {business.incomplete_lines_count} baris belum lengkap.
+                            Laba tidak ditampilkan secara parsial.
+                        </p>
+                    </div>
+                )}
+                <div role="tablist" aria-label="Tingkat laporan keuangan" className="mt-4 flex flex-nowrap overflow-x-auto border-b border-line">
+                    {tabs.map((label, index) => (
+                        <button
+                            key={label}
+                            type="button"
+                            role="tab"
+                            id={`${id}-tab-${index}`}
+                            aria-selected={activeTab === index}
+                            tabIndex={activeTab === index ? 0 : -1}
+                            onKeyDown={(event) => navigateTabs(event, index)}
+                            onClick={(event) => {
+                                setActiveTab(index);
+                                event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                            }}
+                            className="shrink-0 border-b-2 border-transparent px-4 py-3 text-sm font-semibold text-muted hover:text-ink focus-visible:-outline-offset-2 aria-selected:border-primary aria-selected:text-primary"
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                <div role="tabpanel" aria-labelledby={`${id}-tab-0`} hidden={activeTab !== 0} tabIndex={activeTab === 0 ? 0 : undefined}>
+                    <div className="pt-4"><BusinessSummary business={business} /></div>
+                </div>
+                <div role="tabpanel" aria-labelledby={`${id}-tab-1`} hidden={activeTab !== 1} tabIndex={activeTab === 1 && !report.by_hospital.length ? 0 : undefined}>
+                    <div className="pt-4">{activeTab === 1 && <SalesReport rows={report.by_hospital} />}</div>
+                </div>
+                <div role="tabpanel" aria-labelledby={`${id}-tab-2`} hidden={activeTab !== 2} tabIndex={activeTab === 2 && !report.by_item.length ? 0 : undefined}>
+                    {activeTab === 2 && (
+                        <div className="space-y-3 pt-4">
+                            {unallocated && (
+                                <p className="rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                                    Koreksi invoice final ({unallocated}) belum dialokasikan ke masing-masing barang. Omzet per barang menampilkan omzet bruto nota.
+                                </p>
+                            )}
+                            <SalesReport rows={report.by_item} byItem />
+                        </div>
+                    )}
+                </div>
+            </Card>
+        </>
+    );
+}
