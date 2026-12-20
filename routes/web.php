@@ -248,7 +248,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('order-intakes')->name('order-
     Route::post('/{orderIntake}/reject', [OrderIntakeController::class, 'reject'])->name('reject');
 });
 
-Route::middleware(['auth', 'role:admin,customer'])
+Route::middleware(['auth', 'active', 'role:admin,customer'])
     ->get('/order-intakes/{orderIntake}/file', [OrderIntakeController::class, 'file'])
     ->name('order-intakes.file');
 

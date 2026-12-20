@@ -76,6 +76,7 @@ interface FulfillmentAnalytics {
 
 interface Props {
     period: string;
+    today?: string;
     timeReconciliation?: TimeReconciliationSummary;
     ownerReport?: OwnerFinancialReport;
     purchasePriceAnalytics?: PurchasePriceAnalytics;
@@ -208,8 +209,16 @@ function shortHospitalLabel(name: string, city: string): string {
     return city && city !== '-' ? `${name.slice(0, 14).trim()} (${city})` : name.slice(0, 22) + '...';
 }
 
+function formatLocalCalendarDate(date: Date): string {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
 export default function PtMasAdminDashboard({
     period,
+    today,
     summary,
     timeReconciliation,
     ownerReport,
@@ -237,7 +246,7 @@ export default function PtMasAdminDashboard({
     });
 
     const expenseForm = useForm({
-        expense_date: new Date().toISOString().slice(0, 10),
+        expense_date: today ?? formatLocalCalendarDate(new Date()),
         category: 'manpower',
         description: '',
         amount: '',

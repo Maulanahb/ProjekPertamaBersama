@@ -548,13 +548,13 @@ class SupplyOrderController extends Controller
         /** @var User $user */
         $user = $request->user();
         if ($user->isCustomer()) {
+            if ((int) $user->customer_id !== (int) $supplyOrder->customer_id) {
+                abort(403, 'Akses Ditolak: Nota ini milik rumah sakit lain.');
+            }
+
             $supplyOrder->loadMissing('customer:id,is_active');
             if (! ($supplyOrder->customer?->is_active ?? false)) {
                 abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
-            }
-
-            if ((int) $user->customer_id !== (int) $supplyOrder->customer_id) {
-                abort(403, 'Akses Ditolak: Nota ini milik rumah sakit lain.');
             }
 
             if ($supplyOrder->status !== 'delivered') {

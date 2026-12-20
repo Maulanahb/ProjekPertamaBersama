@@ -12,6 +12,7 @@ use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
 use App\Models\OperationalExpense;
+use App\Models\OrderIntake;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
@@ -19,6 +20,7 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\MaterialReceiptService;
+use Database\Seeders\PtMasDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -1599,5 +1601,44 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertNull($fallbackTrends['A1 Satuan Ikat']['spread_rp']);
         $this->assertSame('caution', $fallbackTrends['A2 Exact 10']['margin_alert']);
         $this->assertSame('safe', $fallbackTrends['A3 Exact 15']['margin_alert']);
+    }
+
+    public function test_qa_hardening_market_price_validation_optional_reason_full_volatile_options_and_seeded_fixtures(): void
+    {
+        $this->seed(PtMasDemoSeeder::class);
+        $admin = User::query()->where('email', 'admin@ptmas.test')->firstOrFail();
+        $ing = Ingredient::query()->where('is_active', true)->firstOrFail();
+
+        // M-2: ingredient_id array ditolak
+        $this->actingAs($admin)->post(route('admin.market-prices.update'), [
+            'ingredient_id' => [$ing->id], 'new_buy_price' => 25000,
+        ])->assertSessionHasErrors('ingredient_id');
+
+        // M-4: update market price tanpa key reason tidak crash 500 dan memakai alasan default
+        $this->actingAs($admin)->post(route('admin.market-prices.update'), [
+            'ingredient_id' => $ing->id, 'new_buy_price' => 26000,
+        ])->assertRedirect()->assertSessionHas('success');
+        $this->assertDatabaseHas('ingredient_price_logs', [
+            'ingredient_id' => $ing->id,
+            'new_price' => 26000,
+            'reason' => 'Update harga beli pasar harian oleh Owner/Admin',
+        ]);
+
+        // M-5 & L-3: volatileOptions memuat seluruh 294 SKU aktif & prop today dikirim dari server (WIB)
+        $res = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => now()->format('Y-m')]))->assertOk();
+        $props = $res->viewData('page')['props'];
+        $this->assertCount(294, $props['volatileOptions']);
+        $this->assertSame(today()->toDateString(), $props['today']);
+
+        // L-2: seeder mengisi issued_at + audit_trail pada INV-202612-0001 dan prefix PO/RSSA untuk Malang
+        $seededInv = MonthlyInvoice::query()->where('invoice_number', 'INV-202612-0001')->firstOrFail();
+        $this->assertNotNull($seededInv->issued_at);
+        $this->assertNotNull($seededInv->issued_by);
+        $this->assertIsArray($seededInv->audit_trail);
+        $this->assertNotEmpty($seededInv->audit_trail);
+        $this->assertTrue(collect($seededInv->audit_trail)->contains(static fn (array $e): bool => ($e['type'] ?? null) === 'issued'));
+
+        $seededIntake = OrderIntake::query()->firstOrFail();
+        $this->assertSame('PO/RSSA/2026/12/025', $seededIntake->external_po_number);
     }
 }

@@ -488,15 +488,19 @@ class PtMasDemoSeeder extends Seeder
             ]);
 
             // 2 Nota RS Malang (1 sudah masuk Invoice contoh, 1 sedang disiapkan Gudang)
+            $issuedTimestamp = now()->subDays(2);
             $invMalang = MonthlyInvoice::create([
                 'invoice_number' => 'INV-202612-0001',
                 'customer_id' => $customers['Malang']->id,
                 'billing_period' => now()->format('Y-m'),
-                'issue_date' => now()->subDays(2)->toDateString(),
+                'issue_date' => $issuedTimestamp->toDateString(),
                 'due_date' => now()->addDays(28)->toDateString(),
+                'payment_term_days' => 30,
                 'status' => 'issued',
                 'total_amount' => 0,
                 'nota_count' => 1,
+                'issued_at' => $issuedTimestamp,
+                'issued_by' => $admin->id,
                 'notes' => 'Rekap pengiriman termin 1 RS Saiful Anwar Malang',
                 'created_by' => $admin->id,
             ]);
@@ -508,7 +512,32 @@ class PtMasDemoSeeder extends Seeder
                 [$bawangMerah, 10.0, 10.0],
             ]);
             $malangDone->update(['monthly_invoice_id' => $invMalang->id]);
-            $invMalang->update(['total_amount' => $malangDone->total_sell_amount, 'nota_count' => 1]);
+            $malangTotal = round((float) $malangDone->total_sell_amount, 2);
+            $invMalang->update([
+                'total_amount' => $malangTotal,
+                'nota_count' => 1,
+                'audit_trail' => [
+                    [
+                        'type' => 'draft_created',
+                        'at' => $issuedTimestamp->copy()->subHour()->toIso8601String(),
+                        'actor_id' => $admin->id,
+                        'actor_name' => $admin->name,
+                        'detail' => 'Draf invoice disiapkan dari 1 nota terealisasi periode '.now()->format('Y-m').'.',
+                        'nota_count' => 1,
+                        'total_amount' => $malangTotal,
+                    ],
+                    [
+                        'type' => 'issued',
+                        'at' => $issuedTimestamp->toIso8601String(),
+                        'actor_id' => $admin->id,
+                        'actor_name' => $admin->name,
+                        'detail' => 'Invoice diterbitkan (1 nota, jatuh tempo '.now()->addDays(28)->toDateString().', termin 30 hari). Piutang tercatat.',
+                        'total_amount' => $malangTotal,
+                        'issue_date' => $issuedTimestamp->toDateString(),
+                        'due_date' => now()->addDays(28)->toDateString(),
+                    ],
+                ],
+            ]);
 
             // 1 Order RS Kasih Ibu Denpasar Bali (delivered, termasuk contoh retur/susut perjalanan cold-chain agar BI Retur hidup)
             $createOrder('SO-20261215-0005', 'NT-20261215-0005', $customers['Denpasar'], 'XLS-BALI-1215', 'excel', 'delivered', 3, [
@@ -529,19 +558,19 @@ class PtMasDemoSeeder extends Seeder
 
         // 10. Seed 1 Intake Pending Review siap demo Split-Screen langsung
         if (OrderIntake::query()->count() === 0 && $ayam && $sawi && $slaIkat && $gurami) {
-            $sampleWa = "PO/RSB/2026/12/025\nPengiriman besok pagi:\n- Ayam Fillet Dada 20 kg\n- Selada Keriting 10 ikat\n- Sawi Hijau 8,5 kg @16500\n- Ikan Gurami Fillet 12 kg\n- Parsley 4 ikat";
+            $sampleWa = "PO/RSSA/2026/12/025\nPengiriman besok pagi:\n- Ayam Fillet Dada 20 kg\n- Selada Keriting 10 ikat\n- Sawi Hijau 8,5 kg @16500\n- Ikan Gurami Fillet 12 kg\n- Parsley 4 ikat";
             OrderIntake::create([
                 'customer_id' => $customers['Malang']->id,
                 'uploaded_by' => $custMalang->id,
                 'source_type' => 'text',
                 'parser_engine' => 'local_text_parser',
-                'external_po_number' => 'PO/RSB/2026/12/025',
+                'external_po_number' => 'PO/RSSA/2026/12/025',
                 'delivery_date' => now()->addDay()->toDateString(),
                 'raw_text' => $sampleWa,
                 'file_hash' => hash('sha256', $sampleWa),
                 'status' => 'needs_review',
                 'parsed_payload' => [
-                    'external_po_number' => 'PO/RSB/2026/12/025',
+                    'external_po_number' => 'PO/RSSA/2026/12/025',
                     'delivery_date' => now()->addDay()->toDateString(),
                     'items' => [
                         ['raw_name' => 'Ayam Fillet Dada', 'quantity' => 20.0, 'unit' => 'kg', 'po_unit_price' => null, 'notes' => null],

@@ -524,14 +524,47 @@ class OrderIntakeController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        if ($user->isCustomer() && (int) $user->customer_id !== (int) $orderIntake->customer_id) {
-            abort(403, 'Akses Ditolak: Lampiran ini milik rumah sakit lain.');
+        if ($user->isCustomer()) {
+            if ((int) $user->customer_id !== (int) $orderIntake->customer_id) {
+                abort(403, 'Akses Ditolak: Lampiran ini milik rumah sakit lain.');
+            }
+
+            $orderIntake->loadMissing('customer:id,is_active');
+            if (! ($orderIntake->customer?->is_active ?? false)) {
+                abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
+            }
         }
 
         if ($orderIntake->file_path === null || ! Storage::disk('local')->exists($orderIntake->file_path)) {
             abort(404, 'Lampiran asli tidak ditemukan.');
         }
 
-        return Storage::disk('local')->response($orderIntake->file_path, $orderIntake->original_filename ?? 'lampiran-po');
+        $rawName = $orderIntake->original_filename ?: basename($orderIntake->file_path);
+        $safeName = preg_replace('/["\r\n\\\\\/]+/', '_', $rawName) ?: 'lampiran-po';
+        $storedExt = strtolower((string) pathinfo($orderIntake->file_path, PATHINFO_EXTENSION));
+        $baseName = trim((string) pathinfo($safeName, PATHINFO_FILENAME));
+        $downloadName = $baseName !== '' ? $baseName : 'lampiran-po';
+        if ($storedExt !== '') {
+            $downloadName .= '.'.$storedExt;
+        }
+
+        if (in_array($storedExt, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            return Storage::disk('local')->response($orderIntake->file_path, $downloadName, [
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "default-src 'none'; sandbox",
+            ]);
+        }
+
+        if ($storedExt === 'pdf') {
+            return Storage::disk('local')->response($orderIntake->file_path, $downloadName, [
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "default-src 'none'; frame-ancestors 'self'; object-src 'self'",
+            ]);
+        }
+
+        return Storage::disk('local')->download($orderIntake->file_path, $downloadName, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
     }
 }

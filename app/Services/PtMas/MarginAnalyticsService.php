@@ -285,7 +285,6 @@ class MarginAnalyticsService
 
         $volatileOptions = $allIngredients
             ->filter(static fn (Ingredient $i): bool => (bool) $i->is_active)
-            ->take(150)
             ->map(fn (Ingredient $i): array => [
                 'id' => $i->id,
                 'name' => $i->name,
@@ -304,6 +303,7 @@ class MarginAnalyticsService
 
         return [
             'period' => $resolvedPeriod,
+            'today' => today()->toDateString(),
             'summary' => [
                 'gross_revenue' => (float) $business['gross_revenue'],
                 'invoice_adjustment' => (float) $business['invoice_adjustment'],

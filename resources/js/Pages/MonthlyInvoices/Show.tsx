@@ -107,6 +107,11 @@ function InvoiceActions({ invoice, today }: Props) {
                         )}
                     </div>
                 </div>
+                {!invoice.can_discard_draft && (
+                    <p className="text-xs text-muted">
+                        Draf ini masih memuat nota layak ditagih sehingga tidak dapat dibuang langsung. Gunakan Rekap Ulang Draf atau tandai selisih nota bila tagihan perlu ditahan.
+                    </p>
+                )}
                 <Form method="post" action={`${base}/issue`} aria-labelledby="issue-heading">
                     {({ processing, errors }) => (
                         <div className="grid items-end gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
