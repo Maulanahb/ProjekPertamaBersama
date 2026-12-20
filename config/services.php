@@ -48,6 +48,9 @@ return [
 
     'ptmas' => [
         'demo_presets_enabled' => filter_var(env('PTMAS_ENABLE_DEMO_PRESETS', false), FILTER_VALIDATE_BOOL),
+        'csv_engine' => strtolower(trim((string) env('PO_CSV_ENGINE', 'php'))),
+        'rust_csv_parser_bin' => env('PO_CSV_RUST_BINARY') ?: base_path('tools/rust-po-engine/target/release/rust-po-engine'.(PHP_OS_FAMILY === 'Windows' ? '.exe' : '')),
+        'rust_csv_max_bytes' => 5 * 1024 * 1024,
     ],
 
 ];
