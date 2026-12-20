@@ -42,7 +42,7 @@
                 <strong>No. Nota:</strong> {{ $order->nota_number ?? '-' }}<br>
                 <strong>No. Order:</strong> {{ $order->order_number }}<br>
                 <strong>Ref. PO RS:</strong> {{ $order->external_po_number ?? '-' }}<br>
-                <strong>Tgl Kirim:</strong> {{ $order->delivery_date->format('d/m/Y') }}
+                <strong>{{ $order->status === 'delivered' ? 'Tgl Realisasi' : 'DRAF · Jadwal Kirim' }}:</strong> {{ $order->realizationDate()->format('d/m/Y') }}
             </td>
         </tr>
     </table>

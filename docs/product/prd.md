@@ -1,4 +1,4 @@
-# PRD PT MAS Supply
+   # PRD PT MAS Supply
 
 **Versi 1.4 · 20 Desember 2026 · Draf untuk validasi bersama mitra**
 
@@ -100,6 +100,8 @@ RS dapat mengirim PDF, Excel, CSV, foto, atau teks melalui portal. Jika pesanan 
 
 Menjaga bukti perubahan dan memastikan hanya versi yang disetujui memengaruhi pekerjaan tim.
 
+**Status implementasi FR-03.05** — Revisi yang disetujui memperbarui daftar belanja dan melepas cadangan serta alokasi yang melebihi jumlah baru. Nomor nota pada tahap Confirmed dianggap nomor draf. Revisi dikunci saat Delivered atau sudah masuk invoice.
+
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
 | FR-03.01 | Pilih pesanan | Tampilkan nomor PO, RS, tanggal kirim dan versi aktif. Customer hanya dapat mengajukan revisi PO miliknya. Admin wajib menautkan permintaan WA ke pesanan yang benar sebelum memproses isi pesan. |
@@ -117,6 +119,8 @@ Selama menunggu atau jika ditolak, pesanan lama tetap berlaku. Saat disetujui, p
 Setiap revisi wajib memiliki bukti yang terhubung ke PO asal. Simpan permintaan dari akun portal, salinan pesan atau tangkapan layar WhatsApp yang relevan, atau berkas revisi. Untuk telepon, Admin mencatat nama pemberi instruksi, waktu, dan isi permintaan. Hanya Admin yang dapat memproses revisi dengan AI dan mengambil keputusan.
 
 ### FR-04 · Daftar belanja satu halaman
+
+**Status implementasi** — Sisa belanja = jumlah PO aktif − cadangan stok. Cadangan sudah mencakup alokasi nota FR-05 sehingga alokasi tidak dikurangi dua kali. Saldo gudang masih agregat. Tanggal masuk terakhir adalah petunjuk pemeriksaan, bukan identitas lot. Petugas memeriksa kelayakan dan kedaluwarsa secara fisik. Pilihan PO berlaku lokal di halaman masing-masing petugas. Gunakan cetak atau unduhan TXT untuk membagikan pilihan Admin.
 
 Admin dan Gudang menggunakan daftar yang sama. Admin menentukan lingkup PO untuk pembelian. Gudang melihat jumlah fisik tanpa harga beli.
 
@@ -331,13 +335,13 @@ Fitur inti tetap masuk MVP. Aturan berikut perlu dikonfirmasi sebelum tim menguj
 
 | Anggota | Tanggung jawab utama | Estimasi awal |
 |---|---|---:|
-| Maul | FR-01–03, periode harga, surat penawaran, ekstraksi PO, dua jalur input, bukti dan versi revisi, AI nota FR-05, pengujian dan review kode | 103 jam |
-| Zaki | FR-04–08, agregasi dan alokasi belanja, integrasi nota, koreksi jumlah, invoice, pelunasan, indikator harga, laporan dan pengujian | 111 jam |
+| Maul | FR-07–08, invoice, pelunasan, indikator harga, HPP, laporan dan pengujian | Estimasi ulang |
+| Zaki | FR-01–06, harga periode, PO, revisi, belanja, AI nota, alokasi, realisasi, nota dan pengujian | Estimasi ulang |
 | Syafrida | Audit skema, ERD, migrasi, indeks, integritas transaksi, validasi master barang, kamus data dan dokumentasi teknis | 86 jam |
 | Mutiara | QA dan dokumentasi, data uji beserta hasil acuan, evaluasi AI, pengujian regresi, laporan bug, UAT dan panduan | 93 jam |
 | Yola | Navigasi tiga peran, komponen UI, portal, tabel harga, pemeriksaan PO, revisi, belanja, invoice, dashboard dan tampilan seluler | 96 jam |
 
-Estimasi 489 jam selama 9–10 minggu merupakan usulan perencanaan, belum menjadi dasar final pembagian pendapatan. Riset penyedia teknologi, metode HPP final, deployment dan pemeliharaan dihitung terpisah.
+Estimasi awal 489 jam selama 9–10 minggu perlu ditinjau ulang setelah perubahan pembagian FR-01–06 ke Zaki serta FR-07–08 ke Maul. Pembagian pendapatan mengikuti kontribusi aktual. Riset penyedia teknologi, metode HPP final, deployment dan pemeliharaan dihitung terpisah.
 
 **Mutiara Inayah Maylafaiza memiliki dua fokus utama, yaitu Quality Assurance dan dokumentasi proyek.** Mutiara menyusun skenario dan hasil pengujian, laporan bug, dokumentasi UAT, serta panduan pengguna. Bersama Syafrida, Mutiara memeriksa kelengkapan catatan tim dan menyelaraskan panduan pengguna dengan dokumentasi teknis.
 

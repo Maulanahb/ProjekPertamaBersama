@@ -165,6 +165,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                     <tr key={order.id} className="hover:bg-slate-50/70">
                                         <td className="px-4 py-3">
                                             <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
+                                            {order.has_pending_revision && <span className="text-xs font-semibold text-amber-800">Revisi menunggu</span>}
                                             {order.nota_number && (
                                                 <div className="font-mono text-[11px] text-blue-700">{order.nota_number}</div>
                                             )}

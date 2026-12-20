@@ -172,9 +172,12 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
 }
 
 export default function Show({
+    allocations, purchaseReview,
     receipt,
     canViewPrices = false,
 }: {
+    allocations: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
+    purchaseReview: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
     receipt: ReceiptDetail;
     canViewPrices?: boolean;
 }) {
@@ -196,6 +199,15 @@ export default function Show({
 
     return (
         <ErpLayout title={receipt.receipt_number}>
+            {purchaseReview && <Card className="mb-3 text-sm">
+                <h2 className="font-semibold">Pembelian · {purchaseReview.source==='document'?'Dokumen':'Manual'}</h2>
+                {purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
+                {purchaseReview.rows.map((r,i)=><p key={i}>Bahan #{r.ingredient_id} · Dibeli {r.bought} · Kurang {r.short}</p>)}
+            </Card>}
+            {allocations.length>0 && <Card className="mb-3 text-sm">
+                <h2 className="font-semibold">Alokasi PO</h2>
+                {allocations.map((a,i)=><p key={i}>{a.order_number} · {a.name} · {a.quantity} {a.unit}</p>)}
+            </Card>}
             <nav
                 aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
@@ -324,6 +336,9 @@ export default function Show({
                                         <td className="font-medium">{item.ingredient_name}</td>
                                         <td className="whitespace-nowrap text-right tabular-nums">
                                             {formatDecimal(item.quantity, 3)} {item.unit}
+                                            {item.accepted && receipt.status==='confirmed' && <p className="text-xs text-muted">
+                                                Belum dialokasikan {formatDecimal((item.quantity-allocations.filter(a=>a.detail_id===item.id).reduce((n,a)=>n+Number(a.quantity),0)), 3)} {item.unit}
+                                            </p>}
                                         </td>
                                         <td>
                                             <Badge variant={item.accepted ? 'success' : 'danger'}>

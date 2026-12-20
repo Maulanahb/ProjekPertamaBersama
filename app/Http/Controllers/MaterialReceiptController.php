@@ -247,6 +247,8 @@ class MaterialReceiptController extends Controller
                 'receipt_number' => $materialReceipt->receipt_number,
                 'purchase_order_id' => $materialReceipt->purchase_order_id,
                 'supplier_id' => $materialReceipt->supplier_id,
+                'shop' => $materialReceipt->supplier_id ? null : $materialReceipt->supplier_name_snapshot,
+                'purchase_review' => $materialReceipt->purchase_review,
                 'purchase_date' => $materialReceipt->purchase_date?->format('Y-m-d'),
                 'receipt_date' => $materialReceipt->receipt_date?->format('Y-m-d'),
                 'notes' => $materialReceipt->notes,
@@ -323,6 +325,13 @@ class MaterialReceiptController extends Controller
 
         return Inertia::render('MaterialReceipts/Show', [
             'canViewPrices' => $canViewPrices,
+            'purchaseReview' => $canViewPrices ? $materialReceipt->purchase_review : null,
+            'allocations' => DB::table('receipt_allocations as a')
+                ->join('material_receipt_details as d', 'a.material_receipt_detail_id', '=', 'd.id')
+                ->join('supply_order_items as i', 'i.id', '=', 'a.supply_order_item_id')
+                ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                ->where('d.material_receipt_id', $materialReceipt->id)
+                ->get(['d.id as detail_id', 'd.ingredient_name_snapshot as name', 'd.unit', 'a.quantity', 'o.order_number']),
             'receipt' => [
                 ...$this->receiptHeader($materialReceipt),
                 'notes' => $canViewPrices ? $materialReceipt->notes : null,
@@ -506,7 +515,10 @@ class MaterialReceiptController extends Controller
         foreach ($receipt->details as $det) {
             $key = $det->ingredient_id.'|'.strtolower((string) $det->unit);
             if (! isset($grouped[$key])) {
+                $review = collect($receipt->purchase_review['rows'] ?? [])->firstWhere('ingredient_id', $det->ingredient_id);
                 $grouped[$key] = [
+                    'bought' => $review['bought'] ?? '',
+                    'written' => $review['written'] ?? '',
                     'ingredient_id' => (string) $det->ingredient_id,
                     'good_quantity' => 0.0,
                     'damaged_quantity' => 0.0,

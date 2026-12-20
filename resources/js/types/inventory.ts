@@ -76,6 +76,9 @@ export interface ReceiptsIndexProps {
 }
 
 export type ReceiptItem = {
+    bought?: number | string;
+    written?: number | string;
+    original?: string;
     ingredient_id: string;
     good_quantity: number | string;
     damaged_quantity: number | string;
@@ -100,6 +103,8 @@ export interface ReceiptCreateProps extends ReceiptOptions {
 export interface ReceiptEditProps extends ReceiptOptions {
     receipt: Pick<ReceiptHeader, 'id' | 'receipt_number' | 'purchase_date' | 'receipt_date' | 'purchase_order_id'> & {
         supplier_id: number | null;
+        shop?: string | null;
+        purchase_review?: { source: string; total: number | null } | null;
         notes: string | null;
     };
     initialItems: ReceiptItem[];

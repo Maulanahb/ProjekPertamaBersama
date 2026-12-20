@@ -64,6 +64,7 @@ return [
         'admin.price-periods.index',
         'order-intakes.index',
         'order-intakes.review',
+        'shopping-list.index',
         'supply-orders.index',
         'supply-orders.show',
         'monthly-invoices.index',

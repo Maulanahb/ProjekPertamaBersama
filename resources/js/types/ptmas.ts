@@ -58,6 +58,7 @@ export interface CatalogSkuOption {
 }
 
 export interface SupplyOrderSummaryRow {
+    has_pending_revision: boolean;
     id: number;
     order_number: string;
     nota_number: string | null;
@@ -79,6 +80,9 @@ export interface SupplyOrderSummaryRow {
 }
 
 export interface SupplyOrderItemDetail {
+    sources?: {receipt_number:string;quantity:number}[];
+    available_quantity?: number;
+    reserved_quantity?: number;
     id: number;
     ingredient_id: number | null;
     ingredient_name: string | null;

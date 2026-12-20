@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 
 class SupplyOrderItem extends Model
 {
@@ -40,6 +41,29 @@ class SupplyOrderItem extends Model
             'is_cost_complete' => 'boolean',
             'has_price_discrepancy' => 'boolean',
         ];
+    }
+
+    public static function reservations(array $ingredientIds, ?int $exceptOrder = null): array
+    {
+        return self::query()->whereIn('ingredient_id', $ingredientIds)
+            ->when($exceptOrder, fn ($query) => $query->where('supply_order_id', '!=', $exceptOrder))
+            ->whereHas('supplyOrder', fn ($query) => $query->whereIn('status', ['confirmed', 'preparing']))
+            ->groupBy('ingredient_id')->selectRaw('ingredient_id, SUM(reserved_quantity) as reserved')
+            ->pluck('reserved', 'ingredient_id')->all();
+    }
+
+    public function trimReceiptAllocations(float $limit): void
+    {
+        $query = DB::table('receipt_allocations')->where('supply_order_item_id', $this->id);
+        foreach ($query->orderBy('id')->lockForUpdate()->get() as $allocation) {
+            $keep = min($limit, (float) $allocation->quantity);
+            if ($keep <= 0) {
+                (clone $query)->where('id', $allocation->id)->delete();
+            } elseif ($keep < $allocation->quantity) {
+                (clone $query)->where('id', $allocation->id)->update(['quantity' => $keep, 'updated_at' => now()]);
+            }
+            $limit = round($limit - $keep, 3);
+        }
     }
 
     public function effectiveQuantity(): float

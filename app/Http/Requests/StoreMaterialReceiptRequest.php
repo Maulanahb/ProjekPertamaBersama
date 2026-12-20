@@ -32,6 +32,12 @@ class StoreMaterialReceiptRequest extends FormRequest
         return [
             'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:vendors,id'],
+            'shop' => ['nullable', 'string', 'max:150'],
+            'source' => ['nullable', 'in:manual,document'],
+            'checked_difference' => ['nullable', 'boolean'],
+            'invoice_total' => ['nullable', 'numeric', 'min:0'],
+            'items.*.bought' => ['nullable', 'numeric', 'min:0.001'],
+            'items.*.written' => ['nullable', 'numeric', 'min:0'],
             'purchase_date' => ['nullable', 'date'],
             'receipt_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],

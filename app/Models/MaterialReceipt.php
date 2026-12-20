@@ -22,6 +22,8 @@ class MaterialReceipt extends Model
 
     protected $table = 'material_receipts';
 
+    protected $hidden = ['purchase_review'];
+
     protected $fillable = [
         'purchase_order_id',
         'supplier_id',
@@ -41,6 +43,7 @@ class MaterialReceipt extends Model
         'receipt_number',
         'receipt_date',
         'purchase_date',
+        'purchase_review',
         'status',
         'notes',
     ];
@@ -63,6 +66,7 @@ class MaterialReceipt extends Model
         return [
             'receipt_date' => 'date',
             'purchase_date' => 'date',
+            'purchase_review' => 'array',
             'confirmed_at' => 'datetime',
             'rejected_at' => 'datetime',
             'cancelled_at' => 'datetime',
