@@ -5,8 +5,11 @@ namespace Tests\Unit;
 use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\RustCsvOrderParser;
 use App\Services\PtMas\SpreadsheetOrderParser;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
+use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyProcessTimedOutException;
+use Symfony\Component\Process\Process as SymfonyProcess;
 use Tests\TestCase;
 
 class RustCsvOrderParserTest extends TestCase
@@ -132,6 +135,35 @@ class RustCsvOrderParserTest extends TestCase
         }
     }
 
+    public function test_rust_engine_falls_back_to_php_on_timeout_exception(): void
+    {
+        $csv = $this->makeCsv("Nama Barang,Qty,Satuan,Harga PO\nSawi Hijau,4,kg,16500\n");
+        $fakeBinary = $this->makeCsv('binary-placeholder');
+
+        config()->set('services.ptmas.csv_engine', 'rust');
+        config()->set('services.ptmas.rust_csv_parser_bin', $fakeBinary);
+
+        Process::fake([
+            '*' => static function (): never {
+                $symfonyProcess = new SymfonyProcess(['rust-po-engine', 'timeout.csv']);
+                $symfonyException = new SymfonyProcessTimedOutException($symfonyProcess, SymfonyProcessTimedOutException::TYPE_GENERAL);
+
+                throw new ProcessTimedOutException($symfonyException, Process::result(exitCode: 124));
+            },
+        ]);
+
+        try {
+            $parsed = app(OrderIntakeParserService::class)->parse('csv', $csv, null);
+        } finally {
+            @unlink($fakeBinary);
+            @unlink($csv);
+        }
+
+        $this->assertSame('local_spreadsheet', $parsed['parser_engine']);
+        $this->assertCount(1, $parsed['items']);
+        $this->assertSame('Sawi Hijau', $parsed['items'][0]['raw_name']);
+    }
+
     public function test_real_rust_binary_matches_spreadsheet_parser_output(): void
     {
         $binary = (string) config('services.ptmas.rust_csv_parser_bin');
@@ -159,5 +191,23 @@ class RustCsvOrderParserTest extends TestCase
 
         unset($phpResult['parser_engine'], $rustResult['parser_engine']);
         $this->assertSame($phpResult, $rustResult);
+
+        $cases = [
+            "RS Malang, 20 Des 2026\nNama Barang;Qty;Satuan\nTelur;5;kg\n",
+            "Nama Barang,Qty,Satuan\nAyam,-2,kg\nTelur,abc,kg\n",
+            "Beras RS 2026-12-20,2,kg,15000,PO-ABC-1 Kirim 2026-12-22\n",
+        ];
+        foreach ($cases as $fixture) {
+            $path = $this->makeCsv($fixture);
+            try {
+                $php = (new SpreadsheetOrderParser)->parse($path, 'csv');
+                $rust = app(RustCsvOrderParser::class)->parse($path);
+            } finally {
+                @unlink($path);
+            }
+            $this->assertNotNull($rust);
+            unset($php['parser_engine'], $rust['parser_engine']);
+            $this->assertSame($php, $rust);
+        }
     }
 }

@@ -54,10 +54,13 @@ class SpreadsheetOrderParser
         // Fallback kolom standar jika tanpa baris header: col 0 = nama, col 1 = qty, col 2 = satuan
         if ($headerIdx === null) {
             $headerIdx = -1;
+            $headerLines = [];
+            $externalPo = null;
             $colMap = ['name' => 0, 'qty' => 1, 'unit' => 2, 'price' => 3, 'notes' => 4];
         }
 
         $items = [];
+        $warnings = [];
         for ($i = $headerIdx + 1, $len = count($rows); $i < $len; $i++) {
             $row = $rows[$i];
             $rawName = trim((string) ($row[$colMap['name']] ?? ''));
@@ -67,7 +70,18 @@ class SpreadsheetOrderParser
                 continue;
             }
 
-            $qty = $this->parseNumber($rawQty) ?? 0;
+            if ($rawQty === '') {
+                $qty = 0.0;
+            } else {
+                $parsedQty = $this->parseNumber($rawQty);
+                if ($parsedQty === null || $parsedQty < 0) {
+                    $qty = 0.0;
+                    $lineNo = $i - $headerIdx;
+                    $warnings[] = "Baris {$lineNo}: jumlah tidak valid; diatur ke 0 untuk ditinjau.";
+                } else {
+                    $qty = $parsedQty;
+                }
+            }
             $rawUnit = $colMap['unit'] !== null ? trim((string) ($row[$colMap['unit']] ?? '')) : '';
             $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
 
@@ -88,12 +102,16 @@ class SpreadsheetOrderParser
             ];
         }
 
+        if ($items === []) {
+            $warnings[] = 'Tidak ditemukan baris item dengan kolom nama & qty yang valid.';
+        }
+
         return [
             'external_po_number' => $externalPo,
             ...LocalTextOrderParser::headerFields(implode("\n", $headerLines)),
             'items' => $items,
             'parser_engine' => 'local_spreadsheet',
-            'warnings' => $items === [] ? ['Tidak ditemukan baris item dengan kolom nama & qty yang valid.'] : [],
+            'warnings' => $warnings,
         ];
     }
 
@@ -107,13 +125,7 @@ class SpreadsheetOrderParser
             return [];
         }
 
-        $firstLine = fgets($handle);
-        if ($firstLine === false) {
-            fclose($handle);
-
-            return [];
-        }
-        $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+        $delimiter = $this->detectCsvDelimiter($handle);
         rewind($handle);
 
         $rows = [];
@@ -129,6 +141,40 @@ class SpreadsheetOrderParser
         fclose($handle);
 
         return $rows;
+    }
+
+    /**
+     * @param  resource  $handle
+     */
+    private function detectCsvDelimiter($handle): string
+    {
+        $totalSemi = 0;
+        $totalComma = 0;
+        $sampled = 0;
+
+        while ($sampled < 20 && ($line = fgets($handle)) !== false) {
+            $cleanLine = str_replace("\xEF\xBB\xBF", '', $line);
+            if (trim($cleanLine) === '') {
+                continue;
+            }
+
+            $sampled++;
+            $semi = substr_count($cleanLine, ';');
+            $comma = substr_count($cleanLine, ',');
+            $totalSemi += $semi;
+            $totalComma += $comma;
+
+            $candidates = $semi > $comma ? [';', ','] : [',', ';'];
+            foreach ($candidates as $delimiter) {
+                $cells = array_map(static fn (?string $cell): string => trim((string) $cell), str_getcsv($cleanLine, $delimiter, '"', ''));
+                $detected = $this->detectColumns($cells);
+                if ($detected['name'] !== null && $detected['qty'] !== null) {
+                    return $delimiter;
+                }
+            }
+        }
+
+        return $totalSemi > $totalComma ? ';' : ',';
     }
 
     /**

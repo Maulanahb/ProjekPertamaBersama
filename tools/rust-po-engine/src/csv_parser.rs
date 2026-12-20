@@ -21,15 +21,10 @@ pub fn parse_csv_file(path: &Path) -> Result<ParsedPo, String> {
 }
 
 pub fn parse_csv_str(input: &str) -> Result<ParsedPo, String> {
-    let Some(first_line) = input.lines().next() else {
-        return Ok(empty_po());
-    };
-
-    let delimiter = if first_line.matches(';').count() > first_line.matches(',').count() {
-        b';'
-    } else {
-        b','
-    };
+    let delimiter = detect_delimiter(input);
+    if has_unclosed_quote(input, delimiter) {
+        return Err("format CSV tidak valid: tanda kutip tidak tertutup".to_string());
+    }
 
     let mut reader = ReaderBuilder::new()
         .has_headers(false)
@@ -81,11 +76,16 @@ pub fn parse_csv_str(input: &str) -> Result<ParsedPo, String> {
 
     let start_idx = match header_idx {
         Some(idx) => idx + 1,
-        None => 0,
+        None => {
+            header_lines.clear();
+            external_po_number = None;
+            0
+        }
     };
 
     let mut items: Vec<ParsedItem> = Vec::new();
-    for row in &rows[start_idx..] {
+    let mut warnings: Vec<String> = Vec::new();
+    for (offset, row) in rows[start_idx..].iter().enumerate() {
         let raw_name = cell_at(row, col_map.name).unwrap_or("");
         let raw_qty = cell_at(row, col_map.qty).unwrap_or("");
 
@@ -93,7 +93,20 @@ pub fn parse_csv_str(input: &str) -> Result<ParsedPo, String> {
             continue;
         }
 
-        let qty = parse_number(raw_qty).unwrap_or(0.0);
+        let qty = if raw_qty.is_empty() {
+            0.0
+        } else {
+            match parse_number(raw_qty) {
+                Some(value) if value >= 0.0 => value,
+                _ => {
+                    warnings.push(format!(
+                        "Baris {}: jumlah tidak valid; diatur ke 0 untuk ditinjau.",
+                        offset + 1
+                    ));
+                    0.0
+                }
+            }
+        };
         let raw_unit = cell_at(row, col_map.unit).unwrap_or("");
         let unit = if raw_unit.is_empty() {
             String::new()
@@ -119,11 +132,9 @@ pub fn parse_csv_str(input: &str) -> Result<ParsedPo, String> {
         });
     }
 
-    let warnings = if items.is_empty() {
-        vec![NO_ITEMS_WARNING.to_string()]
-    } else {
-        Vec::new()
-    };
+    if items.is_empty() {
+        warnings.push(NO_ITEMS_WARNING.to_string());
+    }
 
     Ok(ParsedPo {
         external_po_number,
@@ -132,6 +143,82 @@ pub fn parse_csv_str(input: &str) -> Result<ParsedPo, String> {
         parser_engine: "rust_csv".to_string(),
         warnings,
     })
+}
+
+fn detect_delimiter(input: &str) -> u8 {
+    let mut total_semi = 0usize;
+    let mut total_comma = 0usize;
+
+    for raw_line in input
+        .lines()
+        .map(|line| line.replace('\u{FEFF}', ""))
+        .filter(|line| !line.trim().is_empty())
+        .take(20)
+    {
+        let semi = raw_line.matches(';').count();
+        let comma = raw_line.matches(',').count();
+        total_semi += semi;
+        total_comma += comma;
+
+        let candidates = if semi > comma {
+            [b';', b',']
+        } else {
+            [b',', b';']
+        };
+        for delim in candidates {
+            let mut single = ReaderBuilder::new()
+                .has_headers(false)
+                .flexible(true)
+                .delimiter(delim)
+                .from_reader(raw_line.as_bytes());
+            if let Some(Ok(record)) = single.records().next() {
+                let cells: Vec<String> = record
+                    .iter()
+                    .map(|cell| cell.trim().to_string())
+                    .collect();
+                let detected = detect_columns(&cells);
+                if detected.name.is_some() && detected.qty.is_some() {
+                    return delim;
+                }
+            }
+        }
+    }
+
+    if total_semi > total_comma {
+        b';'
+    } else {
+        b','
+    }
+}
+
+fn has_unclosed_quote(input: &str, delimiter: u8) -> bool {
+    let delim_char = delimiter as char;
+    let mut in_quotes = false;
+    let mut at_field_start = true;
+    let mut chars = input.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            if in_quotes {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else if at_field_start {
+                in_quotes = true;
+                at_field_start = false;
+            }
+        } else if !in_quotes {
+            if c == delim_char || c == '\n' || c == '\r' {
+                at_field_start = true;
+            } else if c != '\u{FEFF}' && !c.is_whitespace() {
+                at_field_start = false;
+            }
+        }
+    }
+
+    in_quotes
 }
 
 fn cell_at(row: &[String], col: Option<usize>) -> Option<&str> {
@@ -229,6 +316,52 @@ mod tests {
 
         let result = parse_csv_file(&temp_path);
         let _ = fs::remove_file(&temp_path);
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn detects_semicolon_table_after_comma_metadata() {
+        let input = "RS Malang, 20 Des 2026\nNama Barang;Qty;Satuan\nTelur;5;kg\n";
+        let parsed = parse_csv_str(input).expect("metadata berkoma + tabel titik koma valid");
+
+        assert!(parsed.warnings.is_empty());
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].raw_name, "Telur");
+        assert_eq!(parsed.items[0].quantity, 5.0);
+        assert_eq!(parsed.items[0].unit, "kg");
+    }
+
+    #[test]
+    fn clamps_negative_and_non_numeric_qty_with_warning() {
+        let input = "Nama Barang,Qty,Satuan\nAyam,-2,kg\nTelur,abc,kg\n";
+        let parsed = parse_csv_str(input).expect("baris qty tidak valid tetap dikembalikan untuk ditinjau");
+
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items[0].quantity, 0.0);
+        assert_eq!(parsed.items[1].quantity, 0.0);
+        assert_eq!(
+            parsed.warnings,
+            vec![
+                "Baris 1: jumlah tidak valid; diatur ke 0 untuk ditinjau.",
+                "Baris 2: jumlah tidak valid; diatur ke 0 untuk ditinjau.",
+            ]
+        );
+    }
+
+    #[test]
+    fn headerless_csv_does_not_leak_item_rows_into_header_lines() {
+        let input = "Beras RS 2026-12-20,2,kg,15000,PO-ABC-1 Kirim 2026-12-22\n";
+        let parsed = parse_csv_str(input).expect("CSV tanpa header valid");
+
+        assert!(parsed.header_lines.is_empty());
+        assert_eq!(parsed.external_po_number, None);
+        assert_eq!(parsed.items.len(), 1);
+    }
+
+    #[test]
+    fn rejects_unclosed_quote_csv() {
+        let result = parse_csv_str("Nama Barang,Qty,Satuan\n\"Ayam Dada,1,kg\n");
 
         assert!(result.is_err());
     }
