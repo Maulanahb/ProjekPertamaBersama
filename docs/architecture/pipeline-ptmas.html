@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>End-to-End Pipeline PT MAS Supply (FoodFlow Vol 2)</title>
+<style>
+  :root {
+    --canvas: #f8fafc;
+    --surface: #ffffff;
+    --surface-subtle: #f1f5f9;
+    --ink: #0f172a;
+    --ink-muted: #475569;
+    --ink-soft: #64748b;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --sapphire: #1d4ed8;
+    --cobalt: #2563eb;
+    --cyan: #0891b2;
+    --emerald: #15803d;
+    --amber: #b45309;
+    --accent-bg: #eff6ff;
+    --cyan-bg: #ecfeff;
+    --emerald-bg: #f0fdf4;
+    --amber-bg: #fffbeb;
+    --radius: 12px;
+    --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .page {
+    inline-size: min(100%, 960px);
+    margin-inline: auto;
+    padding-block: 28px 36px;
+    padding-inline: 20px;
+    container: pipeline-page / inline-size;
+  }
+
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-block-end: 20px;
+    padding-block-end: 14px;
+    border-block-end: 2px solid var(--border);
+  }
+
+  .hero-kicker {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sapphire);
+    margin-block-end: 4px;
+  }
+
+  .hero h1 {
+    font-size: clamp(1.25rem, 1rem + 1.2vw, 1.65rem);
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.2;
+  }
+
+  .hero-sub {
+    color: var(--ink-muted);
+    font-size: 0.86rem;
+    margin-block-start: 4px;
+  }
+
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--ink-muted);
+  }
+
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .stage {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    container: stage-card / inline-size;
+  }
+
+  .stage-focus {
+    border: 1.5px solid var(--cobalt);
+    background: linear-gradient(180deg, var(--accent-bg) 0%, var(--surface) 45%);
+  }
+
+  .stage-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-end: 12px;
+  }
+
+  .stage-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-subtle);
+    color: var(--ink);
+  }
+
+  .badge-cyan { background: var(--cyan-bg); color: var(--cyan); border-color: var(--cyan); }
+  .badge-primary { background: var(--accent-bg); color: var(--sapphire); border-color: var(--cobalt); }
+  .badge-amber { background: var(--amber-bg); color: var(--amber); border-color: var(--amber); }
+  .badge-emerald { background: var(--emerald-bg); color: var(--emerald); border-color: var(--emerald); }
+
+  .stage-title {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .stage-ref {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--ink-soft);
+  }
+
+  .grid-2, .grid-3, .grid-4 {
+    display: grid;
+    gap: 10px;
+  }
+
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  @container stage-card (inline-size < 640px) {
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  @container stage-card (inline-size < 420px) {
+    .grid-4 { grid-template-columns: 1fr; }
+  }
+
+  .node {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 4px);
+    padding: 11px 12px;
+    min-inline-size: 0;
+  }
+
+  .node-focus {
+    background: var(--surface);
+    border: 1.5px solid var(--cobalt);
+  }
+
+  .node-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-block-end: 4px;
+  }
+
+  .node-desc {
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .code-pill {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--border);
+    color: var(--ink);
+    margin-block-start: 6px;
+  }
+
+  .connector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding-block: 2px;
+    color: var(--ink-soft);
+    font-size: 0.76rem;
+    font-weight: 500;
+  }
+
+  .connector svg {
+    display: block;
+    inline-size: 18px;
+    block-size: 18px;
+    flex-shrink: 0;
+    stroke: var(--cobalt);
+  }
+
+  .rule-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-block-start: 10px;
+    padding-block-start: 10px;
+    border-block-start: 1px dashed var(--border-strong);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    font-size: 0.72rem;
+    color: var(--ink);
+  }
+
+  .dot {
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .dot-blue { background: var(--cobalt); }
+  .dot-cyan { background: var(--cyan); }
+  .dot-amber { background: var(--amber); }
+
+  .role-label {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-block-end: 4px;
+  }
+
+  .role-admin { color: var(--sapphire); }
+  .role-gudang { color: var(--emerald); }
+  .role-rs { color: var(--cyan); }
+
+  .footnote {
+    margin-block-start: 16px;
+    font-size: 0.75rem;
+    color: var(--ink-soft);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  @media print {
+    html, body { background: #ffffff; font-size: 12px; }
+    .page { inline-size: 100%; padding: 8px; }
+    .stage { box-shadow: none; break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="hero">
+    <div>
+      <div class="hero-kicker">PT MAS Supply · FoodFlow Vol 2</div>
+      <h1>Arsitektur &amp; Pipeline Data End-to-End</h1>
+      <p class="hero-sub">Dari PO Multi-Format &amp; Nota Belanja Pasar hingga BI Margin dan Antarmuka 3 Peran Terisolasi</p>
+    </div>
+    <div class="hero-meta">
+      <span class="chip">Laravel 13 · PHP 8.4</span>
+      <span class="chip">Inertia v3 · React 19</span>
+      <span class="chip">PostgreSQL (Pilot)</span>
+    </div>
+  </header>
+
+  <div class="pipeline" role="region" aria-label="Diagram Pipeline Data PT MAS Supply">
+
+    <!-- TAHAP 1 -->
+    <section class="stage">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge badge-cyan">1. Input</span>
+          <h2 class="stage-title">Sumber Dokumen &amp; Kanal Masuk (Multi-Format)</h2>
+        </div>
+        <span class="stage-ref">FR-02 · FR-03 · FR-05</span>
+      </div>
+      <div class="grid-3">
+        <div class="node">
+          <div class="node-title">WhatsApp RS -&gt; Admin</div>
+          <p class="node-desc">PDF, Excel/CSV, foto PO, teks WA, dan revisi mendadak. RS tetap memakai SOP masing-masing; Admin unggah ke sistem.</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Portal RS (Self-Service)</div>
+          <p class="node-desc">RS mengunggah file/teks PO, meninjau hasil baca sendiri (2-step crosscheck), lalu mengirim ke antrean review Admin.</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Nota Belanja Pasar</div>
+          <p class="node-desc">Foto/PDF struk pedagang pasar atau input manual harga beli aktual harian (tanpa wajib daftar master vendor).</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="connector">
+      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <title>Alur ke Ekstraksi</title>
+        <desc>Berkas asli disimpan privat dengan SHA hash dan cek duplikasi</desc>
+        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
+      </svg>
+      <span>Private Storage (arsip asli ~1-2,4 GB/bln) + SHA hash + deteksi duplikasi PO</span>
+    </div>
+
+    <!-- TAHAP 2 -->
+    <section class="stage stage-focus">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge badge-primary">2. AI &amp; Parser</span>
+          <h2 class="stage-title">Hybrid Extraction Pipeline (Smart Router + Fallback)</h2>
+        </div>
+        <span class="stage-ref">Laravel Services · Zero Single Point of Failure</span>
+      </div>
+      <div class="grid-3">
+        <div class="node">
+          <div class="node-title">Jalur Lokal (Rp0)</div>
+          <p class="node-desc">Excel (.xlsx) &amp; CSV dibaca langsung via ZipArchive/SimpleXML. Teks terstruktur via parser lokal tanpa token AI.</p>
+          <span class="code-pill">SpreadsheetOrderParser</span>
+        </div>
+        <div class="node node-focus">
+          <div class="node-title">Jalur AI Multimodal</div>
+          <p class="node-desc">PDF scan, foto PO, teks WA acak, revisi WA &amp; foto nota pasar diekstrak menjadi JSON terstruktur siap validasi.</p>
+          <span class="code-pill">Gemini Flash-Lite (Kandidat: Qwen-VL / GPT-4o-mini)</span>
+        </div>
+        <div class="node">
+          <div class="node-title">Jalur Manual (Anti-Macet)</div>
+          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual tetap terbuka tanpa membuang draf.</p>
+          <span class="code-pill">NFR-01 Always-On Fallback</span>
+        </div>
+      </div>
+      <div class="rule-bar">
+        <span class="pill"><span class="dot dot-blue"></span>PDF / Foto / WA Acak -&gt; Vision LLM</span>
+        <span class="pill"><span class="dot dot-cyan"></span>XLSX / CSV -&gt; Parser Lokal (Rp0, 100% presisi)</span>
+        <span class="pill"><span class="dot dot-amber"></span>AI hanya mengusulkan draf; tidak pernah menulis transaksi langsung</span>
+      </div>
+    </section>
+
+    <div class="connector">
+      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <title>Alur ke Validasi</title>
+        <desc>Staging draft dipetakan ke master SKU dan harga periode</desc>
+        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
+      </svg>
+      <span>Staging Draft + SKU/Alias Matcher + Penguncian Harga Periode Tanggal PO (FR-01)</span>
+    </div>
+
+    <!-- TAHAP 3 -->
+    <section class="stage">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge badge-amber">3. Validasi &amp; Operasi</span>
+          <h2 class="stage-title">Human-in-the-Loop Crosscheck hingga Realisasi Kirim</h2>
+        </div>
+        <span class="stage-ref">FR-02 · FR-03 · FR-04 · FR-05 · FR-06</span>
+      </div>
+      <div class="grid-4">
+        <div class="node">
+          <div class="node-title">Review PO &amp; Revisi</div>
+          <p class="node-desc">Admin cek mapping SKU, satuan, harga periode, pratinjau revisi, lalu Approve.</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Daftar Belanja</div>
+          <p class="node-desc">Rekap otomatis Gabungan &amp; Per PO per jadwal kirim + cadangan stok layak.</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Belanja &amp; Alokasi</div>
+          <p class="node-desc">Cek fisik Gudang (layak/rusak/kurang) + alokasi nota beli ke PO RS tujuan.</p>
+        </div>
+        <div class="node">
+          <div class="node-title">Realisasi &amp; Nota</div>
+          <p class="node-desc">Timbang aktual -&gt; Delivered -&gt; Nota PDF otomatis &amp; mutasi stok keluar.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="connector">
+      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <title>Alur ke Database dan BI</title>
+        <desc>Transaksi atomik tersimpan di database inti dan dibaca mesin BI</desc>
+        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
+      </svg>
+      <span>Transaksi ACID (DB::transaction + lockForUpdate) -&gt; Single Source of Truth</span>
+    </div>
+
+    <!-- TAHAP 4 -->
+    <section class="stage">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge badge-emerald">4. Data &amp; BI</span>
+          <h2 class="stage-title">Database Transaksional &amp; Mesin Analitik Margin</h2>
+        </div>
+        <span class="stage-ref">PostgreSQL Terindeks · FR-07 &amp; FR-08</span>
+      </div>
+      <div class="grid-2">
+        <div class="node">
+          <div class="node-title">Database Inti &amp; Penyimpanan Arsip</div>
+          <p class="node-desc">Menyimpan periode harga jual, PO berversi, alokasi pembelian, nota kirim, invoice bulanan berbasis tanggal realisasi (anti-duplikat), biaya operasional (ongkir/BBM), serta audit trail + backup harian.</p>
+          <span class="code-pill">Pilot: query PostgreSQL langsung (Data Warehouse hanya jika beban &gt;100rb baris/bln)</span>
+        </div>
+        <div class="node">
+          <div class="node-title">Mesin BI (MarginAnalyticsService)</div>
+          <p class="node-desc">Menghitung Omzet Delivered terkoreksi, estimasi HPP Moving Average, Laba Kotor/Operasional 3 tingkat (Usaha, RS, Barang), Piutang vs Kas Masuk, dan Peringatan Risiko Harga 7 tingkat (&ge;15% Aman hingga &lt;0% Merugi).</p>
+          <span class="code-pill">Snapshot Biaya Historis + Guard Biaya Belum Lengkap</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="connector">
+      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <title>Alur ke Frontend</title>
+        <desc>Inertia mengirim props terfilter peran dan dokumen PDF</desc>
+        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
+      </svg>
+      <span>Inertia.js v3 Props Terfilter Role + DomPDF + Ekspor CSV/Excel Anti-Formula Injection</span>
+    </div>
+
+    <!-- TAHAP 5 -->
+    <section class="stage">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge">5. Frontend</span>
+          <h2 class="stage-title">Antarmuka Web React 19 + Tailwind v3 (Isolasi 3 Peran)</h2>
+        </div>
+        <span class="stage-ref">Role Isolation Enforced · 331 PHPUnit Tests</span>
+      </div>
+      <div class="grid-3">
+        <div class="node">
+          <div class="role-label role-admin">Admin &amp; Pemilik</div>
+          <p class="node-desc">Periode harga &amp; surat penawaran PDF, review AI PO/revisi/nota, belanja &amp; alokasi, invoice bulanan, biaya operasional, dan 5 grafik BI Margin.</p>
+        </div>
+        <div class="node">
+          <div class="role-label role-gudang">Gudang / Operasional</div>
+          <p class="node-desc">Daftar belanja gabungan &amp; per PO, konfirmasi fisik penerimaan, persiapan &amp; timbang kirim. <strong>Bebas harga beli &amp; margin</strong> di UI, PDF, dan ekspor.</p>
+        </div>
+        <div class="node">
+          <div class="role-label role-rs">Portal Rumah Sakit</div>
+          <p class="node-desc">Unggah PO &amp; cek draf, ajukan revisi, pantau status kirim, unduh Nota &amp; Invoice PDF. <strong>Terkunci pada RS sendiri</strong>, bebas data modal internal.</p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <footer class="footnote">
+    <span>Tim FoodFlow Vol 2: Maulana, Rachmad Zaki Setyawan, Syafrida Ade, Mutiara Inayah Maylafaiza, Yola Aida</span>
+    <span>Dokumen pendamping: docs/product/paket-presentasi-teknologi-rab.md</span>
+  </footer>
+</main>
+</body>
+</html>
