@@ -161,20 +161,20 @@ export default function OrderIntakesIndex({
             {/* Panel Aksi Cepat Demo 4 RS + Form Upload / Paste */}
             <div className="mb-6 grid gap-6 lg:grid-cols-12">
                 {/* Form Upload / Paste WA */}
-                <div className={`min-w-0 rounded-xl border border-line bg-white p-5 ${demoPresetsEnabled ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className={`min-w-0 rounded-[20px] border border-line bg-white p-6 ${demoPresetsEnabled ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 className="text-base font-bold text-ink">Masukkan PO Baru</h2>
                             <p className="text-xs text-muted">Unggah berkas dari RS atau tempel langsung isi pesan WhatsApp.</p>
                         </div>
-                        <div className="inline-flex flex-wrap rounded-lg border border-line bg-slate-50 p-1">
+                        <div className="inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
                             <button
                                 type="button" aria-pressed={mode === 'file'}
                                 onClick={() => {
                                     if (form.data.source_type === 'text') form.setData('source_type', 'excel');
                                 }}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                                    mode === 'file' ? 'bg-primary-soft text-primary-dark' : 'text-slate-600 hover:text-ink'
+                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                                    mode === 'file' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
                                 }`}
                             >
                                 Unggah PDF / Foto / Excel
@@ -184,8 +184,8 @@ export default function OrderIntakesIndex({
                                 onClick={() => {
                                     form.setData({ ...form.data, source_type: 'text', file: null });
                                 }}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                                    mode === 'text' ? 'bg-primary-soft text-primary-dark' : 'text-slate-600 hover:text-ink'
+                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                                    mode === 'text' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
                                 }`}
                             >
                                 Tempel Teks WA
@@ -196,11 +196,11 @@ export default function OrderIntakesIndex({
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label htmlFor="po-customer" className="mb-1 block text-xs font-semibold text-ink">Rumah Sakit Pengirim</label>
+                                <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">Rumah Sakit Pengirim</label>
                                 <select id="po-customer"
                                     value={form.data.customer_id}
                                     onChange={(e) => form.setData('customer_id', e.target.value)}
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-[20px] border border-line bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                     required
                                 >
                                     <option value="">Pilih rumah sakit</option>
@@ -258,8 +258,8 @@ export default function OrderIntakesIndex({
 
                         {mode === 'file' ? (
                             <div>
-                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line p-3 focus-within:ring-2 focus-within:ring-primary">
-                                    <label htmlFor="po-file" className="inline-flex min-h-9 cursor-pointer items-center rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50">
+                                <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-line bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
+                                    <label htmlFor="po-file" className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9]">
                                         Pilih Berkas PO
                                     </label>
                                     <input id="po-file" type="file" className="sr-only" aria-describedby="po-formats"
@@ -349,8 +349,8 @@ export default function OrderIntakesIndex({
             </div>
 
             {/* Daftar Inbox Staging */}
-            <div className="rounded-xl border border-line bg-white">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+            <div className="rounded-[20px] border border-line bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
                     <h2 className="text-base font-bold text-ink">Antrean Intake PO</h2>
                     <div className="flex flex-wrap items-center gap-2">
                         {['', 'needs_review', 'approved', 'rejected'].map((status) => (
@@ -358,10 +358,10 @@ export default function OrderIntakesIndex({
                                 key={status}
                                 type="button" aria-pressed={filters.status === status}
                                 onClick={() => router.get('/order-intakes', status ? { status } : {}, { preserveState: true })}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                                     filters.status === status
-                                        ? 'bg-primary-soft text-primary-dark'
-                                        : 'border border-line bg-white text-slate-600 hover:bg-slate-50'
+                                        ? 'bg-[#E4EDF9] text-[#24457A]'
+                                        : 'border border-line bg-white text-muted hover:bg-[#F5F7FA] hover:text-ink'
                                 }`}
                             >
                                 {status ? getOrderIntakeStatus(status).label : 'Semua'}
@@ -372,7 +372,7 @@ export default function OrderIntakesIndex({
 
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[780px] text-left text-sm">
-                        <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
+                        <thead>
                             <tr>
                                 <th className="px-4 py-3">Rumah Sakit</th>
                                 <th className="px-4 py-3">Format &amp; Sumber</th>
