@@ -384,6 +384,123 @@
   .role-gudang { color: var(--emerald); }
   .role-rs { color: var(--cyan); }
 
+  .diagram-figure {
+    margin-block-start: 8px;
+  }
+
+  .diagram-figure img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border-radius: calc(var(--radius) - 4px);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .diagram-figure figcaption {
+    margin-block-start: 6px;
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+  }
+
+  .budget-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-start: 10px;
+    padding-block-start: 10px;
+    border-block-start: 1px dashed var(--border-strong);
+  }
+
+  .btn-notion {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 8px;
+    background: var(--sapphire);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-decoration: none;
+    border: 1px solid var(--sapphire);
+  }
+
+  .btn-notion:hover, .btn-notion:focus-visible {
+    background: var(--cobalt);
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  .budget-details {
+    margin-block-start: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--surface);
+    padding: 8px 12px;
+  }
+
+  .budget-details summary {
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--sapphire);
+    padding-block: 2px;
+  }
+
+  .budget-details[open] summary {
+    margin-block-end: 10px;
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .budget-subhead {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-block: 10px 6px;
+  }
+
+  .budget-note {
+    font-size: 0.75rem;
+    color: var(--ink-muted);
+    margin-block: 4px 8px;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin-block-end: 8px;
+  }
+
+  .budget-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+  }
+
+  .budget-table th, .budget-table td {
+    text-align: start;
+    padding: 6px 8px;
+    border-block-end: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .budget-table th {
+    background: var(--surface-subtle);
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .budget-table .num {
+    text-align: end;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-weight: 600;
+  }
+
   .footnote {
     margin-block-start: 16px;
     font-size: 0.75rem;
@@ -397,7 +514,7 @@
   @media print {
     html, body { background: #ffffff; font-size: 12px; }
     .page { inline-size: 100%; padding: 8px; }
-    .stage { box-shadow: none; break-inside: avoid; }
+    .stage, .problem-solution, .cost-summary { box-shadow: none; break-inside: avoid; }
   }
 </style>
 </head>
@@ -454,6 +571,26 @@
     <p class="node-desc">Contoh: Pesanan tanggal 31 Januari, dikirim 1 Februari, dibayar 5 Maret. Harga ikut daftar Januari, masuk tagihan bulan Februari, dan uang masuk tercatat di bulan Maret.</p>
   </section>
 
+  <section class="problem-solution" aria-label="Peta Visual Alur Data Masuk PT MAS Supply">
+    <div class="stage-header">
+      <div class="stage-title-group">
+        <span class="badge badge-cyan">Peta Visual</span>
+        <h2 class="stage-title">Gambaran Singkat Alur Masuk Data hingga Nota &amp; Laporan</h2>
+      </div>
+      <span class="stage-ref">Customer (RS) · Admin · Gudang · Arsip &amp; Hasil Data</span>
+    </div>
+    <figure class="diagram-figure">
+      <img
+        src="data-ingestion-ptmas.png"
+        alt="Diagram alur masuk data PT MAS Supply: sumber data dari Customer (chat WhatsApp RS, PDF dan foto PO, Excel/CSV, Portal RS opsional), nota belanja pasar, dan ketik manual diperiksa Admin, masuk proses pengecekan ganda dan pembacaan AI atau sistem, disimpan ke database dan arsip, digunakan Gudang untuk belanja dan kirim barang beserta nota ke RS, serta menghasilkan daftar belanja, nota kirim PDF, invoice bulanan, laporan untung, dan peringatan harga."
+        width="1600"
+        height="976"
+        loading="lazy"
+      >
+      <figcaption>Ringkasan satu halaman hubungan antara Rumah Sakit, Admin, Gudang, proses baca dokumen, penyimpanan data, hingga barang dan nota diterima kembali oleh RS.</figcaption>
+    </figure>
+  </section>
+
   <h2 class="stage-title">Alur Detail Cara Kerja Sistem (5 Tahap)</h2>
   <div class="pipeline" role="region" aria-label="Diagram Alur Kerja Aplikasi PT MAS Supply">
 
@@ -502,7 +639,7 @@
           <h2 class="stage-title">Membaca &amp; Mengubah Dokumen Jadi Daftar Barang Rapi</h2>
         </div>
         <div class="stage-ref">
-          <span class="cost-badge">Biaya AI: Rp15rb–85rb/bln</span>
+          <span class="cost-badge">Biaya AI: Rp15rb–50rb/bln</span>
           <span class="cost-badge cost-badge-blue">Pembuatan fitur baca dokumen · Rp6–10,5 jt</span>
         </div>
       </div>
@@ -514,8 +651,8 @@
         </div>
         <div class="node node-focus">
           <div class="node-title">Foto, PDF &amp; Chat WA (Dibantu AI · ~1.050 dok/bln)</div>
-          <p class="node-desc">AI membaca foto pesanan, PDF scan, chat WA tidak beraturan, pesan revisi, dan foto nota pasar, lalu mengubahnya menjadi baris barang yang rapi untuk dicek. Saat ini memakai Google Gemini (opsi lain bisa dibandingkan saat uji coba).</p>
-          <span class="cost-inline">Biaya AI: Rp15rb – Rp85rb / bln</span>
+          <p class="node-desc">AI membaca foto pesanan, PDF scan, chat WA tidak beraturan, pesan revisi, dan foto nota pasar lalu mengubahnya jadi baris barang rapi. Opsi utama: <strong>DeepSeek Flash</strong> (hemat untuk foto &amp; chat WA; file PDF diubah dulu ke teks/gambar) atau <strong>Google Gemini Flash-Lite</strong> (langsung membaca foto, PDF, dan chat WA dalam 1 langkah; akun berbayar tidak dipakai melatih AI).</p>
+          <span class="cost-inline">Biaya AI: Rp15rb – Rp50rb / bln</span>
         </div>
         <div class="node">
           <div class="node-title">Ketik Manual (Cadangan Anti-Macet)</div>
@@ -671,13 +808,81 @@
           <p class="node-desc">Simulasi bila selisih nota/salah hitung yang bisa dicegah Rp3,5 juta/bln dikurangi biaya jalan Rp550 ribu/bln. Jika ditambah perawatan Rp1 juta/bln, sekitar 19,5 bulan.</p>
         </div>
       </div>
+
+      <div class="budget-actions">
+        <span class="node-desc">Ingin melihat rincian pilihan server, server kantor sendiri, pilihan AI, dan kisaran harga tiap fitur?</span>
+        <a class="btn-notion" href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer">Baca Selengkapnya di Notion Budget Plan -&gt;</a>
+      </div>
+
+      <details class="budget-details">
+        <summary>Baca selengkapnya: Ringkasan Rincian Budget Plan (AI, Hosting, Server Kantor &amp; Fitur)</summary>
+
+        <p class="budget-note"><strong>Catatan penting:</strong> Hosting &amp; Object Storage (gudang file terpisah untuk arsip foto/PDF dan backup) termasuk <strong>Infrastruktur</strong> sekaligus <strong>Biaya Operasional Bulanan</strong> karena dibayar rutin tiap bulan. Server sendiri di kantor dibeli 1x di awal, lalu bulanannya hanya listrik + domain + AI.</p>
+
+        <h3 class="budget-subhead">A. Pilihan AI Pembaca Dokumen (~1.050 dok/bln · Biaya Operasional Bulanan)</h3>
+        <div class="table-wrap">
+          <table class="budget-table">
+            <thead>
+              <tr><th>Opsi AI</th><th class="num">Estimasi / Bln</th><th>Penjelasan &amp; Kelebihan</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Parser Lokal Excel &amp; CSV (Wajib Aktif)</td><td class="num">Rp0</td><td>File Excel &amp; CSV (~450 dok/bln) langsung dibaca sistem tanpa memakan kuota AI.</td></tr>
+              <tr><td><strong>1) DeepSeek Flash</strong> (Pilihan Hemat)</td><td class="num">Rp15rb–45rb</td><td>Membaca foto nota &amp; chat WA langsung dengan tarif hemat (diskon 50% di luar jam sibuk); file PDF diubah dulu ke teks/gambar di server sebelum dibaca.</td></tr>
+              <tr><td><strong>2) Google Gemini Flash-Lite</strong> (Serba Bisa 1 Langkah)</td><td class="num">Rp15rb–50rb</td><td>Layanan AI milik Google yang bisa langsung membaca foto, file PDF, dan chat WA sekaligus dalam 1 langkah tanpa konversi tambahan; akun berbayar menjamin data tidak dipakai melatih AI.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="budget-subhead">B. Pilihan Hosting Cloud vs Server Sendiri di Kantor (Infrastruktur · Pilih 1)</h3>
+        <div class="table-wrap">
+          <table class="budget-table">
+            <thead>
+              <tr><th>Opsi Server</th><th class="num">Estimasi Biaya</th><th>Spek &amp; Keterangan</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Kelas ~100rb · Biznet GIO NEO Lite 2 GB</td><td class="num">Rp109rb/bln</td><td>1–2 vCPU, 2 GB RAM, SSD Jakarta, bayar Rupiah + faktur PPN; pakai panel gratis ringan.</td></tr>
+              <tr><td><strong>Kelas ~200–250rb #1 · Biznet GIO NEO Lite 4 GB</strong></td><td class="num">Rp220rb/bln</td><td>2 vCPU, 4 GB RAM, SSD Jakarta, faktur PPN; kuat database + antrean + panel gratis Coolify.</td></tr>
+              <tr><td>Kelas ~200–250rb #2 · Hostinger VPS KVM 2 Jakarta</td><td class="num">Rp245rb/bln</td><td>2 vCPU, 4 GB RAM, 50 GB NVMe Jakarta; promo Rp145rb/bln jika bayar 12 bln di muka.</td></tr>
+              <tr><td>Kelas ~300–400rb · AWS Lightsail 4 GB Singapore</td><td class="num">Rp330rb/bln</td><td>2 vCPU, 4 GB RAM, 80 GB SSD, transfer besar ($20 flat), sangat stabil.</td></tr>
+              <tr><td>Terima Beres · Laravel Cloud</td><td class="num">Rp750rb/bln</td><td>Kisaran Rp550rb–900rb/bln; nol repot urus server, database &amp; keamanan otomatis terkelola.</td></tr>
+              <tr><td>Alternatif Server Kantor (Mini PC + UPS + HDD Backup)</td><td class="num">~Rp5,15 jt (1x)</td><td>Intel N100 16 GB RAM, 512 GB SSD + UPS anti mati lampu + HDD backup; listrik ~Rp35rb/bln &amp; akses luar gratis via Cloudflare Tunnel.</td></tr>
+              <tr><td>Pendukung Rutin · Domain + Object Storage Arsip</td><td class="num">Rp20rb–85rb/bln</td><td>Domain .id/.com (~Rp20rb/bln, SSL gratis) + gudang arsip/backup terpisah (Rp0 s.d. 10 GB pertama di Cloudflare R2, atau Rp25rb–65rb/bln).</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="budget-subhead">C. Kisaran Biaya Pembuatan per Fitur (1x Proyek · Total Rp22–60 Juta)</h3>
+        <div class="table-wrap">
+          <table class="budget-table">
+            <thead>
+              <tr><th>Fitur / Komponen</th><th class="num">Range (Pilot – Komersial)</th><th>Cakupan Utama</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Setup, Login Aman &amp; Kunci 3 Akses</td><td class="num">Rp2 jt – Rp5,5 jt</td><td>Login 2FA, cabut akses otomatis, pisah Admin/Gudang/RS, master 300–500 barang &amp; RS.</td></tr>
+              <tr><td>Daftar Harga Periode &amp; Surat Penawaran PDF</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Salin periode lama, cegah tanggal bentrok, kunci harga tgl PO, cetak penawaran PDF.</td></tr>
+              <tr><td>Baca PO Multi-Format + AI &amp; Layar Cek Admin</td><td class="num">Rp3,5 jt – Rp9,5 jt</td><td>Excel/CSV lokal + AI foto/PDF/WA, cegah PO ganda, cocokkan nama barang RS, cadangan manual.</td></tr>
+              <tr><td>Revisi Pesanan Mendadak &amp; Riwayat Versi</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Bedakan tambah vs ubah jadi, pratinjau selisih, simpan bukti WA/portal, harga ikut PO awal.</td></tr>
+              <tr><td>Daftar Belanja Otomatis (Gabungan / Per PO)</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Rekap lintas RS, pengingat sisa stok layak, cetak/unduh daftar bebas harga beli.</td></tr>
+              <tr><td>Realisasi Belanja, AI Nota Pasar &amp; Pembagian PO</td><td class="num">Rp2,5 jt – Rp7 jt</td><td>AI nota pasar (dicek Admin dulu), blokir nota ganda, cek layak/rusak/kurang, bagi ke banyak PO.</td></tr>
+              <tr><td>Pengiriman, Draf Nota &amp; Nota Resmi PDF</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Draf nota berversi sebelum kirim, catat kirim aktual, potong stok 1x, Nota Resmi PDF.</td></tr>
+              <tr><td>Rekap Invoice Bulanan Anti-Dobel &amp; Pelunasan</td><td class="num">Rp2 jt – Rp5,5 jt</td><td>Rekap sesuai bulan kirim asli, jatuh tempo, koreksi tercatat, bukti transfer, pantau telat bayar.</td></tr>
+              <tr><td>Laporan Untung, Modal Barang (HPP) &amp; Risiko Harga</td><td class="num">Rp2,5 jt – Rp7,5 jt</td><td>Modal rata-rata historis, laporan 3 tingkat (Usaha/RS/Barang), 5 grafik, peringatan untung tipis.</td></tr>
+              <tr><td>Portal Rumah Sakit (HP &amp; Laptop)</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Lihat daftar harga, unggah &amp; cek PO, ajukan revisi, unduh draf/nota/invoice RS sendiri.</td></tr>
+              <tr><td>Pengujian Otomatis, Pemasangan &amp; Pelatihan</td><td class="num">Rp2 jt – Rp5 jt</td><td>350 tes otomatis, cek HP/laptop, alat backup/restore, panduan 24 UAT, pasang server &amp; training.</td></tr>
+              <tr><td><strong>Tambahan Fitur Baru (Di Luar Paket Awal)</strong></td><td class="num"><strong>Rp1,5–5 jt / fitur</strong></td><td>Menyesuaikan bila nanti ada permintaan fitur baru setelah diskusi mitra (mis. cicilan, nota kredit terpisah, integrasi WA API/bank).</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="budget-note">Untuk tabel interaktif, perbandingan lengkap, dan pencatatan biaya aktual proyek, buka langsung di <a href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer"><strong>Notion Budget Plan PT MAS Supply</strong></a>.</p>
+      </details>
     </section>
 
   </div>
 
   <footer class="footnote">
     <span>Tim FoodFlow Vol 2: Maulana, Rachmad Zaki Setyawan, Syafrida Ade, Mutiara Inayah Maylafaiza, Yola Aida</span>
-    <span>Rincian tabel biaya lengkap: docs/product/paket-presentasi-teknologi-rab.md · Panduan uji coba &amp; pertanyaan mitra: docs/quality/testing.md</span>
+    <span>Budget Plan Notion: <a href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer">Budget Plan PT MAS</a> · Panduan uji coba: docs/quality/testing.md</span>
   </footer>
 </main>
 </body>
