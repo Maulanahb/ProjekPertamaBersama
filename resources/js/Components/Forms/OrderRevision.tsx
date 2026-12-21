@@ -19,7 +19,7 @@ interface Revision {
     lines: Item[];
     catalog: Omit<Item, 'quantity'>[];
     history: {
-        id: number; status: keyof typeof statuses; version: number; message: string;
+        evidence_id?: number; id: number; status: keyof typeof statuses; version: number; message: string;
         created_at: string; source: string; reason: string | null; changes: Preview[];
     }[];
 }
@@ -53,6 +53,7 @@ function Comparison({ rows }: { rows: Preview[] }) {
 
 export default function OrderRevision({ orderId }: { orderId: number }) {
     const { revision: data } = usePage<{ revision: Revision | null }>().props;
+    const [evidence,setEvidence]=useState<File|null>(null);
     const [message, setMessage] = useState('');
     const [reason, setReason] = useState('');
     const [changes, setChanges] = useState<Change[]>([blank]);
@@ -76,7 +77,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
         const cents = (value: number) => Math.round(value * item.price * 100);
         return [{ ...item, old, after, delta: after - old, difference: (cents(after) - cents(old)) / 100 }];
     });
-    function post(path: string, payload: { reason: string } | { version: number; changes: Change[]; message: string }) {
+    function post(path: string, payload: { reason: string } | { version: number; changes: Change[]; message: string; evidence: File|null }) {
         setBusy(true);
         setError('');
         router.post(url + path, payload, {
@@ -109,12 +110,13 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
             <summary className="cursor-pointer font-semibold text-blue-700">{data.admin ? 'Catat revisi dari WhatsApp' : 'Ajukan revisi'}</summary>
             <form className="mt-4 space-y-3" onSubmit={e => {
                 e.preventDefault();
-                post('', { message, changes, version: data.version });
+                post('', { message, evidence, changes, version: data.version });
             }}>
                 <label className="block">{data.admin ? 'Pesan asli dari RS' : 'Pesan permintaan perubahan'}
                     <textarea className={field + ' mt-1 block w-full'} required disabled={busy} maxLength={5000}
                         value={message} onChange={e => setMessage(e.target.value)} placeholder="Contoh: tambah beras 5 kg" />
                 </label>
+                <label className="block">Bukti revisi tambahan (foto atau PDF, maksimal 8 MB) <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>setEvidence(e.target.files?.[0]??null)}/></label>
                 {data.admin && <button type="button" className={field} disabled={busy || !message.trim()} onClick={interpret}>Baca dengan Gemini dan isi ulang baris</button>}
                 <p className="text-xs text-slate-600">Periksa barang dan satuan sesuai pesan. Barang baru hanya tersedia jika memiliki harga pada periode PO.</p>
                 {changes.map((row, i) => {
@@ -141,6 +143,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
         {data.history.map(entry => <details key={entry.id} open={entry.status === 'pending'} className="border-t border-line pt-3">
             <summary className="cursor-pointer font-medium">{statuses[entry.status]} · Versi asal {entry.version} · {entry.source === 'wa' ? 'WhatsApp' : 'Portal'} · {formatCompactDateTime(entry.created_at)}</summary>
             <p className="my-3 whitespace-pre-wrap break-words">{entry.message}</p>
+            {entry.evidence_id && <a className="text-blue-700 underline" href={'/operational-evidence/'+entry.evidence_id}>Unduh bukti revisi</a>}
             <Comparison rows={entry.changes} />
             {entry.reason && <p className="mt-2">Alasan penolakan: {entry.reason}</p>}
             {data.admin && entry.status === 'pending' && <div className="mt-3 flex flex-wrap gap-2">

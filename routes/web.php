@@ -23,6 +23,7 @@ use App\Http\Controllers\ShoppingListController;
 use App\Http\Controllers\StockCardController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplyOrderController;
+use App\Services\PtMas\OperationalEvidence;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -269,6 +270,8 @@ Route::middleware(['auth', 'active', 'role:admin,gudang'])->group(function (): v
 });
 
 Route::middleware(['auth', 'active', 'role:admin'])->group(function (): void {
+    Route::get('/operational-evidence/{id}', [OperationalEvidence::class, 'download'])->whereNumber('id')->name('operational-evidence.download');
+    Route::post('/shopping-list/selection', [ShoppingListController::class, 'selection'])->name('shopping-list.selection');
     Route::post('/shopping-list/allocate', [ReceiptAllocationController::class, 'store'])->name('shopping-list.allocate');
     Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
 });

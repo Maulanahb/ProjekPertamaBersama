@@ -37,6 +37,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         shop: receipt?.shop ?? '',
         source: receipt?.purchase_review?.source ?? 'manual',
         checked_difference: false,
+        evidence: null as File | null,
         invoice_total: String(receipt?.purchase_review?.total ?? ''),
         purchase_date: 'today' in props ? (selectedPo?.order_date ?? props.today) : (props.receipt.purchase_date ?? ''),
         receipt_date: 'today' in props ? props.today : (props.receipt.receipt_date ?? ''),
@@ -63,9 +64,10 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 const matches=activeIngredients.filter(i=>i.name.toLowerCase()===r.name.toLowerCase() && i.unit.toLowerCase()===r.unit?.toLowerCase());
                 return {...blankRow(),original:r.name+' · '+(r.unit??'satuan belum jelas'),ingredient_id:matches.length===1?String(matches[0].id):'',unit:r.unit??'',bought:r.bought??'',good_quantity:'',written:r.written??'',unit_price:String(r.price??'')};
             });
-            setData({...data,items,shop:result.shop??'',source:'document',invoice_total:String(result.total??''),purchase_date:result.date??''});
+            setData({...data,evidence:file,items,shop:result.shop??'',source:'document',invoice_total:String(result.total??''),purchase_date:result.date??''});
             setNotice('Periksa hasil baca, cocokkan bahan, lalu isi jumlah fisik yang layak dan rusak. Belum ada data disimpan.');
         } catch {
+            setData('evidence',file);
             setNotice('Nota tidak terbaca. Isi manual atau coba lagi dengan foto yang lebih jelas.');
         } finally { setReading(false); }
     }
@@ -154,6 +156,8 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                     {!receipt && <label className="block">Baca foto atau PDF dengan Gemini (maks. 8 MB). Memilih berkas mengganti baris formulir setelah berhasil dibaca.
                         <input className="mt-2 block max-w-full" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading || processing} onChange={e=>{const file=e.target.files?.[0];if(file) void readReceipt(file);e.target.value='';}}/>
                     </label>}
+                    {!receipt && <label className="block">Lampirkan bukti tanpa AI (opsional)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading} onChange={e=>setData('evidence',e.target.files?.[0]??null)}/></label>}
+                    {data.evidence && <p>Bukti yang akan disimpan · {data.evidence.name} <button type="button" onClick={()=>setData('evidence',null)}>Lepas</button></p>}
                     <p role="status">{reading?'Membaca nota…':notice}</p>
                     <div className="grid gap-3 sm:grid-cols-2">
                         {!data.supplier_id && <label>Nama toko (opsional)<input className={FORM_INPUT_CLASS} value={data.shop} maxLength={150} onChange={e=>setData('shop',e.target.value)}/></label>}

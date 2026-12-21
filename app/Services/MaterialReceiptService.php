@@ -12,6 +12,7 @@ use App\Models\MaterialReceiptDetail;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\PtMas\OperationalEvidence;
 use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -65,6 +66,8 @@ class MaterialReceiptService
                 'purchase_order_id' => $receipt->purchase_order_id,
                 'supplier_id' => $receipt->supplier_id,
             ]);
+
+            OperationalEvidence::save($data['evidence'] ?? null, 'receipt', $receipt->id);
 
             return $receipt->fresh(['purchaseOrder.vendor', 'supplier', 'creator', 'details.ingredient']);
         });

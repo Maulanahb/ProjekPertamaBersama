@@ -12,6 +12,7 @@ import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
 import type { SupplyOrderItemDetail } from '@/types/ptmas';
 
 interface Props {
+    corrections: {id:number;reason:string;actor_id:number;created_at:string;changes:string}[];
     order: {
         id: number;
         order_number: string;
@@ -43,7 +44,7 @@ interface Props {
     canFulfill: boolean;
 }
 
-export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
+export default function SupplyOrderShow({ order, corrections, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
     const meta = getSupplyOrderStatus(order.status);
     const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
         const init: Record<number, string> = {};
@@ -53,6 +54,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
         return init;
     });
     const [saving, setSaving] = useState(false);
+    const [reason,setReason]=useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
 
     const handleConfirm = () => {
@@ -65,7 +67,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
         router.post(
             `/supply-orders/${order.id}/fulfill`,
             {
-                status: nextStatus,
+                status: nextStatus, reason,
                 realization_date: nextStatus === 'delivered' && !order.realization_date ? realization : null,
                 items: order.items.map((it) => ({
                     id: it.id,
@@ -118,6 +120,10 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
                 }
             />
             <OrderRevision orderId={order.id} />
+            {corrections.map(c=><details key={c.id} className="rounded-lg bg-white p-3 text-sm">
+                <summary>Koreksi Admin #{c.actor_id} · {c.created_at} · {c.reason}</summary>
+                {JSON.parse(c.changes).map((r:{item:string;before:number;after:number;unit:string},i:number)=><p key={i}>{r.item} · {r.before} → {r.after} {r.unit}</p>)}
+            </details>)}
             {order.cancellation_reason && <p className="break-words p-3 text-sm text-red-800">Pembatalan · {order.cancellation_reason}</p>}
             {canViewFinancials && (canConfirm || (canFulfill && order.status !== 'delivered')) && <details className="rounded-xl border border-line bg-white p-4 text-sm">
                 <summary className="cursor-pointer font-semibold text-red-700">Batalkan pesanan</summary>
@@ -177,6 +183,7 @@ export default function SupplyOrderShow({ order, canViewFinancials, canConfirm, 
             )}
 
             <form onSubmit={(e) => handleFulfill(e, 'delivered')} className="rounded-xl border border-line bg-white overflow-hidden">
+                {canFulfill && order.status==='delivered' && <label className="block p-4 text-sm">Alasan koreksi nota final <input required maxLength={500} className="rounded-lg border-line" value={reason} onChange={e=>setReason(e.target.value)}/></label>}
                 {order.status === 'delivered' ? <p className="p-4 text-sm">Tanggal realisasi · {order.realization_date ? formatCompactDate(order.realization_date) : 'Belum tercatat'}</p> : canFulfill && (
                     <div className="flex flex-wrap items-center gap-4 border-b border-line p-4 text-sm">
                         <label className="flex flex-wrap items-center gap-2">Tanggal realisasi kirim <DateInput required max={order.today} value={realization} onChange={setRealization} className="w-44" /></label>

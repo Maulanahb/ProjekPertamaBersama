@@ -221,7 +221,8 @@ class SupplyOrderController extends Controller
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
             'canFulfill' => ($user->isGudang() || $user->isAdmin())
                 && $supplyOrder->monthly_invoice_id === null
-                && in_array($supplyOrder->status, ['confirmed', 'preparing', 'delivered'], true),
+                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isAdmin() && $supplyOrder->status === 'delivered')),
+            'corrections' => $user->isAdmin() ? DB::table('delivery_corrections')->where('supply_order_id', $supplyOrder->id)->latest('id')->get() : [],
         ]);
     }
 
@@ -276,6 +277,7 @@ class SupplyOrderController extends Controller
     {
         $validated = $request->validate([
             'status' => ['required', 'in:preparing,delivered'],
+            'reason' => ['nullable', 'string', 'max:500'],
             'realization_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['required', 'integer', 'distinct'],
@@ -300,6 +302,12 @@ class SupplyOrderController extends Controller
                 return 'Hanya order yang sudah dikonfirmasi dan tidak dibatalkan yang dapat diproses.';
             }
 
+            if ($lockedOrder->status === 'delivered') {
+                abort_unless($actor->isAdmin(), 403);
+                if (empty($validated['reason'])) {
+                    return 'Koreksi nota final memerlukan alasan Admin.';
+                }
+            }
             if ($lockedOrder->status === 'delivered' && $validated['status'] === 'preparing') {
                 return 'Order yang sudah berstatus Terkirim tidak dapat dikembalikan ke status draft timbang.';
             }
@@ -342,6 +350,9 @@ class SupplyOrderController extends Controller
                 $checkItem = $itemsMap[(int) $row['id']];
                 $previousDelivered = $checkItem->delivered_quantity !== null ? (float) $checkItem->delivered_quantity : 0.0;
                 $deliveredQty = round((float) $row['delivered_quantity'], 3);
+                if ($deliveredQty > (float) $checkItem->quantity) {
+                    return "Jumlah {$checkItem->raw_item_name} melebihi PO. Setujui revisi terlebih dahulu atau buat PO tambahan bila nota sudah final.";
+                }
                 $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
 
                 if ($validated['status'] === 'delivered' && $checkItem->ingredient_id !== null) {
@@ -602,6 +613,17 @@ class SupplyOrderController extends Controller
             }
 
             $firstDelivery = $validated['status'] === 'delivered' && $lockedOrder->status !== 'delivered';
+            if ($lockedOrder->status === 'delivered') {
+                $changes = [];
+                foreach ($rowsWithDelta as $row) {
+                    if ($row['previous_delivered'] != $row['delivered_qty']) {
+                        $changes[] = ['item' => $row['item']->raw_item_name, 'unit' => $row['item']->unit, 'before' => $row['previous_delivered'], 'after' => $row['delivered_qty']];
+                    }
+                }
+                if ($changes) {
+                    DB::table('delivery_corrections')->insert(['supply_order_id' => $lockedOrder->id, 'actor_id' => $actor->id, 'reason' => $validated['reason'], 'changes' => json_encode($changes, JSON_THROW_ON_ERROR), 'created_at' => now()]);
+                }
+            }
             if ($validated['status'] === 'delivered') {
                 foreach ($rowsWithDelta as $row) {
                     if ($firstDelivery || $row['delivered_qty'] < $row['previous_delivered']) {

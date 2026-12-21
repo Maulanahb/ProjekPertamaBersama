@@ -17,6 +17,23 @@ use Inertia\Response;
 
 class ShoppingListController extends Controller
 {
+    public function selection(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['scope' => 'required|array|max:2000', 'scope.*' => 'integer|distinct', 'selected' => 'present|array|max:2000', 'selected.*' => 'integer|distinct']);
+        DB::transaction(function () use ($data): void {
+            $orders = SupplyOrder::whereIn('id', $data['scope'])->whereIn('status', ['confirmed', 'preparing'])->orderBy('id')->lockForUpdate()->get();
+            if ($orders->count() !== count($data['scope']) || array_diff($data['selected'], $data['scope'])) {
+                throw ValidationException::withMessages(['scope' => 'Daftar berubah. Muat ulang sebelum memilih PO.']);
+            }
+            foreach ($orders as $order) {
+                $order->shopping_selected = in_array($order->id, $data['selected']);
+                $order->save();
+            }
+        });
+
+        return back()->with('success', 'Pilihan PO tersimpan untuk Admin dan Gudang.');
+    }
+
     public function index(Request $request): Response
     {
         $filter = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from', 'all' => 'sometimes|boolean']);
@@ -50,7 +67,7 @@ class ShoppingListController extends Controller
                     'free' => $compatible ? max(0, round($ingredient->current_stock - ($reserved[$ingredient->id] ?? 0), 3)) : 0,
                     'incoming' => $incoming[$item->ingredient_id] ?? null];
             }
-            $rows[] = ['id' => $order->id, 'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
+            $rows[] = ['id' => $order->id, 'selected' => $order->shopping_selected === null || (bool) $order->shopping_selected, 'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
                 'number' => $order->order_number, 'rs' => $order->customer?->name, 'date' => $order->delivery_date->toDateString(),
                 'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes), 'lines' => $lines];
         }

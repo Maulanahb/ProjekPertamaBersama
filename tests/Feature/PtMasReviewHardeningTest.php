@@ -170,7 +170,7 @@ class PtMasReviewHardeningTest extends TestCase
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
             'status' => 'preparing',
             'items' => [['id' => $item->id, 'delivered_quantity' => 10]],
-        ])->assertSessionHas('error');
+        ])->assertForbidden();
         $this->assertSame('delivered', $order->fresh()->status);
 
         // Setelah masuk MonthlyInvoice, fulfill tidak boleh ubah qty/total lagi

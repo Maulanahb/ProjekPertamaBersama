@@ -325,6 +325,7 @@ class MaterialReceiptController extends Controller
 
         return Inertia::render('MaterialReceipts/Show', [
             'canViewPrices' => $canViewPrices,
+            'evidenceId' => $canViewPrices ? DB::table('operational_evidence')->where('kind', 'receipt')->where('record_id', $materialReceipt->id)->value('id') : null,
             'purchaseReview' => $canViewPrices ? $materialReceipt->purchase_review : null,
             'allocations' => DB::table('receipt_allocations as a')
                 ->join('material_receipt_details as d', 'a.material_receipt_detail_id', '=', 'd.id')

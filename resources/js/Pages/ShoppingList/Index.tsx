@@ -5,7 +5,7 @@ import { DateInput } from '@/Components/Forms/FormInputs';
 import PageHeader from '@/Components/Ui/PageHeader';
 
 type Line = { id: number; sku: number | null; name: string; unit: string; quantity: number; reserved: number; free: number; incoming: string | null };
-type Order = { id: number; po: string; number: string; rs: string; date: string; lines: Line[]; changes: {name: string; delta: number; unit: string}[] };
+type Order = { selected: boolean; id: number; po: string; number: string; rs: string; date: string; lines: Line[]; changes: {name: string; delta: number; unit: string}[] };
 type Source = { id: number; sku: number; name: string; receipt: string; date: string; unit: string; remaining: number; earlier: boolean; destinations: {id: number; order_number: string; quantity: number}[] };
 type Props = { rows: Order[]; today: string; tomorrow: string; from: string; to: string; all: boolean; sources: Source[]; admin: boolean };
 const button = 'rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50';
@@ -113,7 +113,7 @@ function Allocation({ sources, chosen, rows }: Pick<Props,'sources'|'rows'> & {c
 export default function ShoppingList({ rows, today, tomorrow, from, to, all, sources, admin }: Props) {
     const [single, setSingle] = useState(false);
     const [query, setQuery] = useState('');
-    const [selected, setSelected] = useState(rows.map(o => o.id));
+    const [selected, setSelected] = useState(rows.filter(o=>o.selected).map(o => o.id));
     const [one, setOne] = useState<number | undefined>(rows[0]?.id);
     const matches = rows.filter(o => label(o).toLowerCase().includes(query.trim().toLowerCase()));
     const chosen = matches.filter(o => single ? o.id === one : selected.includes(o.id));
@@ -181,6 +181,9 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                 </label>)}
             </div>
         </section>
+        {!single && matches.length>0 && <div className="mb-3 text-sm print:hidden">
+            {admin ? <button className={button} onClick={()=>router.post('/shopping-list/selection',{scope:matches.map(o=>o.id),selected:chosen.map(o=>o.id)},{preserveScroll:true,preserveState:false})}>Simpan pilihan untuk Gudang ({chosen.length} PO)</button> : <span>Pilihan awal mengikuti Admin. Perubahan filter hanya berlaku di halaman ini.</span>}
+        </div>}
         {admin && <Allocation key={chosen.map(o=>o.id).join(',')} sources={sources} chosen={chosen} rows={rows}/>}
         {chosen.filter(o=>o.changes.length).map(o=><p key={o.id} className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
             Revisi terakhir · {label(o)} · {o.changes.map(c=>c.name+' '+(c.delta>0?'+':'')+fmt(c.delta)+' '+c.unit).join(', ')}

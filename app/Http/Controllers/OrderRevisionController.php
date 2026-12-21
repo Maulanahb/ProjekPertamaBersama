@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\SupplyOrder;
+use App\Services\PtMas\OperationalEvidence;
 use App\Services\PtMas\OrderRevisionService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +22,7 @@ class OrderRevisionController extends Controller
         $user = $request->user();
         abort_unless($user->isAdmin() || ($user->isCustomer() && $user->customer_id == $supplyOrder->customer_id && $supplyOrder->customer?->is_active), 403);
         $data = $request->validate([
+            'evidence' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:8192',
             'version' => 'required|integer|min:1', 'message' => 'required|string|max:5000',
             'changes' => 'required|array|min:1|max:500', 'changes.*.line' => 'required|integer|distinct',
             'changes.*.action' => 'required|in:add,subtract,set,cancel', 'changes.*.quantity' => 'nullable|numeric|min:0|max:9999999.999|decimal:0,3',
@@ -32,11 +34,12 @@ class OrderRevisionController extends Controller
             if ($this->revisions->history($order)->where('status', 'pending')->exists()) {
                 throw ValidationException::withMessages(['revision' => 'Ada pengajuan yang belum diputuskan. Periksa riwayat revisi.']);
             }
-            DB::table('order_revisions')->insert([
+            $revisionId = DB::table('order_revisions')->insertGetId([
                 'supply_order_id' => $order->id, 'version' => $data['version'], 'requested_by' => $user->id,
                 'source' => $user->isAdmin() ? 'wa' : 'portal', 'message' => $data['message'],
                 'changes' => json_encode($changes, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now(),
             ]);
+            OperationalEvidence::save($data['evidence'] ?? null, 'revision', $revisionId);
         });
 
         return back()->with('success', 'Revisi menunggu persetujuan Admin.');
@@ -103,6 +106,6 @@ class OrderRevisionController extends Controller
             }
         }
 
-        return response()->json(['changes' => $this->revisions->preview($supplyOrder,$changes)]);
+        return response()->json(['changes' => $this->revisions->preview($supplyOrder, $changes)]);
     }
 }

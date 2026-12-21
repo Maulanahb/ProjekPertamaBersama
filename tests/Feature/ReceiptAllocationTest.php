@@ -10,7 +10,9 @@ use App\Models\User;
 use App\Services\MaterialReceiptService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ReceiptAllocationTest extends TestCase
@@ -19,13 +21,17 @@ class ReceiptAllocationTest extends TestCase
 
     public function test_manual_receipt_requires_explicit_difference_review_and_keeps_purchase_prices_private(): void
     {
+        Storage::fake('local');
         $admin = User::factory()->admin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $payload = ['shop' => 'Pasar A', 'purchase_date' => today()->toDateString(), 'receipt_date' => today()->toDateString(), 'invoice_total' => 19000, 'items' => [['ingredient_id' => $rice->id, 'unit' => 'kg', 'bought' => 2, 'good_quantity' => 2, 'unit_price' => 10000, 'written' => 20000]]];
         $this->actingAs($admin)->post('/material-receipts', $payload)->assertSessionHasErrors('invoice_total');
         $this->assertDatabaseCount('material_receipts', 0);
-        $this->post('/material-receipts', $payload + ['checked_difference' => true])->assertSessionHasNoErrors();
+        $this->post('/material-receipts', $payload + ['checked_difference' => true, 'evidence' => UploadedFile::fake()->create('nota.pdf', 30, 'application/pdf')])->assertSessionHasNoErrors();
         $receipt = MaterialReceipt::sole();
+        $proof = DB::table('operational_evidence')->where('kind', 'receipt')->sole();
+        $this->assertEquals($receipt->id, $proof->record_id);
+        $this->get(route('operational-evidence.download', $proof->id))->assertDownload();
         $this->assertTrue($receipt->purchase_review['difference']);
         $this->assertEquals(10000, $receipt->details()->sole()->unit_price);
         $this->actingAs(User::factory()->gudang()->create())->get(route('material-receipts.show', $receipt))->assertInertia(fn ($p) => $p->where('purchaseReview', null));
@@ -77,6 +83,6 @@ class ReceiptAllocationTest extends TestCase
         $this->assertEquals(10, $rice->refresh()->current_stock);
         $this->assertEquals(2, $two->items()->sole()->reserved_quantity);
         $this->post("/supply-orders/{$one->id}/cancel", ['reason' => 'RS batal'])->assertSessionHas('success');
-        $this->get('/shopping-list?all=1')->assertInertia(fn ($page) => $page->where('sources.0.remaining',8));
+        $this->get('/shopping-list?all=1')->assertInertia(fn ($page) => $page->where('sources.0.remaining', 8));
     }
 }

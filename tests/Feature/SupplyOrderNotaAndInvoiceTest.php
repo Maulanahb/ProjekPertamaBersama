@@ -31,7 +31,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         ]);
         $line = ['ingredient_id' => $ingredient->id, 'raw_item_name' => $ingredient->name, 'unit' => 'kg', 'quantity' => 2];
         $first = ['id' => $order->items()->create($line)->id, 'delivered_quantity' => 2];
-        $second = ['id' => $order->items()->create($line)->id, 'delivered_quantity' => 3];
+        $second = ['id' => $order->items()->create(array_replace($line, ['quantity' => 3]))->id, 'delivered_quantity' => 3];
         $fulfill = route('supply-orders.fulfill', $order);
         $confirm = route('supply-orders.confirm', $order);
 
@@ -167,6 +167,9 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
                 ->missing('order.total_cost_amount')
                 ->missing('order.items.0.unit_cost_price')
             );
+
+        $this->actingAs($admin)->post(route('revisions.store', $order), ['message' => 'RS menyetujui tambahan 0,2 kg', 'version' => 1, 'changes' => [['line' => $item->id, 'action' => 'add', 'quantity' => 0.2]]])->assertSessionHasNoErrors();
+        $this->post("/supply-orders/{$order->id}/revisions/1/approve")->assertSessionHasNoErrors();
 
         // 3. Gudang input timbang aktual (10.2 kg) & tandai terkirim -> subtotal ikut qty aktual
         $this->actingAs($gudang)

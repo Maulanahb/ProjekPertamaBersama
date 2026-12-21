@@ -33,6 +33,7 @@ class StoreMaterialReceiptRequest extends FormRequest
             'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:vendors,id'],
             'shop' => ['nullable', 'string', 'max:150'],
+            'evidence' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:8192',
             'source' => ['nullable', 'in:manual,document'],
             'checked_difference' => ['nullable', 'boolean'],
             'invoice_total' => ['nullable', 'numeric', 'min:0'],

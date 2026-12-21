@@ -172,10 +172,11 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
 }
 
 export default function Show({
-    allocations, purchaseReview,
+    allocations, purchaseReview, evidenceId,
     receipt,
     canViewPrices = false,
 }: {
+    evidenceId: number | null;
     allocations: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
     purchaseReview: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
     receipt: ReceiptDetail;
@@ -199,6 +200,7 @@ export default function Show({
 
     return (
         <ErpLayout title={receipt.receipt_number}>
+            {evidenceId && <a href={'/operational-evidence/'+evidenceId} className="text-blue-700 underline">Unduh bukti nota asli</a>}
             {purchaseReview && <Card className="mb-3 text-sm">
                 <h2 className="font-semibold">Pembelian · {purchaseReview.source==='document'?'Dokumen':'Manual'}</h2>
                 {purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}

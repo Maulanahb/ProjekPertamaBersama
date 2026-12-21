@@ -612,7 +612,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertEquals(301.00, (float) $itemFrac->fresh()->subtotal_cost);
         $this->assertEquals(100.3333, (float) $itemFrac->fresh()->unit_cost_snapshot);
 
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderFrac), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderFrac), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered', 'items' => [['id' => $itemFrac->id, 'delivered_quantity' => 3]],
         ])->assertRedirect();
         $this->assertEquals(301.00, (float) $itemFrac->fresh()->subtotal_cost);
@@ -644,7 +645,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertEquals(500000.0, (float) $ing->fresh()->inventory_value);
 
         // Retur 2 kg dari pengiriman lama berbiaya Rp 30.000/kg -> nilai 560.000 untuk 12 kg, avg = 46.666,6667
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $order), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered', 'items' => [['id' => $item->id, 'delivered_quantity' => 3]],
         ])->assertRedirect();
         $ing->refresh();
@@ -695,7 +697,7 @@ class OwnerAnalyticsFr08Test extends TestCase
         ]);
         $negItem = SupplyOrderItem::query()->create([
             'supply_order_id' => $negOrder->id, 'ingredient_id' => $negIng->id, 'raw_item_name' => $negIng->name,
-            'unit' => 'kg', 'quantity' => 2, 'unit_sell_price' => 200, 'unit_cost_price' => 100,
+            'unit' => 'kg', 'quantity' => 4, 'unit_sell_price' => 200, 'unit_cost_price' => 100,
             'unit_cost_snapshot' => 100, 'subtotal_sell' => 400, 'subtotal_cost' => 200, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $negOrder), [
@@ -709,7 +711,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         app(MaterialReceiptService::class)->confirmReceipt($cheapReceipt, $gudang);
         $this->assertEquals(100.0, (float) $negIng->fresh()->inventory_value);
 
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $negOrder), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $negOrder), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered', 'items' => [['id' => $negItem->id, 'delivered_quantity' => 4]],
         ])->assertRedirect();
         $negIng->refresh();
@@ -1170,7 +1173,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         $receiptService->confirmReceipt($draftB, $gudang);
 
         // Edit Item B dari 0 -> 4 kg: wajib memakai Rp15.000 dan TIDAK merusak valuasi Item B
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $order), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered',
             'items' => [
                 ['id' => $itemA->id, 'delivered_quantity' => 5],
@@ -1205,7 +1209,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
             'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 5]],
         ])->assertSessionHas('success');
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderC), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 0]],
         ])->assertSessionHas('success');
         $this->assertNull($itemC->fresh()->unit_cost_snapshot);
@@ -1219,7 +1224,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         ], $admin);
         $receiptService->confirmReceipt($draftC, $gudang);
 
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderC), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 4]],
         ])->assertSessionHas('success');
         $itemC->refresh();
@@ -1535,7 +1541,7 @@ class OwnerAnalyticsFr08Test extends TestCase
         ]);
         $consItem = SupplyOrderItem::query()->create([
             'supply_order_id' => $consOrder->id, 'ingredient_id' => $consIng->id, 'raw_item_name' => $consIng->name,
-            'unit' => 'kg', 'quantity' => 5, 'unit_sell_price' => 55000, 'unit_cost_price' => 30000,
+            'unit' => 'kg', 'quantity' => 10, 'unit_sell_price' => 55000, 'unit_cost_price' => 30000,
             'unit_cost_snapshot' => 30000, 'subtotal_sell' => 275000, 'subtotal_cost' => 150000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $consOrder), [
@@ -1548,7 +1554,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         ], $admin);
         $receiptService->confirmReceipt($buy5, $gudang);
 
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $consOrder), [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $consOrder), [
+            'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered', 'items' => [['id' => $consItem->id, 'delivered_quantity' => 10]],
         ])->assertSessionHas('success');
         $consIng->refresh();
@@ -2070,8 +2077,8 @@ class OwnerAnalyticsFr08Test extends TestCase
             $this->assertStringNotContainsString('31000', $json);
         }
 
-        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderA), [
-            'status' => 'delivered', 'items' => [
+        $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderA), [
+            'reason' => 'Koreksi hasil timbang akhir', 'status' => 'delivered', 'items' => [
                 ['id' => $itemAAyam->id, 'delivered_quantity' => 8],
                 ['id' => $itemATelur->id, 'delivered_quantity' => 5],
             ],
