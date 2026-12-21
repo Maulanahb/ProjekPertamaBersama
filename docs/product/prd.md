@@ -220,7 +220,7 @@ Owner/Admin memeriksa perubahan harga, transaksi dan biaya. Semua nilai harus da
 | FR-08.05 | Rekonsiliasi waktu | Filter omzet memakai tanggal realisasi, pembelian memakai tanggal beli, dan uang masuk memakai tanggal pelunasan. Contoh penjualan Desember dibayar Januari tetap menjadi omzet Desember dan kas masuk Januari. Piutang akhir Desember masih mencakup invoice yang telah terbit saat itu. |
 | FR-08.06 | Kelengkapan data | Jika biaya satu baris belum diketahui, tandai baris dan agregat terdampak sebagai belum lengkap. Tampilkan omzet yang dapat diverifikasi. Jangan menganggap modal nol, menyembunyikan baris, atau menyajikan laba parsial sebagai laba seluruh periode. |
 
-Tampilkan harga beli terakhir, minimum, maksimum, rata-rata, tren historis, serta perbandingan dengan harga jual aktif per barang dan satuan. Gunakan data pembelian aktual. Jika data kosong, tampilkan “Belum ada data”. Indikator tidak mengubah harga otomatis.
+Tampilkan harga beli terakhir, minimum, maksimum, rata-rata, tren historis, serta perbandingan dengan harga jual aktif per barang dan satuan. Grafik dan indikator harga beli hanya menggunakan nota pembelian terverifikasi. Pencatatan harga pasar bersifat opsional untuk referensi penetapan harga jual berikutnya. Log pasar dan harga master tidak menggantikan harga beli aktual. Jika data kosong, tampilkan “Belum ada data”. Indikator tidak mengubah harga otomatis.
 
 Usulan indikator awal memakai selisih harga satuan dibagi harga jual. Aman mulai 15%, Perhatian mulai 10% hingga di bawah 15%, Waspada mulai 0% hingga di bawah 10%, dan Merugi di bawah 0%. Jika harga jual nol atau data tidak lengkap, jangan hitung persentase. Indikator ini belum memperhitungkan HPP lengkap.
 

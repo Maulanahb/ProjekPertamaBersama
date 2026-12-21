@@ -19,7 +19,7 @@ interface MarketTrendPoint {
     date?: string;
     buy_price: number;
     contract_price: number | null;
-    source?: 'market_log' | 'purchase_receipt';
+    source?: 'purchase_receipt';
     source_label?: string;
     receipt_number?: string | null;
     is_carry_over?: boolean;
@@ -36,7 +36,7 @@ interface MarketTrendSeries {
     spread_rp: number | null;
     spread_pct: number | null;
     margin_alert: 'ambiguous_price' | 'missing_sell_price' | 'zero_sell_price' | 'missing_buy_data' | 'unit_mismatch' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
-    price_source?: 'market_log' | 'purchase_receipt' | 'master_reference' | 'none';
+    price_source?: 'purchase_receipt' | 'none';
     price_source_label?: string;
     latest_price_date?: string | null;
     is_carry_over?: boolean;
@@ -325,14 +325,11 @@ export default function PtMasAdminDashboard({
         [marketTrendAnalytics, selectedCommodityId],
     );
 
-    // BI Chart #1: Line Chart Time-Series Tren Harga Beli (Log Pasar / Nota Pembelian) vs Harga Kontrak
+    // BI Chart #1: Line Chart Time-Series Tren Harga Beli (Nota Pembelian) vs Harga Kontrak
     const trendLineConfig = useMemo<ChartConfiguration<'line'>>(() => {
         const points = activeTrend?.points ?? [];
         const isRisingDanger = (activeTrend?.buy_change_pct ?? 0) > 0;
-        const buyDatasetLabel =
-            activeTrend?.price_source === 'purchase_receipt'
-                ? 'Harga Beli Nota Penerimaan'
-                : 'Harga Beli Pasar (Log)';
+        const buyDatasetLabel = 'Harga Beli Nota Penerimaan';
 
         return {
             type: 'line',
@@ -418,7 +415,7 @@ export default function PtMasAdminDashboard({
                         borderRadius: 5,
                     },
                     {
-                        label: 'Harga Beli (Log / Nota)',
+                        label: 'Harga Beli Nota',
                         data: priceComparisonChart.buyPrices,
                         backgroundColor: 'rgba(6, 182, 212, 0.65)',
                         borderRadius: 5,
@@ -797,19 +794,19 @@ export default function PtMasAdminDashboard({
                     role="tabpanel"
                     aria-labelledby="dashboard-tab-overview"
                 >
-            {/* Baris 2: BI #1 — Tren Kenaikan Harga Pasar vs Harga Kontrak + Perbandingan Kontrak vs Pasar */}
+            {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                         <div>
                             <h2 className="text-sm font-bold text-ink">Tren Harga Beli vs Harga Kontrak RS</h2>
                             <p className="text-xs text-muted">
-                                {`Harga pasar atau nota pembelian hingga ${formatPeriodMonth(period)}.`}
+                                {`Harga beli dari nota terverifikasi hingga ${formatPeriodMonth(period)}.`}
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                             {activeTrend?.price_source_label && (
-                                <Badge variant={activeTrend.price_source === 'purchase_receipt' ? 'info' : activeTrend.price_source === 'market_log' ? 'neutral' : 'warning'}>
+                                <Badge variant={activeTrend.price_source === 'purchase_receipt' ? 'info' : 'warning'}>
                                     {activeTrend.price_source_label}
                                 </Badge>
                             )}
@@ -862,11 +859,7 @@ export default function PtMasAdminDashboard({
                             </div>
                             <div>
                                 <p className="text-[10px] font-semibold uppercase text-muted">
-                                    {activeTrend.price_source === 'purchase_receipt'
-                                        ? 'Harga Beli Nota'
-                                        : activeTrend.price_source === 'master_reference'
-                                          ? 'Acuan Master'
-                                          : 'Harga Beli Terakhir'}
+                                    Harga Beli Nota
                                 </p>
                                 <p className="font-mono font-bold text-ink tabular-nums">
                                     {activeTrend.current_buy_price === null ? (
@@ -912,9 +905,7 @@ export default function PtMasAdminDashboard({
 
                     {!activeTrend || activeTrend.points.length === 0 ? (
                         <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {activeTrend?.price_source === 'master_reference'
-                                ? `Belum ada riwayat harga hingga ${formatPeriodMonth(period)}. Harga master hanya digunakan sebagai acuan.`
-                                : `Belum ada catatan harga pasar atau nota pembelian hingga ${formatPeriodMonth(period)}.`}
+                            {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
                         </div>
                     ) : (
                         <div className="h-[235px]">
@@ -929,9 +920,9 @@ export default function PtMasAdminDashboard({
                 <div className="rounded-xl border border-line bg-white p-5 lg:col-span-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div>
-                            <h2 className="text-sm font-bold text-ink">Perbandingan Kontrak vs Pasar / Nota</h2>
+                            <h2 className="text-sm font-bold text-ink">Harga Jual vs Harga Beli Aktual</h2>
                             <p className="text-xs text-muted">
-                                {`Harga terakhir hingga ${formatPeriodMonth(period)} dari log pasar atau nota penerimaan.`}
+                                {`Harga terakhir hingga ${formatPeriodMonth(period)} dari nota pembelian terverifikasi.`}
                             </p>
                         </div>
                         <Badge variant="info">Kontrak vs Beli</Badge>
@@ -940,13 +931,13 @@ export default function PtMasAdminDashboard({
                     (priceComparisonChart.buyPrices.every((p) => p === null) &&
                         priceComparisonChart.sellPrices.every((p) => p === null)) ? (
                         <div className="flex h-[310px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada catatan harga pasar atau nota pembelian hingga ${formatPeriodMonth(period)}.`}
+                            {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
                         </div>
                     ) : (
                         <div className="h-[310px]">
                             <ChartCanvas
                                 config={dualPricingBarConfig}
-                                ariaLabel="Grafik batang perbandingan harga kontrak jual dengan harga beli log pasar atau nota penerimaan lintas komoditas"
+                                ariaLabel="Grafik batang perbandingan harga kontrak jual dengan harga beli nota pembelian terverifikasi lintas komoditas"
                             />
                         </div>
                     )}
@@ -1262,19 +1253,19 @@ export default function PtMasAdminDashboard({
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
                         <span className="flex items-center gap-2">
                             <Icon name="lock" className="h-4 w-4 text-primary" />
-                            <span>Perbarui Harga Beli Pasar Harian</span>
+                            <span>Catat Harga Pasar (Opsional)</span>
                         </span>
                         <Badge variant="warning">Terkunci dari Gudang</Badge>
                     </summary>
                     <form
-                        aria-label="Perbarui Harga Beli Pasar Harian"
+                        aria-label="Catat Harga Pasar (Opsional)"
                         method="post"
                         action="/admin/market-prices"
                         onSubmit={submitMarketPrice}
                         className="space-y-3 border-t border-line p-5"
                     >
                         <p className="text-xs text-muted">
-                            Setiap perubahan harga beli pasar langsung memperbarui grafik tren BI, dicatat pada Riwayat Audit, dan tidak mengubah harga kontrak Nota yang sudah terbit.
+                            Catatan pasar bersifat opsional dan tersimpan di riwayat audit. Grafik harga beli menggunakan nota terverifikasi.
                         </p>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div>

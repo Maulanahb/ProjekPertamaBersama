@@ -120,9 +120,7 @@ class PtMasMarginAndSecurityTest extends TestCase
                 ->where('summary.total_expenses', 25000)
                 ->where('summary.gross_profit', 75000)
                 ->where('summary.net_profit', 50000)
-                ->has('marketTrendAnalytics', 1)
-                ->where('marketTrendAnalytics.0.name', 'ayam dada/paha')
-                ->where('marketTrendAnalytics.0.current_buy_price', 38000)
+                ->has('marketTrendAnalytics', 0)
                 ->has('topItems', 1)
                 ->where('topItems.0.total_revenue', 425000)
                 ->where('fulfillmentAnalytics.exact_count', 1)
@@ -159,11 +157,24 @@ class PtMasMarginAndSecurityTest extends TestCase
         ]);
         $this->publishTestPrices([$sawi->id => 23500]);
 
+        $gudang = User::factory()->gudang()->create();
+        foreach (['2026-12-01' => 15000, '2026-12-09' => 19000] as $date => $price) {
+            $receipt = MaterialReceipt::query()->create([
+                'receipt_number' => 'RCV-'.$date, 'receipt_date' => $date, 'purchase_date' => $date,
+                'status' => MaterialReceiptStatus::Confirmed, 'created_by' => $admin->id,
+                'confirmed_by' => $gudang->id, 'confirmed_at' => $date,
+            ]);
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $receipt->id, 'ingredient_id' => $sawi->id,
+                'quantity' => 5, 'unit' => 'kg', 'unit_price' => $price, 'condition' => MaterialCondition::Baik,
+            ]);
+        }
+
         IngredientPriceLog::query()->create([
             'ingredient_id' => $sawi->id,
             'price_type' => 'buy_market',
             'old_price' => 15000,
-            'new_price' => 19000,
+            'new_price' => 22000,
             'changed_by' => $admin->id,
             'reason' => 'Cuaca hujan',
             'recorded_at' => '2026-12-10 08:00:00',

@@ -1427,7 +1427,7 @@ class OwnerAnalyticsFr08Test extends TestCase
             'receipt_date' => '2026-12-10', 'status' => MaterialReceiptStatus::Confirmed,
             'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-10 09:00:00',
         ]);
-        foreach (['null_price' => 25000, 'zero_price' => 25000, 'safe_item' => 85000] as $k => $unitPrice) {
+        foreach (['null_price' => 25000, 'zero_price' => 25000, 'loss_item' => 100001, 'zero_margin_item' => 100000, 'alert_item' => 90004, 'caution_item' => 85004, 'safe_item' => 85000] as $k => $unitPrice) {
             MaterialReceiptDetail::query()->create([
                 'material_receipt_id' => $receipt->id, 'ingredient_id' => $items[$k]->id,
                 'quantity' => 5, 'unit' => 'kg', 'unit_price' => $unitPrice, 'condition' => MaterialCondition::Baik,
@@ -1489,7 +1489,7 @@ class OwnerAnalyticsFr08Test extends TestCase
             'reference_type' => 'supply_order', 'reference_id' => $delOrder->id,
         ]);
 
-        // 5. Market trend (sebelum ada log/nota): no-buy-data (standard_price=0) MUST NOT be 'safe', unit mismatch MUST be 'unit_mismatch', exact decimal 10%/15% thresholds
+        // Harga master saja tidak menghasilkan tren. Uji ambang dengan nota terverifikasi.
         $noBuyIng = Ingredient::query()->create([
             'name' => 'A0 Tanpa Harga Beli', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
             'standard_price' => 0, 'is_active' => true,
@@ -1519,12 +1519,21 @@ class OwnerAnalyticsFr08Test extends TestCase
             'published_at' => now(), 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        // Tanpa log buy_market maupun nota pembelian: fallback 6 bahan aktif teratas mencakup A0..A3
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertInertia(fn (Assert $page) => $page->has('marketTrendAnalytics', 0));
+        $receipt = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-THRESHOLD', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-12-10',
+            'receipt_date' => '2026-12-10', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-10 09:00:00',
+        ]);
+        foreach ([$mismatchIng, $exact10Ing, $exact15Ing] as $item) {
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $receipt->id, 'ingredient_id' => $item->id,
+                'quantity' => 1, 'unit' => $item->unit, 'unit_price' => $item->standard_price, 'condition' => MaterialCondition::Baik,
+            ]);
+        }
         $fallbackRes = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
         $fallbackTrends = collect($fallbackRes->viewData('page')['props']['marketTrendAnalytics'])->keyBy('name');
-        $this->assertSame('missing_buy_data', $fallbackTrends['A0 Tanpa Harga Beli']['margin_alert']);
-        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_rp']);
-        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_pct']);
+        $this->assertFalse($fallbackTrends->has('A0 Tanpa Harga Beli'));
         $this->assertSame('unit_mismatch', $fallbackTrends['A1 Satuan Ikat']['margin_alert']);
         $this->assertNull($fallbackTrends['A1 Satuan Ikat']['spread_rp']);
         $this->assertSame('caution', $fallbackTrends['A2 Exact 10']['margin_alert']);
@@ -1790,27 +1799,15 @@ class OwnerAnalyticsFr08Test extends TestCase
                 ->where('fulfillmentAnalytics.return_volume_rate_pct', null)
             );
 
-        // Desember menampilkan log Desember apa adanya tanpa titik tanggal sintetis minus 3 hari (07 Des)
+        // Log pasar dan harga master tanpa nota tidak membentuk tren.
         $decRes = $this->actingAs($admin)
             ->get(route('admin.margin.index', ['period' => '2026-12']))
             ->assertOk();
         $decProps = $decRes->viewData('page')['props'];
-        $decAyam = collect($decProps['marketTrendAnalytics'])->firstWhere('name', 'Ayam Tren');
-        $this->assertSame('market_log', $decAyam['price_source']);
-        $this->assertSame('Log harga pasar', $decAyam['price_source_label']);
-        $this->assertFalse($decAyam['is_carry_over']);
-        $this->assertEquals(32000.0, (float) $decAyam['start_buy_price']);
-        $this->assertEquals(38000.0, (float) $decAyam['current_buy_price']);
-        $this->assertSame('2026-12-10', $decAyam['latest_price_date']);
-        $this->assertCount(1, $decAyam['points']);
-        $this->assertSame('10 Des', $decAyam['points'][0]['label']);
-        $this->assertSame('2026-12-10', $decAyam['points'][0]['date']);
-        $this->assertSame(38000, (int) $decProps['priceComparisonChart']['buyPrices'][0]);
-        $this->assertSame('Log harga pasar', $decProps['priceComparisonChart']['sources'][0]);
-        $this->assertSame('2026-12-10', $decProps['priceComparisonChart']['dates'][0]);
-        $this->assertFalse($decProps['priceComparisonChart']['isCarryOver'][0]);
+        $this->assertSame([], $decProps['marketTrendAnalytics']);
+        $this->assertSame([], $decProps['priceComparisonChart']['buyPrices']);
 
-        // Tambah carry-over log Okt (Beras), nota beli Nov + Des (Bawang), nota beli gram->kg (Gula), dan nota Nov lebih baru dari log Okt (Cabai)
+        // Tambah carry-over log Okt (Beras), nota beli Nov + Des (Bawang), nota beli gram->kg (Gula), dan log lebih baru dari nota Nov (Cabai)
         $beras = Ingredient::query()->create(['name' => 'Beras Tren', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10, 'standard_price' => 16000, 'is_active' => true]);
         IngredientPriceLog::query()->create([
             'ingredient_id' => $beras->id, 'price_type' => 'buy_market',
@@ -1834,7 +1831,7 @@ class OwnerAnalyticsFr08Test extends TestCase
         IngredientPriceLog::query()->create([
             'ingredient_id' => $cabai->id, 'price_type' => 'buy_market',
             'old_price' => 40000, 'new_price' => 42000,
-            'changed_by' => $admin->id, 'reason' => 'Log lama Okt', 'recorded_at' => '2026-10-10 08:00:00',
+            'changed_by' => $admin->id, 'reason' => 'Log setelah nota', 'recorded_at' => '2026-11-25 08:00:00',
         ]);
 
         $rcNov = MaterialReceipt::query()->create([
@@ -1879,10 +1876,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
         $this->assertFalse($byName->has('Ayam Tren'));
 
-        $this->assertSame('market_log', $byName['Beras Tren']['price_source']);
-        $this->assertTrue($byName['Beras Tren']['is_carry_over']);
-        $this->assertEquals(13000.0, (float) $byName['Beras Tren']['current_buy_price']);
-        $this->assertSame('2026-10-15', $byName['Beras Tren']['latest_price_date']);
+        $this->assertFalse($byName->has('Beras Tren'));
 
         $this->assertSame('purchase_receipt', $byName['Bawang Tren']['price_source']);
         $this->assertSame('Harga beli nota', $byName['Bawang Tren']['price_source_label']);

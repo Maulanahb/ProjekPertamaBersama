@@ -124,19 +124,6 @@ class MarginAnalyticsService
             })
             ->values();
 
-        $buyMarketLogs = IngredientPriceLog::query()
-            ->where('price_type', 'buy_market')
-            ->where('recorded_at', '<', $endExclusive)
-            ->orderBy('recorded_at')
-            ->orderBy('id')
-            ->get(['ingredient_id', 'old_price', 'new_price', 'recorded_at']);
-
-        $inPeriodLogIds = $buyMarketLogs
-            ->filter(static fn (IngredientPriceLog $log): bool => $log->recorded_at !== null && $log->recorded_at->toDateString() >= $start)
-            ->pluck('ingredient_id');
-        $priorLogIds = $buyMarketLogs
-            ->filter(static fn (IngredientPriceLog $log): bool => $log->recorded_at === null || $log->recorded_at->toDateString() < $start)
-            ->pluck('ingredient_id');
         $pricedPurchaseDetails = $purchaseReceiptDetails
             ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->unit_price !== null)
             ->values();
@@ -147,9 +134,7 @@ class MarginAnalyticsService
             ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) < $start)
             ->pluck('ingredient_id');
 
-        $watchedIds = $inPeriodLogIds
-            ->concat($inPeriodReceiptIds)
-            ->concat($priorLogIds->reverse())
+        $watchedIds = $inPeriodReceiptIds
             ->concat($priorReceiptIds)
             ->filter()
             ->map(static fn (mixed $id): int => (int) $id)
@@ -244,26 +229,15 @@ class MarginAnalyticsService
             'is_cost_complete' => $row['is_cost_complete'],
         ], $ownerReport['by_hospital']);
 
-        // BI #1: Perbandingan & Tren Time-Series Harga Beli Pasar / Nota vs Harga Kontrak sesuai bulan terpilih
-        $isCurrentPeriod = $resolvedPeriod === today()->format('Y-m');
         $watchedItems = $allIngredients
             ->filter(static fn (Ingredient $i): bool => in_array($i->id, $watchedIds, true))
             ->values();
 
-        if ($watchedItems->isEmpty() && $isCurrentPeriod) {
-            $watchedItems = $allIngredients
-                ->filter(static fn (Ingredient $i): bool => (bool) $i->is_active)
-                ->take(6)
-                ->values();
-        }
-
         $marketTrendAnalytics = $this->buildMarketTrendAnalytics(
             $watchedItems->all(),
             $prices,
-            $buyMarketLogs->groupBy('ingredient_id'),
             $pricedPurchaseDetails->groupBy('ingredient_id'),
             $start,
-            $isCurrentPeriod,
         );
 
         $priceComparisonChart = [
@@ -1511,17 +1485,14 @@ class MarginAnalyticsService
      *
      * @param  list<Ingredient>  $watchedItems
      * @param  array<int|string, array{name?: string, unit?: string, price?: float|int|string|null}>  $prices
-     * @param  Collection<int, Collection<int, IngredientPriceLog>>  $logsByIngredient
      * @param  Collection<int, Collection<int, MaterialReceiptDetail>>  $receiptDetailsByIngredient
      * @return list<array<string, mixed>>
      */
     private function buildMarketTrendAnalytics(
         array $watchedItems,
         array $prices,
-        Collection $logsByIngredient,
         Collection $receiptDetailsByIngredient,
         string $start,
-        bool $isCurrentPeriod,
     ): array {
         if ($watchedItems === []) {
             return [];
@@ -1549,41 +1520,29 @@ class MarginAnalyticsService
             $chartContract = $comparable && $contractPrice !== null ? $contractPrice * $factor : null;
             $displayContract = $chartContract !== null ? round($chartContract, 2) : null;
 
-            $logs = $logsByIngredient->get($ing->id, collect());
-            $latestLogDate = $logs->last()?->recorded_at?->toDateString();
             $entries = [];
-            if ($latestLogDate === null || $latestLogDate < $start) {
-                foreach ($receiptDetailsByIngredient->get($ing->id, collect()) as $detail) {
-                    $purchaseDate = $this->detailEffectivePurchaseDate($detail);
-                    $sameDetailUnit = UnitNormalizer::normalize((string) $detail->unit) === $normIngUnit;
-                    $detailFactor = $sameDetailUnit ? 1.0 : $converter->convert(1.0, (string) $detail->unit, (string) $ing->unit);
-                    if ($detailFactor === null || $detailFactor <= 0) {
-                        continue;
-                    }
-                    $entries[] = [
-                        'date' => $purchaseDate,
-                        'confirmed_at' => $this->detailConfirmedAtIso($detail) ?? '',
-                        'id' => (int) $detail->id,
-                        'buy_price' => (float) $detail->unit_price / $detailFactor,
-                        'receipt_number' => $detail->getAttribute('receipt_number'),
-                    ];
+            foreach ($receiptDetailsByIngredient->get($ing->id, collect()) as $detail) {
+                $purchaseDate = $this->detailEffectivePurchaseDate($detail);
+                $sameDetailUnit = UnitNormalizer::normalize((string) $detail->unit) === $normIngUnit;
+                $detailFactor = $sameDetailUnit ? 1.0 : $converter->convert(1.0, (string) $detail->unit, (string) $ing->unit);
+                if ($detailFactor === null || $detailFactor <= 0) {
+                    continue;
                 }
-                usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['confirmed_at'], $a['id']] <=> [$b['date'], $b['confirmed_at'], $b['id']]);
+                $entries[] = [
+                    'date' => $purchaseDate,
+                    'confirmed_at' => $this->detailConfirmedAtIso($detail) ?? '',
+                    'id' => (int) $detail->id,
+                    'buy_price' => (float) $detail->unit_price / $detailFactor,
+                    'receipt_number' => $detail->getAttribute('receipt_number'),
+                ];
             }
+            usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['confirmed_at'], $a['id']] <=> [$b['date'], $b['confirmed_at'], $b['id']]);
 
             $latestReceiptDate = $entries[array_key_last($entries)]['date'] ?? null;
             $ambiguousDates = [];
             $priceSource = 'none';
             $priceSourceLabel = 'Belum ada sumber harga';
-            if ($latestLogDate !== null && $latestLogDate >= $latestReceiptDate) {
-                $priceSource = 'market_log';
-                $priceSourceLabel = 'Log harga pasar';
-                $entries = $logs->map(static fn (IngredientPriceLog $log): array => [
-                    'date' => $log->recorded_at->toDateString(),
-                    'buy_price' => round((float) $log->new_price, 2),
-                    'old_price' => round((float) $log->old_price, 2),
-                ])->all();
-            } elseif ($entries !== []) {
+            if ($entries !== []) {
                 $priceSource = 'purchase_receipt';
                 $priceSourceLabel = 'Harga beli nota';
                 $firstPriceByDate = [];
@@ -1597,7 +1556,6 @@ class MarginAnalyticsService
                 }
             }
 
-            // Kedua sumber sudah dibatasi hingga akhir periode. Ambil hanya satu acuan sebelum bulan pilihan.
             $points = [];
             $startBuy = null;
             foreach ($entries as $index => $entry) {
@@ -1606,7 +1564,7 @@ class MarginAnalyticsService
                     continue;
                 }
                 if ($points === [] && ! isset($ambiguousDates[$entry['date']])) {
-                    $startBuy = $prior ? $entry['buy_price'] : ($entry['old_price'] ?? $entry['buy_price']);
+                    $startBuy = $entry['buy_price'];
                 }
                 $points[] = [
                     'label' => $formatLabel(Carbon::createFromFormat('!Y-m-d', $entry['date'])),
@@ -1623,11 +1581,6 @@ class MarginAnalyticsService
             $lastPoint = $points[array_key_last($points)] ?? null;
             $ambiguous = isset($ambiguousDates[$latestReceiptDate]) && $priceSource === 'purchase_receipt';
             $latestBuy = $ambiguous ? null : ($entries[array_key_last($entries)]['buy_price'] ?? null);
-            if ($lastPoint === null && $isCurrentPeriod && (float) $ing->standard_price > 0.0001) {
-                $priceSource = 'master_reference';
-                $priceSourceLabel = 'Acuan master (tanpa riwayat)';
-                $latestBuy = round((float) $ing->standard_price, 2);
-            }
 
             $buyChangePct = $startBuy > 0 && $latestBuy !== null ? round((($latestBuy - $startBuy) / $startBuy) * 100, 1) : null;
             $risk = $this->classifyPriceRisk($comparable ? $chartContract : $contractPrice, $latestBuy, $latestBuy !== null, $comparable, $ambiguous);
