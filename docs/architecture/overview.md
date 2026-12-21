@@ -1,6 +1,6 @@
 # Arsitektur PT MAS Supply (FoodFlow Vol 2)
 
-Admin dapat mengirim nota JPG, PNG, WebP atau PDF hingga 8 MB ke Gemini melalui formulir penerimaan. Server memeriksa struktur respons. Ekstraksi tidak membuat penerimaan atau menyimpan berkas permanen. Konfirmasi fisik dan alokasi merupakan dua transaksi terpisah. Saat Gemini gagal, formulir manual tetap tersedia.
+Admin dapat mengirim nota JPG, PNG, WebP atau PDF hingga 8 MB ke Gemini melalui formulir penerimaan. Server memeriksa struktur respons. Ekstraksi hanya mengisi formulir. Saat draf penerimaan atau revisi disimpan, lampiran yang disertakan masuk ke penyimpanan privat. Bukti hanya dapat diunduh oleh Admin aktif. Konfirmasi fisik dan alokasi merupakan dua transaksi terpisah. Saat Gemini gagal, formulir manual tetap tersedia.
 
 Untuk revisi WhatsApp, Admin dapat mengirim teks pesan dan baris PO (ID, nama, satuan, jumlah) ke Gemini. Server memeriksa bentuk respons, ID, satuan dan jumlah sebelum menampilkan usulan. Interpretasi tidak menulis data. Jika gagal, Admin tetap dapat mengisi perubahan manual. Persetujuan menghitung ulang perubahan dari data yang dikunci.
 

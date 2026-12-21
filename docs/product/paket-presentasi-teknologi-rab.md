@@ -1,5 +1,7 @@
 # Paket Presentasi Teknologi, Pipeline & RAB — PT MAS Supply (FoodFlow Vol 2)
 
+> Angka biaya adalah asumsi perencanaan internal. Konfirmasi harga perpanjangan, pajak, kurs, kuota dan wilayah server sebelum penawaran. Akurasi model serta penghematan belum diukur pada dokumen mitra.
+
 **Tanggal:** 21 Desember 2026  
 **Disusun untuk:** Review Dosen Pembimbing (Pak Yoga) & Presentasi Penawaran Mitra PT MAS  
 **Diagram Visual Pendamping:** [pipeline-ptmas.html](../architecture/pipeline-ptmas.html) (buka di browser untuk presentasi atau cetak ke PDF)
@@ -19,17 +21,17 @@ PT MAS Supply mengelola pasokan harian 300-500 jenis bahan pangan (sayur, hewani
 | 3 | Pembuatan nota pengiriman dan invoice bulanan masih terpisah sehingga memicu duplikasi dan selisih saat rekonsiliasi akhir bulan. | Single source of truth: PO disetujui -> timbang aktual -> Nota PDF otomatis -> rekap Invoice Bulanan per RS berbasis tanggal realisasi (anti-duplikat). | FR-06, FR-07 |
 | 4 | Harga beli pasar berfluktuasi setiap hari sedangkan harga jual ke RS dikunci per periode, sehingga HPP, margin, dan laba sulit dipantau Owner. | Harga jual periode terkunci per tanggal PO, pencatatan harga beli aktual terpisah (terisolasi dari Gudang & RS), HPP moving average, biaya operasional (ongkir), serta Dashboard BI Margin & peringatan risiko harga 7 tingkat. | FR-01, FR-05, FR-08 |
 
-### Alur Pipeline End-to-End (Sudah Berjalan di `main`, 331 Tes PHPUnit Lulus)
+### Alur Pipeline End-to-End
 
 1. **Kanal Masuk (FR-02, FR-03, FR-05):** PO masuk via WhatsApp (diunggah Admin) atau Portal RS (unggah sendiri). Nota belanja pasar diunggah sebagai foto/PDF atau diinput manual tanpa wajib mendaftarkan master vendor.
-2. **Penyimpanan Privat & Anti-Duplikasi:** Berkas asli disimpan di penyimpanan privat dengan SHA hash dan deteksi nomor PO duplikat per RS.
+2. **Penyimpanan Privat & Anti-Duplikasi:** Sumber PO diarsipkan secara privat dengan pemeriksaan hash dan nomor PO per RS. Lampiran revisi dan bukti pembelian disimpan saat transaksi diajukan dan hanya bisa diunduh Admin.
 3. **Hybrid Extraction Pipeline (Smart Router):**
-   - **Excel/CSV** -> diproses lokal (`SpreadsheetOrderParser`) dengan biaya **Rp0** dan presisi angka 100%.
+   - **Excel/CSV** -> diproses lokal (`SpreadsheetOrderParser`) tanpa biaya token. Rust opsional untuk CSV dengan PHP sebagai cadangan. Periksa pemisah, judul kolom, jumlah dan satuan.
    - **PDF scan, foto PO, teks WA tidak beraturan, revisi WA & foto nota pasar** -> diproses **Multimodal Vision LLM** menjadi JSON terstruktur.
    - **Fallback Manual (NFR-01):** Jika API gagal/timeout/tulisan tangan buram, formulir manual langsung terbuka tanpa menghilangkan draf.
 4. **Human-in-the-Loop Crosscheck (FR-01 s/d FR-06):** AI tidak pernah langsung menulis transaksi. Hasil baca masuk *staging draft*, dicocokkan dengan master SKU/satuan dan dikunci ke harga jual periode tanggal PO, lalu disetujui Admin -> Daftar Belanja otomatis -> Konfirmasi fisik Gudang -> Alokasi ke PO -> Timbang aktual & Nota PDF.
 5. **Database Transaksional vs Data Warehouse (FR-07 & FR-08):**
-   - **Fase Pilot (saat ini):** Agregasi BI dijalankan langsung di atas **PostgreSQL terindeks** dengan transaksi ACID (`DB::transaction` + `lockForUpdate`) serta *snapshot* biaya historis per baris pengiriman. Pada skala 300-500 SKU dan ~1.500 dokumen/bulan, query terindeks jauh lebih hemat, sederhana, dan real-time dibanding membangun Data Warehouse terpisah.
+   - **Usulan pilot:** Agregasi BI dijalankan langsung di atas **PostgreSQL terindeks** dengan transaksi ACID (`DB::transaction` + `lockForUpdate`) serta *snapshot* biaya historis per baris pengiriman. Pada skala 300-500 SKU dan ~1.500 dokumen/bulan, query terindeks jauh lebih hemat, sederhana, dan real-time dibanding membangun Data Warehouse terpisah.
    - **Fase Scale (masa depan):** Data Warehouse / Read-Replica baru dipertimbangkan jika volume transaksi melampaui ~100.000 baris/bulan atau beban pelaporan mulai mengganggu transaksi operasional.
 6. **Antarmuka Frontend 3 Peran Terisolasi (React 19 + Inertia v3 + Tailwind v3):**
    - **Admin & Pemilik:** Harga periode, surat penawaran PDF, review AI, pembelian & alokasi, invoice bulanan, biaya operasional, serta 5 grafik BI Margin.
@@ -47,7 +49,7 @@ Asumsi beban simulasi (mengacu pada [prd.md](prd.md)): **50 dokumen/hari** (~1.5
 ### A. Kategori 1 — Multimodal Vision LLM (Rekomendasi Utama)
 Mampu membaca PDF, foto struk tulisan tangan, maupun chat WA acak dan langsung mengeluarkan JSON terstruktur dalam **1 langkah**.
 
-| Model / Penyedia | Tarif Resmi (per 1M Token) | Estimasi ~1.050 Dok/Bln | Kelebihan | Catatan |
+| Model / Penyedia | Asumsi tarif (per 1M Token) | Estimasi ~1.050 Dok/Bln | Kelebihan | Catatan |
 | --- | --- | ---: | --- | --- |
 | **Google Gemini Flash-Lite / Flash** | ~$0,10-$0,30 input / $0,40-$2,50 output | **Rp15.000 - Rp50.000** | Sudah terintegrasi di kode, native PDF & foto, paid tier tidak memakai data untuk training. | Baseline utama untuk uji pilot. |
 | **Alibaba Qwen-VL (`Qwen-VL-OCR` / `Qwen-VL-Plus`)** | OCR: ~$0,043-$0,072 in / $0,07-$0,16 out; Plus: ~$0,20 / $0,60 | **Rp10.000 - Rp40.000** | Sangat hemat, kuat pada teks padat, tabel, dan angka nota Asia. | Sangat layak diadu langsung dengan Gemini. |
@@ -57,7 +59,7 @@ Mampu membaca PDF, foto struk tulisan tangan, maupun chat WA acak dan langsung m
 ### B. Kategori 2 — Dedicated Cloud Document AI / Expense OCR
 Dirancang khusus untuk faktur/struk cetak dengan koordinat tabel, tetapi **tidak menangani teks chat WA acak** dan ditagih **per halaman**.
 
-| Layanan | Tarif Resmi | Estimasi ~1.050 Hal/Bln | Catatan Kritis |
+| Layanan | Asumsi tarif | Estimasi ~1.050 Hal/Bln | Catatan Kritis |
 | --- | --- | ---: | --- |
 | **Mistral OCR 3 / 4** | $2 - $4 per 1.000 halaman | **Rp35.000 - Rp70.000** | Kuat mengubah PDF tabel panjang ke Markdown; perlu 1 tahap LLM ringan untuk mapping SKU. |
 | **Azure AI Document Intelligence** *(Prebuilt Invoice/Receipt)* | $10 per 1.000 halaman (**Free 500 hal/bln**) | **Rp0 - Rp90.000** *(potong free tier)* | Kandidat pembanding terbaik di kategori OCR berkat kuota gratis 500 halaman/bulan. |
@@ -67,10 +69,10 @@ Dirancang khusus untuk faktur/struk cetak dengan koordinat tabel, tetapi **tidak
 ### C. Kategori 3 — Open-Source / Self-Hosted
 - **PaddleOCR / Tesseract (CPU):** Gratis lisensi dan jalan di VPS biasa, tetapi akurasi turun drastis pada foto miring/gelap dan nota tulisan tangan pedagang pasar.
 - **IBM Docling / Marker:** Baik untuk konversi PDF digital ke Markdown/JSON lokal, lemah untuk foto struk tulisan tangan.
-- **Self-Hosted Qwen2.5-VL / DeepSeek-OCR:** Privasi data 100% lokal tanpa biaya token, tetapi **membutuhkan server GPU** (sewa GPU cloud mulai **Rp3.000.000 - Rp6.000.000/bulan**) — tidak ekonomis dibanding API Rp15.000 - Rp85.000/bulan pada volume PT MAS.
+- **Self-Hosted Qwen2.5-VL / DeepSeek-OCR:** Pemrosesan lokal jika seluruh layanan dijalankan sendiri tanpa biaya token, tetapi **membutuhkan server GPU** (sewa GPU cloud mulai **Rp3.000.000 - Rp6.000.000/bulan**) — tidak ekonomis dibanding API Rp15.000 - Rp85.000/bulan pada volume PT MAS.
 
 ### D. Kategori 4 — Parser Lokal Non-AI (Wajib untuk Excel/CSV)
-- **Excel (`.xlsx`) & CSV** diproses langsung di server aplikasi (`SpreadsheetOrderParser`): **biaya Rp0, instan, akurasi 100%**.
+- **Excel (`.xlsx`) & CSV** diproses langsung di server aplikasi (`SpreadsheetOrderParser`): tanpa biaya API AI, tetap perlu validasi.
 
 ### Matriks Benchmark Wajib Uji (PIC: Mutiara — QA)
 Gunakan **10-15 dokumen sampel tersamarkan** yang sama (campuran PO PDF tabel, foto PO, teks WA, revisi WA, dan foto nota pasar tulisan tangan) untuk menguji **Gemini Flash-Lite vs Qwen-VL-OCR/Plus vs GPT-4o-mini vs Azure Document Intelligence/Mistral OCR**:
@@ -98,7 +100,7 @@ Target spesifikasi produksi pilot untuk Laravel 13 + PostgreSQL + Queue Worker +
 | **DigitalOcean / Vultr** | Singapore | 2 GB ($12) / 4 GB ($20-$24) | Rp195rb - Rp395rb | Sangat stabil, dokumentasi Laravel lengkap, billing per jam. | Bayar USD/kartu kredit, unmanaged VPS. |
 | **Hetzner Cloud** | Singapore | 2 vCPU, 4 GB RAM (CPX) | Rp280rb - Rp350rb | Performa CPU AMD EPYC tinggi (€16-€20/bln). | Region SGP lebih mahal 20-40% dari EU, verifikasi akun ketat. |
 | **Alibaba Cloud ECS** | Jakarta (`id-jakarta`) | Fleksibel (Prepaid / Postpaid) | Variatif | Data center fisik di Jakarta, ekosistem enterprise lengkap. | Billing compute, disk & traffic ($0,09/GB) terpisah. |
-| **Laravel Cloud** | Global Managed | Starter ($5) / Growth ($20) + usage | Rp550rb - Rp900rb | Zero DevOps: deploy Git, SSL, DB, queue & scale-to-zero otomatis. | Bayar USD & tagihan berfluktuasi mengikuti pemakaian. |
+| **Laravel Cloud** | Global Managed | Starter ($5) / Growth ($20) + usage | Rp550rb - Rp900rb | layanan terkelola: deploy Git, SSL, DB, queue & scale-to-zero otomatis. | Bayar USD & tagihan berfluktuasi mengikuti pemakaian. |
 
 **Panduan Rekomendasi ke Mitra:**
 - **Prioritas biaya rendah + bayar Rupiah + administrasi PT:** Biznet GIO NEO Lite / IDCloudHost / Hostinger Jakarta.
@@ -109,7 +111,7 @@ Target spesifikasi produksi pilot untuk Laravel 13 + PostgreSQL + Queue Worker +
 
 ## 4. RAB Penawaran Harga Pengembangan per Fitur
 
-Harga dihitung berdasarkan kompleksitas modul, integrasi AI, keamanan isolasi 3 peran, serta pengujian otomatis (331 PHPUnit tests).
+Harga dihitung berdasarkan kompleksitas modul, integrasi AI, keamanan isolasi 3 peran, serta pengujian otomatis.
 
 ### A. 3 Skenario Harga Jual (1x Bayar / Beli Putus)
 
@@ -125,7 +127,7 @@ Harga dihitung berdasarkan kompleksitas modul, integrasi AI, keamanan isolasi 3 
 | FR-07: Rekap Invoice Bulanan Anti-Duplikat & Pelunasan | Rp2.000.000 | Rp3.500.000 | Rp5.500.000 |
 | FR-08: Dashboard BI Margin, HPP Moving Average & Risiko Harga | Rp2.500.000 | Rp4.500.000 | Rp7.500.000 |
 | Portal Rumah Sakit (Self-Service & Isolasi Antar-RS) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 |
-| QA (331 Automated Test), Dokumentasi, Deploy & Training | Rp2.000.000 | Rp3.500.000 | Rp5.000.000 |
+| QA dan uji regresi, Dokumentasi, Deploy & Training | Rp2.000.000 | Rp3.500.000 | Rp5.000.000 |
 | **TOTAL HARGA PENGEMBANGAN** | **Rp22.000.000** | **Rp38.000.000** | **Rp60.000.000** |
 
 ### B. Opsi Skema Pembayaran untuk Mitra
@@ -146,7 +148,7 @@ Mengikuti prinsip arahan dosen (*sama rasa sama rata sesuai kontribusi aktual*; 
 
 ---
 
-## 5. Skenario Biaya Operasional Bulanan Mitra & Analisis ROI
+## 5. Skenario Biaya Operasional Bulanan Mitra & Waktu Balik Modal
 
 ### A. Skenario Biaya Operasional (Cloud + AI + Penyimpanan)
 
@@ -156,15 +158,26 @@ Mengikuti prinsip arahan dosen (*sama rasa sama rata sesuai kontribusi aktual*; 
 | **API AI (~1.050 dok/bln)** | Gemini Flash-Lite / Qwen-VL (~Rp50.000) | Gemini Flash-Lite / GPT-4o-mini (~Rp75.000) | Gemini Flash-Lite / GPT-4o-mini (~Rp75.000) |
 | **Storage Arsip & Backup Harian** | ~Rp25.000 | ~Rp65.000 | ~Rp65.000 |
 | **Domain `.id`/`.com` (prorata)** | ~Rp20.000 | ~Rp20.000 | ~Rp20.000 |
-| **Total Biaya Infrastruktur / Bln** | **~Rp185.000 - Rp205.000** | **~Rp405.000 - Rp550.000** | **~Rp710.000 - Rp910.000** |
+| **Total Biaya Infrastruktur / Bln** | **~Rp182.000 - Rp204.000** | **~Rp405.000 - Rp550.000** | **~Rp710.000 - Rp910.000** |
 | **Opsional: Maintenance Tim** | Rp0 / Rp1.000.000 | Rp1.000.000 - Rp1.500.000 | Rp500.000 - Rp1.000.000 |
 
-### B. Argumen ROI (Titik Impas) untuk Meyakinkan Mitra
-- **Beban operasional sangat ringan:** Rp185.000 - Rp550.000/bulan (<0,2% dari omzet bulanan supplier RS skala ratusan juta).
-- **Nilai penghematan nyata:**
-  1. Memangkas waktu entry ulang PO & rekonsiliasi nota-invoice akhir bulan sekitar **1,5 - 2 jam/hari** kerja admin.
-  2. Mencegah selisih nota/duplikasi tagihan & memberi peringatan dini saat harga pasar melewati harga kontrak jual.
-  3. Jika sistem menyelamatkan **1% kebocoran margin/selisih nota** dari omzet Rp350 juta/bulan (= **Rp3.500.000/bulan**), maka investasi **Rp22 - Rp38 juta balik modal dalam 6 - 10 bulan**.
+### B. Simulasi waktu balik modal
+
+Asumsi untuk diskusi, belum dikonfirmasi mitra. Jika selisih yang dapat dicegah mencapai 1% dari contoh omzet Rp350 juta per bulan, manfaat kotor menjadi Rp3,5 juta per bulan. Waktu administrasi tidak dihitung lagi agar manfaat tidak dihitung ganda.
+
+| Paket | Investasi | Operasional per bulan, batas atas | Biaya tahun pertama | Waktu balik modal |
+|---|---:|---:|---:|---:|
+| Pilot | Rp22 juta | Rp204.000 | Rp24.448.000 | 6,7 bulan |
+| Standar | Rp38 juta | Rp550.000 | Rp44.600.000 | 12,9 bulan |
+| Komersial | Rp60 juta | Rp910.000 | Rp70.920.000 | 23,2 bulan |
+
+Biaya tahun pertama = investasi + 12 × operasional. Waktu balik modal = investasi ÷ (manfaat kotor bulanan − operasional − pemeliharaan). Jika penyebut nol atau negatif, skenario tidak mencapai balik modal. Tabel mengasumsikan tanpa kontrak pemeliharaan. Pada paket standar dengan dukungan Rp1 juta per bulan, tahun pertama Rp56,6 juta dan waktu balik modal 19,5 bulan. Jangan menambahkan infrastruktur lagi pada langganan yang sudah mencakupnya.
+
+### C. Dasar harga dan validasi pilot
+
+Harga per modul adalah usulan penawaran. Contoh uji kelayakan internal untuk paket standar menggunakan estimasi awal 489 jam tim × Rp60.000/jam = Rp29.340.000. Sisa Rp8.660.000 dari Rp38 juta harus menutup biaya langsung lain, risiko revisi dan margin. Pada cakupan jam yang sama, pilot Rp22 juta kurang Rp7.340.000 dari biaya kerja saja. Kurangi cakupan atau sepakati subsidi sebelum menawarkan pilot. Catat jam aktual per FR dan per anggota di Notion, lalu hitung ulang. Persentase kontribusi diterapkan pada dana setelah pengeluaran bersama, sedangkan tabel pembagian sebelumnya hanya ilustrasi nilai bruto.
+
+Ukur waktu input dan koreksi per PO, kesalahan jumlah, satuan dan harga, duplikasi serta selisih rupiah sebelum dan sesudah pilot. Bandingkan dokumen yang sama dan laporkan jumlah sampel serta biaya per dokumen yang berhasil diverifikasi.
 
 ---
 
@@ -177,7 +190,7 @@ Mengikuti prinsip arahan dosen (*sama rasa sama rata sesuai kontribusi aktual*; 
 | 3 | **Pipeline Data End-to-End** | Tampilkan diagram visual dari [pipeline-ptmas.html](../architecture/pipeline-ptmas.html): Input -> Storage -> Hybrid AI/Lokal -> Staging -> PostgreSQL -> BI -> Frontend. |
 | 4 | **Kenapa Hybrid AI + Parser Lokal?** | Excel/CSV gratis Rp0 lokal; PDF/Foto/WA pakai Vision LLM; manual fallback anti-macet; AI hanya mengusulkan draf (human-in-the-loop). |
 | 5 | **Perbandingan 4 Kategori Teknologi AI** | Vision LLM (Gemini, Qwen-VL, GPT-4o-mini, Claude) vs Cloud OCR (Azure, Mistral, AWS, jebakan blok Google DocAI) vs Open-Source/GPU + rencana benchmark Mutiara. |
-| 6 | **Demo Alur Kerja & Bukti Mesin Jalan** | Screenshot/demo singkat FR-01 s/d FR-08 di `main` (331 PHPUnit tests lulus, 4.043 assertions, PDF Nota & Invoice, 5 grafik BI Margin). |
-| 7 | **Opsi Hosting & Biaya Operasional** | Matriks 8 provider (Lokal Jakarta vs Singapore vs Laravel Cloud) + 3 skenario biaya bulanan (Rp185rb - Rp910rb/bln). |
-| 8 | **Penawaran Harga per Fitur & ROI** | Tabel RAB 3 skenario (Rp22jt / Rp38jt / Rp60jt), skema Beli Putus vs Hybrid, serta estimasi BEP 6-10 bulan. |
+| 6 | **Demo Alur Kerja & Bukti Mesin Jalan** | Screenshot/demo singkat FR-01 s/d FR-08 di `main` (laporan PHPUnit dari commit yang didemokan, PDF Nota & Invoice, 5 grafik BI Margin). |
+| 7 | **Opsi Hosting & Biaya Operasional** | Matriks 8 provider (Lokal Jakarta vs Singapore vs Laravel Cloud) + 3 skenario biaya bulanan (Rp182rb - Rp910rb/bln). |
+| 8 | **Harga per Fitur dan Balik Modal** | Tabel RAB 3 skenario (Rp22jt / Rp38jt / Rp60jt), skema Beli Putus vs Hybrid, serta simulasi standar 12,9 bulan sebelum pemeliharaan. |
 | 9 | **Pembagian Tim & Roadmap Pilot** | Bobot kontribusi 5 anggota berbasis log Notion + 3 langkah berikutnya (Uji sampel nyata -> UAT mitra -> Go-Live). |

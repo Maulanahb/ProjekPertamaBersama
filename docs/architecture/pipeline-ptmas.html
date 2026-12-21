@@ -406,13 +406,13 @@
   <header class="hero">
     <div>
       <div class="hero-kicker">PT MAS Supply · FoodFlow Vol 2</div>
-      <h1>Arsitektur, Masalah-Solusi &amp; Pipeline Biaya End-to-End</h1>
-      <p class="hero-sub">Pemetaan Masalah Mitra ke Solusi Teknis, Alur Data PO/Nota hingga BI Margin, serta Estimasi Biaya per Tahap</p>
+      <h1>Dari pesanan rumah sakit hingga laporan pemilik</h1>
+      <p class="hero-sub">Simulasi biaya untuk diskusi. Tarif penyedia dan manfaat operasional perlu divalidasi sebelum penawaran.</p>
     </div>
     <div class="hero-meta">
       <span class="chip">Laravel 13 · PHP 8.4</span>
       <span class="chip">Inertia v3 · React 19</span>
-      <span class="chip">PostgreSQL (Pilot)</span>
+      <span class="chip">PostgreSQL (usulan pilot)</span>
     </div>
   </header>
 
@@ -439,11 +439,21 @@
       </div>
       <div class="ps-card">
         <div class="ps-problem">Masalah 4: Harga beli pasar fluktuatif harian vs harga jual kontrak periode -> HPP &amp; laba sulit dipantau.</div>
-        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, riwayat harga beli terpisah (bebas akses Gudang/RS), HPP moving average &amp; Dashboard BI Margin.</div>
+        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, riwayat harga beli terpisah (hanya Admin dapat melihat harga beli), HPP rata-rata bergerak (pilot) &amp; Dashboard BI Margin.</div>
       </div>
     </div>
   </section>
 
+  <section class="problem-solution" aria-label="Alur operasional">
+    <h2 class="stage-title">Alur kerja mitra</h2>
+    <div class="grid-3">
+      <div class="node"><div class="node-title">01 · Pesanan → kebutuhan</div><p class="node-desc">Admin memeriksa PO dan perubahan yang diminta RS. Harga mengikuti tanggal PO. Tim menyusun daftar belanja berdasarkan jadwal kirim.</p></div>
+      <div class="node"><div class="node-title">02 · Belanja → nota final</div><p class="node-desc">Gudang mengonfirmasi barang layak. Admin membagi pembelian per PO. Jumlah di atas PO memerlukan revisi yang disetujui. Koreksi setelah realisasi tercatat atas nama Admin.</p></div>
+      <div class="node"><div class="node-title">03 · Nota → penagihan</div><p class="node-desc">Nota final masuk omzet dan invoice sesuai bulan realisasi. Pembayaran masuk kas sesuai tanggal pelunasan. Pemilik memeriksa HPP dan margin.</p></div>
+    </div>
+    <p class="node-desc">Contoh · PO 31 Januari, dikirim 1 Februari, dibayar 5 Maret. Harga Januari, omzet dan invoice Februari, kas masuk Maret.</p>
+  </section>
+  <h2 class="stage-title">Alur data dan teknologi</h2>
   <div class="pipeline" role="region" aria-label="Diagram Pipeline Data PT MAS Supply">
 
     <!-- TAHAP 1 -->
@@ -488,22 +498,22 @@
       <div class="stage-header">
         <div class="stage-title-group">
           <span class="badge badge-primary">2. AI &amp; Parser</span>
-          <h2 class="stage-title">Hybrid Extraction Pipeline (Smart Router + Fallback)</h2>
+          <h2 class="stage-title">Pemilihan parser dan pemeriksaan hasil AI</h2>
         </div>
         <div class="stage-ref">
           <span class="cost-badge">Ops AI: Rp15rb-85rb/bln</span>
-          <span class="cost-badge cost-badge-blue">Dev: Rp6-10,5 jt</span>
+          <span class="cost-badge cost-badge-blue">FR-02 + FR-05 · Rp6–10,5 jt</span>
         </div>
       </div>
       <div class="grid-3">
         <div class="node">
           <div class="node-title">Jalur Lokal (Excel/CSV)</div>
-          <p class="node-desc">Excel (.xlsx) &amp; CSV dibaca langsung via ZipArchive/SimpleXML (~30% dokumen). Akurasi angka 100% tanpa token.</p>
+          <p class="node-desc">XLSX dan CSV diproses lokal. CSV dapat memakai Rust bila diaktifkan, dengan PHP sebagai cadangan. Periksa kolom, angka dan satuan.</p>
           <span class="cost-inline">Ops: Rp0 / bulan</span>
         </div>
         <div class="node node-focus">
           <div class="node-title">Jalur AI Multimodal (~1.050 dok/bln)</div>
-          <p class="node-desc">PDF scan, foto PO, teks WA, revisi WA &amp; nota pasar -&gt; JSON. Gemini Flash-Lite Rp15rb-50rb · Qwen-VL Rp10rb-40rb · GPT-4o-mini Rp20rb-85rb.</p>
+          <p class="node-desc">PDF scan, foto PO, teks WA, revisi WA &amp; nota pasar -&gt; JSON. Gemini sudah terintegrasi. Qwen dan GPT adalah pembanding yang belum diuji.</p>
           <span class="cost-inline">Ops: Rp15rb - Rp85rb / bln</span>
         </div>
         <div class="node">
@@ -514,7 +524,7 @@
       </div>
       <div class="rule-bar">
         <span class="pill"><span class="dot dot-blue"></span>PDF / Foto / WA Acak -&gt; Vision LLM</span>
-        <span class="pill"><span class="dot dot-cyan"></span>XLSX / CSV -&gt; Parser Lokal (Rp0, 100% presisi)</span>
+        <span class="pill"><span class="dot dot-cyan"></span>XLSX / CSV -&gt; Parser Lokal (tanpa biaya token)</span>
         <span class="pill"><span class="dot dot-amber"></span>AI hanya mengusulkan draf; tidak pernah menulis transaksi langsung</span>
       </div>
     </section>
@@ -533,12 +543,12 @@
       <div class="stage-header">
         <div class="stage-title-group">
           <span class="badge badge-amber">3. Validasi &amp; Operasi</span>
-          <h2 class="stage-title">Human-in-the-Loop Crosscheck hingga Realisasi Kirim</h2>
+          <h2 class="stage-title">Pemeriksaan Admin dan realisasi pengiriman</h2>
         </div>
         <div class="stage-ref">
           <span>FR-01 · FR-03 · FR-04 · FR-06</span>
           <span class="cost-badge">Ops: Rp0 (di server inti)</span>
-          <span class="cost-badge cost-badge-blue">Dev: Rp6-10 jt</span>
+          <span class="cost-badge cost-badge-blue">FR-01/03/04/06 · Rp6–10 jt</span>
         </div>
       </div>
       <div class="grid-4">
@@ -556,7 +566,7 @@
         </div>
         <div class="node">
           <div class="node-title">Realisasi &amp; Nota</div>
-          <p class="node-desc">Timbang aktual -&gt; Delivered -&gt; Nota PDF otomatis &amp; mutasi stok keluar.</p>
+          <p class="node-desc">Konfirmasi jumlah aktual → Delivered → nota PDF dan stok keluar satu kali. Koreksi Admin wajib beralasan.</p>
         </div>
       </div>
     </section>
@@ -580,7 +590,7 @@
         <div class="stage-ref">
           <span>FR-07 &amp; FR-08</span>
           <span class="cost-badge">Server: Rp87rb-750rb/bln</span>
-          <span class="cost-badge cost-badge-blue">Dev: Rp4,5-8 jt</span>
+          <span class="cost-badge cost-badge-blue">FR-07 + FR-08 · Rp4,5–8 jt</span>
         </div>
       </div>
       <div class="grid-2">
@@ -615,7 +625,7 @@
         </div>
         <div class="stage-ref">
           <span class="cost-badge">Domain/SSL: ~Rp20rb/bln</span>
-          <span class="cost-badge cost-badge-blue">Dev Setup, Portal &amp; QA: Rp5,5-9,5 jt</span>
+          <span class="cost-badge cost-badge-blue">Setup, portal dan QA · Rp5,5–9,5 jt</span>
         </div>
       </div>
       <div class="grid-3">
@@ -639,25 +649,25 @@
       <div class="stage-header">
         <div class="stage-title-group">
           <span class="badge badge-primary">Ringkasan Biaya &amp; RAB</span>
-          <h2 class="stage-title">Total Estimasi Biaya Pengembangan, Operasional Bulanan &amp; ROI</h2>
+          <h2 class="stage-title">Total Estimasi Biaya Pengembangan, Operasional Bulanan dan Balik Modal</h2>
         </div>
         <span class="stage-ref">Asumsi beban: ~1.500 dok/bln (~1.050 AI + ~450 Excel lokal)</span>
       </div>
       <div class="grid-3">
         <div class="node">
           <div class="node-title">Operasional Cloud + AI / Bulan</div>
-          <div class="cost-kpi">Rp185rb - Rp550rb</div>
-          <p class="node-desc">Hemat VPS Lokal ~Rp185rb-205rb · Standar Produksi ~Rp405rb-550rb · Managed Laravel Cloud ~Rp710rb-910rb. (&lt;0,2% omzet bulanan).</p>
+          <div class="cost-kpi">Rp182–910 ribu</div>
+          <p class="node-desc">Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Managed Rp710–910 ribu. Simulasi sebelum pemeliharaan.</p>
         </div>
         <div class="node">
           <div class="node-title">Harga Jual Pengembangan (1x)</div>
-          <div class="cost-kpi">Rp22 jt - Rp38 jt</div>
-          <p class="node-desc">Pilot Rp22 jt · Standar B2B Rp38 jt (Rekomendasi) · Komersial Rp60 jt. Opsi Hybrid: Setup Rp10-15 jt + Rp1,5-2,5 jt/bln (include cloud &amp; support).</p>
+          <div class="cost-kpi">Rp22–60 juta</div>
+          <p class="node-desc">Pilot terbatas Rp22 juta · Standar Rp38 juta · Komersial Rp60 juta. Pada simulasi 489 jam × Rp60 ribu, biaya tenaga kerja Rp29,34 juta. Pilot perlu pengurangan cakupan atau subsidi.</p>
         </div>
         <div class="node">
-          <div class="node-title">Estimasi Balik Modal (ROI)</div>
-          <div class="cost-kpi">6 - 10 Bulan</div>
-          <p class="node-desc">Menekan 1% selisih nota/margin dari omzet Rp350 jt/bln = hemat Rp3,5 jt/bln + hemat ~1,5-2 jam input admin per hari.</p>
+          <div class="node-title">Waktu balik modal standar</div>
+          <div class="cost-kpi">12,9 bulan</div>
+          <p class="node-desc">Simulasi Rp38 juta ÷ (Rp3,5 juta penghematan − Rp550 ribu operasional) per bulan. Penghematan perlu diuji. Dengan pemeliharaan Rp1 juta per bulan, hasilnya 19,5 bulan.</p>
         </div>
       </div>
     </section>

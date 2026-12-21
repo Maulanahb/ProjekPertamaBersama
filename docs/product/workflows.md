@@ -31,6 +31,8 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 
 ## FR-04 · Daftar belanja
 
+Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gudang**. Perubahan terbatas pada hasil pencarian yang tampil. Gudang memuat ulang halaman untuk melihat pilihan tersebut. Filter lokal tidak memengaruhi cadangan. Setelah nota pembelian dialokasikan, sisa belanja berkurang sesuai alokasi.
+
 1. Buka Daftar Belanja. Pilih jadwal kirim, cari RS atau nomor PO dan centang pesanan yang akan dibeli. Beralih ke Per PO untuk memeriksa satu pesanan. Pilih Semua tanggal untuk melihat juga keterlambatan.
 2. Buka rincian barang. Stok bebas merupakan saldo bersama setelah cadangan seluruh PO aktif, termasuk di luar filter. Periksa fisik sebelum mengonfirmasi jumlah cadangan. Isi nol untuk melepasnya. Abaikan tidak menyimpan perubahan.
 3. Cetak atau unduh TXT sesuai pilihan. Hanya konfirmasi cadangan mengubah sisa belanja. Pengurangan fisik terjadi saat Delivered. Persetujuan revisi dapat mengurangi atau melepas cadangan.
@@ -43,6 +45,8 @@ Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta tr
 4. Detail penerimaan menampilkan tujuan dan jumlah belum dialokasikan. Detail PO menunjukkan asal nota. Sisa nota adalah kuantitas tanpa tautan PO dan tetap dibatasi saldo gudang bebas saat dialokasikan.
 
 ## FR-06 · Realisasi pengiriman
+
+Jumlah di atas PO ditolak. Sebelum realisasi, ajukan revisi dan tunggu persetujuan. Untuk tambahan setelah realisasi, buat PO tambahan. Koreksi jumlah dalam batas PO hanya dapat dilakukan Admin dengan alasan, sebelum penagihan. Riwayat koreksi tersedia pada detail pesanan.
 
 Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi jumlah. Tanggal realisasi diisi hari ini dan bisa disesuaikan sebelum konfirmasi pertama. Nota draf menunjukkan jadwal. Nota final dan invoice menggunakan realisasi. Admin dapat membatalkan sebelum realisasi dengan alasan setelah menyelesaikan revisi tertunda. Pembatalan melepas cadangan tanpa menghapus pembelian. Koreksi turun membatasi alokasi penerimaan sesuai jumlah terkirim per baris. Laporan menandai alokasi lama yang berlebih untuk diperiksa.
 

@@ -1,5 +1,7 @@
 # Keamanan PT MAS Supply (FoodFlow Vol 2)
 
+Hanya Admin aktif dapat mengunduh lampiran revisi dan nota pembelian. URL menggunakan ID bukti, tanpa menerima jalur berkas dari pengguna. Gudang tidak dapat mengubah realisasi setelah Delivered. Koreksi Admin memerlukan alasan dan hanya berlaku selama nota belum masuk invoice.
+
 Setiap permintaan harus lolos pemeriksaan identitas, status akun, kewenangan peran dan, untuk rumah sakit (RS), kepemilikan objek. Periksa kembali pembatasan ini pada data Inertia, respons JSON, dokumen, dan pekerjaan antrean.
 
 ## Batas akses per peran

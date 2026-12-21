@@ -1,6 +1,6 @@
    # PRD PT MAS Supply
 
-**Versi 1.4 · 20 Desember 2026 · Draf untuk validasi bersama mitra**
+**Versi 1.5 · 21 Desember 2026 · Draf untuk validasi bersama mitra**
 
 Dokumen ini menjelaskan perilaku produk yang dituju. Untuk membandingkannya dengan aplikasi saat ini, lihat [alur operasional](workflows.md). Prioritas dan kriteria uji di bawah merupakan usulan tim untuk pembahasan MVP.
 
@@ -120,7 +120,7 @@ Setiap revisi wajib memiliki bukti yang terhubung ke PO asal. Simpan permintaan 
 
 ### FR-04 · Daftar belanja satu halaman
 
-**Status implementasi** — Sisa belanja = jumlah PO aktif − cadangan stok. Cadangan sudah mencakup alokasi nota FR-05 sehingga alokasi tidak dikurangi dua kali. Saldo gudang masih agregat. Tanggal masuk terakhir adalah petunjuk pemeriksaan, bukan identitas lot. Petugas memeriksa kelayakan dan kedaluwarsa secara fisik. Pilihan PO berlaku lokal di halaman masing-masing petugas. Gunakan cetak atau unduhan TXT untuk membagikan pilihan Admin.
+**Status implementasi** — Sisa belanja = jumlah PO aktif − cadangan stok. Cadangan sudah mencakup alokasi nota FR-05 sehingga alokasi tidak dikurangi dua kali. Saldo gudang masih agregat. Tanggal masuk terakhir adalah petunjuk pemeriksaan, bukan identitas lot. Petugas memeriksa kelayakan dan kedaluwarsa secara fisik. Admin menyimpan pilihan PO untuk Gudang dari hasil filter aktif. Gudang memuat ulang halaman untuk melihat pilihan terbaru. Cetak dan unduh TXT mengikuti pilihan di layar.
 
 Admin dan Gudang menggunakan daftar yang sama. Admin menentukan lingkup PO untuk pembelian. Gudang melihat jumlah fisik tanpa harga beli.
 
@@ -242,7 +242,7 @@ Owner dapat melihat omzet, estimasi HPP, laba kotor dan margin per periode untuk
 
 ### Usulan aturan finansial yang perlu divalidasi
 
-- Tagihan memakai jumlah realisasi yang dikonfirmasi internal dikali harga jual periode PO awal, dikurangi koreksi yang disetujui. Jumlah melebihi PO memerlukan bukti persetujuan tambahan. Invoice menjumlahkan nota final yang belum ditagih. Ongkir keluar tetap biaya operasional.
+- Tagihan memakai jumlah realisasi yang dikonfirmasi internal dikali harga jual periode PO awal, dikurangi koreksi yang disetujui. Jumlah melebihi PO memerlukan bukti persetujuan tambahan melalui revisi yang disetujui sebelum realisasi. Setelah realisasi, catat tambahan melalui PO baru. Invoice menjumlahkan nota final yang belum ditagih. Ongkir keluar tetap biaya operasional.
 - Termin adalah batas waktu pelunasan per RS. Usulan awal memakai hari kalender sejak penerbitan invoice. Konfirmasi jika RS menghitung sejak dokumen lengkap diterima.
 - Telusuri modal setiap RS dari baris nota beli melalui alokasi, PO, jumlah yang keluar dan nota jual. Pisahkan biaya yang dicadangkan dari HPP barang yang sudah diserahkan. Tandai biaya belum lengkap. Sisa bebas belum dibebankan ke RS.
 - Acuan biaya persediaan adalah [IAS 2 Inventories](https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/). Gunakan rincian berikut untuk pilot.
@@ -282,7 +282,7 @@ Margin kotor = 240.000 ÷ 1.275.000 × 100% ≈ 18,82%. Jika ongkir Rp40.000 mer
 | UAT-01 | PO 7 Januari sebanyak 20 kg dengan harga Rp42.500/kg baru diinput tanggal 8 dan dikirim tanggal 9 saat harga Rp44.000 | Nota Rp850.000. Invoice Januari mempertahankan nilai tersebut |
 | UAT-02 | PO 31 Januari dikirim 1 Februari | Harga mengikuti 31 Januari. Nota masuk invoice Februari satu kali |
 | UAT-03 | Dokumen yang sama diterima dari portal dan WA | Admin mendapat peringatan sebelum pesanan kedua menambah kebutuhan |
-| UAT-04 | Dua RS memesan 20 kg dan 25 kg ayam untuk tanggal yang sama. Tim sudah membeli 40 kg | Satu baris menunjukkan kebutuhan 45 kg dan kekurangan 5 kg tanpa membuka detail |
+| UAT-04 | Dua RS memesan 20 kg dan 25 kg ayam untuk tanggal yang sama. Tim sudah membeli dan mengalokasikan 40 kg | Satu baris menunjukkan kebutuhan 45 kg dan kekurangan 5 kg tanpa membuka detail |
 | UAT-05 | RS pertama meminta tambahan 5 kg pada UAT-04 | Sebelum persetujuan kebutuhan tetap 45 kg. Setelah disetujui menjadi 50 kg dan kekurangan 10 kg |
 | UAT-06 | Kebutuhan turun menjadi 35 kg setelah pembelian 40 kg | Tampilkan kelebihan 5 kg. Riwayat pembelian tetap 40 kg |
 | UAT-07 | Admin membeli barang yang sama dua kali dengan harga berbeda, sekali tanpa nama toko | Kedua transaksi tersimpan dan dapat ditelusuri. Gudang tidak melihat biaya |

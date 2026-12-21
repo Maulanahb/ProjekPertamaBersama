@@ -20,6 +20,8 @@ Nama tabel di bawah mengikuti migrasi dalam `database/migrations` dan pemetaan E
 
 `material_receipts.purchase_review` menyimpan sumber, nilai nota, selisih dan angka per baris untuk Admin. `receipt_allocations` menghubungkan detail penerimaan layak dengan baris PO beserta jumlah dan petugas. Jumlah ini sudah termasuk dalam `reserved_quantity`. Transaksi mengunci pesanan, baris PO, detail penerimaan, dan bahan sebelum memvalidasi alokasi. Revisi turun mempertahankan alokasi terdahulu terlebih dahulu. Pembatalan melepas tautan tanpa menghapus penerimaan.
 
+Kolom `supply_orders.shopping_selected` menyimpan pilihan bersama per PO. Nilai kosong berarti terpilih secara default. Tabel `operational_evidence` menghubungkan ID revisi atau penerimaan dengan berkas privat. Tabel `delivery_corrections` menyimpan pelaksana, waktu, alasan serta jumlah sebelum dan sesudah koreksi per barang.
+
 ## FR-06 — Realisasi
 
 `supply_orders.delivered_by` menyimpan petugas saat realisasi pertama bersama `delivered_at`. Pembatalan menyimpan `cancelled_at`, `cancelled_by` dan `cancellation_reason`.
