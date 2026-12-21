@@ -28,6 +28,8 @@ const field = 'rounded-lg border border-line px-3 py-2 text-sm';
 const primary = 'rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const number = (n: number) => n.toLocaleString('id-ID');
 const signed = (n: number) => (n > 0 ? '+' : '') + number(n);
+const formatItemLabel = (name: string, unit: string) =>
+    unit.trim() && name.trim().toLowerCase().endsWith(unit.trim().toLowerCase()) ? name : `${name} (${unit})`;
 
 function Comparison({ rows }: { rows: Preview[] }) {
     return <div className="overflow-x-auto rounded-lg border border-line">
@@ -37,7 +39,7 @@ function Comparison({ rows }: { rows: Preview[] }) {
                     <th key={label} className="p-3 first:text-left">{label}</th>)}</tr>
             </thead>
             <tbody>{rows.map((row, i) => <tr key={i} className="border-t border-line">
-                <td className="p-3 text-left">{row.name} ({row.unit})</td>
+                <td className="p-3 text-left">{formatItemLabel(row.name, row.unit)}</td>
                 <td className="p-3">{number(row.old)}</td>
                 <td className="p-3">{signed(row.delta)}</td>
                 <td className="p-3 font-semibold">{row.after === 0 ? 'Dibatalkan' : number(row.after)}</td>
@@ -62,7 +64,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
     const items = [...data.lines, ...data.catalog.map(item => ({ ...item, id: -item.id, quantity: 0 }))];
     const options = items.map(item => ({
         value: String(item.id), keywords: item.name,
-        label: item.name + ' (' + item.unit + ')' + (item.id < 0 ? ' · Baru di PO' : ''),
+        label: formatItemLabel(item.name, item.unit) + (item.id < 0 ? ' · Baru di PO' : ''),
     }));
     const preview = changes.flatMap(row => {
         const item = items.find(item => item.id === row.line);

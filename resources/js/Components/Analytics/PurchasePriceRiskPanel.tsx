@@ -185,7 +185,7 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-indicator" className="mb-1 block text-xs font-semibold text-ink">Indikator risiko</label>
                         <select id="purchase-indicator" name="indicator" defaultValue={defaultFilters.indicator} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary">
-                            <option value="attention">Perlu Perhatian (Merugi / Waspada / Perhatian / Urutan Belum Pasti)</option>
+                            <option value="attention">Perlu Perhatian (Risiko &amp; Belum Pasti)</option>
                             <option value="">Semua ({analytics.items.length} barang)</option>
                             {Array.from(indicators, ([code, label]) => <option key={code} value={code}>{label}</option>)}
                         </select>

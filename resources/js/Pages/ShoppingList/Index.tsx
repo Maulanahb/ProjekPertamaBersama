@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { DateInput } from '@/Components/Forms/FormInputs';
 import PageHeader from '@/Components/Ui/PageHeader';
 
 type Line = { id: number; sku: number | null; name: string; unit: string; quantity: number; reserved: number; free: number; incoming: string | null };
@@ -159,8 +160,8 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                     const data = new FormData(e.currentTarget);
                     router.get('/shopping-list',{from:String(data.get('from')),to:String(data.get('to'))});
                 }}>
-                    <input aria-label="Mulai kirim" className={button} name="from" type="date" required defaultValue={from} />
-                    sampai <input aria-label="Akhir kirim" className={button} name="to" type="date" required defaultValue={to} />
+                    <DateInput key={`from-${from}`} aria-label="Mulai kirim" name="from" required defaultValue={from} className="w-40" />
+                    sampai <DateInput key={`to-${to}`} aria-label="Akhir kirim" name="to" required defaultValue={to} className="w-40" />
                     <button className={button}>Terapkan</button>
                 </form>
             </div>
