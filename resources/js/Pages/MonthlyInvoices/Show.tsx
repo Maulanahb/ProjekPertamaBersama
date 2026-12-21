@@ -36,7 +36,8 @@ interface Invoice extends MonthlyInvoiceRow {
         external_po_number: string | null;
         intake_id: number | null;
         order_date: string;
-        delivery_date: string;
+        realization_date: string | null;
+        scheduled_delivery_date: string;
         status: string;
         items_count: number;
         total_sell_amount: number;
@@ -69,7 +70,10 @@ function InvoiceActions({ invoice, today }: Props) {
     const [discarding, setDiscarding] = useState(false);
 
     if (invoice.status === 'draft') {
-        const lastDelivery = invoice.orders.reduce((latest, order) => order.delivery_date > latest ? order.delivery_date : latest, '');
+        const lastRealization = invoice.orders.reduce((latest, order) => {
+            const date = order.realization_date ?? order.scheduled_delivery_date;
+            return date > latest ? date : latest;
+        }, '');
         const discardDraft = () => {
             if (discarding || !invoice.can_discard_draft) {
                 return;
@@ -101,9 +105,9 @@ function InvoiceActions({ invoice, today }: Props) {
                         )}
                     </div>
                 </div>
-                {lastDelivery && (
+                {lastRealization && (
                     <p id="issue-date-hint" className="text-sm text-muted">
-                        Tanggal terbit paling awal mengikuti pengiriman terakhir pada {formatCompactDate(lastDelivery)}.
+                        Tanggal terbit paling awal mengikuti realisasi terakhir pada {formatCompactDate(lastRealization)}.
                     </p>
                 )}
                 <Form method="post" action={`${base}/issue`} aria-labelledby="issue-heading">
@@ -111,9 +115,9 @@ function InvoiceActions({ invoice, today }: Props) {
                         <div className="grid items-end gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
                             <FormField htmlFor="issue-date" label="Tanggal terbit" required error={errors.issue_date}>
                                 <DateInput
-                                    id="issue-date" name="issue_date" required min={lastDelivery || undefined} max={today}
-                                    aria-describedby={lastDelivery ? 'issue-date-hint' : undefined}
-                                    defaultValue={invoice.issue_date && invoice.issue_date >= lastDelivery ? invoice.issue_date : today}
+                                    id="issue-date" name="issue_date" required min={lastRealization || undefined} max={today}
+                                    aria-describedby={lastRealization ? 'issue-date-hint' : undefined}
+                                    defaultValue={invoice.issue_date && invoice.issue_date >= lastRealization ? invoice.issue_date : today}
                                 />
                             </FormField>
                             <FormField htmlFor="issue-notes" label="Catatan internal — tidak tercetak di PDF (opsional)" error={errors.notes}>
@@ -190,7 +194,7 @@ function InvoiceOrders({ invoice }: { invoice: Invoice }) {
                         )}
                         {invoice.orders.map((order) => (
                             <tr key={order.id} className="align-top hover:bg-canvas">
-                                <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.delivery_date)}</td>
+                                <td className="whitespace-nowrap tabular-nums">{!order.realization_date && 'Acuan jadwal lama '}{formatCompactDate(order.realization_date ?? order.scheduled_delivery_date)}</td>
                                 <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.order_date)}</td>
                                 <th scope="row" className="max-w-60 break-words px-4 py-3 text-xs">
                                     <span className="font-mono">{order.nota_number || order.order_number}</span>
@@ -518,12 +522,12 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                     <Card padding={false} className="space-y-2 p-4">
                         <h2 className="text-sm text-muted">Total Tagihan</h2>
                         <p className="break-words text-xl font-bold tabular-nums text-primary">{formatRupiah(invoice.total_amount)}</p>
-                        <p className="text-xs text-muted">{`Jatuh tempo ${formatCompactDate(invoice.due_date)}`}</p>
+                        <p className="text-xs text-muted">{`${draft ? 'Estimasi jatuh tempo' : 'Jatuh tempo'} ${formatCompactDate(invoice.due_date)}`}</p>
                     </Card>
                     <Card padding={false} className="space-y-1 p-4 text-xs text-muted">
                         <h2 className="mb-2 text-sm">Status Piutang</h2>
                         <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
-                        <p>{`TOP ${invoice.payment_term_days} hari`}</p>
+                        <p>{`Termin ${invoice.payment_term_days} hari kalender sejak terbit`}</p>
                         <p>{`${draft ? 'Rencana terbit' : 'Terbit'} ${formatCompactDate(invoice.issue_date)}${invoice.issued_by_name ? ` oleh ${invoice.issued_by_name}` : ''}`}</p>
                         {invoice.sent_at && <p>{`Dikirim ${formatCompactDateTime(invoice.sent_at)}${invoice.sent_by_name ? ` oleh ${invoice.sent_by_name}` : ''}`}</p>}
                         {invoice.paid_date && <p>{`Dibayar ${formatCompactDate(invoice.paid_date)}`}</p>}

@@ -45,7 +45,7 @@
             <td>
                 <strong>Periode tagihan</strong> {{ $invoice->billing_period }}<br>
                 <strong>{{ $invoice->isDraft() ? 'Rencana terbit' : 'Tanggal terbit' }}</strong> {{ $invoice->issue_date?->format('d/m/Y') ?? '-' }}<br>
-                <strong>Termin</strong> TOP {{ $invoice->resolvedPaymentTermDays() }} hari<br>
+                <strong>Termin</strong> TOP {{ $invoice->resolvedPaymentTermDays() }} hari kalender sejak terbit<br>
                 <strong>Jatuh tempo</strong> {{ $invoice->due_date?->format('d/m/Y') ?? '-' }}<br>
                 <strong>Status</strong> {{ $invoice->statusLabel() }}
                 @if ($invoice->isOverdue())
@@ -74,7 +74,7 @@
             @foreach ($invoice->supplyOrders as $order)
                 <tr>
                     <td class="num">{{ $loop->iteration }}</td>
-                    <td>{{ $order->realizationDate()->format('d/m/Y') }}</td>
+                    <td>{{ $order->realizationDate()->format('d/m/Y') }}@if (! $order->delivered_at) <small>(jadwal lama)</small>@endif</td>
                     <td>{{ $order->order_date?->format('d/m/Y') ?? '-' }}</td>
                     <td><strong>{{ $order->nota_number ?? $order->order_number }}</strong></td>
                     <td>{{ $order->external_po_number ?? '-' }}</td>

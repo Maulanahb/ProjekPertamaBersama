@@ -218,7 +218,9 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                     {order.nota_number || order.order_number}
                                     {order.nota_number && <p className="mt-1 font-normal text-muted">{order.order_number}</p>}
                                 </th>
-                                <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.delivery_date)}</td>
+                                <td className="whitespace-nowrap tabular-nums">{order.realization_date ? formatCompactDate(order.realization_date) : (
+                                    <span className="text-muted">{order.status === 'delivered' ? 'Acuan jadwal lama' : 'Jadwal'} {formatCompactDate(order.scheduled_delivery_date)}</span>
+                                )}</td>
                                 <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.order_date)}</td>
                                 <td className="whitespace-nowrap">{order.external_po_number || '-'}</td>
                                 <td><Badge variant={categoryVariants[order.category]}>{order.category_label}</Badge></td>
@@ -353,8 +355,8 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                         <td className="font-semibold">{inv.customer_name}</td>
                                         <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
                                         <td className="space-y-1 whitespace-nowrap tabular-nums">
-                                            <p className="text-xs text-muted">{`TOP ${inv.payment_term_days} hari`}</p>
-                                            <p>{formatCompactDate(inv.due_date)}</p>
+                                            <p className="text-xs text-muted">{`${inv.payment_term_days} hari sejak terbit`}</p>
+                                            <p>{inv.status === 'draft' && 'Estimasi '}{formatCompactDate(inv.due_date)}</p>
                                             {inv.is_overdue && <Badge variant="danger">{`Lewat ${inv.overdue_days} hari`}</Badge>}
                                         </td>
                                         <td className="whitespace-nowrap text-right tabular-nums">{`${inv.nota_count} nota`}</td>

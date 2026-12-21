@@ -152,7 +152,8 @@ export interface BillingCandidateOrder {
     external_po_number: string | null;
     intake_id: number | null;
     order_date: string;
-    delivery_date: string;
+    realization_date: string | null;
+    scheduled_delivery_date: string;
     status: string;
     items_count: number;
     total_sell_amount: number;

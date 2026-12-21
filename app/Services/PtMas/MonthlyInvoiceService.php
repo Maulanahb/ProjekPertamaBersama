@@ -91,7 +91,7 @@ class MonthlyInvoiceService
     }
 
     /**
-     * Klasifikasikan seluruh pesanan/nota pada 1 RS dan bulan realisasi (delivery_date).
+     * Klasifikasikan seluruh pesanan/nota pada 1 RS dan bulan realisasi (delivered_at). Jadwal menjadi cadangan untuk nota lama.
      *
      * @return array<string, mixed>
      */
@@ -186,7 +186,8 @@ class MonthlyInvoiceService
                 'external_po_number' => $order->external_po_number,
                 'intake_id' => $order->intake_id,
                 'order_date' => $order->order_date->toDateString(),
-                'delivery_date' => $order->realizationDate()->toDateString(),
+                'realization_date' => $order->delivered_at?->toDateString(),
+                'scheduled_delivery_date' => $order->delivery_date->toDateString(),
                 'status' => $order->status,
                 'items_count' => (int) $order->items_count,
                 'total_sell_amount' => round((float) $order->total_sell_amount, 2),

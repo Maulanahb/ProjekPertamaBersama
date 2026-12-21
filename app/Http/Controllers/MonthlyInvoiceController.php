@@ -167,7 +167,7 @@ class MonthlyInvoiceController extends Controller
             'issuer:id,name',
             'sender:id,name',
             'payer:id,name',
-            'supplyOrders' => static fn ($q) => $q->orderBy('delivery_date')->orderBy('id'),
+            'supplyOrders' => static fn ($q) => $q->orderByRaw('COALESCE(DATE(delivered_at), delivery_date)')->orderBy('id'),
             'supplyOrders.items',
             'supplyOrders.intake:id,external_po_number',
         ]);
@@ -249,7 +249,8 @@ class MonthlyInvoiceController extends Controller
                         'external_po_number' => $o->external_po_number,
                         'intake_id' => $o->intake_id,
                         'order_date' => $o->order_date->toDateString(),
-                        'delivery_date' => $o->realizationDate()->toDateString(),
+                        'realization_date' => $o->delivered_at?->toDateString(),
+                        'scheduled_delivery_date' => $o->delivery_date->toDateString(),
                         'status' => $o->status,
                         'items_count' => $o->items->count(),
                         'total_sell_amount' => round((float) $o->total_sell_amount, 2),
@@ -457,7 +458,7 @@ class MonthlyInvoiceController extends Controller
 
         $monthlyInvoice->load([
             'customer',
-            'supplyOrders' => static fn ($q) => $q->orderBy('delivery_date')->orderBy('id'),
+            'supplyOrders' => static fn ($q) => $q->orderByRaw('COALESCE(DATE(delivered_at), delivery_date)')->orderBy('id'),
             'supplyOrders.items',
         ]);
 

@@ -37,6 +37,12 @@ class MonthlyInvoiceFr07Test extends TestCase
             'customer_id' => $rs->id, 'billing_period' => '2026-12',
         ])->assertSessionHasNoErrors();
         $invoice = MonthlyInvoice::sole();
+        $this->get(route('monthly-invoices.show', $invoice))->assertInertia(fn (Assert $page) => $page
+            ->where('invoice.orders.0.realization_date', null)
+            ->where('invoice.orders.0.scheduled_delivery_date', '2026-12-14')
+            ->where('invoice.orders.1.realization_date', '2026-12-18')
+            ->where('invoice.orders.1.scheduled_delivery_date', '2026-12-10')
+        );
         $issue = route('monthly-invoices.issue', $invoice);
         foreach (['2026-11-01', '2026-12-17'] as $date) {
             $this->post($issue, ['issue_date' => $date])->assertSessionHasErrors('issue_date');
@@ -46,6 +52,26 @@ class MonthlyInvoiceFr07Test extends TestCase
 
         $this->post($issue, ['issue_date' => '2026-12-18'])->assertSessionHas('success');
         $this->assertSame('2027-02-01', $invoice->refresh()->due_date->toDateString());
+    }
+
+    public function test_zero_day_term_at_issue_survives_later_customer_changes(): void
+    {
+        $this->travelTo('2026-12-21 09:00:00');
+        $rs = Customer::factory()->create(['payment_term_days' => 30]);
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-TERM', 'customer_id' => $rs->id, 'order_date' => '2026-12-09',
+            'delivery_date' => '2026-12-14', 'delivered_at' => '2026-12-15 10:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 100000,
+        ]);
+        $this->actingAs(User::factory()->admin()->create())->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-12',
+        ])->assertSessionHasNoErrors();
+        $invoice = MonthlyInvoice::sole();
+        $rs->update(['payment_term_days' => 0]);
+        $this->post(route('monthly-invoices.issue', $invoice), ['issue_date' => '2026-12-16'])->assertSessionHas('success');
+        $rs->update(['payment_term_days' => 45]);
+        $this->assertSame(0, $invoice->refresh()->resolvedPaymentTermDays());
+        $this->assertSame('2026-12-16', $invoice->due_date->toDateString());
     }
 
     public function test_billing_counters_only_include_ready_notes_from_active_hospitals_in_the_requested_month(): void
