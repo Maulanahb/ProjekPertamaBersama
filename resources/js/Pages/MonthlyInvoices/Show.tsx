@@ -69,6 +69,7 @@ function InvoiceActions({ invoice, today }: Props) {
     const [discarding, setDiscarding] = useState(false);
 
     if (invoice.status === 'draft') {
+        const lastDelivery = invoice.orders.reduce((latest, order) => order.delivery_date > latest ? order.delivery_date : latest, '');
         const discardDraft = () => {
             if (discarding || !invoice.can_discard_draft) {
                 return;
@@ -100,11 +101,20 @@ function InvoiceActions({ invoice, today }: Props) {
                         )}
                     </div>
                 </div>
+                {lastDelivery && (
+                    <p id="issue-date-hint" className="text-sm text-muted">
+                        Tanggal terbit paling awal mengikuti pengiriman terakhir pada {formatCompactDate(lastDelivery)}.
+                    </p>
+                )}
                 <Form method="post" action={`${base}/issue`} aria-labelledby="issue-heading">
                     {({ processing, errors }) => (
                         <div className="grid items-end gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
                             <FormField htmlFor="issue-date" label="Tanggal terbit" required error={errors.issue_date}>
-                                <DateInput id="issue-date" name="issue_date" required defaultValue={invoice.issue_date || today} />
+                                <DateInput
+                                    id="issue-date" name="issue_date" required min={lastDelivery || undefined} max={today}
+                                    aria-describedby={lastDelivery ? 'issue-date-hint' : undefined}
+                                    defaultValue={invoice.issue_date && invoice.issue_date >= lastDelivery ? invoice.issue_date : today}
+                                />
                             </FormField>
                             <FormField htmlFor="issue-notes" label="Catatan internal — tidak tercetak di PDF (opsional)" error={errors.notes}>
                                 <TextInput id="issue-notes" name="notes" maxLength={1000} defaultValue={invoice.notes ?? ''} />

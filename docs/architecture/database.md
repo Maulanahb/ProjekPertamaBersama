@@ -1,5 +1,7 @@
 # Kamus data PT MAS Supply (FoodFlow Vol 2)
 
+Instalasi PostgreSQL baru menjalankan migrasi dari awal. Relasi `catering_orders.customer_id` dan `catering_order_details.product_id` dibuat setelah tabel `customers` dan `products` tersedia. Keduanya tetap memakai `ON DELETE CASCADE`. SQLite mendefinisikan relasi langsung saat membuat tabel detail.
+
 ## FR-01 — Periode harga jual
 
 `price_periods` menyimpan batas inklusif `starts_on` dan `ends_on`, pembuat, waktu publikasi (kosong untuk draf), serta `prices` berupa JSON dengan kunci ID bahan dan nilai nama, satuan serta harga jual. Publikasi dikunci dalam transaksi untuk mencegah periode terbit bertumpuk. Baris `supply_order_items` menyimpan `price_period_id` dan harga transaksi. Referensi periode kosong untuk data lama.

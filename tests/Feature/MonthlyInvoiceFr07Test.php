@@ -20,6 +20,66 @@ class MonthlyInvoiceFr07Test extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_issue_date_cannot_precede_the_last_actual_delivery_across_all_attached_notes(): void
+    {
+        $this->travelTo('2026-12-21 09:00:00');
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['payment_term_days' => 45]);
+        foreach (['2026-12-14' => null, '2026-12-10' => '2026-12-18 18:30:00'] as $schedule => $actual) {
+            SupplyOrder::query()->create([
+                'order_number' => 'SO-'.$schedule, 'customer_id' => $rs->id,
+                'order_date' => '2026-12-09', 'delivery_date' => $schedule, 'delivered_at' => $actual,
+                'status' => 'delivered', 'total_sell_amount' => 100000,
+            ]);
+        }
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-12',
+        ])->assertSessionHasNoErrors();
+        $invoice = MonthlyInvoice::sole();
+        $issue = route('monthly-invoices.issue', $invoice);
+        foreach (['2026-11-01', '2026-12-17'] as $date) {
+            $this->post($issue, ['issue_date' => $date])->assertSessionHasErrors('issue_date');
+            $this->assertTrue($invoice->refresh()->isDraft());
+            $this->assertNull($invoice->issued_at);
+        }
+
+        $this->post($issue, ['issue_date' => '2026-12-18'])->assertSessionHas('success');
+        $this->assertSame('2027-02-01', $invoice->refresh()->due_date->toDateString());
+    }
+
+    public function test_billing_counters_only_include_ready_notes_from_active_hospitals_in_the_requested_month(): void
+    {
+        $this->travelTo('2026-12-21 09:00:00');
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create();
+        $inactive = Customer::factory()->create(['is_active' => false]);
+        foreach ([
+            ['delivered_at' => '2026-12-01', 'delivery_date' => '2026-11-30'],
+            ['delivery_date' => '2026-11-30'],
+            ['delivery_date' => '2026-11-29'],
+            ['status' => 'confirmed'],
+            ['status' => 'preparing'],
+            ['billing_dispute_reason' => 'Selisih berat'],
+            ['customer_id' => $inactive->id],
+        ] as $index => $attributes) {
+            SupplyOrder::query()->create($attributes + [
+                'order_number' => 'SO-COUNT-'.$index, 'customer_id' => $rs->id,
+                'order_date' => '2026-11-28', 'delivery_date' => '2026-12-02',
+                'status' => 'delivered', 'total_sell_amount' => 100000,
+            ]);
+        }
+
+        $this->actingAs($admin)->get('/supply-orders')->assertInertia(fn (Assert $page) => $page->where('stats.unbilled_nota', 1));
+        $this->get('/admin/margin?period=2026-11')->assertInertia(fn (Assert $page) => $page->where('summary.unbilled_notas', 2));
+        $this->get('/admin/margin?period=2026-12')->assertInertia(fn (Assert $page) => $page->where('summary.unbilled_notas', 1));
+        $this->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id, 'billing_period' => '2026-12',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(1, MonthlyInvoice::sole()->nota_count);
+        $this->get('/supply-orders')->assertInertia(fn (Assert $page) => $page->where('stats.unbilled_nota', 0));
+    }
+
     public function test_selection_classifies_all_nota_states_and_prevents_empty_invoice(): void
     {
         $admin = User::factory()->admin()->create();
@@ -86,6 +146,7 @@ class MonthlyInvoiceFr07Test extends TestCase
                 ->where('selection.already_billed_count', 1)
                 ->where('selection.disputed_count', 1)
                 ->where('selection.not_delivered_count', 1)
+                ->where('selection.orders.3.reason', 'Pesanan masih berstatus Siap Disiapkan, belum berstatus Terkirim.')
                 ->where('selection.orders.4.id', $eligible->id)
             );
     }
