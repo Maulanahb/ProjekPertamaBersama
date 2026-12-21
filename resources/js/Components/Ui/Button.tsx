@@ -5,11 +5,10 @@ type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger';
 type ButtonSize = 'sm' | 'md';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-    primary: 'bg-primary text-white shadow-sm hover:bg-primary-dark',
-    secondary:
-        'bg-primary/10 text-primary border border-primary/20 hover:bg-primary/15',
-    outline: 'bg-white text-ink border border-line hover:bg-slate-50',
-    danger: 'bg-danger-bg text-danger-text border border-danger-text/20 hover:bg-danger-text hover:text-white',
+    primary: 'bg-primary text-white hover:bg-primary-dark',
+    secondary: 'bg-primary-soft text-primary-dark hover:bg-primary-soft/80',
+    outline: 'bg-white/70 backdrop-blur-md text-ink border border-line hover:bg-surface-low',
+    danger: 'bg-danger-bg text-danger-text hover:bg-danger-text hover:text-white',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -41,7 +40,7 @@ export default function Button({
     ...rest
 }: ButtonProps) {
     const classes = [
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
+        'inline-flex items-center justify-center gap-2 rounded-[20px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
         SIZE_CLASSES[size],
         VARIANT_CLASSES[variant],
         loading ? 'cursor-wait opacity-75 pointer-events-none' : '',
