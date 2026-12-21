@@ -113,22 +113,27 @@ Target spesifikasi produksi pilot untuk Laravel 13 + PostgreSQL + Queue Worker +
 
 Harga dihitung berdasarkan kompleksitas modul, integrasi AI, keamanan isolasi 3 peran, serta pengujian otomatis.
 
-### A. 3 Skenario Harga Jual (1x Bayar / Beli Putus)
+### A. 3 Skenario Harga Jual (1x Bayar / Beli Putus) & Alasan Harga per Fitur
 
-| Modul / Komponen Pekerjaan | Skenario A: Pilot / Mitra Pertama | Skenario B: Standar B2B (Rekomendasi) | Skenario C: Komersial Penuh (Agency) |
-| --- | ---: | ---: | ---: |
-| Setup Arsitektur, Auth, 2FA, Isolasi 3 Role & Master SKU/RS | Rp2.000.000 | Rp3.500.000 | Rp5.500.000 |
-| FR-01: Manajemen Periode Harga Jual & Surat Penawaran PDF | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 |
-| FR-02: AI PO Reader Multi-Format (PDF/Excel/Foto/WA) + Review | Rp3.500.000 | Rp6.000.000 | Rp9.500.000 |
-| FR-03: Revisi Pesanan Mendadak (Portal + AI WA + Versi) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 |
-| FR-04: Daftar Belanja Otomatis (Gabungan/Per PO + Cadangan Stok) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 |
-| FR-05: Realisasi Belanja, AI Nota Pasar & Alokasi per PO | Rp2.500.000 | Rp4.500.000 | Rp7.000.000 |
-| FR-06: Pemenuhan Kirim, Timbang Aktual & Nota PDF Otomatis | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 |
-| FR-07: Rekap Invoice Bulanan Anti-Duplikat & Pelunasan | Rp2.000.000 | Rp3.500.000 | Rp5.500.000 |
-| FR-08: Dashboard BI Margin, HPP Moving Average & Risiko Harga | Rp2.500.000 | Rp4.500.000 | Rp7.500.000 |
-| Portal Rumah Sakit (Self-Service & Isolasi Antar-RS) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 |
-| QA dan uji regresi, Dokumentasi, Deploy & Training | Rp2.000.000 | Rp3.500.000 | Rp5.000.000 |
-| **TOTAL HARGA PENGEMBANGAN** | **Rp22.000.000** | **Rp38.000.000** | **Rp60.000.000** |
+| Modul / Komponen Pekerjaan | Pilot (Rp22 jt) | Standar (Rp38 jt) | Komersial (Rp60 jt) | Alasan Harga (Pekerjaan & Manfaat bagi Mitra) |
+| --- | ---: | ---: | ---: | --- |
+| Setup Arsitektur, Auth, 2FA, Isolasi 3 Role & Master SKU/RS | Rp2.000.000 | Rp3.500.000 | Rp5.500.000 | Pondasi keamanan: login 2FA, cabut akses otomatis saat staf nonaktif, kunci data 3 peran (Gudang bebas harga beli, RS tidak saling intip), plus master 300–500 barang & profil RS. |
+| FR-01: Manajemen Periode Harga Jual & Surat Penawaran PDF | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 | Salin daftar harga periode lama agar cukup ubah barang yang naik/turun, cegah tanggal periode bentrok, kunci harga sesuai tanggal pesan asli, dan cetak penawaran PDF tanpa bocor modal. |
+| FR-02: AI PO Reader Multi-Format (PDF/Excel/Foto/WA) + Review | Rp3.500.000 | Rp6.000.000 | Rp9.500.000 | **Paling kompleks:** menggabungkan pembaca Excel/CSV lokal (Rp0) + AI untuk foto/PDF/chat WA, arsip privat, cegah PO ganda, pencocokan nama barang/alias tiap RS, layar koreksi berdampingan, dan ketik manual anti-macet. |
+| FR-03: Revisi Pesanan Mendadak (Portal + AI WA + Versi) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 | Membedakan pesan *"tambah 5 kg"* vs *"jadi 5 kg"*, pratinjau selisih sebelum disetujui, arsip bukti WA/portal, penomoran versi draf otomatis, serta tetap memakai harga jual periode PO awal. |
+| FR-04: Daftar Belanja Otomatis (Gabungan/Per PO + Cadangan Stok) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 | Rekap otomatis ratusan item lintas RS dalam satu layar (Gabungan & Per PO), pengingat sisa stok layak kemarin agar tidak beli dua kali, dan cetak/unduh daftar belanja bebas harga beli. |
+| FR-05: Realisasi Belanja, AI Nota Pasar & Alokasi per PO | Rp2.500.000 | Rp4.500.000 | Rp7.000.000 | Baca foto/PDF nota pasar dengan persetujuan eksplisit Admin, blokir unggah nota sama dua kali, pisahkan barang layak/rusak/kurang saat cek Gudang, dan bagi satu nota belanja ke beberapa PO RS tanpa potong stok ganda. |
+| FR-06: Pemenuhan Kirim, Timbang Aktual & Nota PDF Otomatis | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 | Terbitkan draf nota berversi sebelum kirim (bertanda *belum jadi tagihan*), catat timbang/jumlah kirim aktual, kurangi stok gudang tepat satu kali, lalu ganti otomatis ke Nota Resmi PDF saat terkirim. |
+| FR-07: Rekap Invoice Bulanan Anti-Duplikat & Pelunasan | Rp2.000.000 | Rp3.500.000 | Rp5.500.000 | Rekap otomatis nota resmi per RS sesuai bulan kirim asli, cegah satu nota ditagih dua kali, hitung jatuh tempo, catat koreksi beraudit tanpa merusak nota lama, arsip bukti transfer privat, dan pantau telat bayar. |
+| FR-08: Dashboard BI Margin, HPP Moving Average & Risiko Harga | Rp2.500.000 | Rp4.500.000 | Rp7.500.000 | Hitung modal barang rata-rata historis (transaksi lama tidak berubah saat beli stok baru), laporan 3 tingkat (Usaha, RS, Barang), pisahkan omzet/piutang/kas masuk/ongkir, 5 grafik pemilik, dan peringatan untung tipis dari nota beli asli. |
+| Portal Rumah Sakit (Self-Service & Isolasi Antar-RS) | Rp1.500.000 | Rp2.500.000 | Rp4.000.000 | Tampilan HP & laptop khusus pihak RS: lihat daftar harga (tanpa belanja bebas), unggah & cek PO 2 langkah, ajukan revisi, serta unduh draf nota, nota resmi, dan invoice milik RS sendiri. |
+| QA dan uji regresi, Dokumentasi, Deploy & Training | Rp2.000.000 | Rp3.500.000 | Rp5.000.000 | 350 pengujian otomatis keamanan & transaksi, uji layar HP/laptop, uji kecepatan 500 barang, alat cadangan/pemulihan data, panduan UAT 24 skenario, pemasangan server, dan pelatihan pemakaian. |
+| **TOTAL HARGA PENGEMBANGAN** | **Rp22.000.000** | **Rp38.000.000** | **Rp60.000.000** | **Total cakupan 8 modul inti + Portal RS + keamanan 3 peran + pengujian.** |
+
+**Catatan jujur untuk proyek pertama tim mahasiswa (5 orang, estimasi ~489 jam / 2–2,5 bulan):**
+- **Rp38–60 juta** adalah patokan harga pasar *software house*/freelancer berpengalaman dan memang cenderung terasa berat bagi mitra UMKM pertama.
+- **Rp22 juta (Pilot)** setara ~Rp45.000/jam atau **Rp4,4 juta/orang** untuk 2–2,5 bulan kerja — sudah di bawah tarif agency, tetapi tetap realistis untuk kerja sama komersial pertama yang serius.
+- **Opsi Perkenalan / Portfolio Mahasiswa (Rp12–15 juta):** layak ditawarkan khusus bila tim ingin mempercepat kesepakatan mitra pertama dan portofolio (~Rp25–31 ribu/jam, atau Rp2,4–3 juta/orang), bisa dikombinasikan dengan skema perawatan bulanan setelah jalan (misal Rp500rb–1 jt/bln).
 
 ### B. Opsi Skema Pembayaran untuk Mitra
 1. **Beli Putus (Termin 3 Tahap):** DP 30% di awal -> 40% saat UAT lulus -> 30% saat Go-Live. Garansi perbaikan bug 1-2 bulan; setelah itu opsional retainer maintenance **Rp1.000.000 - Rp1.500.000/bulan**.
