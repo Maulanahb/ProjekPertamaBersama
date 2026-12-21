@@ -50,3 +50,34 @@ def test_supply_pages_fit_desktop_and_phone(page: Page, login_as, role: str, pat
         assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
         page.keyboard.press("Escape")
         expect(dialog).to_be_hidden()
+
+
+@pytest.mark.parametrize("width,height", [(390, 844), (1440, 900)])
+def test_upload_and_correct_csv(page: Page, login_as, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    login_as("customer")
+    page.goto("/portal/orders/create")
+    page.locator("#po-file").set_input_files({
+        "name": f"uji-{width}.csv",
+        "mimeType": "text/csv",
+        "buffer": b"Nama Barang,Jumlah,Satuan\nAyam dada,12,kg\n",
+    })
+    page.get_by_role("button", name="Baca dan Periksa PO").click()
+    quantity = page.get_by_label(re.compile("^Jumlah ")).first
+    expect(quantity).to_have_value("12")
+    quantity.fill("15")
+    expect(quantity).to_have_value("15")
+    check_layout(page)
+
+
+@pytest.mark.parametrize("width,height", [(390, 844), (1440, 900)])
+def test_shopping_modes(page: Page, login_as, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    login_as("admin")
+    page.goto("/shopping-list")
+    search = page.get_by_label("Cari PO atau RS")
+    search.fill("RS")
+    for mode in ["Per PO", "Gabungan"]:
+        page.get_by_role("button", name=mode, exact=True).click()
+        expect(search).to_have_value("RS")
+        page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth", timeout=3000)

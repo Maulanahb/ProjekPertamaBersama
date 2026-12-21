@@ -317,11 +317,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 </div>
             )}
 
-            <div className="grid gap-6 lg:grid-cols-12">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Panel Kiri: Sumber Asli PO untuk pembanding visual */}
-                <div className="space-y-4 lg:col-span-4">
+                <div className="min-w-0 space-y-4 lg:col-span-4">
                     <div className="rounded-xl border border-line bg-white p-4">
-                        <div className="mb-3 flex items-center justify-between gap-2">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                             <h2 className="text-sm font-bold text-ink">Dokumen / Pesan Asli</h2>
                             <Badge variant="neutral">
                                 {PARSER_LABEL[intake.parser_engine ?? ''] ?? formatSourceType(intake.source_type)}
@@ -378,7 +378,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 </div>
 
                 {/* Panel Kanan: Tabel Hasil Ekstraksi yang Dapat Direvisi */}
-                <form onSubmit={handleSubmit} className="space-y-4 lg:col-span-8">
+                <form onSubmit={handleSubmit} className="min-w-0 space-y-4 lg:col-span-8">
                     <div className="rounded-xl border border-line bg-white p-5">
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div>
@@ -448,7 +448,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             )}
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <div role="region" aria-label="Tabel item PO" tabIndex={0} className="overflow-x-auto">
                             {quote?.date === orderDate && quote.notice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{quote.notice}</p>}
                             {priceNotice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{priceNotice}</p>}
                             <table className="w-full min-w-[840px] text-left text-xs">

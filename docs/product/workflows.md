@@ -175,3 +175,9 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 - **Lupa Kata Sandi**: Didukung mekanisme persetujuan reset Admin (`/admin/password-resets`) dan token reset standar, disertai pencabutan sesi/token aktif via `UserSessionRevocationService`.
 - **Keamanan Akun**: 2FA TOTP + recovery codes tersedia di `/profile`, penonaktifan user langsung mencabut seluruh sesi & Sanctum token.
 - **Ekspor**: Modul `customers` (Admin), `ingredients` (Admin + harga beli / Gudang tanpa harga beli), dan `suppliers` (Admin & Gudang) mendukung format CSV streaming (`lazyById(100)`), Excel CSV, PDF/Print bertanda tangan (`sessionStorage`), dan Background Queue (`ExportDataJob`).
+
+## Validasi lokal NFR-04, NFR-05 dan NFR-07
+
+- NFR-04. Uji daftar belanja 500 SKU, 4 PO, 2 RS, satu Admin, SQLite lokal pada Core i3-1220P. Setelah 3 pemanasan, 25 permintaan Laravel menghasilkan p95 141,10 ms dengan 11 kueri. Batas otomatis 3 detik berlaku untuk respons aplikasi, tanpa latensi jaringan, render browser atau AI.
+- NFR-05. Jalankan `python -m pytest tests/e2e/test_supply_layout.py --base-url URL_DEMO` hanya pada lingkungan demo dengan penyimpanan privat terpisah. Uji membuat draf CSV. Delapan kasus Chromium lulus pada ukuran 390 ? 844 dan 1440 ? 900, termasuk koreksi jumlah dan perpindahan Gabungan/Per PO. UAT perangkat fisik masih diperlukan.
+- NFR-07. Pada data demo dengan CSV sintetis yang ditautkan khusus untuk pengujian, hasil restore mempertahankan INV-202612-0001 senilai Rp3.147.500, NT-20261211-0003, SO-20261211-0003 dan checksum sumber. Berkas berubah dan tujuan yang sudah ada ditolak. Ikuti [prosedur pemulihan](../architecture/database.md#pemulihan-sqlite-untuk-pilot).

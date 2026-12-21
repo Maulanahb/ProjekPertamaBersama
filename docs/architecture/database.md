@@ -121,3 +121,17 @@ erDiagram
 ## Tabel Legacy Skema Lama
 
 Migrasi historis juga mencakup `products`, `product_ingredients`, `catering_orders`, `catering_order_details`, `production_plans`, `production_plan_details`, `productions`, `production_material_usages`, `material_requests` dan `material_request_details`. Tabel tersebut berada di luar alur aktif PT MAS Supply. Sebelum merencanakan penghapusan, periksa data dan referensi yang masih tersisa, termasuk `purchase_orders.material_request_id`.
+
+## Pemulihan SQLite untuk pilot
+
+Hentikan penulisan aplikasi dan pekerja antrean selama pencadangan agar dokumen privat tetap konsisten dengan database. Pastikan jalur sesuai lingkungan aktif. Contoh PowerShell untuk lokasi terpisah yang aksesnya dibatasi dan terenkripsi, dengan direktori baru untuk setiap salinan.
+
+```powershell
+$stamp = Get-Date -Format yyyyMMdd-HHmmss
+python tools/sqlite_snapshot.py backup database/database.sqlite storage/app/private "E:/PTMAS/$stamp"
+python tools/sqlite_snapshot.py restore "E:/PTMAS/$stamp" "D:/UjiPulih/$stamp"
+```
+
+Gunakan hanya backup tepercaya. Utilitas memeriksa isi manifest SHA-256, integritas SQLite, relasi dan keberadaan lampiran PO, bukti pembayaran serta bukti operasional. Manifest membantu mendeteksi perubahan tidak sengaja. Salinan tidak dienkripsi oleh utilitas. Simpan kunci aplikasi secara terpisah. Gunakan hanya direktori dokumen biasa tanpa tautan simbolik.
+
+Restore menghasilkan database.sqlite dan private di direktori baru. Jangan timpa data aktif. Di lingkungan terisolasi, cocokkan nominal invoice dengan nota, PO, dan berkas sumber. Penjadwalan harian dan lokasi penyimpanan produksi perlu disiapkan di hosting yang dipilih. PostgreSQL memerlukan prosedur tersendiri.

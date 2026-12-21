@@ -276,6 +276,7 @@ class ShoppingListTest extends TestCase
 
         sort($samplesMs);
         $p95Index = (int) ceil(count($samplesMs) * 0.95) - 1;
+        $this->assertLessThanOrEqual(3000, $samplesMs[$p95Index]);
         $p50Index = (int) floor((count($samplesMs) - 1) * 0.5);
         fwrite(STDERR, sprintf(
             "\n[NFR-04] n=%d min=%.2fms p50=%.2fms p95=%.2fms max=%.2fms queries=%d payload_bytes=%d\n",
