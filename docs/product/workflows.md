@@ -39,7 +39,7 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 ## FR-05 · Pembelian dan alokasi
 
-1. Admin membuka Daftar Belanja → Alokasi pembelian → Catat pembelian. Isi manual atau baca foto/PDF dengan Gemini. Periksa nama, satuan, jumlah dibeli, jumlah layak, rusak, harga beli dan selisih nota. Nama toko opsional. Hasil AI tetap draf sampai disimpan.
+1. Admin membuka Daftar Belanja → Alokasi pembelian → Catat pembelian. Isi manual atau baca foto/PDF dengan Gemini. Periksa nama, satuan, jumlah dibeli, jumlah layak, rusak, harga beli dan selisih nota. Nama toko opsional. Pilih Terapkan hasil AI atau Pertahankan isian manual. Hentikan AI jika perlu tanpa kehilangan lampiran. Hasil AI tetap draf sampai disimpan. Jika ada peringatan ganda, periksa nomor penerimaan sebelumnya. Konfirmasikan pembelian manual berbeda hanya jika memang ada dua transaksi. Berkas identik tidak dapat disimpan dua kali.
 2. Gudang memeriksa penerimaan. Hanya barang layak yang dikonfirmasi menambah saldo. Kekurangan terhadap nota = dibeli − layak − rusak.
 3. Admin memilih PO di Daftar Belanja dan memilih baris nota. Tanggal paling awal diprioritaskan. Jika tidak cukup untuk satu tanggal, bagi manual. Periksa sisa dan simpan. Saldo fisik tidak berkurang saat alokasi.
 4. Detail penerimaan menampilkan tujuan dan jumlah belum dialokasikan. Detail PO menunjukkan asal nota. Sisa nota adalah kuantitas tanpa tautan PO dan tetap dibatasi saldo gudang bebas saat dialokasikan.

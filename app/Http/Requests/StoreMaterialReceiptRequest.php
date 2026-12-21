@@ -30,6 +30,8 @@ class StoreMaterialReceiptRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'submission_id' => ['sometimes', 'string', 'size:32', 'alpha_num:ascii'],
+            'separate_purchase' => ['sometimes', 'boolean'],
             'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:vendors,id'],
             'shop' => ['nullable', 'string', 'max:150'],

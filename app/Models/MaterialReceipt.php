@@ -22,9 +22,11 @@ class MaterialReceipt extends Model
 
     protected $table = 'material_receipts';
 
-    protected $hidden = ['purchase_review'];
+    protected $hidden = ['purchase_review', 'submission_key', 'receipt_fingerprint'];
 
     protected $fillable = [
+        'submission_key',
+        'receipt_fingerprint',
         'purchase_order_id',
         'supplier_id',
         'supplier_name_snapshot',

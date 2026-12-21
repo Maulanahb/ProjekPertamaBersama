@@ -41,6 +41,8 @@ class MaterialReceiptService
             );
 
             $receipt = MaterialReceipt::create([
+                'submission_key' => $data['submission_key'] ?? null,
+                'receipt_fingerprint' => $data['receipt_fingerprint'] ?? null,
                 'purchase_review' => $this->purchaseReview($data),
                 'purchase_order_id' => $meta['po_id'],
                 'supplier_id' => $meta['supplier_id'],
@@ -153,6 +155,7 @@ class MaterialReceiptService
 
             $locked->update([
                 'status' => MaterialReceiptStatus::Cancelled->value,
+                'receipt_fingerprint' => null,
                 'cancelled_by' => $actor->id,
                 'cancelled_at' => now(),
                 'cancellation_reason' => $cleanReason !== '' ? $cleanReason : null,
@@ -425,6 +428,7 @@ class MaterialReceiptService
 
             $locked->update([
                 'status' => MaterialReceiptStatus::Rejected->value,
+                'receipt_fingerprint' => null,
                 'rejected_by' => $rejecter->id,
                 'rejected_at' => now(),
                 'rejection_reason' => $cleanReason,

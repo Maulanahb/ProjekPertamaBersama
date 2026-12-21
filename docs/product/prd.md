@@ -234,8 +234,8 @@ Owner dapat melihat omzet, estimasi HPP, laba kotor dan margin per periode untuk
 
 | ID | Kriteria verifikasi |
 |---|---|
-| NFR-01 Keandalan | Simulasikan AI tidak merespons, hasil kosong, dan format rusak untuk PO, revisi dan pembelian. Sumber tetap tersimpan, Admin bisa mengisi manual dari awal atau memperbaiki sebagian. Respons terlambat tidak menimpa koreksi. |
-| NFR-02 Integritas | Klik simpan ulang atau dua pengguna memproses nota yang sama tidak menggandakan transaksi, alokasi atau invoice. |
+| NFR-01 Keandalan | Simulasikan AI tidak merespons, hasil kosong, dan format rusak untuk PO, revisi dan pembelian. Sumber tetap tersimpan, Admin bisa mengisi manual dari awal atau memperbaiki sebagian. Respons terlambat tidak menimpa koreksi. Untuk nota, Admin memilih menerapkan pratinjau AI atau mempertahankan isian manual. Menghentikan AI tetap mempertahankan lampiran. |
+| NFR-02 Integritas | Klik simpan ulang atau dua pengguna memproses nota yang sama tidak menggandakan transaksi, alokasi atau invoice. Saat membuat draf, blokir berkas identik meski namanya berubah. Untuk input manual dengan tanggal, toko atau pemasok dan rincian barang sama, tampilkan nomor penerimaan sebelumnya dan minta konfirmasi transaksi berbeda. |
 | NFR-03 Kerahasiaan | Uji batas akses tiga peran pada halaman, API, berkas asli, cetakan dan ekspor. Gunakan sampel tersamarkan sampai izin mengirim data eksternal jelas. |
 | NFR-04 Kinerja | Target pilot yang diusulkan adalah 95% pemuatan daftar belanja selesai dalam 3 detik pada data 500 SKU. Catat perangkat, jaringan, jumlah PO dan pengguna saat uji. Ukur waktu AI terpisah. |
 | NFR-05 Kemudahan penggunaan | Uji unggah, koreksi manual dan daftar belanja melalui HP serta laptop. Semua tindakan utama harus dapat diselesaikan pada keduanya. |

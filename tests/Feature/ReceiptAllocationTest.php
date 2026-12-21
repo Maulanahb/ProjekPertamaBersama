@@ -19,6 +19,27 @@ class ReceiptAllocationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_duplicate_drafts_guard_retries_identical_files_and_distinct_manual_purchases(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->admin()->create();
+        $item = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
+        $data = ['submission_id' => str_repeat('a', 32), 'receipt_date' => today()->toDateString(),
+            'items' => [['ingredient_id' => $item->id, 'unit' => 'kg', 'good_quantity' => 2, 'unit_price' => 10000]]];
+        $this->actingAs($admin)->post('/material-receipts', $data)->assertSessionHasNoErrors();
+        $this->post('/material-receipts', $data)->assertSessionHasErrors('submission_id');
+        $data['submission_id'] = str_repeat('b', 32);
+        $this->actingAs(User::factory()->admin()->create())->post('/material-receipts', $data)->assertSessionHasErrors('separate_purchase');
+        $this->assertDatabaseCount('material_receipts', 1);
+        $this->post('/material-receipts', $data + ['separate_purchase' => true])->assertSessionHasNoErrors();
+        $data['submission_id'] = str_repeat('c', 32);
+        $this->post('/material-receipts', $data + ['evidence' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors();
+        $data['submission_id'] = str_repeat('d', 32);
+        $this->post('/material-receipts', $data + ['evidence' => UploadedFile::fake()->create('b.pdf', 10, 'application/pdf')])->assertSessionHasErrors('evidence');
+        $this->assertDatabaseCount('material_receipts', 3);
+        $this->assertDatabaseCount('operational_evidence', 1);
+    }
+
     public function test_manual_receipt_requires_explicit_difference_review_and_keeps_purchase_prices_private(): void
     {
         Storage::fake('local');

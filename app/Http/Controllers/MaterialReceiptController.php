@@ -15,9 +15,11 @@ use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
 use App\Services\MaterialReceiptService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -209,16 +211,49 @@ class MaterialReceiptController extends Controller
         ]);
     }
 
-    /**
-     * Menyimpan draft penerimaan bahan (khusus Admin) berstatus Menunggu Konfirmasi Gudang.
-     */
+    /** @param array<string, mixed> $data */
+    private function manualFingerprint(array $data): string
+    {
+        $rows = [];
+        foreach ($data['items'] as $row) {
+            $rows[] = [(int) $row['ingredient_id'], strtolower(trim($row['unit'] ?? '')),
+                (float) ($row['bought'] ?? $row['quantity'] ?? (($row['good_quantity'] ?? 0) + ($row['damaged_quantity'] ?? 0))),
+                (float) ($row['unit_price'] ?? 0)];
+        }
+        sort($rows);
+
+        return hash('sha256', json_encode([$data['purchase_date'] ?? $data['receipt_date'],
+            (int) ($data['supplier_id'] ?? 0), strtolower(trim($data['shop'] ?? '')), $rows], JSON_THROW_ON_ERROR));
+    }
+
     public function store(StoreMaterialReceiptRequest $request): RedirectResponse
     {
         if (! $request->user()?->isAdmin()) {
             abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
         }
 
-        $receipt = $this->receiptService->createDraft($request->validated(), $request->user());
+        $data = $request->validated();
+        $file = $request->file('evidence');
+        $key = isset($data['submission_id']) ? hash('sha256', $request->user()->id.'|'.$data['submission_id']) : null;
+        $fingerprint = $file ? hash_file('sha256', $file->getPathname()) : $this->manualFingerprint($data);
+        $data['submission_key'] = $key;
+        $data['receipt_fingerprint'] = ! $file && $key && $request->boolean('separate_purchase') ? null : $fingerprint;
+
+        try {
+            $receipt = $this->receiptService->createDraft($data, $request->user());
+        } catch (UniqueConstraintViolationException $exception) {
+            if ($key && MaterialReceipt::withTrashed()->where('submission_key', $key)->exists()) {
+                throw ValidationException::withMessages(['submission_id' => 'Formulir ini sudah disimpan. Periksa daftar penerimaan.']);
+            }
+            $existing = MaterialReceipt::withTrashed()->where('receipt_fingerprint', $fingerprint)->first();
+            if (! $existing) {
+                throw $exception;
+            }
+            $message = "Periksa penerimaan {$existing->receipt_number}.";
+            throw ValidationException::withMessages($file
+                ? ['evidence' => "Berkas nota ini sudah tercatat. $message"]
+                : ['separate_purchase' => "Rincian pembelian sama. $message"]);
+        }
 
         return redirect()
             ->route('material-receipts.show', $receipt)
