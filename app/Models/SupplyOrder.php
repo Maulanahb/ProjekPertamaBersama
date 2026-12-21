@@ -119,6 +119,17 @@ class SupplyOrder extends Model
             : $this->delivery_date->copy()->startOfDay();
     }
 
+    public function scopeReadyForBilling(Builder $query, string $start, string $end): Builder
+    {
+        return $query->realizedInPeriod($start, $end)
+            ->where('status', 'delivered')
+            ->whereNull('monthly_invoice_id')
+            ->where(static function (Builder $notes): void {
+                $notes->whereNull('billing_dispute_reason')->orWhere('billing_dispute_reason', '');
+            })
+            ->whereHas('customer', static fn (Builder $customers): Builder => $customers->where('is_active', true));
+    }
+
     public function scopeRealizedInPeriod(Builder $query, string $start, string $end): Builder
     {
         return $query->where(static function (Builder $periodQuery) use ($start, $end): void {

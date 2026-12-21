@@ -58,6 +58,7 @@ interface EditableRow {
 const PARSER_LABEL: Record<string, string> = {
     gemini_flash: 'Gemini Flash AI',
     local_spreadsheet: 'Parser Excel / CSV',
+    rust_csv: 'Parser CSV (Rust)',
     local_text_parser: 'Parser Teks Lokal',
     local_pdf_fallback: 'Parser PDF Lokal',
     manual_review_fallback: 'Input Manual (Pratinjau Dokumen)',

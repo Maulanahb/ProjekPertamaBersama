@@ -61,7 +61,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="file" className="h-4 w-4" />
-                                <span>{`Rekap Invoice (${stats.unbilled_nota} Nota)`}</span>
+                                <span>{`Rekap Invoice (${stats.unbilled_nota} siap ditagih bulan ini)`}</span>
                             </AppLink>
                         </div>
                     ) : null
@@ -83,7 +83,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                 </div>
                 {canViewFinancials && (
                     <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Belum Di-Invoice</p>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Siap Ditagih Bulan Ini</p>
                         <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota}</p>
                     </div>
                 )}

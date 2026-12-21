@@ -17,9 +17,12 @@ class SpreadsheetOrderParser
      */
     public function parse(string $filePath, string $sourceType = 'excel'): array
     {
-        $rows = strtolower($sourceType) === 'csv' || str_ends_with(strtolower($filePath), '.csv')
-            ? $this->readCsvRows($filePath)
-            : $this->readXlsxRows($filePath);
+        $csvWarning = null;
+        if (strtolower($sourceType) === 'csv' || str_ends_with(strtolower($filePath), '.csv')) {
+            ['rows' => $rows, 'warning' => $csvWarning] = $this->readCsvRows($filePath);
+        } else {
+            $rows = $this->readXlsxRows($filePath);
+        }
 
         if ($rows === []) {
             return [
@@ -27,7 +30,7 @@ class SpreadsheetOrderParser
                 'delivery_date' => null,
                 'items' => [],
                 'parser_engine' => 'local_spreadsheet',
-                'warnings' => ['Berkas spreadsheet kosong atau tidak dapat dibaca.'],
+                'warnings' => [$csvWarning ?? 'Berkas spreadsheet kosong atau tidak dapat dibaca.'],
             ];
         }
 
@@ -54,10 +57,13 @@ class SpreadsheetOrderParser
         // Fallback kolom standar jika tanpa baris header: col 0 = nama, col 1 = qty, col 2 = satuan
         if ($headerIdx === null) {
             $headerIdx = -1;
+            $headerLines = [];
+            $externalPo = null;
             $colMap = ['name' => 0, 'qty' => 1, 'unit' => 2, 'price' => 3, 'notes' => 4];
         }
 
         $items = [];
+        $warnings = [];
         for ($i = $headerIdx + 1, $len = count($rows); $i < $len; $i++) {
             $row = $rows[$i];
             $rawName = trim((string) ($row[$colMap['name']] ?? ''));
@@ -67,7 +73,18 @@ class SpreadsheetOrderParser
                 continue;
             }
 
-            $qty = $this->parseNumber($rawQty) ?? 0;
+            if ($rawQty === '') {
+                $qty = 0.0;
+            } else {
+                $parsedQty = $this->parseNumber($rawQty);
+                if ($parsedQty === null || $parsedQty < 0) {
+                    $qty = 0.0;
+                    $lineNo = $i - $headerIdx;
+                    $warnings[] = "Baris {$lineNo}: jumlah tidak valid; diatur ke 0 untuk ditinjau.";
+                } else {
+                    $qty = $parsedQty;
+                }
+            }
             $rawUnit = $colMap['unit'] !== null ? trim((string) ($row[$colMap['unit']] ?? '')) : '';
             $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
 
@@ -88,36 +105,44 @@ class SpreadsheetOrderParser
             ];
         }
 
+        if ($items === []) {
+            $warnings[] = 'Tidak ditemukan baris item dengan kolom nama & qty yang valid.';
+        }
+
         return [
             'external_po_number' => $externalPo,
             ...LocalTextOrderParser::headerFields(implode("\n", $headerLines)),
             'items' => $items,
             'parser_engine' => 'local_spreadsheet',
-            'warnings' => $items === [] ? ['Tidak ditemukan baris item dengan kolom nama & qty yang valid.'] : [],
+            'warnings' => $warnings,
         ];
     }
 
     /**
-     * @return list<list<string>>
+     * @return array{rows: list<list<string>>, warning: ?string}
      */
     private function readCsvRows(string $filePath): array
     {
         $handle = @fopen($filePath, 'r');
         if ($handle === false) {
-            return [];
+            return ['rows' => [], 'warning' => null];
         }
 
-        $firstLine = fgets($handle);
-        if ($firstLine === false) {
+        $delimiter = $this->detectCsvDelimiter($handle);
+        rewind($handle);
+
+        if ($this->hasUnclosedQuote($handle, $delimiter)) {
             fclose($handle);
 
-            return [];
+            return [
+                'rows' => [],
+                'warning' => 'Format CSV tidak valid: tanda kutip tidak tertutup. Periksa berkas atau tambahkan item secara manual.',
+            ];
         }
-        $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
         rewind($handle);
 
         $rows = [];
-        while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+        while (($data = fgetcsv($handle, 0, $delimiter, '"', '')) !== false) {
             $cleaned = array_map(
                 static fn (?string $cell): string => trim(str_replace("\xEF\xBB\xBF", '', (string) $cell)),
                 $data,
@@ -128,7 +153,87 @@ class SpreadsheetOrderParser
         }
         fclose($handle);
 
-        return $rows;
+        return ['rows' => $rows, 'warning' => null];
+    }
+
+    /**
+     * @param  resource  $handle
+     */
+    private function hasUnclosedQuote($handle, string $delimiter): bool
+    {
+        $inQuotes = false;
+        $pendingQuote = false;
+        $atFieldStart = true;
+
+        while (($line = fgets($handle)) !== false) {
+            $cleanLine = str_replace("\xEF\xBB\xBF", '', $line);
+            $len = strlen($cleanLine);
+
+            for ($i = 0; $i < $len; $i++) {
+                $ch = $cleanLine[$i];
+
+                if ($pendingQuote) {
+                    if ($ch === '"') {
+                        $pendingQuote = false;
+
+                        continue;
+                    }
+                    $pendingQuote = false;
+                    $inQuotes = false;
+                }
+
+                if ($inQuotes) {
+                    if ($ch === '"') {
+                        $pendingQuote = true;
+                    }
+                } elseif ($ch === '"') {
+                    if ($atFieldStart) {
+                        $inQuotes = true;
+                        $atFieldStart = false;
+                    }
+                } elseif ($ch === $delimiter || $ch === "\n" || $ch === "\r") {
+                    $atFieldStart = true;
+                } elseif ($ch !== ' ' && $ch !== "\t") {
+                    $atFieldStart = false;
+                }
+            }
+        }
+
+        return $inQuotes && ! $pendingQuote;
+    }
+
+    /**
+     * @param  resource  $handle
+     */
+    private function detectCsvDelimiter($handle): string
+    {
+        $totalSemi = 0;
+        $totalComma = 0;
+        $sampled = 0;
+
+        while ($sampled < 20 && ($line = fgets($handle)) !== false) {
+            $cleanLine = str_replace("\xEF\xBB\xBF", '', $line);
+            if (trim($cleanLine) === '') {
+                continue;
+            }
+
+            $sampled++;
+            $semi = substr_count($cleanLine, ';');
+            $comma = substr_count($cleanLine, ',');
+            $totalSemi += $semi;
+            $totalComma += $comma;
+
+            $candidates = $semi > $comma ? [';', ','] : [',', ';'];
+            foreach ($candidates as $delimiter) {
+                $cells = array_map(static fn (?string $cell): string => trim((string) $cell), str_getcsv($cleanLine, $delimiter, '"', ''));
+                $detected = $this->detectColumns($cells);
+                if ($detected['name'] !== null && $detected['qty'] !== null) {
+                    return $delimiter;
+                }
+            }
+        }
+
+        return $totalSemi > $totalComma ? ';' : ',';
     }
 
     /**

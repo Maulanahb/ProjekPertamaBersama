@@ -15,7 +15,10 @@ return new class extends Migration
             Schema::create('catering_orders', function (Blueprint $table) {
                 $table->id();
                 $table->string('order_number')->unique();
-                $table->foreignId('customer_id')->constrained('customers')->cascadeOnDelete();
+                $customer = $table->foreignId('customer_id');
+                if (Schema::getConnection()->getDriverName() === 'sqlite' || Schema::hasTable('customers')) {
+                    $customer->constrained('customers')->cascadeOnDelete();
+                }
                 $table->foreignId('created_by')->constrained('users')->cascadeOnDelete();
                 $table->date('order_date');
                 $table->date('delivery_date');

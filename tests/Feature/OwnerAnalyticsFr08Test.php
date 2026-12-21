@@ -241,8 +241,9 @@ class OwnerAnalyticsFr08Test extends TestCase
         $analytics = $res->viewData('page')['props']['purchasePriceAnalytics']['items'];
         $byName = collect($analytics)->keyBy('name');
 
-        // Aman (>=15%), same-day ambiguous dipertahankan semua & rata-rata tertimbang = (10*80k + 10*85k)/20 = 82.500
-        $this->assertSame('safe', $byName['Item safe']['indicator_code']);
+        $this->assertSame('ambiguous_price', $byName['Item safe']['indicator_code']);
+        $this->assertNull($byName['Item safe']['latest_buy_price']);
+        $this->assertNull($byName['Item safe']['latest_receipt_id']);
         $this->assertEquals(82500.0, (float) $byName['Item safe']['weighted_avg_buy_price']);
         $this->assertTrue($byName['Item safe']['same_day_order_ambiguous']);
         $this->assertCount(2, $byName['Item safe']['transactions']);
@@ -872,7 +873,7 @@ class OwnerAnalyticsFr08Test extends TestCase
         $res = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
         $byName = collect($res->viewData('page')['props']['purchasePriceAnalytics']['items'])->keyBy('name');
 
-        $this->assertSame('caution', $byName['Item 85004']['indicator_code']);
+        $this->assertSame('ambiguous_price', $byName['Item 85004']['indicator_code']);
         $this->assertTrue($byName['Item 85004']['same_day_order_ambiguous']);
         $this->assertCount(3, $byName['Item 85004']['transactions']);
         $this->assertSame('alert', $byName['Item 90004']['indicator_code']);
@@ -1482,6 +1483,47 @@ class OwnerAnalyticsFr08Test extends TestCase
             'reference_type' => 'supply_order', 'reference_id' => $delOrder->id,
         ]);
 
+        // 5. Market trend (sebelum ada log/nota): no-buy-data (standard_price=0) MUST NOT be 'safe', unit mismatch MUST be 'unit_mismatch', exact decimal 10%/15% thresholds
+        $noBuyIng = Ingredient::query()->create([
+            'name' => 'A0 Tanpa Harga Beli', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 0, 'is_active' => true,
+        ]);
+        $mismatchIng = Ingredient::query()->create([
+            'name' => 'A1 Satuan Ikat', 'unit' => 'ikat', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 5000, 'is_active' => true,
+        ]);
+        $exact10Ing = Ingredient::query()->create([
+            'name' => 'A2 Exact 10', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 9000.36, 'is_active' => true,
+        ]);
+        $exact15Ing = Ingredient::query()->create([
+            'name' => 'A3 Exact 15', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
+            'standard_price' => 8500.34, 'is_active' => true,
+        ]);
+
+        // Buat price period dengan satuan 'kg' untuk semua termasuk mismatchIng (master unit 'ikat')
+        DB::table('price_periods')->insert([
+            'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+            'prices' => json_encode([
+                $noBuyIng->id => ['name' => $noBuyIng->name, 'unit' => 'kg', 'price' => 100000],
+                $mismatchIng->id => ['name' => $mismatchIng->name, 'unit' => 'kg', 'price' => 50000],
+                $exact10Ing->id => ['name' => $exact10Ing->name, 'unit' => 'kg', 'price' => 10000.40],
+                $exact15Ing->id => ['name' => $exact15Ing->name, 'unit' => 'kg', 'price' => 10000.40],
+            ], JSON_THROW_ON_ERROR),
+            'published_at' => now(), 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // Tanpa log buy_market maupun nota pembelian: fallback 6 bahan aktif teratas mencakup A0..A3
+        $fallbackRes = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
+        $fallbackTrends = collect($fallbackRes->viewData('page')['props']['marketTrendAnalytics'])->keyBy('name');
+        $this->assertSame('missing_buy_data', $fallbackTrends['A0 Tanpa Harga Beli']['margin_alert']);
+        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_rp']);
+        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_pct']);
+        $this->assertSame('unit_mismatch', $fallbackTrends['A1 Satuan Ikat']['margin_alert']);
+        $this->assertNull($fallbackTrends['A1 Satuan Ikat']['spread_rp']);
+        $this->assertSame('caution', $fallbackTrends['A2 Exact 10']['margin_alert']);
+        $this->assertSame('safe', $fallbackTrends['A3 Exact 15']['margin_alert']);
+
         // 2. Positive correction exhausting stock (5@30k -> buy 5@50k -> edit 5->10): COGS 400k, inventory 0, zero rupiah lost
         $consIng = Ingredient::query()->create([
             'name' => 'Ayam Konservasi', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 5,
@@ -1560,47 +1602,6 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->actingAs($customer)->get(route('portal.orders.show', $confirmedOrder))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('order.nota_pdf_url', route('supply-orders.nota-pdf', $confirmedOrder)));
-
-        // 5. Market trend: no-buy-data (standard_price=0, no log) MUST NOT be 'safe', unit mismatch MUST be 'unit_mismatch', exact decimal 10%/15% thresholds
-        $noBuyIng = Ingredient::query()->create([
-            'name' => 'A0 Tanpa Harga Beli', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
-            'standard_price' => 0, 'is_active' => true,
-        ]);
-        $mismatchIng = Ingredient::query()->create([
-            'name' => 'A1 Satuan Ikat', 'unit' => 'ikat', 'minimum_stock' => 0, 'current_stock' => 0,
-            'standard_price' => 5000, 'is_active' => true,
-        ]);
-        $exact10Ing = Ingredient::query()->create([
-            'name' => 'A2 Exact 10', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
-            'standard_price' => 9000.36, 'is_active' => true,
-        ]);
-        $exact15Ing = Ingredient::query()->create([
-            'name' => 'A3 Exact 15', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0,
-            'standard_price' => 8500.34, 'is_active' => true,
-        ]);
-
-        // Buat price period dengan satuan 'kg' untuk semua termasuk mismatchIng (master unit 'ikat')
-        DB::table('price_periods')->insert([
-            'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
-            'prices' => json_encode([
-                $noBuyIng->id => ['name' => $noBuyIng->name, 'unit' => 'kg', 'price' => 100000],
-                $mismatchIng->id => ['name' => $mismatchIng->name, 'unit' => 'kg', 'price' => 50000],
-                $exact10Ing->id => ['name' => $exact10Ing->name, 'unit' => 'kg', 'price' => 10000.40],
-                $exact15Ing->id => ['name' => $exact15Ing->name, 'unit' => 'kg', 'price' => 10000.40],
-            ], JSON_THROW_ON_ERROR),
-            'published_at' => now(), 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
-        ]);
-
-        // Tanpa log buy_market: fallback 6 bahan aktif teratas mencakup A0..A3
-        $fallbackRes = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
-        $fallbackTrends = collect($fallbackRes->viewData('page')['props']['marketTrendAnalytics'])->keyBy('name');
-        $this->assertSame('missing_buy_data', $fallbackTrends['A0 Tanpa Harga Beli']['margin_alert']);
-        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_rp']);
-        $this->assertNull($fallbackTrends['A0 Tanpa Harga Beli']['spread_pct']);
-        $this->assertSame('unit_mismatch', $fallbackTrends['A1 Satuan Ikat']['margin_alert']);
-        $this->assertNull($fallbackTrends['A1 Satuan Ikat']['spread_rp']);
-        $this->assertSame('caution', $fallbackTrends['A2 Exact 10']['margin_alert']);
-        $this->assertSame('safe', $fallbackTrends['A3 Exact 15']['margin_alert']);
     }
 
     public function test_qa_hardening_market_price_validation_optional_reason_full_volatile_options_and_seeded_fixtures(): void
@@ -1640,5 +1641,446 @@ class OwnerAnalyticsFr08Test extends TestCase
 
         $seededIntake = OrderIntake::query()->firstOrFail();
         $this->assertSame('PO/RSSA/2026/12/025', $seededIntake->external_po_number);
+    }
+
+    public function test_purchases_reconcile_the_note_with_good_and_damaged_quantities_once_per_receipt(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $warehouse = User::factory()->gudang()->create();
+        $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $service = app(MaterialReceiptService::class);
+        $receipt = $service->createDraft([
+            'shop' => 'Pasar', 'purchase_date' => '2026-03-31', 'receipt_date' => '2026-04-01',
+            'invoice_total' => 350000, 'items' => [[
+                'ingredient_id' => $ingredient->id, 'unit' => 'kg', 'bought' => 10,
+                'good_quantity' => 7, 'damaged_quantity' => 1, 'unit_price' => 35000,
+            ]],
+        ], $admin);
+        $service->confirmReceipt($receipt, $warehouse);
+
+        $this->actingAs($admin)->get('/admin/margin?period=2026-03')
+            ->assertInertia(fn ($page) => $page
+                ->where('timeReconciliation.period_purchases_total', 350000)
+                ->where('timeReconciliation.period_received_total', 280000)
+                ->where('timeReconciliation.period_purchase_difference', 70000)
+                ->where('timeReconciliation.period_purchases_count', 1));
+        $this->get('/admin/margin?period=2026-04')
+            ->assertInertia(fn ($page) => $page
+                ->where('timeReconciliation.period_purchases_total', 0)
+                ->where('timeReconciliation.period_purchase_difference', 0));
+        $this->assertEquals(7, $ingredient->refresh()->current_stock);
+        $this->assertEquals(245000, $ingredient->inventory_value);
+    }
+
+    public function test_receipt_precision_and_conflicting_prices_are_independent_of_input_order(): void
+    {
+        $this->travelTo('2026-12-20');
+        $admin = User::factory()->admin()->create();
+        $supplier = Supplier::query()->create(['name' => 'Pasar', 'is_active' => true]);
+        $ingredient = Ingredient::factory()->create(['unit' => 'gram', 'is_active' => true]);
+        $this->publishTestPrices([$ingredient->id => 35]);
+        foreach ([35004, 28000, 42000] as $index => $price) {
+            $receipt = MaterialReceipt::query()->create([
+                'receipt_number' => "RC-PREC-$index", 'supplier_id' => $supplier->id,
+                'receipt_date' => '2026-12-19', 'purchase_date' => '2026-12-19',
+                'status' => MaterialReceiptStatus::Confirmed, 'created_by' => $admin->id,
+                'confirmed_at' => now(), 'confirmed_by' => $admin->id,
+            ]);
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $receipt->id, 'ingredient_id' => $ingredient->id,
+                'quantity' => 1, 'unit' => 'kg', 'unit_price' => $price, 'condition' => MaterialCondition::Baik,
+            ]);
+            $props = $this->actingAs($admin)->get('/admin/margin?period=2026-12')->assertOk()->viewData('page')['props'];
+            $trend = $props['marketTrendAnalytics'][0];
+            $expected = $index === 0 ? 'loss' : 'ambiguous_price';
+            $this->assertSame($expected, $trend['margin_alert']);
+            $this->assertSame($expected, $props['purchasePriceAnalytics']['items'][0]['indicator_code']);
+            $this->assertCount($index + 1, $trend['points']);
+            if ($index > 0) {
+                $this->assertNull($trend['current_buy_price']);
+                $this->assertNull($trend['buy_change_pct']);
+                $this->assertNull($trend['spread_pct']);
+            }
+        }
+    }
+
+    public function test_note_price_matches_physical_precision_and_missing_price_is_not_a_shortage(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $service = app(MaterialReceiptService::class);
+        $receipt = $service->createDraft([
+            'shop' => 'Pasar', 'purchase_date' => '2026-03-31', 'receipt_date' => '2026-03-31',
+            'invoice_total' => 100003.30, 'items' => [[
+                'ingredient_id' => $ingredient->id, 'unit' => 'kg', 'bought' => 10,
+                'good_quantity' => 8, 'unit_price' => 10000.333,
+            ]],
+        ], $admin);
+        $service->confirmReceipt($receipt, User::factory()->gudang()->create());
+        $this->actingAs($admin)->get('/admin/margin?period=2026-03')->assertInertia(fn (Assert $page) => $page
+            ->where('timeReconciliation.period_received_total', 80002.64)
+            ->where('timeReconciliation.period_purchase_difference', 20000.66));
+        $receipt->details()->update(['unit_price' => 15000]);
+        $this->get('/admin/margin?period=2026-03')->assertInertia(fn (Assert $page) => $page
+            ->where('timeReconciliation.period_purchase_difference', 20000.66));
+        $receipt->details()->update(['unit_price' => null]);
+        $this->get('/admin/margin?period=2026-03')->assertInertia(fn (Assert $page) => $page
+            ->where('timeReconciliation.purchases_missing_price_count', 1)
+            ->where('timeReconciliation.period_purchase_difference', 20000.66));
+    }
+
+    public function test_shortage_uses_the_verified_subtotal_for_fractional_quantities(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $service = app(MaterialReceiptService::class);
+        $receipt = $service->createDraft([
+            'shop' => 'Pasar', 'purchase_date' => '2026-03-31', 'receipt_date' => '2026-03-31',
+            'invoice_total' => 35705.61, 'items' => [[
+                'ingredient_id' => $ingredient->id, 'unit' => 'kg', 'bought' => 1.02,
+                'good_quantity' => 1.01, 'unit_price' => 35005.50,
+            ]],
+        ], $admin);
+        $service->confirmReceipt($receipt, User::factory()->gudang()->create());
+
+        $this->actingAs($admin)->get('/admin/margin?period=2026-03')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('timeReconciliation.period_purchases_total', 35705.61)
+                ->where('timeReconciliation.period_received_total', 35355.56)
+                ->where('timeReconciliation.period_purchase_difference', 350.05));
+    }
+
+    public function test_market_trend_and_comparison_align_to_selected_month_sources_empty_state_and_delivery_accuracy(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $vendor = Supplier::query()->create(['name' => 'Vendor Tren', 'is_active' => true]);
+
+        // Ayam hanya punya log Desember (tanpa data Nov atau sebelumnya) dan standard_price saat ini 40.000
+        $ayam = Ingredient::query()->create([
+            'name' => 'Ayam Tren', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10,
+            'standard_price' => 40000, 'is_active' => true,
+        ]);
+        IngredientPriceLog::query()->create([
+            'ingredient_id' => $ayam->id, 'price_type' => 'buy_market',
+            'old_price' => 32000, 'new_price' => 38000,
+            'changed_by' => $admin->id, 'reason' => 'Naik Desember', 'recorded_at' => '2026-12-10 08:00:00',
+        ]);
+
+        // November tanpa sumber log pasar / nota pembelian: grafik kosong, tanpa log Des, tanpa tanggal sintetis, akurasi kirim null
+        $this->actingAs($admin)
+            ->get(route('admin.margin.index', ['period' => '2026-11']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('marketTrendAnalytics', 0)
+                ->has('priceComparisonChart.labels', 0)
+                ->has('priceComparisonChart.buyPrices', 0)
+                ->where('fulfillmentAnalytics.delivered_lines_count', 0)
+                ->where('fulfillmentAnalytics.fulfillment_accuracy_pct', null)
+                ->where('fulfillmentAnalytics.return_line_rate_pct', null)
+                ->where('fulfillmentAnalytics.return_volume_rate_pct', null)
+            );
+
+        // Desember menampilkan log Desember apa adanya tanpa titik tanggal sintetis minus 3 hari (07 Des)
+        $decRes = $this->actingAs($admin)
+            ->get(route('admin.margin.index', ['period' => '2026-12']))
+            ->assertOk();
+        $decProps = $decRes->viewData('page')['props'];
+        $decAyam = collect($decProps['marketTrendAnalytics'])->firstWhere('name', 'Ayam Tren');
+        $this->assertSame('market_log', $decAyam['price_source']);
+        $this->assertSame('Log harga pasar', $decAyam['price_source_label']);
+        $this->assertFalse($decAyam['is_carry_over']);
+        $this->assertEquals(32000.0, (float) $decAyam['start_buy_price']);
+        $this->assertEquals(38000.0, (float) $decAyam['current_buy_price']);
+        $this->assertSame('2026-12-10', $decAyam['latest_price_date']);
+        $this->assertCount(1, $decAyam['points']);
+        $this->assertSame('10 Des', $decAyam['points'][0]['label']);
+        $this->assertSame('2026-12-10', $decAyam['points'][0]['date']);
+        $this->assertSame(38000, (int) $decProps['priceComparisonChart']['buyPrices'][0]);
+        $this->assertSame('Log harga pasar', $decProps['priceComparisonChart']['sources'][0]);
+        $this->assertSame('2026-12-10', $decProps['priceComparisonChart']['dates'][0]);
+        $this->assertFalse($decProps['priceComparisonChart']['isCarryOver'][0]);
+
+        // Tambah carry-over log Okt (Beras), nota beli Nov + Des (Bawang), nota beli gram->kg (Gula), dan nota Nov lebih baru dari log Okt (Cabai)
+        $beras = Ingredient::query()->create(['name' => 'Beras Tren', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10, 'standard_price' => 16000, 'is_active' => true]);
+        IngredientPriceLog::query()->create([
+            'ingredient_id' => $beras->id, 'price_type' => 'buy_market',
+            'old_price' => 12000, 'new_price' => 13000,
+            'changed_by' => $admin->id, 'reason' => 'Harga Okt', 'recorded_at' => '2026-10-15 08:00:00',
+        ]);
+        IngredientPriceLog::query()->create([
+            'ingredient_id' => $beras->id, 'price_type' => 'buy_market',
+            'old_price' => 13000, 'new_price' => 15000,
+            'changed_by' => $admin->id, 'reason' => 'Harga Des', 'recorded_at' => '2026-12-05 08:00:00',
+        ]);
+
+        $bawang = Ingredient::query()->create(['name' => 'Bawang Tren', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10, 'standard_price' => 36000, 'is_active' => true]);
+        $gula = Ingredient::query()->create(['name' => 'Gula Tren', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10, 'standard_price' => 20000, 'is_active' => true]);
+        DB::table('price_periods')->insert([
+            'starts_on' => '2026-11-01', 'ends_on' => '2026-11-30',
+            'prices' => json_encode([$gula->id => ['name' => $gula->name, 'unit' => 'gram', 'price' => 20]], JSON_THROW_ON_ERROR),
+            'published_at' => '2026-11-01', 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $cabai = Ingredient::query()->create(['name' => 'Cabai Tren', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10, 'standard_price' => 52000, 'is_active' => true]);
+        IngredientPriceLog::query()->create([
+            'ingredient_id' => $cabai->id, 'price_type' => 'buy_market',
+            'old_price' => 40000, 'new_price' => 42000,
+            'changed_by' => $admin->id, 'reason' => 'Log lama Okt', 'recorded_at' => '2026-10-10 08:00:00',
+        ]);
+
+        $rcNov = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-TREN-NOV', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-11-12',
+            'receipt_date' => '2026-11-12', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-11-12 09:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcNov->id, 'ingredient_id' => $bawang->id,
+            'quantity' => 5, 'unit' => 'kg', 'unit_price' => 28000, 'condition' => MaterialCondition::Baik,
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcNov->id, 'ingredient_id' => $gula->id,
+            'quantity' => 1000, 'unit' => 'gram', 'unit_price' => 18, 'condition' => MaterialCondition::Baik,
+        ]);
+
+        $rcNovLate = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-TREN-NOV2', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-11-20',
+            'receipt_date' => '2026-11-20', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-11-20 09:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcNovLate->id, 'ingredient_id' => $cabai->id,
+            'quantity' => 4, 'unit' => 'kg', 'unit_price' => 48000, 'condition' => MaterialCondition::Baik,
+        ]);
+
+        $rcDec = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-TREN-DEC', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-12-08',
+            'receipt_date' => '2026-12-08', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-08 09:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcDec->id, 'ingredient_id' => $bawang->id,
+            'quantity' => 5, 'unit' => 'kg', 'unit_price' => 35000, 'condition' => MaterialCondition::Baik,
+        ]);
+
+        $novRes = $this->actingAs($admin)
+            ->get(route('admin.margin.index', ['period' => '2026-11']))
+            ->assertOk();
+        $novProps = $novRes->viewData('page')['props'];
+        $byName = collect($novProps['marketTrendAnalytics'])->keyBy('name');
+
+        $this->assertFalse($byName->has('Ayam Tren'));
+
+        $this->assertSame('market_log', $byName['Beras Tren']['price_source']);
+        $this->assertTrue($byName['Beras Tren']['is_carry_over']);
+        $this->assertEquals(13000.0, (float) $byName['Beras Tren']['current_buy_price']);
+        $this->assertSame('2026-10-15', $byName['Beras Tren']['latest_price_date']);
+
+        $this->assertSame('purchase_receipt', $byName['Bawang Tren']['price_source']);
+        $this->assertSame('Harga beli nota', $byName['Bawang Tren']['price_source_label']);
+        $this->assertFalse($byName['Bawang Tren']['is_carry_over']);
+        $this->assertEquals(28000.0, (float) $byName['Bawang Tren']['current_buy_price']);
+        $this->assertSame('2026-11-12', $byName['Bawang Tren']['latest_price_date']);
+        $this->assertSame('RC-TREN-NOV', $byName['Bawang Tren']['points'][0]['receipt_number']);
+
+        $this->assertSame('purchase_receipt', $byName['Gula Tren']['price_source']);
+        $this->assertEquals(18000.0, (float) $byName['Gula Tren']['current_buy_price']);
+        $this->assertEquals(20000, $byName['Gula Tren']['contract_price']);
+        $this->assertEquals(20000, $byName['Gula Tren']['points'][0]['contract_price']);
+        $this->assertEquals(2000, $byName['Gula Tren']['spread_rp']);
+
+        $this->assertSame('purchase_receipt', $byName['Cabai Tren']['price_source']);
+        $this->assertEquals(48000.0, (float) $byName['Cabai Tren']['current_buy_price']);
+        $this->assertSame('2026-11-20', $byName['Cabai Tren']['latest_price_date']);
+
+        $pointsJson = json_encode($novProps['marketTrendAnalytics'], JSON_THROW_ON_ERROR);
+        $this->assertStringNotContainsString('2026-12-', $pointsJson);
+
+        foreach (Ingredient::factory()->count(6)->create(['is_active' => true]) as $older) {
+            IngredientPriceLog::query()->create([
+                'ingredient_id' => $older->id, 'price_type' => 'buy_market',
+                'old_price' => 10000, 'new_price' => 12000, 'changed_by' => $admin->id,
+                'reason' => 'Harga lama', 'recorded_at' => '2026-09-10 08:00:00',
+            ]);
+        }
+        $response = $this->get(route('admin.margin.index', ['period' => '2026-11']))->assertOk();
+        $visible = collect($response->viewData('page')['props']['marketTrendAnalytics'])->pluck('name');
+        $this->assertContains('Bawang Tren', $visible);
+        $this->assertContains('Gula Tren', $visible);
+    }
+
+    public function test_physical_receipt_allocations_integrate_without_altering_hpp_n_plus_one_or_role_leak(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
+
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rsA = Customer::factory()->create(['name' => 'RS Alokasi A', 'city' => 'Malang']);
+        $rsB = Customer::factory()->create(['name' => 'RS Alokasi B', 'city' => 'Surabaya']);
+        $customerUser = User::factory()->customer($rsA->id)->create();
+        $vendorA = Supplier::query()->create(['name' => 'Vendor Satu', 'is_active' => true]);
+        $vendorB = Supplier::query()->create(['name' => 'Vendor Dua', 'is_active' => true]);
+
+        $ayam = Ingredient::query()->create([
+            'name' => 'Ayam Alokasi', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 0,
+            'standard_price' => 30000, 'selling_price' => 45000, 'is_active' => true,
+        ]);
+        $telur = Ingredient::query()->create([
+            'name' => 'Telur Alokasi', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 0,
+            'standard_price' => 25000, 'selling_price' => 32000, 'is_active' => true,
+        ]);
+        $beras = Ingredient::query()->create([
+            'name' => 'Beras Tanpa Alokasi', 'unit' => 'kg', 'minimum_stock' => 1, 'current_stock' => 10,
+            'standard_price' => 12000, 'selling_price' => 16000, 'is_active' => true,
+        ]);
+
+        $receiptService = app(MaterialReceiptService::class);
+        $rc1 = $receiptService->createDraft([
+            'supplier_id' => $vendorA->id, 'purchase_date' => '2026-12-05', 'receipt_date' => '2026-12-05',
+            'items' => [['ingredient_id' => $ayam->id, 'quantity' => 10, 'unit' => 'kg', 'unit_price' => 30000, 'condition' => MaterialCondition::Baik->value]],
+        ], $admin);
+        $receiptService->confirmReceipt($rc1, $gudang);
+
+        $rc2 = $receiptService->createDraft([
+            'supplier_id' => $vendorB->id, 'purchase_date' => '2026-12-06', 'receipt_date' => '2026-12-06',
+            'items' => [
+                ['ingredient_id' => $ayam->id, 'quantity' => 15, 'unit' => 'kg', 'unit_price' => 36000, 'condition' => MaterialCondition::Baik->value],
+                ['ingredient_id' => $telur->id, 'quantity' => 10, 'unit' => 'kg', 'unit_price' => 25000, 'condition' => MaterialCondition::Baik->value],
+            ],
+        ], $admin);
+        $receiptService->confirmReceipt($rc2, $gudang);
+
+        // Draft (belum terkonfirmasi) tidak boleh muncul di alokasi fisik aktual
+        $draftRc = $receiptService->createDraft([
+            'supplier_id' => $vendorA->id, 'purchase_date' => '2026-12-07', 'receipt_date' => '2026-12-07',
+            'items' => [['ingredient_id' => $beras->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 11000, 'condition' => MaterialCondition::Baik->value]],
+        ], $admin);
+
+        // Order RS A: Ayam 12 kg (HPP historis sengaja berbeda Rp31.000/kg = 372.000) & Telur 5 kg (HPP 125.000)
+        $orderA = SupplyOrder::query()->create([
+            'order_number' => 'SO-ALLOC-A', 'nota_number' => 'NT-ALLOC-A', 'external_po_number' => 'PO-RS-001',
+            'customer_id' => $rsA->id, 'order_date' => '2026-12-07', 'delivery_date' => '2026-12-08',
+            'delivered_at' => '2026-12-08 10:00:00', 'status' => 'delivered', 'created_by' => $admin->id,
+        ]);
+        $itemAAyam = SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderA->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 12, 'delivered_quantity' => 12, 'unit_sell_price' => 45000,
+            'unit_cost_price' => 31000, 'unit_cost_snapshot' => 31000, 'subtotal_sell' => 540000, 'subtotal_cost' => 372000, 'is_cost_complete' => true,
+        ]);
+        $itemATelur = SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderA->id, 'ingredient_id' => $telur->id, 'raw_item_name' => $telur->name,
+            'unit' => 'kg', 'quantity' => 5, 'delivered_quantity' => 5, 'unit_sell_price' => 32000,
+            'unit_cost_price' => 25000, 'unit_cost_snapshot' => 25000, 'subtotal_sell' => 160000, 'subtotal_cost' => 125000, 'is_cost_complete' => true,
+        ]);
+        $orderA->recalculateTotals();
+
+        // Order RS B: Ayam 8 kg (HPP 34.000/kg = 272.000) & Beras 4 kg tanpa alokasi (HPP 48.000)
+        $orderB = SupplyOrder::query()->create([
+            'order_number' => 'SO-ALLOC-B', 'nota_number' => 'NT-ALLOC-B', 'external_po_number' => 'PO-RS-002',
+            'customer_id' => $rsB->id, 'order_date' => '2026-12-08', 'delivery_date' => '2026-12-09',
+            'delivered_at' => '2026-12-09 10:00:00', 'status' => 'delivered', 'created_by' => $admin->id,
+        ]);
+        $itemBAyam = SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderB->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 8, 'delivered_quantity' => 8, 'unit_sell_price' => 45000,
+            'unit_cost_price' => 34000, 'unit_cost_snapshot' => 34000, 'subtotal_sell' => 360000, 'subtotal_cost' => 272000, 'is_cost_complete' => true,
+        ]);
+        $itemBBeras = SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderB->id, 'ingredient_id' => $beras->id, 'raw_item_name' => $beras->name,
+            'unit' => 'kg', 'quantity' => 4, 'delivered_quantity' => 4, 'unit_sell_price' => 16000,
+            'unit_cost_price' => 12000, 'unit_cost_snapshot' => 12000, 'subtotal_sell' => 64000, 'subtotal_cost' => 48000, 'is_cost_complete' => true,
+        ]);
+        $orderB->recalculateTotals();
+
+        $rc1AyamDetail = $rc1->details()->sole();
+        $rc2AyamDetail = $rc2->details()->where('ingredient_id', $ayam->id)->sole();
+        $rc2TelurDetail = $rc2->details()->where('ingredient_id', $telur->id)->sole();
+        $draftBerasDetail = $draftRc->details()->sole();
+
+        DB::table('receipt_allocations')->insert([
+            ['material_receipt_detail_id' => $rc1AyamDetail->id, 'supply_order_item_id' => $itemAAyam->id, 'quantity' => 10, 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now()],
+            ['material_receipt_detail_id' => $rc2AyamDetail->id, 'supply_order_item_id' => $itemAAyam->id, 'quantity' => 2, 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now()],
+            ['material_receipt_detail_id' => $rc2AyamDetail->id, 'supply_order_item_id' => $itemBAyam->id, 'quantity' => 3, 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now()],
+            ['material_receipt_detail_id' => $rc2TelurDetail->id, 'supply_order_item_id' => $itemATelur->id, 'quantity' => 5, 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now()],
+            ['material_receipt_detail_id' => $draftBerasDetail->id, 'supply_order_item_id' => $itemBBeras->id, 'quantity' => 4, 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $res = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $allocationQueries = array_filter($queries, static fn (array $q): bool => str_contains((string) ($q['query'] ?? ''), 'receipt_allocations'));
+        $this->assertCount(1, $allocationQueries);
+
+        $byItem = collect($res->viewData('page')['props']['ownerReport']['by_item'])->keyBy('name');
+
+        // Ayam: alokasi parsial (15 dari 20 kg), HPP historis tetap 372.000 + 272.000 = 644.000, riwayat umum tetap terpisah
+        $ayamRow = $byItem['Ayam Alokasi'];
+        $this->assertTrue($ayamRow['physical_allocation_available']);
+        $this->assertSame('partial', $ayamRow['physical_allocation_status']);
+        $this->assertEquals(15.0, (float) $ayamRow['physical_allocated_qty']);
+        $this->assertEquals(5.0, (float) $ayamRow['physical_unallocated_qty']);
+        $this->assertEquals(644000.0, (float) $ayamRow['estimated_cogs']);
+        $this->assertEquals(256000.0, (float) $ayamRow['estimated_gross_profit']);
+        $this->assertCount(3, $ayamRow['physical_allocations']);
+        $this->assertSame('RS Alokasi A', $ayamRow['physical_allocations'][0]['customer_name']);
+        $this->assertSame('NT-ALLOC-A', $ayamRow['physical_allocations'][0]['nota_number']);
+        $this->assertSame('PO-RS-001', $ayamRow['physical_allocations'][0]['external_po_number']);
+        $this->assertEquals(10.0, (float) $ayamRow['physical_allocations'][0]['quantity']);
+        $this->assertSame($rc1->receipt_number, $ayamRow['physical_allocations'][0]['receipt_number']);
+        $this->assertSame(route('material-receipts.show', $rc1), $ayamRow['physical_allocations'][0]['receipt_url']);
+        $this->assertSame(route('supply-orders.show', $orderA), $ayamRow['physical_allocations'][0]['order_url']);
+        $this->assertSame('Vendor Satu', $ayamRow['physical_allocations'][0]['supplier_name']);
+        $this->assertEquals(30000.0, (float) $ayamRow['physical_allocations'][0]['unit_price']);
+        $this->assertCount(2, $ayamRow['purchase_sources']);
+
+        // Telur: alokasi lengkap (5 dari 5 kg)
+        $telurRow = $byItem['Telur Alokasi'];
+        $this->assertTrue($telurRow['physical_allocation_available']);
+        $this->assertSame('complete', $telurRow['physical_allocation_status']);
+        $this->assertEquals(5.0, (float) $telurRow['physical_allocated_qty']);
+        $this->assertEquals(0.0, (float) $telurRow['physical_unallocated_qty']);
+        $this->assertCount(1, $telurRow['physical_allocations']);
+        $this->assertEquals(125000.0, (float) $telurRow['estimated_cogs']);
+
+        // Beras: hanya tertaut ke draft -> tidak dianggap alokasi fisik terkonfirmasi
+        $berasRow = $byItem['Beras Tanpa Alokasi'];
+        $this->assertFalse($berasRow['physical_allocation_available']);
+        $this->assertSame('none', $berasRow['physical_allocation_status']);
+        $this->assertSame([], $berasRow['physical_allocations']);
+
+        // Isolasi role: gudang & customer tetap 403 di dashboard/margin dan tidak bocor field alokasi finansial/harga beli
+        $this->actingAs($gudang)->get(route('admin.margin.index', ['period' => '2026-12']))->assertForbidden();
+        $this->actingAs($gudang)->get(route('admin.dashboard', ['period' => '2026-12']))->assertForbidden();
+        $this->actingAs($customerUser)->get(route('admin.margin.index', ['period' => '2026-12']))->assertForbidden();
+        $this->actingAs($customerUser)->get(route('admin.dashboard', ['period' => '2026-12']))->assertForbidden();
+
+        foreach ([
+            [$gudang, route('supply-orders.show', $orderA)],
+            [$gudang, route('material-receipts.show', $rc1)],
+            [$customerUser, route('portal.orders.show', $orderA)],
+        ] as [$actor, $url]) {
+            $json = json_encode($this->actingAs($actor)->get($url)->assertOk()->viewData('page')['props'], JSON_THROW_ON_ERROR);
+            $this->assertStringNotContainsString('physical_allocations', $json);
+            $this->assertStringNotContainsString('physical_allocation_available', $json);
+            $this->assertStringNotContainsString('36000', $json);
+            $this->assertStringNotContainsString('31000', $json);
+        }
+
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderA), [
+            'status' => 'delivered', 'items' => [
+                ['id' => $itemAAyam->id, 'delivered_quantity' => 8],
+                ['id' => $itemATelur->id, 'delivered_quantity' => 5],
+            ],
+        ])->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->assertEquals(8, $itemAAyam->refresh()->delivered_quantity);
+        $this->assertEquals(8, DB::table('receipt_allocations')->where('supply_order_item_id', $itemAAyam->id)->sum('quantity'));
+
+        DB::table('receipt_allocations')->where('supply_order_item_id', $itemAAyam->id)->update(['quantity' => 10]);
+        $props = $this->actingAs($admin)->get('/admin/margin?period=2026-12')->viewData('page')['props'];
+        $this->assertSame('excess', collect($props['ownerReport']['by_item'])->firstWhere('ingredient_id', $ayam->id)['physical_allocation_status']);
     }
 }

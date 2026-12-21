@@ -8,6 +8,7 @@ class OrderIntakeParserService
         private readonly SpreadsheetOrderParser $spreadsheetParser,
         private readonly LocalTextOrderParser $localTextParser,
         private readonly GeminiOrderParser $geminiParser,
+        private readonly RustCsvOrderParser $rustCsvParser,
     ) {}
 
     /**
@@ -28,8 +29,15 @@ class OrderIntakeParserService
             return ['external_po_number' => null, 'delivery_date' => null, 'items' => [], 'parser_engine' => 'manual', 'warnings' => []];
         }
 
-        // Jalur 1: Excel & CSV -> selalu pakai parser lokal (gratis & <1 detik)
+        // Jalur 1: Excel & CSV -> selalu pakai parser lokal (gratis & <1 detik); CSV dapat memakai sidecar Rust opt-in
         if (in_array($type, ['excel', 'csv'], true) && $filePath !== null && is_file($filePath)) {
+            if ($type === 'csv' && config('services.ptmas.csv_engine') === 'rust') {
+                $rustResult = $this->rustCsvParser->parse($filePath);
+                if ($rustResult !== null) {
+                    return $rustResult;
+                }
+            }
+
             return $this->spreadsheetParser->parse($filePath, $type);
         }
 

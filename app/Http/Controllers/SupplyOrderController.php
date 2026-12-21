@@ -101,9 +101,9 @@ class SupplyOrderController extends Controller
         ];
 
         if ($canViewFinancials) {
+            $month = today();
             $stats['unbilled_nota'] = SupplyOrder::query()
-                ->whereNull('monthly_invoice_id')
-                ->whereIn('status', ['confirmed', 'preparing', 'delivered'])
+                ->readyForBilling($month->copy()->startOfMonth()->toDateString(), $month->copy()->endOfMonth()->toDateString())
                 ->count();
         }
 
@@ -602,9 +602,9 @@ class SupplyOrderController extends Controller
             }
 
             $firstDelivery = $validated['status'] === 'delivered' && $lockedOrder->status !== 'delivered';
-            if ($firstDelivery) {
+            if ($validated['status'] === 'delivered') {
                 foreach ($rowsWithDelta as $row) {
-                    if ($row['delivered_qty'] < $row['item']->reserved_quantity) {
+                    if ($firstDelivery || $row['delivered_qty'] < $row['previous_delivered']) {
                         $row['item']->trimReceiptAllocations($row['delivered_qty']);
                     }
                 }

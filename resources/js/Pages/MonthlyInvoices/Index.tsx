@@ -220,7 +220,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 </th>
                                 <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.delivery_date)}</td>
                                 <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.order_date)}</td>
-                                <td className="max-w-44 break-words">{order.external_po_number || '-'}</td>
+                                <td className="whitespace-nowrap">{order.external_po_number || '-'}</td>
                                 <td><Badge variant={categoryVariants[order.category]}>{order.category_label}</Badge></td>
                                 <td className="min-w-52 max-w-xs break-words">
                                     {order.reason}

@@ -129,13 +129,16 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
 }
 
 const defaultFilters = { query: '', indicator: 'attention' };
-const attentionCodes = ['loss', 'zero_margin', 'alert', 'caution'];
+const attentionCodes = ['loss', 'zero_margin', 'alert', 'caution', 'ambiguous_price'];
 const pageSize = 15;
 
 export default function PurchasePriceRiskPanel({ analytics }: { analytics: PurchasePriceAnalytics }) {
     const [filters, setFilters] = useState(defaultFilters);
     const [page, setPage] = useState(1);
-    const indicators = new Map(analytics.items.map((item) => [item.indicator_code, item.indicator_label]));
+    const indicators = new Map<string, string>([
+        ['ambiguous_price', 'Urutan harga beli belum pasti'],
+        ...analytics.items.map((item): [string, string] => [item.indicator_code, item.indicator_label]),
+    ]);
     const items = analytics.items.filter((item) =>
         (filters.indicator === 'attention'
             ? attentionCodes.includes(item.indicator_code)
@@ -171,6 +174,7 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                 <Badge variant="danger">Waspada 0–&lt;10%</Badge>
                 <Badge variant="warning">Perhatian 10–&lt;15%</Badge>
                 <Badge variant="success">Aman &gt;=15%</Badge>
+                <Badge variant="warning">Urutan harga belum pasti</Badge>
             </div>
             <search aria-label="Filter komoditas">
                 <form aria-labelledby="purchase-risk-title" onSubmit={applyFilters} className="my-4 flex flex-wrap items-end gap-3">
@@ -181,7 +185,7 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-indicator" className="mb-1 block text-xs font-semibold text-ink">Indikator risiko</label>
                         <select id="purchase-indicator" name="indicator" defaultValue={defaultFilters.indicator} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary">
-                            <option value="attention">Perlu Perhatian (Merugi / Waspada / Perhatian)</option>
+                            <option value="attention">Perlu Perhatian (Risiko &amp; Belum Pasti)</option>
                             <option value="">Semua ({analytics.items.length} barang)</option>
                             {Array.from(indicators, ([code, label]) => <option key={code} value={code}>{label}</option>)}
                         </select>

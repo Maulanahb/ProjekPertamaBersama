@@ -75,6 +75,57 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertSame('kg', $xlsxResult['items'][0]['unit']);
     }
 
+    public function test_csv_parser_handles_mixed_delimiter_invalid_qty_and_headerless_metadata_guard(): void
+    {
+        $parser = new SpreadsheetOrderParser;
+        $run = static function (string $contents) use ($parser): array {
+            $path = tempnam(sys_get_temp_dir(), 'ptmas_csv_edge_').'.csv';
+            file_put_contents($path, $contents);
+            try {
+                return $parser->parse($path, 'csv');
+            } finally {
+                @unlink($path);
+            }
+        };
+
+        $mixed = $run("RS Malang, 20 Des 2026\nNama Barang;Qty;Satuan\nTelur;5;kg\n");
+        $this->assertSame([], $mixed['warnings']);
+        $this->assertCount(1, $mixed['items']);
+        $this->assertSame('Telur', $mixed['items'][0]['raw_name']);
+        $this->assertEquals(5.0, $mixed['items'][0]['quantity']);
+
+        $badQty = $run("Nama Barang,Qty,Satuan\nAyam,-2,kg\nTelur,abc,kg\n");
+        $this->assertEquals(0.0, $badQty['items'][0]['quantity']);
+        $this->assertEquals(0.0, $badQty['items'][1]['quantity']);
+        $this->assertSame([
+            'Baris 1: jumlah tidak valid; diatur ke 0 untuk ditinjau.',
+            'Baris 2: jumlah tidak valid; diatur ke 0 untuk ditinjau.',
+        ], $badQty['warnings']);
+
+        $headerless = $run("Beras RS 2026-12-20,2,kg,15000,PO-ABC-1 Kirim 2026-12-22\n");
+        $this->assertNull($headerless['external_po_number']);
+        $this->assertNull($headerless['order_date']);
+        $this->assertNull($headerless['delivery_date']);
+        $this->assertNull($headerless['customer_name']);
+        $this->assertCount(1, $headerless['items']);
+
+        $malformed = $run("Nama Barang,Qty,Satuan\n\"Ayam Dada,1,kg\n");
+        $this->assertSame([], $malformed['items']);
+        $this->assertSame(
+            ['Format CSV tidak valid: tanda kutip tidak tertutup. Periksa berkas atau tambahkan item secara manual.'],
+            $malformed['warnings'],
+        );
+
+        $quotedAtEof = $run("Nama Barang,Qty,Satuan\n\"Ayam \"\"Dada\"\"\",1,\"kg\"");
+        $this->assertSame([], $quotedAtEof['warnings']);
+        $this->assertCount(1, $quotedAtEof['items']);
+        $this->assertSame('Ayam "Dada"', $quotedAtEof['items'][0]['raw_name']);
+
+        $inchQuote = $run("Nama Barang,Qty,Satuan\nPipa 2\",1,kg\n");
+        $this->assertSame([], $inchQuote['warnings']);
+        $this->assertCount(1, $inchQuote['items']);
+    }
+
     public function test_local_text_parser_extracts_whatsapp_style_indonesian_order(): void
     {
         $parser = new LocalTextOrderParser;

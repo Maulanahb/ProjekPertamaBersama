@@ -194,6 +194,8 @@ export interface TimeReconciliationSummary {
     period_end_receivables_total: number;
     period_end_receivables_count: number;
     period_purchases_total: number;
+    period_received_total: number;
+    period_purchase_difference: number;
     period_purchases_count: number;
     purchases_missing_price_count: number;
     purchases_fallback_receipt_date_count?: number;
@@ -279,6 +281,26 @@ export interface OwnerReportPurchaseSource {
     receipt_url: string;
 }
 
+export interface OwnerReportPhysicalAllocation {
+    allocation_id: number;
+    supply_order_item_id: number;
+    order_id: number;
+    order_number: string;
+    nota_number: string;
+    external_po_number: string | null;
+    customer_name: string;
+    receipt_id: number;
+    receipt_number: string;
+    purchase_date: string | null;
+    receipt_date: string | null;
+    supplier_name: string;
+    quantity: number;
+    unit: string;
+    unit_price: number | null;
+    receipt_url: string;
+    order_url: string;
+}
+
 export interface OwnerReportItemRow {
     item_key: string;
     ingredient_id: number | null;
@@ -296,7 +318,11 @@ export interface OwnerReportItemRow {
     hospitals: OwnerReportItemHospitalBreakdown[];
     notas: OwnerReportNotaTrace[];
     physical_allocation_available?: boolean;
+    physical_allocation_status?: 'excess' | 'complete' | 'partial' | 'none';
+    physical_allocated_qty?: number;
+    physical_unallocated_qty?: number | null;
     physical_allocation_note?: string | null;
+    physical_allocations?: OwnerReportPhysicalAllocation[];
     purchase_sources: OwnerReportPurchaseSource[];
 }
 
@@ -324,6 +350,7 @@ export interface OwnerFinancialReport {
 }
 
 export type PurchasePriceRiskCode =
+    | 'ambiguous_price'
     | 'safe'
     | 'caution'
     | 'alert'

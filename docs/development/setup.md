@@ -95,9 +95,10 @@ GOOGLE_REDIRECT_URI="${APP_URL}/auth/google/callback"
 
 ## 4. Migrasi & Seed Data Demo PT MAS Supply
 
+Gunakan basis data lokal khusus demo yang masih kosong. Pada PostgreSQL, jalankan seluruh migrasi sesuai urutan bawaan Laravel. Relasi ke pelanggan dan produk dibuat setelah tabel induknya tersedia.
+
 ```bash
-php artisan migrate:fresh
-php artisan db:seed --class=PtMasDemoSeeder
+php artisan migrate --seed --seeder=PtMasDemoSeeder --no-interaction
 ```
 
 `PtMasDemoSeeder` bersifat idempoten dan menyiapkan 4 rumah sakit klien, katalog bahan, harga kontrak & alias, contoh intake/supply order, serta 4 akun uji (password seluruhnya: `password123`):

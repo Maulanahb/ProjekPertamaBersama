@@ -369,21 +369,28 @@ class OrderIntakeController extends Controller
         $orderDate = $this->orderDate($orderIntake);
         $period = $orderDate ? substr($orderDate, 0, 7) : now()->format('Y-m');
 
-        $prices = $orderDate ? PricePeriodService::pricesOn($orderDate) : [];
+        $approvedOrder = $orderIntake->status === 'approved' ? $orderIntake->supplyOrder : null;
+        $prices = $orderDate && ! $approvedOrder ? PricePeriodService::pricesOn($orderDate) : [];
         $savedMatched = $orderIntake->parsed_payload['verified_items'] ?? null;
-        if (is_array($savedMatched) && count($savedMatched) > 0) {
+        if ($approvedOrder) {
+            $savedMatched = $approvedOrder->items()->orderBy('id')->get([
+                'raw_item_name as raw_name', 'ingredient_id', 'quantity', 'unit',
+                'po_unit_price', 'unit_sell_price', 'notes',
+            ])->toArray();
+        }
+        if ($approvedOrder || (is_array($savedMatched) && count($savedMatched) > 0)) {
             $ids = collect($savedMatched)->pluck('ingredient_id')->filter()->unique()->all();
             $ingMap = $ids !== []
-                ? Ingredient::query()->where('is_active', true)->whereIn('id', $ids)->get()->keyBy('id')
+                ? Ingredient::query()->when(! $approvedOrder, fn ($query) => $query->where('is_active', true))->whereIn('id', $ids)->get()->keyBy('id')
                 : collect();
 
-            $matchedItems = collect($savedMatched)->map(function (array $row) use ($ingMap, $prices): array {
+            $matchedItems = collect($savedMatched)->map(function (array $row) use ($ingMap, $prices, $approvedOrder): array {
                 $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== null ? (int) $row['ingredient_id'] : null;
                 /** @var Ingredient|null $ing */
                 $ing = $ingId !== null ? $ingMap->get($ingId) : null;
-                $contractPrice = $ing instanceof Ingredient
-                    ? (float) ($prices[$ing->id]['price'] ?? 0)
-                    : 0.0;
+                $contractPrice = $approvedOrder
+                    ? (float) $row['unit_sell_price']
+                    : (float) ($prices[$ing?->id]['price'] ?? 0);
                 $poPrice = isset($row['po_unit_price']) && is_numeric($row['po_unit_price']) ? (float) $row['po_unit_price'] : null;
 
                 return [
@@ -391,7 +398,7 @@ class OrderIntakeController extends Controller
                     'quantity' => round((float) ($row['quantity'] ?? 0), 3),
                     'unit' => (string) ($row['unit'] ?? ($ing?->unit ?? 'pcs')),
                     'po_unit_price' => $poPrice,
-                    'ingredient_id' => $ing?->id,
+                    'ingredient_id' => $approvedOrder ? $ingId : $ing?->id,
                     'matched_name' => $ing?->name,
                     'matched_unit' => $ing?->unit,
                     'match_status' => $ing instanceof Ingredient ? 'exact_master' : 'unmatched',
@@ -464,7 +471,7 @@ class OrderIntakeController extends Controller
             ],
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,
-            'periodPricing' => true,
+            'periodPricing' => $approvedOrder === null,
         ]);
     }
 

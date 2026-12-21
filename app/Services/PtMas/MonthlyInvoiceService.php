@@ -161,7 +161,8 @@ class MonthlyInvoiceService
             } elseif ($order->status !== 'delivered') {
                 $category = 'not_delivered';
                 $categoryLabel = 'Belum Terkirim';
-                $reason = "Pesanan masih berstatus {$order->status}, belum berstatus delivered.";
+                $statusLabel = $this->supplyOrderStatusLabel((string) $order->status);
+                $reason = "Pesanan masih berstatus {$statusLabel}, belum berstatus Terkirim.";
             } else {
                 $category = 'eligible';
                 $categoryLabel = 'Siap Ditagih';
@@ -250,13 +251,7 @@ class MonthlyInvoiceService
 
             $eligibleOrders = SupplyOrder::query()
                 ->where('customer_id', $customer->id)
-                ->whereNull('monthly_invoice_id')
-                ->where('status', 'delivered')
-                ->where(function ($query): void {
-                    $query->whereNull('billing_dispute_reason')
-                        ->orWhere('billing_dispute_reason', '');
-                })
-                ->realizedInPeriod($start, $end)
+                ->readyForBilling($start, $end)
                 ->orderBy('delivery_date')
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -340,14 +335,7 @@ class MonthlyInvoiceService
         $end = $month->copy()->endOfMonth()->toDateString();
 
         $customerIds = SupplyOrder::query()
-            ->whereNull('monthly_invoice_id')
-            ->where('status', 'delivered')
-            ->where(function ($query): void {
-                $query->whereNull('billing_dispute_reason')
-                    ->orWhere('billing_dispute_reason', '');
-            })
-            ->realizedInPeriod($start, $end)
-            ->whereHas('customer', static fn ($query) => $query->where('is_active', true))
+            ->readyForBilling($start, $end)
             ->distinct()
             ->orderBy('customer_id')
             ->pluck('customer_id');
@@ -407,13 +395,7 @@ class MonthlyInvoiceService
 
             $newEligible = SupplyOrder::query()
                 ->where('customer_id', $locked->customer_id)
-                ->whereNull('monthly_invoice_id')
-                ->where('status', 'delivered')
-                ->where(function ($query): void {
-                    $query->whereNull('billing_dispute_reason')
-                        ->orWhere('billing_dispute_reason', '');
-                })
-                ->realizedInPeriod($start, $end)
+                ->readyForBilling($start, $end)
                 ->orderBy('delivery_date')
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -571,12 +553,14 @@ class MonthlyInvoiceService
             }
 
             $invalidReasons = [];
+            $lastDelivery = $orders->max(static fn (SupplyOrder $order): Carbon => $order->realizationDate());
             foreach ($orders as $order) {
                 $label = $order->nota_number ?: $order->order_number;
                 if ((int) $order->customer_id !== (int) $locked->customer_id) {
                     $invalidReasons[] = "Nota {$label} bukan milik rumah sakit pada invoice ini.";
                 } elseif ($order->status !== 'delivered') {
-                    $invalidReasons[] = "Nota {$label} belum berstatus delivered (status saat ini: {$order->status}).";
+                    $statusLabel = $this->supplyOrderStatusLabel((string) $order->status);
+                    $invalidReasons[] = "Nota {$label} belum berstatus Terkirim (status saat ini: {$statusLabel}).";
                 } elseif ($order->isBillingDisputed()) {
                     $invalidReasons[] = "Nota {$label} masih berselisih: {$order->billing_dispute_reason}.";
                 } elseif ($order->realizationDate()->format('Y-m') !== $locked->billing_period) {
@@ -587,6 +571,15 @@ class MonthlyInvoiceService
             if ($invalidReasons !== []) {
                 throw ValidationException::withMessages([
                     'invoice' => 'Invoice belum dapat diterbitkan: '.implode(' ', $invalidReasons).' Jalankan Rekap Ulang Draf setelah menyelesaikan atau melepas nota bermasalah.',
+                ]);
+            }
+
+            $resolvedIssueDate = $issueDate !== null && trim($issueDate) !== ''
+                ? Carbon::createFromFormat('!Y-m-d', trim($issueDate))
+                : today();
+            if ($resolvedIssueDate->lt($lastDelivery)) {
+                throw ValidationException::withMessages([
+                    'issue_date' => 'Tanggal terbit tidak boleh mendahului pengiriman terakhir pada '.$lastDelivery->format('d/m/Y').'.',
                 ]);
             }
 
@@ -602,9 +595,6 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Total tagihan tidak boleh bernilai negatif. Periksa kembali koreksi tagihan.']);
             }
 
-            $resolvedIssueDate = $issueDate !== null && trim($issueDate) !== ''
-                ? Carbon::createFromFormat('!Y-m-d', trim($issueDate))
-                : today();
             $termDays = max(0, (int) ($customer->payment_term_days ?? 30));
             $dueDate = $resolvedIssueDate->copy()->addDays($termDays);
 
@@ -990,5 +980,17 @@ class MonthlyInvoiceService
             'path' => $path,
             'name' => $safeName,
         ];
+    }
+
+    private function supplyOrderStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'pending' => 'Menunggu Konfirmasi',
+            'confirmed' => 'Siap Disiapkan',
+            'preparing' => 'Sedang Disiapkan',
+            'delivered' => 'Terkirim',
+            'cancelled' => 'Dibatalkan',
+            default => $status,
+        };
     }
 }

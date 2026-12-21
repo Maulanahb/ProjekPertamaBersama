@@ -22,6 +22,12 @@ return new class extends Migration
                 $table->boolean('is_active')->default(true);
                 $table->timestamps();
             });
+
+            if (Schema::getConnection()->getDriverName() !== 'sqlite' && Schema::hasTable('catering_orders')) {
+                Schema::table('catering_orders', function (Blueprint $table): void {
+                    $table->foreign('customer_id')->references('id')->on('customers')->cascadeOnDelete();
+                });
+            }
         } elseif (! Schema::hasColumn('customers', 'is_active')) {
             Schema::table('customers', function (Blueprint $table) {
                 $table->boolean('is_active')->default(true)->after('notes');
