@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>End-to-End Pipeline PT MAS Supply (FoodFlow Vol 2)</title>
+<title>Alur Kerja &amp; Solusi Aplikasi — PT MAS Supply</title>
 <style>
   :root {
     --canvas: #f8fafc;
@@ -405,241 +405,242 @@
 <main class="page">
   <header class="hero">
     <div>
-      <div class="hero-kicker">PT MAS Supply · FoodFlow Vol 2</div>
-      <h1>Dari pesanan rumah sakit hingga laporan pemilik</h1>
-      <p class="hero-sub">Simulasi biaya untuk diskusi. Tarif penyedia dan manfaat operasional perlu divalidasi sebelum penawaran.</p>
+      <div class="hero-kicker">PT MAS Supply · Gambaran Alur Sistem</div>
+      <h1>Dari pesanan rumah sakit hingga laporan untung pemilik</h1>
+      <p class="hero-sub">Penjelasan sederhana alur kerja aplikasi beserta perkiraan biaya untuk bahan diskusi bersama mitra.</p>
     </div>
     <div class="hero-meta">
-      <span class="chip">Laravel 13 · PHP 8.4</span>
-      <span class="chip">Inertia v3 · React 19</span>
-      <span class="chip">PostgreSQL (usulan pilot)</span>
+      <span class="chip">Aplikasi Web (HP &amp; Laptop)</span>
+      <span class="chip">Bantuan AI Baca Dokumen</span>
+      <span class="chip">3 Akses Terpisah</span>
     </div>
   </header>
 
   <section class="problem-solution" aria-label="Masalah Mitra dan Solusi yang Diterapkan">
     <div class="stage-header">
       <div class="stage-title-group">
-        <span class="badge badge-primary">Konteks Bisnis</span>
-        <h2 class="stage-title">Masalah Mitra PT MAS &amp; Solusi yang Diterapkan</h2>
+        <span class="badge badge-primary">Masalah &amp; Solusi</span>
+        <h2 class="stage-title">Masalah Sehari-hari Mitra &amp; Cara Aplikasi Membantu</h2>
       </div>
-      <span class="stage-ref">300-500 SKU · Multi-RS (Malang, Kepanjen, Pasuruan, Bali) · Made-to-Order</span>
+      <span class="stage-ref">300–500 jenis barang · Banyak RS (Malang, Kepanjen, Pasuruan, Bali) · Belanja sesuai pesanan</span>
     </div>
     <div class="ps-grid">
       <div class="ps-card">
-        <div class="ps-problem">Masalah 1: PO tiap RS beda format (PDF, Excel, foto, WA) &amp; SOP berbeda -> input manual rawan salah.</div>
-        <div class="ps-solution"><strong>Solusi (FR-02, FR-03):</strong> Hybrid AI Vision + Parser Lokal Excel/CSV + Portal RS opsional &amp; revisi WA berversi, tanpa memaksa RS ubah SOP.</div>
+        <div class="ps-problem">Masalah 1: Tiap RS kirim pesanan beda bentuk (foto, PDF, Excel, atau chat WA). Mengetik ulang capek dan rawan salah angka.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Foto, PDF, dan chat WA dibantu <strong>AI untuk dibaca dan diubah jadi tabel pesanan rapi</strong> (file Excel langsung dibaca otomatis tanpa biaya AI). Rumah sakit tidak perlu mengubah cara memesan; Admin tinggal cek lalu setujui.</div>
       </div>
       <div class="ps-card">
-        <div class="ps-problem">Masalah 2: Rekap belanja harian ratusan item &amp; perubahan mendadak sering tumpang tindih / beli ganda.</div>
-        <div class="ps-solution"><strong>Solusi (FR-04, FR-05):</strong> Daftar Belanja otomatis Gabungan &amp; Per PO, cadangan stok layak, AI Nota pasar, serta alokasi pembelian per PO RS.</div>
+        <div class="ps-problem">Masalah 2: Rekap belanja harian ratusan barang dan perubahan mendadak dari RS sering bikin tumpang tindih atau beli dua kali.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Daftar belanja terbentuk otomatis (bisa dilihat gabungan semua RS atau per pesanan), ada pengingat sisa stok layak di gudang, dan revisi WA tercatat rapi dengan riwayat perubahannya.</div>
       </div>
       <div class="ps-card">
-        <div class="ps-problem">Masalah 3: Nota pengiriman harian &amp; invoice bulanan dibuat terpisah -> selisih data &amp; duplikasi rekonsiliasi.</div>
-        <div class="ps-solution"><strong>Solusi (FR-06, FR-07)</strong> PO disetujui → draf nota berversi → realisasi pengiriman → nota final → invoice per RS dan bulan realisasi.</div>
+        <div class="ps-problem">Masalah 3: Nota kirim harian dan invoice akhir bulan dibuat terpisah sehingga sering beda angka saat rekonsiliasi.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Satu sumber data dari awal sampai akhir. Pesanan disetujui -&gt; RS dapat draf nota -&gt; barang dikirim jadi nota resmi -&gt; akhir bulan direkap otomatis jadi invoice per RS tanpa dobel.</div>
       </div>
       <div class="ps-card">
-        <div class="ps-problem">Masalah 4: Harga beli pasar fluktuatif harian vs harga jual kontrak periode -> HPP &amp; laba sulit dipantau.</div>
-        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, grafik &amp; indikator hanya dari nota beli aktual (log pasar opsional, hanya Admin dapat melihat harga beli), HPP rata-rata bergerak (pilot, label Estimasi) &amp; Dashboard BI Margin.</div>
+        <div class="ps-problem">Masalah 4: Harga beli di pasar naik-turun setiap hari, sedangkan harga jual ke RS tetap per periode. Modal dan untung sulit dipantau.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Harga jual otomatis ikut tanggal pesanan, harga beli dicatat dari nota belanja asli (hanya Pemilik/Admin yang bisa melihat), lalu aplikasi menampilkan perkiraan modal, untung, dan peringatan bila harga pasar naik terlalu dekat dengan harga jual.</div>
       </div>
     </div>
   </section>
 
   <section class="problem-solution" aria-label="Alur operasional">
-    <h2 class="stage-title">Alur kerja mitra</h2>
+    <h2 class="stage-title">Ringkasan Alur Kerja Sehari-hari (3 Langkah)</h2>
     <div class="grid-3">
-      <div class="node"><div class="node-title">01 · Pesanan → kebutuhan</div><p class="node-desc">Admin memeriksa PO dan perubahan yang diminta RS. Harga mengikuti tanggal PO. Tim menyusun daftar belanja berdasarkan jadwal kirim.</p></div>
-      <div class="node"><div class="node-title">02 · Belanja → nota final</div><p class="node-desc">Gudang mengonfirmasi barang layak. Admin membagi pembelian per PO. Jumlah di atas PO memerlukan revisi yang disetujui. Koreksi setelah realisasi tercatat atas nama Admin.</p></div>
-      <div class="node"><div class="node-title">03 · Nota → penagihan</div><p class="node-desc">Nota final masuk omzet dan invoice sesuai bulan realisasi. Jatuh tempo sementara: tanggal terbit + termin RS (bawaan 30 hari, menunggu konfirmasi mitra). Pembayaran masuk kas sesuai tanggal pelunasan. Pemilik memeriksa HPP dan margin.</p></div>
+      <div class="node"><div class="node-title">01 · Pesanan masuk -&gt; jadi daftar belanja</div><p class="node-desc">Pesanan dan revisi dari RS diubah jadi daftar rapi lalu dicek Admin. Harga jual otomatis ikut tanggal pesan. Sistem langsung menyusun daftar belanja sesuai jadwal kirim.</p></div>
+      <div class="node"><div class="node-title">02 · Belanja di pasar -&gt; barang dikirim</div><p class="node-desc">Gudang memeriksa jumlah barang layak dan rusak. Admin membagi hasil belanja ke pesanan tiap RS. Saat dikirim, nota resmi terbit otomatis dan stok gudang berkurang satu kali.</p></div>
+      <div class="node"><div class="node-title">03 · Nota resmi -&gt; tagihan &amp; laporan untung</div><p class="node-desc">Nota yang sudah terkirim direkap jadi invoice bulanan sesuai bulan kirim. Jatuh tempo sementara: tanggal terbit + masa bayar RS (bawaan 30 hari). Pemilik langsung melihat omzet, modal, dan untung.</p></div>
     </div>
-    <p class="node-desc">Contoh · PO 31 Januari, dikirim 1 Februari, dibayar 5 Maret. Harga Januari, omzet dan invoice Februari, kas masuk Maret.</p>
+    <p class="node-desc">Contoh: Pesanan tanggal 31 Januari, dikirim 1 Februari, dibayar 5 Maret. Harga ikut daftar Januari, masuk tagihan bulan Februari, dan uang masuk tercatat di bulan Maret.</p>
   </section>
-  <h2 class="stage-title">Alur data dan teknologi</h2>
-  <div class="pipeline" role="region" aria-label="Diagram Pipeline Data PT MAS Supply">
+
+  <h2 class="stage-title">Alur Detail Cara Kerja Sistem (5 Tahap)</h2>
+  <div class="pipeline" role="region" aria-label="Diagram Alur Kerja Aplikasi PT MAS Supply">
 
     <!-- TAHAP 1 -->
     <section class="stage">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-cyan">1. Input</span>
-          <h2 class="stage-title">Sumber Dokumen &amp; Kanal Masuk (Multi-Format)</h2>
+          <span class="badge badge-cyan">Tahap 1 · Masuk</span>
+          <h2 class="stage-title">Pesanan RS &amp; Nota Belanja Masuk ke Aplikasi</h2>
         </div>
         <div class="stage-ref">
-          <span>FR-02 · FR-03 · FR-05</span>
-          <span class="cost-badge">Storage + Backup: ~Rp25rb-65rb/bln</span>
+          <span>Semua bentuk file diterima</span>
+          <span class="cost-badge">Penyimpanan &amp; Cadangan: ~Rp25rb–65rb/bln</span>
         </div>
       </div>
       <div class="grid-3">
         <div class="node">
-          <div class="node-title">WhatsApp RS -&gt; Admin</div>
-          <p class="node-desc">PDF, Excel/CSV, foto PO, teks WA, dan revisi mendadak. RS tetap memakai SOP masing-masing; Admin unggah ke sistem.</p>
+          <div class="node-title">Lewat WhatsApp RS (Diunggah Admin)</div>
+          <p class="node-desc">RS tetap kirim PDF, Excel, foto kertas PO, atau chat WA seperti biasa. Admin cukup unggah file atau tempel teks WA ke aplikasi.</p>
         </div>
         <div class="node">
-          <div class="node-title">Portal RS (Self-Service)</div>
-          <p class="node-desc">RS mengunggah file/teks PO, meninjau hasil baca sendiri (2-step crosscheck), lalu mengirim ke antrean review Admin.</p>
+          <div class="node-title">Lewat Portal RS (Opsional)</div>
+          <p class="node-desc">RS yang mau mengirim sendiri bisa unggah pesanan di portal, memeriksa hasil bacaannya, lalu kirim ke Admin untuk disetujui.</p>
         </div>
         <div class="node">
-          <div class="node-title">Nota Belanja Pasar</div>
-          <p class="node-desc">Foto/PDF struk pedagang pasar atau input manual harga beli aktual harian (tanpa wajib daftar master vendor). Berkas identik diblokir via hash isi; input manual serupa memberi peringatan ganda.</p>
+          <div class="node-title">Nota Belanja dari Pasar</div>
+          <p class="node-desc">Admin memfoto/mengunggah nota pedagang pasar atau mengetik harga beli harian secara manual (tidak wajib mendaftarkan nama toko). Berkas yang sama otomatis ditolak agar tidak tercatat ganda.</p>
         </div>
       </div>
     </section>
 
     <div class="connector">
       <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Ekstraksi</title>
-        <desc>Berkas asli disimpan privat dengan SHA hash dan cek duplikasi</desc>
+        <title>Lanjut ke pembacaan dokumen</title>
+        <desc>Berkas asli disimpan aman dan diperiksa agar tidak dobel</desc>
         <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
       </svg>
-      <span>Private Storage (arsip asli ~1-2,4 GB/bln) + hash isi berkas + deteksi duplikasi PO &amp; nota</span>
+      <span>Berkas asli disimpan aman di arsip privat (~1–2,4 GB/bln) + pengecekan otomatis agar pesanan &amp; nota tidak ganda</span>
     </div>
 
     <!-- TAHAP 2 -->
     <section class="stage stage-focus">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-primary">2. AI &amp; Parser</span>
-          <h2 class="stage-title">Pemilihan parser dan pemeriksaan hasil AI</h2>
+          <span class="badge badge-primary">Tahap 2 · Ubah Jadi Tabel</span>
+          <h2 class="stage-title">Membaca &amp; Mengubah Dokumen Jadi Daftar Barang Rapi</h2>
         </div>
         <div class="stage-ref">
-          <span class="cost-badge">Ops AI: Rp15rb-85rb/bln</span>
-          <span class="cost-badge cost-badge-blue">FR-02 + FR-05 · Rp6–10,5 jt</span>
+          <span class="cost-badge">Biaya AI: Rp15rb–85rb/bln</span>
+          <span class="cost-badge cost-badge-blue">Pembuatan fitur baca dokumen · Rp6–10,5 jt</span>
         </div>
       </div>
       <div class="grid-3">
         <div class="node">
-          <div class="node-title">Jalur Lokal (Excel/CSV)</div>
-          <p class="node-desc">XLSX dan CSV diproses lokal. CSV dapat memakai Rust bila diaktifkan, dengan PHP sebagai cadangan. Periksa kolom, angka dan satuan.</p>
-          <span class="cost-inline">Ops: Rp0 / bulan</span>
+          <div class="node-title">File Excel / CSV (Langsung Dibaca Sistem)</div>
+          <p class="node-desc">Karena sudah berbentuk tabel, sistem langsung membaca nama barang, jumlah, dan satuannya tanpa perlu memakai AI.</p>
+          <span class="cost-inline">Biaya jalan: Rp0 / bulan</span>
         </div>
         <div class="node node-focus">
-          <div class="node-title">Jalur AI Multimodal (~1.050 dok/bln)</div>
-          <p class="node-desc">PDF scan, foto PO, teks WA, revisi WA &amp; nota pasar -&gt; JSON. Gemini sudah terintegrasi. Qwen dan GPT adalah pembanding yang belum diuji.</p>
-          <span class="cost-inline">Ops: Rp15rb - Rp85rb / bln</span>
+          <div class="node-title">Foto, PDF &amp; Chat WA (Dibantu AI · ~1.050 dok/bln)</div>
+          <p class="node-desc">AI membaca foto pesanan, PDF scan, chat WA tidak beraturan, pesan revisi, dan foto nota pasar, lalu mengubahnya menjadi baris barang yang rapi untuk dicek. Saat ini memakai Google Gemini (opsi lain bisa dibandingkan saat uji coba).</p>
+          <span class="cost-inline">Biaya AI: Rp15rb – Rp85rb / bln</span>
         </div>
         <div class="node">
-          <div class="node-title">Jalur Manual (Anti-Macet)</div>
-          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual tetap dipakai tanpa membuang lampiran. Untuk nota, hasil AI menunggu persetujuan eksplisit Admin.</p>
-          <span class="cost-inline">Ops: Rp0 (NFR-01 Fallback)</span>
+          <div class="node-title">Ketik Manual (Cadangan Anti-Macet)</div>
+          <p class="node-desc">Kalau tulisan tangan sangat buram atau layanan AI sedang gangguan, Admin bisa langsung mengetik manual tanpa kehilangan foto/file. Hasil AI tidak pernah menimpa ketikan manual Admin.</p>
+          <span class="cost-inline">Biaya jalan: Rp0</span>
         </div>
       </div>
       <div class="rule-bar">
-        <span class="pill"><span class="dot dot-blue"></span>PDF / Foto / WA Acak -&gt; Vision LLM</span>
-        <span class="pill"><span class="dot dot-cyan"></span>XLSX / CSV -&gt; Parser Lokal (tanpa biaya token)</span>
-        <span class="pill"><span class="dot dot-amber"></span>Hasil AI wajib ditinjau; respons terlambat tidak menimpa input manual</span>
+        <span class="pill"><span class="dot dot-blue"></span>Foto / PDF / Chat WA -&gt; Diubah AI jadi tabel rapi</span>
+        <span class="pill"><span class="dot dot-cyan"></span>Excel / CSV -&gt; Langsung dibaca sistem (gratis)</span>
+        <span class="pill"><span class="dot dot-amber"></span>AI hanya membantu mengisi draf; keputusan tetap di tangan Admin</span>
       </div>
     </section>
 
     <div class="connector">
       <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Validasi</title>
-        <desc>Staging draft dipetakan ke master SKU dan harga periode</desc>
+        <title>Lanjut ke pengecekan Admin</title>
+        <desc>Draf dicocokkan dengan daftar barang dan harga jual periode pesanan</desc>
         <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
       </svg>
-      <span>Staging Draft + SKU/Alias Matcher + Penguncian Harga Periode Tanggal PO (FR-01)</span>
+      <span>Dicocokkan dengan daftar barang PT MAS + otomatis ambil harga jual sesuai tanggal pesanan</span>
     </div>
 
     <!-- TAHAP 3 -->
     <section class="stage">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-amber">3. Validasi &amp; Operasi</span>
-          <h2 class="stage-title">Pemeriksaan Admin dan realisasi pengiriman</h2>
+          <span class="badge badge-amber">Tahap 3 · Belanja &amp; Kirim</span>
+          <h2 class="stage-title">Pengecekan Admin, Belanja Harian &amp; Pengiriman</h2>
         </div>
         <div class="stage-ref">
-          <span>FR-01 · FR-03 · FR-04 · FR-06</span>
-          <span class="cost-badge">Ops: Rp0 (di server inti)</span>
-          <span class="cost-badge cost-badge-blue">FR-01/03/04/06 · Rp6–10 jt</span>
+          <span>Operasional harian</span>
+          <span class="cost-badge">Biaya jalan: Rp0 (ikut server utama)</span>
+          <span class="cost-badge cost-badge-blue">Fitur harian &amp; nota · Rp6–10 jt</span>
         </div>
       </div>
       <div class="grid-4">
         <div class="node">
-          <div class="node-title">Review PO &amp; Revisi</div>
-          <p class="node-desc">Admin cek mapping SKU, satuan, harga periode, pratinjau revisi, lalu Approve.</p>
+          <div class="node-title">Cek Pesanan &amp; Revisi</div>
+          <p class="node-desc">Admin memeriksa nama barang, satuan, jumlah, harga jual periode, dan permintaan perubahan RS sebelum disetujui.</p>
         </div>
         <div class="node">
-          <div class="node-title">Daftar Belanja</div>
-          <p class="node-desc">Rekap otomatis Gabungan &amp; Per PO per jadwal kirim + cadangan stok layak.</p>
+          <div class="node-title">Daftar Belanja Otomatis</div>
+          <p class="node-desc">Rekap belanja harian tampil gabungan semua RS atau per pesanan, lengkap dengan pengingat sisa stok layak di gudang.</p>
         </div>
         <div class="node">
-          <div class="node-title">Belanja &amp; Alokasi</div>
-          <p class="node-desc">Cek fisik Gudang (layak/rusak/kurang) + alokasi nota beli ke PO RS tujuan.</p>
+          <div class="node-title">Belanja &amp; Cek Fisik</div>
+          <p class="node-desc">Gudang memeriksa barang tiba (layak, rusak, atau kurang) lalu Admin membagi hasil belanja ke pesanan masing-masing RS.</p>
         </div>
         <div class="node">
-          <div class="node-title">Realisasi &amp; Nota</div>
-          <p class="node-desc">Konfirmasi jumlah aktual → Delivered → nota PDF dan stok keluar satu kali. Koreksi Admin wajib beralasan.</p>
+          <div class="node-title">Kirim &amp; Terbit Nota</div>
+          <p class="node-desc">Saat barang dikirim, nota resmi PDF langsung jadi dan stok gudang berkurang satu kali. Sebelum kirim, RS hanya menerima draf nota.</p>
         </div>
       </div>
     </section>
 
     <div class="connector">
       <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Database dan BI</title>
-        <desc>Transaksi atomik tersimpan di database inti dan dibaca mesin BI</desc>
+        <title>Lanjut ke penyimpanan dan laporan</title>
+        <desc>Data transaksi tercatat rapi untuk tagihan bulanan dan laporan pemilik</desc>
         <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
       </svg>
-      <span>Transaksi ACID (DB::transaction + lockForUpdate) -&gt; Single Source of Truth</span>
+      <span>Semua catatan tersimpan aman &amp; saling terhubung -&gt; tagihan dan laporan selalu cocok dengan nota</span>
     </div>
 
     <!-- TAHAP 4 -->
     <section class="stage">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-emerald">4. Data, Hosting &amp; BI</span>
-          <h2 class="stage-title">Server, Database Transaksional &amp; Mesin Analitik Margin</h2>
+          <span class="badge badge-emerald">Tahap 4 · Tagihan &amp; Laporan</span>
+          <h2 class="stage-title">Server Penyimpanan, Invoice Bulanan &amp; Pantauan Untung</h2>
         </div>
         <div class="stage-ref">
-          <span>FR-07 &amp; FR-08</span>
-          <span class="cost-badge">Server: Rp87rb-750rb/bln</span>
-          <span class="cost-badge cost-badge-blue">FR-07 + FR-08 · Rp4,5–8 jt</span>
+          <span>Rekap otomatis &amp; laporan pemilik</span>
+          <span class="cost-badge">Server Cloud: Rp87rb–750rb/bln</span>
+          <span class="cost-badge cost-badge-blue">Fitur invoice &amp; laporan · Rp4,5–8 jt</span>
         </div>
       </div>
       <div class="grid-2">
         <div class="node">
-          <div class="node-title">Hosting Server &amp; Database Inti (PostgreSQL)</div>
-          <p class="node-desc">Menyimpan periode harga, PO berversi, alokasi beli, nota kirim, invoice bulanan (berbasis tanggal realisasi, anti-duplikat), biaya operasional, &amp; audit trail. Uji lokal pilot: 500 SKU p95 141 ms &amp; backup/restore SQLite. VPS Lokal (Biznet GIO/IDCloudHost/Hostinger JKT) Rp87rb-245rb/bln · SGP (Lightsail/DO) Rp165rb-390rb/bln · Laravel Cloud Rp550rb-750rb/bln.</p>
-          <span class="cost-inline">Hemat biaya: tanpa Data Warehouse terpisah saat pilot</span>
+          <div class="node-title">Server &amp; Penyimpanan Data Aman</div>
+          <p class="node-desc">Menyimpan daftar harga per periode, riwayat revisi, belanja, nota kirim, invoice bulanan (sesuai tanggal kirim asli, anti-dobel), biaya ongkir, dan cadangan data berkala. Pilihan sewa server: Lokal Jakarta Rp87rb–245rb/bln · Singapura Rp165rb–390rb/bln · Layanan terima beres Rp550rb–750rb/bln.</p>
+          <span class="cost-inline">Hemat biaya: cukup satu server utama untuk tahap awal</span>
         </div>
         <div class="node">
-          <div class="node-title">Mesin BI (MarginAnalyticsService)</div>
-          <p class="node-desc">Menghitung Omzet Delivered terkoreksi, estimasi HPP Moving Average, Laba Kotor/Operasional 3 tingkat (Usaha, RS, Barang), Piutang vs Kas Masuk, dan Peringatan Risiko Harga dari nota beli aktual terverifikasi (4 ambang: &ge;15% Aman hingga &lt;0% Merugi; tampil &ldquo;Belum ada data&rdquo; bila kosong; log pasar opsional).</p>
-          <span class="cost-inline">Ops BI: Rp0 tambahan (query terindeks real-time)</span>
+          <div class="node-title">Perhitungan Modal, Untung &amp; Peringatan Harga</div>
+          <p class="node-desc">Menghitung otomatis omzet terkirim, perkiraan modal barang (rata-rata stok lama + belanja baru, bertanda Estimasi), untung kotor &amp; untung usaha (per usaha, per RS, dan per barang), tagihan belum dibayar vs uang masuk, serta peringatan otomatis jika harga belanja di nota pasar mulai menipiskan untung (Aman &ge;15% hingga Rugi &lt;0%).</p>
+          <span class="cost-inline">Biaya hitung laporan: Rp0 tambahan</span>
         </div>
       </div>
     </section>
 
     <div class="connector">
       <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Frontend</title>
-        <desc>Inertia mengirim props terfilter peran dan dokumen PDF</desc>
+        <title>Lanjut ke tampilan pengguna</title>
+        <desc>Data ditampilkan sesuai hak akses masing-masing pengguna</desc>
         <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
       </svg>
-      <span>Inertia.js v3 Props Terfilter Role + DomPDF + Ekspor CSV/Excel Anti-Formula Injection</span>
+      <span>Tampilan otomatis dipisah sesuai peran pengguna + cetak PDF &amp; unduh Excel/daftar belanja</span>
     </div>
 
     <!-- TAHAP 5 -->
     <section class="stage">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge">5. Frontend &amp; QA</span>
-          <h2 class="stage-title">Antarmuka Web React 19 + Tailwind v3 (Isolasi 3 Peran)</h2>
+          <span class="badge">Tahap 5 · Pengguna</span>
+          <h2 class="stage-title">Tampilan Aplikasi di HP &amp; Laptop (3 Akses Terpisah)</h2>
         </div>
         <div class="stage-ref">
-          <span class="cost-badge">Domain/SSL: ~Rp20rb/bln</span>
-          <span class="cost-badge cost-badge-blue">Setup, portal dan QA · Rp5,5–9,5 jt</span>
+          <span class="cost-badge">Nama Web (Domain): ~Rp20rb/bln</span>
+          <span class="cost-badge cost-badge-blue">Setup, portal RS &amp; pengujian · Rp5,5–9,5 jt</span>
         </div>
       </div>
       <div class="grid-3">
         <div class="node">
           <div class="role-label role-admin">Admin &amp; Pemilik</div>
-          <p class="node-desc">Periode harga &amp; surat penawaran PDF, review AI PO/revisi/nota, belanja &amp; alokasi, invoice bulanan, biaya operasional, dan 5 grafik BI Margin.</p>
+          <p class="node-desc">Atur harga jual &amp; surat penawaran PDF, cek hasil baca AI, catat belanja &amp; pembagian ke RS, buat invoice bulanan, catat ongkir/biaya usaha, dan pantau 5 grafik untung-rugi.</p>
         </div>
         <div class="node">
-          <div class="role-label role-gudang">Gudang / Operasional</div>
-          <p class="node-desc">Daftar belanja gabungan &amp; per PO, konfirmasi fisik penerimaan, persiapan &amp; timbang kirim. <strong>Bebas harga beli &amp; margin</strong> di UI, PDF, dan ekspor.</p>
+          <div class="role-label role-gudang">Tim Gudang / Operasional</div>
+          <p class="node-desc">Melihat daftar belanja gabungan &amp; per pesanan, cek barang datang, menyiapkan &amp; mencatat pengiriman. <strong>Tidak bisa melihat harga beli pasar maupun keuntungan</strong> di layar, cetakan, atau file unduhan.</p>
         </div>
         <div class="node">
           <div class="role-label role-rs">Portal Rumah Sakit</div>
-          <p class="node-desc">Daftar harga jual hanya untuk dilihat (tanpa pesan langsung dari katalog). RS unggah PO, unduh draf nota berversi setelah disetujui, lalu nota final menggantikan draf saat terkirim. <strong>Hanya dokumen RS sendiri</strong> yang dapat diakses.</p>
+          <p class="node-desc">Melihat daftar harga jual (hanya lihat, bukan belanja bebas), kirim pesanan, unduh draf nota bertanda <em>belum jadi tagihan</em>, lalu nota resmi &amp; invoice saat sudah dikirim. <strong>Hanya bisa membuka data RS sendiri.</strong></p>
         </div>
       </div>
     </section>
@@ -648,26 +649,26 @@
     <section class="cost-summary" aria-label="Ringkasan Biaya Pengembangan dan Operasional">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-primary">Ringkasan Biaya &amp; RAB</span>
-          <h2 class="stage-title">Total Estimasi Biaya Pengembangan, Operasional Bulanan dan Balik Modal</h2>
+          <span class="badge badge-primary">Perkiraan Biaya</span>
+          <h2 class="stage-title">Ringkasan Biaya Bulanan, Biaya Pembuatan &amp; Perkiraan Balik Modal</h2>
         </div>
-        <span class="stage-ref">Asumsi beban: ~1.500 dok/bln (~1.050 AI + ~450 Excel lokal)</span>
+        <span class="stage-ref">Asumsi pemakaian: ~1.500 dokumen/bln (~1.050 dibaca AI + ~450 Excel gratis)</span>
       </div>
       <div class="grid-3">
         <div class="node">
-          <div class="node-title">Operasional Cloud + AI / Bulan</div>
+          <div class="node-title">Biaya Jalan Server + AI / Bulan</div>
           <div class="cost-kpi">Rp182–910 ribu</div>
-          <p class="node-desc">Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Managed Rp710–910 ribu. Simulasi sebelum pemeliharaan.</p>
+          <p class="node-desc">Paket Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Terima Beres Rp710–910 ribu (sebelum biaya perawatan bulanan jika ada).</p>
         </div>
         <div class="node">
-          <div class="node-title">Harga Jual Pengembangan (1x)</div>
+          <div class="node-title">Biaya Pembuatan Aplikasi (1x Bayar)</div>
           <div class="cost-kpi">Rp22–60 juta</div>
-          <p class="node-desc">Pilot terbatas Rp22 juta · Standar Rp38 juta · Komersial Rp60 juta. Pada simulasi 489 jam × Rp60 ribu, biaya tenaga kerja Rp29,34 juta. Pilot perlu pengurangan cakupan atau subsidi.</p>
+          <p class="node-desc">Uji coba terbatas Rp22 juta · Standar Rp38 juta · Paket lengkap Rp60 juta. Simulasi ini masih bahan diskusi sesuai cakupan fitur yang dipilih.</p>
         </div>
         <div class="node">
-          <div class="node-title">Waktu balik modal standar</div>
-          <div class="cost-kpi">12,9 bulan</div>
-          <p class="node-desc">Simulasi Rp38 juta ÷ (Rp3,5 juta penghematan − Rp550 ribu operasional) per bulan. Penghematan perlu diuji. Dengan pemeliharaan Rp1 juta per bulan, hasilnya 19,5 bulan.</p>
+          <div class="node-title">Perkiraan Balik Modal (Paket Standar)</div>
+          <div class="cost-kpi">~13 bulan</div>
+          <p class="node-desc">Simulasi bila selisih nota/salah hitung yang bisa dicegah Rp3,5 juta/bln dikurangi biaya jalan Rp550 ribu/bln. Jika ditambah perawatan Rp1 juta/bln, sekitar 19,5 bulan.</p>
         </div>
       </div>
     </section>
@@ -676,7 +677,7 @@
 
   <footer class="footnote">
     <span>Tim FoodFlow Vol 2: Maulana, Rachmad Zaki Setyawan, Syafrida Ade, Mutiara Inayah Maylafaiza, Yola Aida</span>
-    <span>Dokumen pendamping: docs/product/paket-presentasi-teknologi-rab.md · docs/quality/testing.md (24 UAT &amp; Q-01 s.d. Q-10)</span>
+    <span>Rincian tabel biaya lengkap: docs/product/paket-presentasi-teknologi-rab.md · Panduan uji coba &amp; pertanyaan mitra: docs/quality/testing.md</span>
   </footer>
 </main>
 </body>
