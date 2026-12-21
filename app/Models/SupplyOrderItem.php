@@ -66,6 +66,11 @@ class SupplyOrderItem extends Model
         }
     }
 
+    public function orderedSubtotal(): float
+    {
+        return round((float) $this->quantity * (float) $this->unit_sell_price, 2);
+    }
+
     public function effectiveQuantity(): float
     {
         return $this->delivered_quantity !== null

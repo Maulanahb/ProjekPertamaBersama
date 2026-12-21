@@ -292,6 +292,10 @@ Route::middleware(['auth', 'active', 'role:admin'])->group(function () {
         ->name('supply-orders.billing-dispute');
 });
 
+Route::middleware(['auth', 'active', 'role:customer'])
+    ->get('/supply-orders/{supplyOrder}/draft-nota-pdf', [SupplyOrderController::class, 'notaPdf'])
+    ->name('supply-orders.draft-nota-pdf');
+
 Route::middleware(['auth', 'active', 'role:admin,gudang,customer'])
     ->get('/supply-orders/{supplyOrder}/nota-pdf', [SupplyOrderController::class, 'notaPdf'])
     ->name('supply-orders.nota-pdf');

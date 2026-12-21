@@ -664,24 +664,35 @@ class SupplyOrderController extends Controller
                 abort(403, 'Profil rumah sakit Anda sedang nonaktif.');
             }
 
-            if ($supplyOrder->status !== 'delivered') {
+            if ($request->routeIs('supply-orders.draft-nota-pdf')) {
+                abort_unless($supplyOrder->hasDraftNota(), 404);
+            } elseif ($supplyOrder->status !== 'delivered') {
                 abort(403, 'Akses Ditolak: Nota pengiriman hanya tersedia untuk pesanan yang sudah terkirim.');
             }
         }
 
-        if ($supplyOrder->status === 'cancelled' || empty($supplyOrder->nota_number)) {
+        $draft = $supplyOrder->hasDraftNota();
+        if ((! $draft && $supplyOrder->status !== 'delivered') || empty($supplyOrder->nota_number)) {
             abort(404, 'Nota belum diterbitkan. Konfirmasi order terlebih dahulu.');
         }
 
         $supplyOrder->load(['customer', 'items.ingredient']);
+        $version = $draft ? app(OrderRevisionService::class)->version($supplyOrder) : null;
 
         $pdf = Pdf::loadView('pdf.ptmas-nota', [
+            'draft' => $draft,
+            'version' => $version,
+            'internal' => ! $user->isCustomer(),
             'order' => $supplyOrder,
             'showPrices' => ! $user->isGudang(),
             'printedAt' => now(),
         ])->setPaper('a4', 'portrait');
 
-        return $pdf->stream($supplyOrder->nota_number.'.pdf');
+        $prefix = $draft ? "DRAF-v{$version}-" : '';
+        $response = $pdf->stream($prefix.$supplyOrder->nota_number.'.pdf');
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
     public function updateBillingDispute(Request $request, SupplyOrder $supplyOrder): RedirectResponse

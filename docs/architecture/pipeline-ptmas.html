@@ -435,7 +435,7 @@
       </div>
       <div class="ps-card">
         <div class="ps-problem">Masalah 3: Nota pengiriman harian &amp; invoice bulanan dibuat terpisah -> selisih data &amp; duplikasi rekonsiliasi.</div>
-        <div class="ps-solution"><strong>Solusi (FR-06, FR-07):</strong> Satu alur transaksi: PO disetujui -&gt; timbang aktual -&gt; Nota PDF otomatis -&gt; rekap Invoice Bulanan anti-duplikat per RS.</div>
+        <div class="ps-solution"><strong>Solusi (FR-06, FR-07)</strong> PO disetujui → draf nota berversi → realisasi pengiriman → nota final → invoice per RS dan bulan realisasi.</div>
       </div>
       <div class="ps-card">
         <div class="ps-problem">Masalah 4: Harga beli pasar fluktuatif harian vs harga jual kontrak periode -> HPP &amp; laba sulit dipantau.</div>
@@ -639,7 +639,7 @@
         </div>
         <div class="node">
           <div class="role-label role-rs">Portal Rumah Sakit</div>
-          <p class="node-desc">Unggah PO &amp; cek draf, ajukan revisi, pantau status kirim, unduh Nota &amp; Invoice PDF. <strong>Terkunci pada RS sendiri</strong>, bebas data modal internal.</p>
+          <p class="node-desc">RS mengunduh draf nota setelah PO disetujui dan mengunduh ulang setelah revisi. Setelah pengiriman, nota final menggantikan draf. <strong>Hanya dokumen RS sendiri</strong> yang dapat diakses.</p>
         </div>
       </div>
     </section>

@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="utf-8">
-    <title>Nota Pengiriman {{ $order->nota_number }}</title>
+    <title>{{ $draft ? 'Draf Nota v'.$version : 'Nota Pengiriman' }} {{ $order->nota_number }}</title>
     <style>
         @page { margin: 20px 24px; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.45; }
@@ -23,11 +23,19 @@
     </style>
 </head>
 <body>
+    @if ($draft)
+        <div style="position: fixed; top: 42%; left: 0; width: 100%; text-align: center; transform: rotate(-24deg); color: #92400e; opacity: 0.16; font-size: 28px; font-weight: bold;">
+            DRAF – BELUM MENJADI TAGIHAN
+        </div>
+    @endif
     <div class="top">
         <div class="brand">PT MAS &mdash; SUPPLIER BAHAN MAKANAN RUMAH SAKIT</div>
         <div class="sub">Pasokan Harian Bahan Segar, Hewani, Frozen &amp; Groceries &middot; Malang &middot; Kepanjen &middot; Pasuruan &middot; Bali</div>
         <div class="doc-title">
-            {{ $showPrices ? 'NOTA PENGIRIMAN & PENAGIHAN HARIAN' : 'SURAT JALAN / PACKING LIST GUDANG' }}
+            {{ !$showPrices ? 'SURAT JALAN / PACKING LIST GUDANG' : ($draft ? 'BUKTI PESANAN DISETUJUI' : 'NOTA PENGIRIMAN & PENAGIHAN HARIAN') }}
+            @if ($draft)
+                <div style="color: #92400e; font-size: 11px;">DRAF – BELUM MENJADI TAGIHAN · Versi {{ $version }}</div>
+            @endif
         </div>
     </div>
 
@@ -67,34 +75,37 @@
                     <td>{{ $idx + 1 }}</td>
                     <td>
                         <strong>{{ $item->ingredient?->name ?? $item->raw_item_name }}</strong>
-                        @if ($item->notes)
+                        @if ($internal && $item->notes)
                             <div style="font-size: 8.5px; color: #475569;">{{ $item->notes }}</div>
                         @endif
                     </td>
                     <td class="num">{{ rtrim(rtrim(number_format((float) $item->quantity, 3, ',', '.'), '0'), ',') }}</td>
-                    <td class="num">{{ rtrim(rtrim(number_format($item->effectiveQuantity(), 3, ',', '.'), '0'), ',') }}</td>
+                    <td class="num">{{ $draft ? '-' : rtrim(rtrim(number_format($item->effectiveQuantity(), 3, ',', '.'), '0'), ',') }}</td>
                     <td>{{ $item->unit }}</td>
                     @if ($showPrices)
                         <td class="num">Rp {{ number_format((float) $item->unit_sell_price, 0, ',', '.') }}</td>
-                        <td class="num">Rp {{ number_format((float) $item->subtotal_sell, 0, ',', '.') }}</td>
+                        <td class="num">Rp {{ number_format($draft ? $item->orderedSubtotal() : (float) $item->subtotal_sell, 0, ',', '.') }}</td>
                     @endif
                 </tr>
             @endforeach
             @if ($showPrices)
                 <tr class="total-row">
-                    <td colspan="6" class="num">TOTAL NOTA</td>
-                    <td class="num">Rp {{ number_format((float) $order->total_sell_amount, 0, ',', '.') }}</td>
+                    <td colspan="6" class="num">{{ $draft ? 'ESTIMASI PESANAN' : 'TOTAL NOTA' }}</td>
+                    <td class="num">Rp {{ number_format($draft ? $order->draftNotaTotal() : (float) $order->total_sell_amount, 0, ',', '.') }}</td>
                 </tr>
             @endif
         </tbody>
     </table>
 
-    @if (!empty($order->notes))
+    @if ($internal && !empty($order->notes))
         <div style="margin-top: 10px; padding: 7px 9px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 9px;">
             <strong>Catatan Pengiriman:</strong> {{ $order->notes }}
         </div>
     @endif
 
+    @if ($draft)
+        <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
+    @else
     <table class="sign-table">
         <tr>
             <td><div class="sign-line">Admin PT MAS</div></td>
@@ -102,6 +113,7 @@
             <td><div class="sign-line">Penerima Instalasi Gizi RS</div></td>
         </tr>
     </table>
+    @endif
     <div style="margin-top: 14px; font-size: 8px; color: #64748b; text-align: right;">
         Dicetak otomatis dari Sistem PT MAS pada {{ $printedAt->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
     </div>

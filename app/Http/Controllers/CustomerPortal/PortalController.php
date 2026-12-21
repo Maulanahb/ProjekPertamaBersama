@@ -55,6 +55,7 @@ class PortalController extends Controller
         $customer = $this->requireCustomer($request);
 
         $recentOrders = SupplyOrder::query()
+            ->with('items:id,supply_order_id,quantity,unit_sell_price')
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
@@ -74,7 +75,7 @@ class PortalController extends Controller
                     'delivery_date' => $o->delivery_date->toDateString(),
                     'status' => $o->status,
                     'items_count' => (int) $o->items_count,
-                    'total_sell_amount' => (float) $o->total_sell_amount,
+                    'total_sell_amount' => $o->hasDraftNota() ? $o->draftNotaTotal() : (float) $o->total_sell_amount,
                     'monthly_invoice_id' => $finalInvoice?->id,
                     'invoice_number' => $finalInvoice?->invoice_number,
                 ];
@@ -196,6 +197,7 @@ class PortalController extends Controller
         $customer = $this->requireCustomer($request);
 
         $orders = SupplyOrder::query()
+            ->with('items:id,supply_order_id,quantity,unit_sell_price')
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
@@ -216,7 +218,7 @@ class PortalController extends Controller
                     'delivery_date' => $o->delivery_date->toDateString(),
                     'status' => $o->status,
                     'items_count' => (int) $o->items_count,
-                    'total_sell_amount' => (float) $o->total_sell_amount,
+                    'total_sell_amount' => $o->hasDraftNota() ? $o->draftNotaTotal() : (float) $o->total_sell_amount,
                     'monthly_invoice_id' => $finalInvoice?->id,
                     'invoice_number' => $finalInvoice?->invoice_number,
                 ];
@@ -730,6 +732,7 @@ class PortalController extends Controller
 
         $supplyOrder->load(['items.ingredient:id,name,unit', 'monthlyInvoice:id,invoice_number,status']);
         $finalInvoice = $supplyOrder->monthlyInvoice?->isFinal() ? $supplyOrder->monthlyInvoice : null;
+        $draft = $supplyOrder->hasDraftNota();
 
         return Inertia::render('CustomerPortal/OrderShow', [
             'revision' => app(OrderRevisionService::class)->view($supplyOrder, false),
@@ -743,7 +746,8 @@ class PortalController extends Controller
                 'order_date' => $supplyOrder->order_date->toDateString(),
                 'delivery_date' => $supplyOrder->delivery_date->toDateString(),
                 'status' => $supplyOrder->status,
-                'total_sell_amount' => (float) $supplyOrder->total_sell_amount,
+                'draft_nota_url' => $draft ? route('supply-orders.draft-nota-pdf', $supplyOrder) : null,
+                'total_sell_amount' => $draft ? $supplyOrder->draftNotaTotal() : (float) $supplyOrder->total_sell_amount,
                 'notes' => $supplyOrder->notes,
                 'monthly_invoice_id' => $finalInvoice?->id,
                 'invoice_number' => $finalInvoice?->invoice_number,
@@ -758,11 +762,11 @@ class PortalController extends Controller
                     'raw_item_name' => $it->raw_item_name,
                     'unit' => $it->unit,
                     'quantity' => (float) $it->quantity,
-                    'delivered_quantity' => $it->delivered_quantity !== null ? (float) $it->delivered_quantity : null,
-                    'effective_quantity' => $it->effectiveQuantity(),
+                    'delivered_quantity' => ! $draft && $it->delivered_quantity !== null ? (float) $it->delivered_quantity : null,
+                    'effective_quantity' => $draft ? (float) $it->quantity : $it->effectiveQuantity(),
                     'po_unit_price' => $it->po_unit_price !== null ? (float) $it->po_unit_price : null,
                     'unit_sell_price' => (float) $it->unit_sell_price,
-                    'subtotal_sell' => (float) $it->subtotal_sell,
+                    'subtotal_sell' => $draft ? $it->orderedSubtotal() : (float) $it->subtotal_sell,
                     'has_price_discrepancy' => (bool) $it->has_price_discrepancy,
                     'notes' => $it->notes,
                 ])->values()->all(),

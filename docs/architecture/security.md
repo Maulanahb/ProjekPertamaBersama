@@ -1,5 +1,7 @@
 # Keamanan PT MAS Supply (FoodFlow Vol 2)
 
+Rute draf nota RS (`/supply-orders/{id}/draft-nota-pdf`) khusus pengguna customer aktif dari RS pemilik yang aktif. Hanya Confirmed dan Preparing dengan nomor nota dapat mengunduh draf. Setelah Delivered, gunakan jalur nota final. Kedua respons PDF menggunakan `private, no-store`. Berkas yang sudah diunduh tidak dapat ditarik kembali.
+
 Hanya Admin aktif dapat mengunduh lampiran revisi dan nota pembelian. URL menggunakan ID bukti, tanpa menerima jalur berkas dari pengguna. Gudang tidak dapat mengubah realisasi setelah Delivered. Koreksi Admin memerlukan alasan dan hanya berlaku selama nota belum masuk invoice.
 
 Setiap permintaan harus lolos pemeriksaan identitas, status akun, kewenangan peran dan, untuk rumah sakit (RS), kepemilikan objek. Periksa kembali pembatasan ini pada data Inertia, respons JSON, dokumen, dan pekerjaan antrean.

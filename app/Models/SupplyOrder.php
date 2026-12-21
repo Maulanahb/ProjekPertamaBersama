@@ -112,6 +112,17 @@ class SupplyOrder extends Model
         return trim((string) ($this->billing_dispute_reason ?? '')) !== '';
     }
 
+    public function hasDraftNota(): bool
+    {
+        return ! empty($this->nota_number) && in_array($this->status, ['confirmed', 'preparing'], true)
+            && ! $this->delivered_at && ! $this->monthly_invoice_id;
+    }
+
+    public function draftNotaTotal(): float
+    {
+        return round($this->items->sum(fn (SupplyOrderItem $line): float => $line->orderedSubtotal()), 2);
+    }
+
     public function realizationDate(): Carbon
     {
         return $this->delivered_at

@@ -23,6 +23,7 @@ interface Props {
         notes: string | null;
         invoice_number: string | null;
         nota_pdf_url: string | null;
+        draft_nota_url: string | null;
         invoice_pdf_url: string | null;
         items: SupplyOrderItemDetail[];
     };
@@ -38,15 +39,15 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 subtitle={`Tanggal Kirim: ${formatCompactDate(order.delivery_date)} · No. PO RS: ${order.external_po_number || '-'}`}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
-                        {order.nota_pdf_url && (
+                        {(order.nota_pdf_url || order.draft_nota_url) && (
                             <a
-                                href={order.nota_pdf_url}
+                                href={order.nota_pdf_url ?? order.draft_nota_url ?? undefined}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="printer" className="h-4 w-4" />
-                                <span>{`Unduh Nota PDF (${order.nota_number})`}</span>
+                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota Final PDF'}</span>
                             </a>
                         )}
                         {order.invoice_pdf_url && (
@@ -72,6 +73,9 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 }
             />
             <OrderRevision orderId={order.id} />
+            {order.draft_nota_url && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                Draf ini merupakan bukti pesanan yang disetujui dan belum menjadi tagihan. Unduh ulang setelah revisi disetujui. Nota final tersedia setelah pengiriman dikonfirmasi.
+            </p>}
 
             <div className="mb-5 grid gap-4 sm:grid-cols-3">
                 <div className="rounded-xl border border-line bg-white p-4">
@@ -85,7 +89,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                     <p className="mt-1 font-mono text-sm font-bold text-ink">{order.nota_number || 'Menunggu Konfirmasi Admin'}</p>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs text-muted">Total Nilai Nota (Harga Kontrak)</p>
+                    <p className="text-xs text-muted">{order.draft_nota_url ? 'Estimasi nilai pesanan' : 'Total Nilai Nota (Harga Kontrak)'}</p>
                     <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(order.total_sell_amount)}</p>
                 </div>
             </div>

@@ -46,6 +46,8 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 ## FR-06 · Realisasi pengiriman
 
+Di portal RS, buka **Riwayat & Nota → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota Final PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
+
 Jumlah di atas PO ditolak. Sebelum realisasi, ajukan revisi dan tunggu persetujuan. Untuk tambahan setelah realisasi, buat PO tambahan. Koreksi jumlah dalam batas PO hanya dapat dilakukan Admin dengan alasan, sebelum penagihan. Riwayat koreksi tersedia pada detail pesanan.
 
 Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi jumlah. Tanggal realisasi diisi hari ini dan bisa disesuaikan sebelum konfirmasi pertama. Nota draf menunjukkan jadwal. Nota final dan invoice menggunakan realisasi. Admin dapat membatalkan sebelum realisasi dengan alasan setelah menyelesaikan revisi tertunda. Pembatalan melepas cadangan tanpa menghapus pembelian. Koreksi turun membatasi alokasi penerimaan sesuai jumlah terkirim per baris. Laporan menandai alokasi lama yang berlebih untuk diperiksa.
