@@ -439,7 +439,7 @@
       </div>
       <div class="ps-card">
         <div class="ps-problem">Masalah 4: Harga beli pasar fluktuatif harian vs harga jual kontrak periode -> HPP &amp; laba sulit dipantau.</div>
-        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, riwayat harga beli terpisah (hanya Admin dapat melihat harga beli), HPP rata-rata bergerak (pilot) &amp; Dashboard BI Margin.</div>
+        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, grafik &amp; indikator hanya dari nota beli aktual (log pasar opsional, hanya Admin dapat melihat harga beli), HPP rata-rata bergerak (pilot, label Estimasi) &amp; Dashboard BI Margin.</div>
       </div>
     </div>
   </section>
@@ -449,7 +449,7 @@
     <div class="grid-3">
       <div class="node"><div class="node-title">01 · Pesanan → kebutuhan</div><p class="node-desc">Admin memeriksa PO dan perubahan yang diminta RS. Harga mengikuti tanggal PO. Tim menyusun daftar belanja berdasarkan jadwal kirim.</p></div>
       <div class="node"><div class="node-title">02 · Belanja → nota final</div><p class="node-desc">Gudang mengonfirmasi barang layak. Admin membagi pembelian per PO. Jumlah di atas PO memerlukan revisi yang disetujui. Koreksi setelah realisasi tercatat atas nama Admin.</p></div>
-      <div class="node"><div class="node-title">03 · Nota → penagihan</div><p class="node-desc">Nota final masuk omzet dan invoice sesuai bulan realisasi. Pembayaran masuk kas sesuai tanggal pelunasan. Pemilik memeriksa HPP dan margin.</p></div>
+      <div class="node"><div class="node-title">03 · Nota → penagihan</div><p class="node-desc">Nota final masuk omzet dan invoice sesuai bulan realisasi. Jatuh tempo sementara: tanggal terbit + termin RS (bawaan 30 hari, menunggu konfirmasi mitra). Pembayaran masuk kas sesuai tanggal pelunasan. Pemilik memeriksa HPP dan margin.</p></div>
     </div>
     <p class="node-desc">Contoh · PO 31 Januari, dikirim 1 Februari, dibayar 5 Maret. Harga Januari, omzet dan invoice Februari, kas masuk Maret.</p>
   </section>
@@ -479,7 +479,7 @@
         </div>
         <div class="node">
           <div class="node-title">Nota Belanja Pasar</div>
-          <p class="node-desc">Foto/PDF struk pedagang pasar atau input manual harga beli aktual harian (tanpa wajib daftar master vendor).</p>
+          <p class="node-desc">Foto/PDF struk pedagang pasar atau input manual harga beli aktual harian (tanpa wajib daftar master vendor). Berkas identik diblokir via hash isi; input manual serupa memberi peringatan ganda.</p>
         </div>
       </div>
     </section>
@@ -490,7 +490,7 @@
         <desc>Berkas asli disimpan privat dengan SHA hash dan cek duplikasi</desc>
         <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
       </svg>
-      <span>Private Storage (arsip asli ~1-2,4 GB/bln) + SHA hash + deteksi duplikasi PO</span>
+      <span>Private Storage (arsip asli ~1-2,4 GB/bln) + hash isi berkas + deteksi duplikasi PO &amp; nota</span>
     </div>
 
     <!-- TAHAP 2 -->
@@ -518,14 +518,14 @@
         </div>
         <div class="node">
           <div class="node-title">Jalur Manual (Anti-Macet)</div>
-          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual langsung terbuka tanpa membuang draf.</p>
+          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual tetap dipakai tanpa membuang lampiran. Untuk nota, hasil AI menunggu persetujuan eksplisit Admin.</p>
           <span class="cost-inline">Ops: Rp0 (NFR-01 Fallback)</span>
         </div>
       </div>
       <div class="rule-bar">
         <span class="pill"><span class="dot dot-blue"></span>PDF / Foto / WA Acak -&gt; Vision LLM</span>
         <span class="pill"><span class="dot dot-cyan"></span>XLSX / CSV -&gt; Parser Lokal (tanpa biaya token)</span>
-        <span class="pill"><span class="dot dot-amber"></span>AI hanya mengusulkan draf; tidak pernah menulis transaksi langsung</span>
+        <span class="pill"><span class="dot dot-amber"></span>Hasil AI wajib ditinjau; respons terlambat tidak menimpa input manual</span>
       </div>
     </section>
 
@@ -596,12 +596,12 @@
       <div class="grid-2">
         <div class="node">
           <div class="node-title">Hosting Server &amp; Database Inti (PostgreSQL)</div>
-          <p class="node-desc">Menyimpan periode harga, PO berversi, alokasi beli, nota kirim, invoice bulanan (anti-duplikat), biaya operasional, &amp; audit trail. VPS Lokal (Biznet GIO/IDCloudHost/Hostinger JKT) Rp87rb-245rb/bln · SGP (Lightsail/DO) Rp165rb-390rb/bln · Laravel Cloud Rp550rb-750rb/bln.</p>
+          <p class="node-desc">Menyimpan periode harga, PO berversi, alokasi beli, nota kirim, invoice bulanan (berbasis tanggal realisasi, anti-duplikat), biaya operasional, &amp; audit trail. Uji lokal pilot: 500 SKU p95 141 ms &amp; backup/restore SQLite. VPS Lokal (Biznet GIO/IDCloudHost/Hostinger JKT) Rp87rb-245rb/bln · SGP (Lightsail/DO) Rp165rb-390rb/bln · Laravel Cloud Rp550rb-750rb/bln.</p>
           <span class="cost-inline">Hemat biaya: tanpa Data Warehouse terpisah saat pilot</span>
         </div>
         <div class="node">
           <div class="node-title">Mesin BI (MarginAnalyticsService)</div>
-          <p class="node-desc">Menghitung Omzet Delivered terkoreksi, estimasi HPP Moving Average, Laba Kotor/Operasional 3 tingkat (Usaha, RS, Barang), Piutang vs Kas Masuk, dan Peringatan Risiko Harga 7 tingkat (&ge;15% Aman hingga &lt;0% Merugi).</p>
+          <p class="node-desc">Menghitung Omzet Delivered terkoreksi, estimasi HPP Moving Average, Laba Kotor/Operasional 3 tingkat (Usaha, RS, Barang), Piutang vs Kas Masuk, dan Peringatan Risiko Harga dari nota beli aktual terverifikasi (4 ambang: &ge;15% Aman hingga &lt;0% Merugi; tampil &ldquo;Belum ada data&rdquo; bila kosong; log pasar opsional).</p>
           <span class="cost-inline">Ops BI: Rp0 tambahan (query terindeks real-time)</span>
         </div>
       </div>
@@ -639,7 +639,7 @@
         </div>
         <div class="node">
           <div class="role-label role-rs">Portal Rumah Sakit</div>
-          <p class="node-desc">RS mengunduh draf nota setelah PO disetujui dan mengunduh ulang setelah revisi. Setelah pengiriman, nota final menggantikan draf. <strong>Hanya dokumen RS sendiri</strong> yang dapat diakses.</p>
+          <p class="node-desc">Daftar harga jual hanya untuk dilihat (tanpa pesan langsung dari katalog). RS unggah PO, unduh draf nota berversi setelah disetujui, lalu nota final menggantikan draf saat terkirim. <strong>Hanya dokumen RS sendiri</strong> yang dapat diakses.</p>
         </div>
       </div>
     </section>
@@ -676,7 +676,7 @@
 
   <footer class="footnote">
     <span>Tim FoodFlow Vol 2: Maulana, Rachmad Zaki Setyawan, Syafrida Ade, Mutiara Inayah Maylafaiza, Yola Aida</span>
-    <span>Dokumen pendamping: docs/product/paket-presentasi-teknologi-rab.md</span>
+    <span>Dokumen pendamping: docs/product/paket-presentasi-teknologi-rab.md · docs/quality/testing.md (24 UAT &amp; Q-01 s.d. Q-10)</span>
   </footer>
 </main>
 </body>
