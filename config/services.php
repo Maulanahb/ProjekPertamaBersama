@@ -41,9 +41,19 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI') ?: rtrim(env('APP_URL', 'http://127.0.0.1:8000'), '/').'/auth/google/callback',
     ],
 
+    'ai' => [
+        'provider' => strtolower(trim((string) env('AI_PROVIDER', 'gemini'))),
+    ],
+
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY', ''),
         'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
+    ],
+
+    'orcarouter' => [
+        'api_key' => env('ORCAROUTER_API_KEY', ''),
+        'base_url' => env('ORCAROUTER_BASE_URL', 'https://api.orcarouter.ai/v1'),
+        'model' => env('ORCAROUTER_MODEL', 'deepseek/deepseek-v4.1-flash-1214-free'),
     ],
 
     'ptmas' => [

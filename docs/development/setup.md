@@ -74,13 +74,23 @@ DB_USERNAME=YOUR_LOCAL_PG_USER
 DB_PASSWORD=YOUR_LOCAL_PG_PASSWORD
 ```
 
-### Konfigurasi AI PO Parser (Gemini Flash Lite — Opsional)
+### Konfigurasi AI PO Parser (Gemini Flash Lite / OrcaRouter — Opsional)
 
 Tanpa `GEMINI_API_KEY`, aplikasi tetap berjalan normal (input katalog, Excel/CSV, teks WA, dan preview dokumen split-screen aktif). Untuk mengaktifkan ekstraksi otomatis dari **Foto & PDF PO**, buat API key di Google AI Studio lalu isi di `.env` lokal:
 
 ```env
+AI_PROVIDER=gemini
 GEMINI_API_KEY=YOUR_GEMINI_API_KEY
 GEMINI_MODEL=gemini-flash-lite-latest
+```
+
+Untuk membandingkan ekstraksi PO **teks & gambar** memakai DeepSeek V4.1 Flash Free di OrcaRouter (`OpenAI-compatible`, tidak mendukung PDF biner), ganti `AI_PROVIDER=orcarouter` dan isi key lokal:
+
+```env
+AI_PROVIDER=orcarouter
+ORCAROUTER_API_KEY=YOUR_ORCAROUTER_API_KEY
+ORCAROUTER_BASE_URL=https://api.orcarouter.ai/v1
+ORCAROUTER_MODEL=deepseek/deepseek-v4.1-flash-1214-free
 ```
 
 ### Konfigurasi Google OAuth (Opsional)
