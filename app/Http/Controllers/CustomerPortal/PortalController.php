@@ -20,7 +20,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -234,43 +233,7 @@ class PortalController extends Controller
 
     public function createOrder(Request $request): InertiaResponse
     {
-        $prices = PricePeriodService::pricesOn(today()->toDateString());
         $customer = $this->requireCustomer($request);
-        $period = now()->format('Y-m');
-
-        $catalog = Ingredient::query()
-            ->when($prices !== null, fn ($query) => $query->whereIn('id', array_keys($prices)))
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'category', 'selling_price'])
-            ->map(fn (Ingredient $i): array => [
-                'id' => $i->id,
-                'name' => $i->name,
-                'unit' => $i->unit,
-                'category' => $i->category,
-                'contract_price' => $prices[$i->id]['price'],
-            ])
-            ->values()
-            ->all();
-
-        $lastOrder = SupplyOrder::query()
-            ->where('customer_id', $customer->id)
-            ->with('items:id,supply_order_id,ingredient_id,quantity,notes')
-            ->latest('id')
-            ->first();
-
-        $repeatItems = $lastOrder
-            ? $lastOrder->items
-                ->filter(static fn (SupplyOrderItem $item): bool => $item->ingredient_id !== null)
-                ->map(static fn (SupplyOrderItem $item): array => [
-                    'ingredient_id' => (int) $item->ingredient_id,
-                    'quantity' => (float) $item->quantity,
-                    'notes' => $item->notes ?? '',
-                ])
-                ->values()
-                ->all()
-            : [];
-
         $poNumber = $request->session()->remember('portal_po_'.$customer->id, fn (): string => $this->newPoNumber());
 
         return Inertia::render('CustomerPortal/CreateOrder', [
@@ -282,84 +245,8 @@ class PortalController extends Controller
                 'city' => $customer->city,
                 'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
             ],
-            'catalog' => $catalog,
-            'repeatItems' => $repeatItems,
             'apiEndpoint' => url('/api/v1/supply-orders'),
         ]);
-    }
-
-    public function storeCatalogOrder(Request $request): RedirectResponse
-    {
-        $customer = $this->requireCustomer($request);
-        $validated = $request->validate([
-            'delivery_date' => ['required', 'date', 'after_or_equal:today'],
-            'external_po_number' => ['nullable', 'string', 'max:120'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.ingredient_id' => [
-                'required',
-                Rule::exists('ingredients', 'id')->whereNull('deleted_at')->where('is_active', true),
-            ],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
-            'items.*.notes' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        /** @var User $actor */
-        $actor = $request->user();
-        $period = now()->format('Y-m');
-
-        $order = DB::transaction(function () use ($customer, $validated, $actor): SupplyOrder {
-            $orderDate = now()->toDateString();
-            $pricing = PricePeriodService::quote($orderDate);
-            $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
-            $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
-
-            $order = SupplyOrder::create([
-                'order_number' => SupplyOrder::generateOrderNumber(),
-                'customer_id' => $customer->id,
-                'external_po_number' => $validated['external_po_number'] ?? null,
-                'source_type' => 'portal',
-                'order_date' => $orderDate ?? now()->toDateString(),
-                'delivery_date' => Carbon::parse($validated['delivery_date'])->toDateString(),
-                'status' => 'pending',
-                'notes' => $validated['notes'] ?? null,
-                'created_by' => $actor->id,
-            ]);
-
-            foreach ($validated['items'] as $row) {
-                /** @var Ingredient $ing */
-                $ing = $ingredients->get((int) $row['ingredient_id']);
-                $qty = round((float) $row['quantity'], 3);
-                $sellPrice = $pricing->price($ing->id, $ing->unit);
-                $resolvedCost = $ing->resolvePilotUnitCost();
-                $costPrice = $resolvedCost !== null ? round($resolvedCost, 2) : 0.0;
-                $costSnapshot = $resolvedCost !== null ? round($resolvedCost, 4) : null;
-
-                SupplyOrderItem::create([
-                    'supply_order_id' => $order->id,
-                    'price_period_id' => $pricing->id,
-                    'ingredient_id' => $ing->id,
-                    'raw_item_name' => $ing->name,
-                    'unit' => $ing->unit,
-                    'quantity' => $qty,
-                    'unit_sell_price' => $sellPrice,
-                    'unit_cost_price' => $costPrice,
-                    'unit_cost_snapshot' => $costSnapshot,
-                    'subtotal_sell' => round($qty * $sellPrice, 2),
-                    'subtotal_cost' => round($qty * ($costSnapshot ?? 0.0), 2),
-                    'is_cost_complete' => $resolvedCost !== null,
-                    'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
-                ]);
-            }
-
-            $order->recalculateTotals();
-
-            return $order;
-        });
-
-        return redirect()
-            ->route('portal.orders.show', $order)
-            ->with('success', "Pesanan {$order->order_number} berhasil dikirim ke Admin PT MAS.");
     }
 
     private function newPoNumber(): string

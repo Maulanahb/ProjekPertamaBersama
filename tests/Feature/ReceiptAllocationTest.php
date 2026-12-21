@@ -58,7 +58,7 @@ class ReceiptAllocationTest extends TestCase
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 0]);
         $this->publishTestPrices([$rice->id => 12000]);
         foreach ([today(), today()->addDay()] as $day) {
-            $this->actingAs($customer)->post(route('portal.orders.store-catalog'), ['delivery_date' => $day->toDateString(), 'items' => [['ingredient_id' => $rice->id, 'quantity' => 8]]])->assertSessionHasNoErrors();
+            $this->createPendingOrder($customer, $rice, 8, $day->toDateString());
         }
         SupplyOrder::query()->update(['status' => 'confirmed']);
         $service = app(MaterialReceiptService::class);

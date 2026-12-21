@@ -325,7 +325,6 @@ Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('
     Route::get('/catalog', [PortalController::class, 'catalog'])->name('catalog');
     Route::get('/orders', [PortalController::class, 'ordersIndex'])->name('orders.index');
     Route::get('/orders/create', [PortalController::class, 'createOrder'])->name('orders.create');
-    Route::post('/orders/catalog', [PortalController::class, 'storeCatalogOrder'])->name('orders.store-catalog');
     Route::get('/orders/intake-prices', [PortalController::class, 'intakePrices'])->name('orders.intake-prices');
     Route::post('/orders/intake', [PortalController::class, 'storeIntakeOrder'])->name('orders.store-intake');
     Route::get('/intakes/{orderIntake}/review', [PortalController::class, 'reviewIntake'])->name('intakes.review');

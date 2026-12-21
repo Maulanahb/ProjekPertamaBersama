@@ -83,7 +83,7 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 ### B. Master Rumah Sakit, Harga Kontrak & Alias (`customers`, `customer_item_prices`, `customer_item_aliases`)
 - Setiap RS klien memiliki profil kontak, kota, kanal PO utama (`image`, `pdf`, `excel`, `text`, `manual`), termin pembayaran (`payment_term_days`), dan status aktif.
 - Di **Harga Jual**, buat draf, periksa harga dan terbitkan. Nilai lama hanya membantu pengisian draf pertama. Ubah harga berikutnya melalui periode baru. Semua RS memakai daftar yang sama.
-- Saat ada jeda, tampilkan harga periode terbit sebelumnya dan setujui bersama PO. Jika tidak ada periode sebelumnya, dokumen dan pesan tetap bisa diajukan, tetapi persetujuan dan pesanan langsung harus menunggu harga terbit. Barang tanpa harga atau satuan berbeda tetap memblokir persetujuan. Pesanan katalog dan API mempertahankan harga saat pengajuan.
+- Saat ada jeda, tampilkan harga periode terbit sebelumnya dan setujui bersama PO. Jika tidak ada periode sebelumnya, dokumen dan pesan tetap bisa diajukan, tetapi persetujuan dan order API harus menunggu harga terbit. Barang tanpa harga atau satuan berbeda tetap memblokir persetujuan. Pesanan API mempertahankan harga saat pengajuan.
 - Penamaan barang berbeda antar-RS (mis. *"Ikan Dori Fil"*, *"Ayam Potong 10"*) dipetakan melalui `customer_item_aliases` agar ekstraksi PO otomatis langsung mengenali SKU katalog internal.
 
 ### C. Master Vendor / Pasar (`vendors`, model `Supplier`)
@@ -117,7 +117,7 @@ Ekstraksi & Pencocokan Otomatis
 [Status: approved] -> Terbit SupplyOrder baru (transaksional via OrderIntakeApprovalService)
 ```
 
-Alternatif cepat: RS juga dapat memesan langsung dari katalog harga kontrak (`/portal/orders/create` -> `POST /portal/orders/catalog`) tanpa unggah berkas, atau sistem SIMRS eksternal mengirim pesanan melalui REST API `POST /api/v1/supply-orders` dengan `Idempotency-Key`.
+Daftar harga RS hanya untuk dilihat. Portal menerima unggahan PO atau teks. Sistem SIMRS eksternal mengirim pesanan melalui REST API `POST /api/v1/supply-orders` dengan `Idempotency-Key`.
 
 ---
 

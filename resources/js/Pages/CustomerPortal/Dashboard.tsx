@@ -62,7 +62,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
             <PageHeader
                 eyebrow={`Portal Klien Rumah Sakit · PT MAS (${customer.city ?? 'Jawa Timur & Bali'})`}
                 title={customer.name}
-                subtitle="Kirim pesanan dengan format yang biasa digunakan RS Anda (PDF, foto, teks WA, Excel, atau katalog langsung) dan pantau status kirim serta Nota/Invoice di satu tempat."
+                subtitle="Kirim pesanan dengan format yang biasa digunakan RS Anda (PDF, foto, teks WA, atau Excel) dan pantau status kirim serta Nota/Invoice di satu tempat."
                 actions={
                     <AppLink
                         href="/portal/orders/create"

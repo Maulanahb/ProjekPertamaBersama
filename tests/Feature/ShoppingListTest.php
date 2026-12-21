@@ -22,7 +22,7 @@ class ShoppingListTest extends TestCase
         $this->publishTestPrices([$rice->id => 12000]);
         $this->actingAs($user)->get('/shopping-list')->assertForbidden();
         foreach ([today(), today()->addDay()] as $date) {
-            $this->post(route('portal.orders.store-catalog'), ['delivery_date' => $date->toDateString(), 'items' => [['ingredient_id' => $rice->id, 'quantity' => 20]]])->assertSessionHasNoErrors();
+            $this->createPendingOrder($user, $rice, 20, $date->toDateString());
         }
         [$first,$second] = SupplyOrder::orderBy('id')->get();
         $this->actingAs($admin)->get('/shopping-list?all=1')->assertInertia(fn ($p) => $p->has('rows', 0));

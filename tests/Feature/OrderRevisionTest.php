@@ -23,7 +23,7 @@ class OrderRevisionTest extends TestCase
         $admin = User::factory()->admin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 50]);
         $this->publishTestPrices([$rice->id => 12000]);
-        $this->actingAs($user)->post(route('portal.orders.store-catalog'), ['delivery_date' => today()->toDateString(), 'items' => [['ingredient_id' => $rice->id, 'quantity' => 20]]])->assertSessionHasNoErrors();
+        $this->createPendingOrder($user, $rice, 20, today()->toDateString());
         $order = SupplyOrder::sole();
         $line = $order->items()->sole();
         $draft = route('supply-orders.draft-nota-pdf', $order);
@@ -56,7 +56,7 @@ class OrderRevisionTest extends TestCase
         $user = User::factory()->customer(Customer::factory()->create()->id)->create();
         [$rice, $egg] = Ingredient::factory()->count(2)->create(['unit' => 'kg', 'is_active' => true]);
         $this->publishTestPrices([$rice->id => 12000, $egg->id => 27000]);
-        $this->actingAs($user)->post(route('portal.orders.store-catalog'), ['delivery_date' => today()->toDateString(), 'items' => [['ingredient_id' => $rice->id, 'quantity' => 20]]])->assertSessionHasNoErrors();
+        $this->createPendingOrder($user, $rice, 20, today()->toDateString());
         $order = SupplyOrder::sole();
         $line = $order->items()->sole();
         $url = "/supply-orders/{$order->id}/revisions";
@@ -83,7 +83,7 @@ class OrderRevisionTest extends TestCase
         $admin = User::factory()->admin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $this->publishTestPrices([$rice->id => 12000]);
-        $this->actingAs($user)->post(route('portal.orders.store-catalog'), ['delivery_date' => today()->toDateString(), 'items' => [['ingredient_id' => $rice->id, 'quantity' => 20]]])->assertSessionHasNoErrors();
+        $this->createPendingOrder($user, $rice, 20, today()->toDateString());
         $order = SupplyOrder::sole();
         $line = $order->items()->sole();
         $url = "/supply-orders/{$order->id}/revisions";

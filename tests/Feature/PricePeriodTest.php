@@ -59,15 +59,14 @@ class PricePeriodTest extends TestCase
         $this->assertDatabaseHas('supply_order_items', ['price_period_id' => 2, 'unit_sell_price' => 42000, 'subtotal_sell' => 84000]);
     }
 
-    public function test_pending_catalog_order_retains_previous_price_after_a_new_publication(): void
+    public function test_pending_order_retains_previous_price_after_a_new_publication(): void
     {
         $this->travelTo(Carbon::parse('2027-01-09 10:00'));
         $admin = User::factory()->admin()->create();
         $item = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $this->actingAs($admin)->post('/admin/price-periods', ['starts_on' => '2027-01-01', 'ends_on' => '2027-01-07', 'prices' => [$item->id => 41000]])->assertSessionHasNoErrors();
         $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
-        $this->actingAs(User::factory()->customer(Customer::factory()->create()->id)->create())
-            ->post(route('portal.orders.store-catalog'), ['delivery_date' => '2027-01-10', 'items' => [['ingredient_id' => $item->id, 'quantity' => 3]]])->assertSessionHasNoErrors();
+        $this->createPendingOrder(User::factory()->customer(Customer::factory()->create()->id)->create(), $item, 3, '2027-01-10');
         $order = SupplyOrder::sole();
         $this->actingAs($admin)->post('/admin/price-periods', ['starts_on' => '2027-01-08', 'ends_on' => '2027-01-14', 'prices' => [$item->id => 45000]])->assertSessionHasNoErrors();
         $this->post('/admin/price-periods/2/publish')->assertSessionHasNoErrors();

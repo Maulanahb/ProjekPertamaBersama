@@ -24,7 +24,7 @@ class PrdAlignmentTest extends TestCase
         $customer = User::factory()->customer(Customer::factory()->create()->id)->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 50]);
         $this->publishTestPrices([$rice->id => 12000]);
-        $this->actingAs($customer)->post(route('portal.orders.store-catalog'), ['delivery_date' => today()->toDateString(), 'items' => [['ingredient_id' => $rice->id, 'quantity' => 20]]])->assertSessionHasNoErrors();
+        $this->createPendingOrder($customer, $rice, 20, today()->toDateString());
         $order = SupplyOrder::sole();
         $line = $order->items()->sole();
         $order->update(['status' => 'confirmed']);

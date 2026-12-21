@@ -187,7 +187,7 @@ class CustomerPortalIsolationTest extends TestCase
         $this->assertSame(0, $user->tokens()->count());
     }
 
-    public function test_customer_can_order_from_catalog_upload_wa_text_and_cannot_access_other_hospital_data(): void
+    public function test_customer_cannot_order_from_catalog_upload_wa_text_and_cannot_access_other_hospital_data(): void
     {
         $rsA = Customer::query()->create(['name' => 'RS Malang', 'email' => 'a@rs.test', 'city' => 'Malang', 'is_active' => true]);
         $rsB = Customer::query()->create(['name' => 'RS Pasuruan', 'email' => 'b@rs.test', 'city' => 'Pasuruan', 'is_active' => true]);
@@ -221,15 +221,17 @@ class CustomerPortalIsolationTest extends TestCase
         $catalogRes = $this->actingAs($userA)->get(route('portal.catalog'))->assertOk();
         $catalogRes->assertDontSee('35000');
 
-        // 2. RS A kirim order langsung dari katalog dengan qty desimal 12.5 kg
-        $this->actingAs($userA)->post(route('portal.orders.store-catalog'), [
+        // 2. Tolak pemesanan langsung melalui URL lama
+        $this->actingAs($userA)->post('/portal/orders/catalog', [
             'delivery_date' => now()->addDay()->toDateString(),
             'external_po_number' => 'PO-RSA-77',
             'notes' => 'Kirim jam 05.30',
             'items' => [
                 ['ingredient_id' => $ayam->id, 'quantity' => 12.5, 'notes' => 'potong dadu'],
             ],
-        ])->assertRedirect();
+        ])->assertStatus(405);
+        $this->assertDatabaseCount('supply_orders', 0);
+        $this->createPendingOrder($userA, $ayam, 12.5, now()->addDay()->toDateString());
 
         $orderA = SupplyOrder::query()->where('customer_id', $rsA->id)->first();
         $this->assertNotNull($orderA);
@@ -239,7 +241,7 @@ class CustomerPortalIsolationTest extends TestCase
         $this->actingAs($userA)->post(route('portal.orders.store-intake'), [
             'source_type' => 'text', 'raw_text' => 'Beras 100',
         ])->assertSessionHasErrors('delivery_date');
-        $this->get(route('portal.orders.create'))->assertInertia(fn (Assert $page) => $page->has('poNumber'));
+        $this->get(route('portal.orders.create'))->assertInertia(fn (Assert $page) => $page->has('poNumber')->missing('catalog')->missing('repeatItems'));
         $intakeResponse = $this->actingAs($userA)->post(route('portal.orders.store-intake'), [
             'source_type' => 'text',
             'delivery_date' => now()->addDay()->toDateString(),
