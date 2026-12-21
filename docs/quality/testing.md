@@ -99,22 +99,47 @@ Isi kolom **Status** dengan `Belum diuji`, `Lulus`, atau `Gagal`. Jika gagal, ca
 - [ ] **Pencabutan akses**: nonaktifkan akun uji yang masih memiliki sesi web, token Sanctum, dan pekerjaan antrean. Pastikan akses berikutnya ditolak dan pekerjaan antrean tidak menghasilkan data terlarang.
 - [ ] **Kesiapan NFR lokal**: catat hasil pengujian ulang jika lingkungan berubah (acuan pilot saat ini: daftar belanja 500 SKU p95 `141,10 ms`, 8 uji Playwright `test_supply_layout.py`, serta uji restore SQLite via `tools/sqlite_snapshot.py` untuk `INV-202612-0001`).
 
-### Daftar pertanyaan validasi bisnis untuk mitra
+### Cara hitung modal barang (HPP) yang dipakai sementara
 
-Gunakan tabel berikut saat pertemuan validasi untuk mengunci GAP-01, GAP-11, GAP-12, dan [keputusan terbuka PRD bagian 6.3](../product/prd.md#63-keputusan-terbuka).
+Saat ini aplikasi menghitung modal barang memakai **rata-rata modal stok yang ada ditambah belanja baru**, supaya tidak perlu memisahkan karung kemarin dan karung hari ini secara manual.
 
-| ID | Topik / Acuan | Pertanyaan untuk mitra | Asumsi pilot saat ini | Dampak jika berubah | Keputusan mitra | Tgl / PIC |
-| --- | --- | --- | --- | --- | --- | --- |
-| Q-01 | Termin & jatuh tempo (GAP-01 / FR-07.04) | Apakah jatuh tempo dihitung sejak tanggal terbit invoice atau sejak dokumen lengkap diterima RS? Apakah tiap RS memiliki termin tetap atau ada termin khusus? | Hari kalender sejak `issue_date` + termin RS (default 30 hari; 0 hari = jatuh tempo saat terbit) | Mengubah rumus `due_date`, peringatan terlambat, dan laporan piutang jatuh tempo | | |
-| Q-02 | Selisih barang, retur & batas kirim lebih (GAP-12 / FR-05.03, FR-06) | Saat barang diterima RS berbeda dari PO atau ada rusak/retur, apakah tagihan langsung mengikuti qty layak yang dikonfirmasi atau perlu berita acara koreksi? Bagaimana batas kelebihan kirim dan biaya selisih ke toko? | Tagihan memakai qty realisasi terkonfirmasi (maksimal qty PO); tambahan wajib revisi sebelum kirim atau PO baru setelah kirim; tanpa susut otomatis | Menentukan aturan selisih, kredit/koreksi nota final, dan pelaporan kerugian barang rusak | | |
-| Q-03 | Metode HPP, susut & tenaga kerja (GAP-11 / FR-08.04) | Apakah metode rata-rata tertimbang bergerak dapat dipakai sebagai dasar HPP? Komponen susut, tenaga kerja, atau ongkir masuk mana yang harus dibebankan ke HPP vs biaya operasional usaha? | Rata-rata tertimbang bergerak berlabel `Estimasi`; ongkir keluar dan beban umum dicatat sebagai biaya operasional tanpa dibagi ke RS/barang | Mengubah rumus HPP, laba kotor, dan margin pada ketiga tingkat laporan Owner | | |
-| Q-04 | Koreksi nota final & invoice terbit (FR-03.05, FR-07) | Jika revisi atau retur baru terjadi setelah nota final atau invoice sudah diterbitkan, apakah cukup memakai penyesuaian di invoice berjalan (koreksi beraudit) atau wajib terbit nota kredit/revisi PDF terpisah? | Revisi dikunci setelah `Delivered`/tertagih; koreksi nominal dilakukan melalui fitur koreksi beraudit pada invoice tanpa menimpa nota asli | Menentukan kebutuhan dokumen kredit resmi dan alur penomoran revisi | | |
-| Q-05 | Pembayaran sebagian / cicilan (FR-07.05) | Apakah ada RS yang biasa membayar invoice secara bertahap/cicilan atau memotong transfer (mis. pajak/biaya admin)? | Pelunasan satu kali penuh sesuai nominal invoice; bukti transfer diverifikasi manual oleh Admin | Jika diperlukan, skema pembayaran harus diperluas untuk saldo cicilan dan bukti multipel | | |
-| Q-06 | Prioritas alokasi antar-RS (FR-05.04) | Bila beberapa RS kekurangan barang yang sama pada tanggal kirim sama, apakah ada aturan prioritas tetap (mis. kontrak, urutan PO, RS tertentu) atau cukup dibagi manual Admin? | Admin memilih cakupan PO; urutan otomatis hanya berdasarkan tanggal kirim paling awal di antara PO terpilih; bila kurang dibagi manual | Menentukan aturan rekomendasi alokasi pada Daftar Belanja | | |
-| Q-07 | Ambang indikator margin & rata-rata beli (FR-08.02) | Apakah ambang risiko margin `Aman >= 15%`, `Perhatian 10–<15%`, `Waspada 0–<10%`, `Merugi < 0%` sudah sesuai target usaha? Apakah cukup memakai harga beli aktual dari nota terverifikasi (log pasar opsional)? | Ambang `15% / 10% / 0%` berbasis `(harga jual - harga beli terakhir) / harga jual`; log pasar opsional | Menentukan warna peringatan dan apakah perlu pencatatan harga pasar rutin | | |
-| Q-08 | Alur nota draf vs final ke RS (FR-06.03) | Apakah format watermark `DRAF - BELUM MENJADI TAGIHAN` dan penutupan tautan draf setelah `Delivered` sudah jelas bagi tim RS dan tidak menimbulkan salah tagih? | Draf PDF tersedia saat `Confirmed`/`Preparing` (v1, v2, dst.), ditutup setelah `Delivered` dan diganti Nota Final | Menentukan copy dokumen dan prosedur pengiriman PDF lewat WA | | |
-| Q-09 | Penyedia AI, hosting & izin dokumen (PRD bagian 8) | Apakah mitra mengizinkan dokumen PO/nota (asli atau tersamarkan) diproses oleh API AI eksternal (Gemini / alternatif lain)? Apa preferensi hosting, domain resmi, anggaran bulanan, dan jadwal backup (RPO/RTO)? | Uji awal memakai Gemini Flash-Lite dan sampel tersamarkan; server & domain produksi belum ditetapkan | Menentukan pemilihan provider AI, hosting produksi, kebijakan privasi, dan jadwal backup | | |
-| Q-10 | Kompresi foto & retensi arsip (PRD bagian 8) | Apakah foto nota terkompresi (mis. sekitar 0,5 MB selama angka terbaca) dapat diterima sebagai arsip bukti asli? Berapa lama dokumen PO, nota, bukti transfer, dan invoice wajib disimpan? | Simpan sumber asli privat tanpa penghapusan otomatis; perkiraan 2,4 GB/bulan untuk 50 berkas/hari tanpa kompresi | Menentukan kapasitas disk/objek, biaya tahunan, dan aturan retensi/backup | | |
+Contoh mudah dengan ayam (harga jual ke RS Rp42.500/kg):
+
+1. Sisa ayam kemarin: **5 kg** (modal Rp160.000, atau Rp32.000/kg).
+2. Belanja hari ini: **25 kg x Rp35.000 = Rp875.000**.
+3. Total stok di gudang: **30 kg** dengan total modal **Rp1.035.000**.
+4. Modal rata-rata per kg = `Rp1.035.000 / 30 kg` = **Rp34.500/kg**.
+
+Hasil pengiriman hari ini:
+
+| Rumah sakit | Jumlah kirim | Tagihan ke RS | Modal barang (HPP) | Untung kotor |
+| --- | ---: | ---: | ---: | ---: |
+| RS A | 20 kg | Rp850.000 | Rp690.000 | Rp160.000 |
+| RS B | 10 kg | Rp425.000 | Rp345.000 | Rp80.000 |
+| Total | 30 kg | Rp1.275.000 | Rp1.035.000 | Rp240.000 (18,8%) |
+
+Catatan penting:
+
+- Kalau ada ongkir kirim Rp40.000, biaya itu dicatat terpisah sebagai biaya operasional usaha, jadi sisa untung usaha **Rp200.000**.
+- Kalau besok beli ayam baru seharga Rp40.000/kg, transaksi kemarin yang sudah terkirim **tidak ikut berubah**. Modalnya tetap Rp34.500/kg.
+- Selama belum disetujui mitra sebagai rumus final, angka modal dan untung di layar diberi tanda **Estimasi**.
+
+### Daftar pertanyaan untuk mitra (bahasa sehari-hari)
+
+Pakai daftar ini langsung saat ngobrol dengan mitra. Tidak ada istilah teknis atau koding.
+
+| No | Hal yang ditanya | Pertanyaan siap dibacakan | Cara jalan sekarang | Jawaban mitra |
+| --- | --- | --- | --- | --- |
+| Q-01 | Cara hitung modal barang (HPP) | Menurut Bapak/Ibu, cara hitung modal rata-rata seperti contoh ayam di atas sudah cocok dengan kebiasaan usaha selama ini, atau selama ini hitungnya beda (misal pakai harga beli terakhir saja)? | Pakai rata-rata dari sisa stok + belanja baru, bertanda Estimasi | |
+| Q-02 | Barang susut, ongkir, dan kuli | Kalau ada barang menyusut/rusak di jalan, ongkir dari pasar ke gudang, ongkir kirim ke RS, atau biaya tenaga/kuli, mana yang ingin dimasukkan ke modal barang dan mana yang cukup dicatat sebagai biaya usaha bulanan? | Ongkir kirim dan biaya umum dicatat terpisah sebagai biaya usaha; belum ada potongan susut otomatis | |
+| Q-03 | Batas waktu bayar RS | Batas waktu bayar (misal 30 hari) itu dihitung dari **tanggal invoice dibuat** atau dari **tanggal tagihan diterima RS**? Apakah tiap RS punya aturan sendiri-sendiri? | Dihitung dari tanggal invoice dibuat ditambah masa bayar RS (kalau belum diisi, dianggap 30 hari) | |
+| Q-04 | Barang kurang, rusak, atau lebih saat sampai | Kalau RS pesan 20 kg tapi yang layak diterima 18 kg (2 kg rusak), apakah tagihan langsung ikut 18 kg atau perlu berita acara dulu? Kalau beli/kirim lebih dari pesanan (misal 21 kg), boleh ditagihkan atau harus ada persetujuan RS dulu? | Tagihan ikut jumlah barang yang benar-benar dikirim (tidak boleh melebihi pesanan tanpa revisi atau PO baru) | |
+| Q-05 | Revisi setelah tagihan keluar | Kalau RS baru protes atau minta koreksi setelah nota atau invoice bulanan sudah terkirim, cukup dicatat sebagai potongan/penyesuaian di invoice itu atau RS minta surat/nota revisi baru? | Nilai nota lama tidak diubah; koreksi dicatat sebagai penyesuaian resmi di invoice agar ada riwayatnya | |
+| Q-06 | Bayar cicilan atau ada potongan | Apakah ada RS yang bayarnya nyicil beberapa kali, atau transfernya kadang terpotong biaya admin bank/pajak? | Sementara hanya mencatat lunas satu kali penuh sesuai total invoice | |
+| Q-07 | Kalau barang di pasar kurang | Misal hari yang sama ada dua RS pesan ayam dan barang di pasar tidak cukup untuk semua, apakah ada RS tertentu yang wajib didahulukan atau dibagi sesuai keputusan Admin hari itu? | Admin yang membagi manual; aplikasi hanya mengingatkan pesanan tanggal paling awal | |
+| Q-08 | Tanda peringatan untung tipis | Di laporan pemilik, kapan untung per barang dianggap aman, perlu hati-hati, atau rugi? Cukup dihitung dari harga belanja asli di nota (tanpa perlu catat harga pasar terpisah tiap hari)? | Aman mulai 15%, hati-hati 10-14,9%, waspada 0-9,9%, rugi di bawah 0%; pakai harga nota belanja asli | |
+| Q-09 | Draf nota untuk RS | Sebelum barang benar-benar dikirim, RS bisa unduh draf nota bertuliskan **"DRAF - BELUM MENJADI TAGIHAN"**. Setelah dikirim, draf ditutup dan diganti nota resmi. Apakah tulisan itu sudah cukup jelas supaya RS tidak salah bayar? | Draf berubah ikut revisi yang disetujui; tagihan akhir bulan hanya ambil nota resmi yang sudah terkirim | |
+| Q-10 | Izin baca foto/PDF & simpan arsip | Apakah boleh foto/PDF pesanan dan nota (bisa disamarkan dulu saat uji coba) dibantu dibaca otomatis oleh layanan pihak ketiga seperti Google Gemini? Apakah foto yang sudah diperkecil ukurannya (asal angka masih jelas terbaca) boleh dianggap bukti sah, dan berapa lama berkas wajib disimpan? | Uji coba memakai contoh yang sudah disamarkan dan berkas asli disimpan tanpa dihapus otomatis | |
 
 ### Log pertemuan & keputusan UAT
 
