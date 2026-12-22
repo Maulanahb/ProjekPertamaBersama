@@ -152,5 +152,17 @@ class PricePeriodTest extends TestCase
         $this->assertSame('021226-HPSN-Marketing', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
 
         $this->assertSame('011226-HBBD-Karyawan', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
+
+        // Ekspor Excel & CSV format PT MAS (khusus Admin)
+        $xlsxRes = $this->actingAs($admin)->get('/admin/price-periods/2/export?format=xlsx');
+        $xlsxRes->assertOk();
+        $this->assertStringContainsString('Update-Harga-PT-MAS-HBBD-2026-12.xlsx', (string) $xlsxRes->headers->get('Content-Disposition'));
+
+        $csvRes = $this->actingAs($admin)->get('/admin/price-periods/2/export?format=csv');
+        $csvRes->assertOk();
+        $this->assertStringContainsString('Ruko Griya Maharaja AR5', $csvRes->streamedContent());
+        $this->assertStringContainsString('RS Hermina Badung Bali (HBBD)', $csvRes->streamedContent());
+
+        $this->actingAs(User::factory()->gudang()->create())->get('/admin/price-periods/2/export')->assertForbidden();
     }
 }

@@ -73,6 +73,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
     Route::post('/price-periods', [PricePeriodController::class, 'save'])->name('price-periods.save');
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
     Route::get('/price-periods/{id}/pdf', [PricePeriodController::class, 'pdf'])->whereNumber('id')->name('price-periods.pdf');
+    Route::get('/price-periods/{id}/export', [PricePeriodController::class, 'export'])->whereNumber('id')->name('price-periods.export');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');

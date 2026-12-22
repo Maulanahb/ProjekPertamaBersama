@@ -190,15 +190,35 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                             </p>
                         </div>
 
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            href="/admin/price-periods"
-                            routeName="admin.price-periods.index"
-                        >
-                            <Icon name="file" className="h-3.5 w-3.5" />
-                            <span>Kelola Periode Harga</span>
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {activePricePeriod && (
+                                <>
+                                    <a
+                                        href={`/admin/price-periods/${activePricePeriod.id}/export?format=xlsx`}
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
+                                        <span>Unduh Excel</span>
+                                    </a>
+                                    <a
+                                        href={`/admin/price-periods/${activePricePeriod.id}/pdf`}
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="file" className="h-3.5 w-3.5 text-primary" />
+                                        <span>Unduh PDF</span>
+                                    </a>
+                                </>
+                            )}
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                href="/admin/price-periods"
+                                routeName="admin.price-periods.index"
+                            >
+                                <Icon name="pencil" className="h-3.5 w-3.5" />
+                                <span>Kelola Periode Harga</span>
+                            </Button>
+                        </div>
                     </div>
 
                     {contractPrices.length === 0 ? (

@@ -224,38 +224,46 @@ export default function Index({
                 />
 
                 {customers.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-[20px] border border-line bg-white px-4 py-3">
-                        <span className="mr-1 text-xs font-semibold text-muted">Filter Rumah Sakit:</span>
-                        <button
-                            type="button"
-                            onClick={() => setSelectedCustomerFilter('all')}
-                            className={`inline-flex h-8 items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                                selectedCustomerFilter === 'all'
-                                    ? 'bg-primary text-white'
-                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                            }`}
-                        >
-                            {`Semua RS (${periods.length})`}
-                        </button>
-                        {customers.map((c) => {
-                            const count = periods.filter((p) => p.customer_id === c.id).length;
-                            const active = selectedCustomerFilter === String(c.id);
-                            return (
+                    <div className="rounded-[20px] border border-line bg-white px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                            <span className="shrink-0 text-xs font-semibold text-muted">Filter RS:</span>
+                            <div
+                                role="region"
+                                aria-label="Filter rumah sakit dapat digeser ke samping"
+                                className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
+                            >
                                 <button
-                                    key={c.id}
                                     type="button"
-                                    onClick={() => setSelectedCustomerFilter(String(c.id))}
-                                    className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                                        active
+                                    onClick={() => setSelectedCustomerFilter('all')}
+                                    className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                                        selectedCustomerFilter === 'all'
                                             ? 'bg-primary text-white'
                                             : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
                                     }`}
                                 >
-                                    <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
-                                    <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
+                                    {`Semua RS (${periods.length})`}
                                 </button>
-                            );
-                        })}
+                                {customers.map((c) => {
+                                    const count = periods.filter((p) => p.customer_id === c.id).length;
+                                    const active = selectedCustomerFilter === String(c.id);
+                                    return (
+                                        <button
+                                            key={c.id}
+                                            type="button"
+                                            onClick={() => setSelectedCustomerFilter(String(c.id))}
+                                            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                                                active
+                                                    ? 'bg-primary text-white'
+                                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                            }`}
+                                        >
+                                            <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
+                                            <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
                     </div>
                 )}
 
@@ -299,56 +307,67 @@ export default function Index({
                               })
                         : [];
 
+                    const customerBadgeLabel = period.customer_name
+                        ? period.customer_nota_code
+                            ? `${period.customer_nota_code} · ${period.customer_name}`
+                            : period.customer_name
+                        : 'Umum (Semua RS)';
+
                     return (
                         <article key={period.id} className="overflow-hidden rounded-[20px] border border-line bg-white">
-                            <div className="flex flex-wrap items-center gap-3 px-5 py-4">
-                                <div className="mr-auto min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Badge variant={period.customer_id ? 'info' : 'neutral'}>
-                                            {period.customer_name
-                                                ? period.customer_nota_code
-                                                    ? `${period.customer_nota_code} · ${period.customer_name}`
-                                                    : period.customer_name
-                                                : 'Umum (Semua RS)'}
+                            <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex min-w-0 flex-nowrap items-center gap-2">
+                                        <Badge
+                                            variant={period.customer_id ? 'info' : 'neutral'}
+                                            className="min-w-0 max-w-full truncate"
+                                            title={customerBadgeLabel}
+                                        >
+                                            {customerBadgeLabel}
                                         </Badge>
-                                        <strong className="text-sm font-bold text-ink">
-                                            {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
-                                        </strong>
-                                        <Badge variant={period.published_at ? 'success' : 'warning'}>
+                                        <Badge variant={period.published_at ? 'success' : 'warning'} className="shrink-0">
                                             {period.published_at ? 'Terbit' : 'Draf'}
                                         </Badge>
-                                        <Badge variant="neutral">{`${Object.keys(period.prices).length} barang`}</Badge>
+                                        <Badge variant="neutral" className="shrink-0">
+                                            {`${Object.keys(period.prices).length} barang`}
+                                        </Badge>
 
                                         {prevPeriod && diffSummary.up > 0 && (
-                                            <Badge variant="danger">
+                                            <Badge variant="danger" className="shrink-0">
                                                 <Icon name="arrow-up" className="h-3 w-3" />
                                                 <span>{`${diffSummary.up} naik`}</span>
                                             </Badge>
                                         )}
                                         {prevPeriod && diffSummary.down > 0 && (
-                                            <Badge variant="success">
+                                            <Badge variant="success" className="shrink-0">
                                                 <Icon name="arrow-down" className="h-3 w-3" />
                                                 <span>{`${diffSummary.down} turun`}</span>
                                             </Badge>
                                         )}
                                         {prevPeriod && diffSummary.added > 0 && (
-                                            <Badge variant="info">{`${diffSummary.added} baru`}</Badge>
+                                            <Badge variant="info" className="shrink-0">{`${diffSummary.added} baru`}</Badge>
                                         )}
                                         {prevPeriod && diffSummary.changed === 0 && (
-                                            <Badge variant="neutral">Sama dgn periode lalu</Badge>
+                                            <Badge variant="neutral" className="shrink-0">Sama dgn periode lalu</Badge>
                                         )}
                                     </div>
-                                    {prevPeriod && (
-                                        <p className="mt-1 text-xs text-muted">
-                                            {`Pembanding: periode terbit ${formatCompactDate(prevPeriod.starts_on)} — ${formatCompactDate(prevPeriod.ends_on)}`}
-                                        </p>
-                                    )}
+                                    <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-muted">
+                                        <strong className="shrink-0 whitespace-nowrap text-sm font-bold text-ink">
+                                            {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
+                                        </strong>
+                                        {prevPeriod && (
+                                            <span className="min-w-0 truncate">
+                                                {`· Pembanding: ${formatCompactDate(prevPeriod.starts_on)} — ${formatCompactDate(prevPeriod.ends_on)}`}
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 [scrollbar-width:thin]">
                                     <Button
                                         variant="outline"
                                         size="sm"
+                                        className="shrink-0 whitespace-nowrap"
                                         aria-expanded={isViewing}
                                         aria-controls={`prices-${period.id}`}
                                         onClick={() => {
@@ -362,45 +381,65 @@ export default function Index({
                                         }}
                                     >
                                         <Icon name={isViewing ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
-                                        <span>{isViewing ? 'Tutup Daftar Harga' : 'Lihat Harga & Selisih'}</span>
+                                        <span>{isViewing ? 'Tutup' : 'Lihat Harga'}</span>
                                     </Button>
+
+                                    <a
+                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        href={`/admin/price-periods/${period.id}/export?format=xlsx`}
+                                    >
+                                        <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
+                                        <span>Unduh Excel</span>
+                                    </a>
 
                                     {period.published_at ? (
                                         <>
                                             <Button
                                                 variant="outline"
                                                 size="sm"
+                                                className="shrink-0 whitespace-nowrap"
                                                 title="Membuat draf periode baru dari daftar harga ini tanpa mengubah periode terbit"
                                                 onClick={() => openDraft(period)}
                                             >
-                                                Salin ke Periode Baru
+                                                Salin Periode
                                             </Button>
                                             <a
-                                                className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                 href={`/admin/price-periods/${period.id}/pdf`}
                                             >
-                                                <Icon name="file" className="h-3.5 w-3.5" />
-                                                <span>Unduh PDF Penawaran</span>
+                                                <Icon name="file" className="h-3.5 w-3.5 text-primary" />
+                                                <span>Unduh PDF</span>
                                             </a>
                                         </>
                                     ) : (
                                         <>
-                                            <Button variant="outline" size="sm" onClick={() => openDraft(period, true)}>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="shrink-0 whitespace-nowrap"
+                                                onClick={() => openDraft(period, true)}
+                                            >
                                                 <Icon name="pencil" className="h-3.5 w-3.5" />
                                                 <span>Edit Draf</span>
                                             </Button>
                                             <Button
                                                 variant="primary"
                                                 size="sm"
+                                                className="shrink-0 whitespace-nowrap"
                                                 onClick={() => {
                                                     if (confirm('Terbitkan draf tersimpan? Harga terbit akan dikunci.')) {
                                                         router.post(`/admin/price-periods/${period.id}/publish`);
                                                     }
                                                 }}
                                             >
-                                                Terbitkan Periode
+                                                Terbitkan
                                             </Button>
-                                            <Button variant="outline" size="sm" onClick={() => openDraft(period)}>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="shrink-0 whitespace-nowrap"
+                                                onClick={() => openDraft(period)}
+                                            >
                                                 Salin Draf
                                             </Button>
                                         </>
