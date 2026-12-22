@@ -977,7 +977,7 @@
         <span class="stage-ref">Klik kartu biaya untuk lihat ringkasannya · Asumsi ~1.500 dok/bln</span>
       </div>
       <div class="grid-3">
-        <button type="button" class="node interactive-card" data-group="costs" data-title="Biaya Jalan Server + AI / Bulan" aria-pressed="true" data-summary="Rekomendasi pilot: VPS Lokal Jakarta 4 GB (Biznet GIO Rp220rb) + Database PostgreSQL Rp0 + panel Coolify Rp0 + Domain Rp20rb + Object Storage Rp0–65rb + AI DeepSeek/Gemini Rp15rb–50rb = ~Rp255rb–355rb/bln." data-tag="Paling Pas: ~Rp255rb–355rb/bln">
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Biaya Jalan Server + AI / Bulan" aria-pressed="true" data-summary="Pakai VPS Cloud (Biznet GIO 4 GB Rp220rb): database PostgreSQL Rp0 (ikut 1 server) + Coolify Rp0 + Domain Rp20rb + Storage Rp0–65rb + AI Rp15rb–50rb = ~Rp255rb–355rb/bln. Pakai Managed Cloud (Laravel Cloud): database terkelola berbayar sesuai pakai (sudah masuk estimasi total Rp550rb–900rb/bln)." data-tag="VPS: DB Rp0 · Cloud Managed: DB berbayar">
           <div class="node-title">Biaya Jalan Server + AI / Bulan</div>
           <div class="cost-kpi">Rp182–910 ribu</div>
           <p class="node-desc">Paket Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Terima Beres Rp710–910 ribu (sebelum biaya perawatan bulanan jika ada).</p>
@@ -994,8 +994,8 @@
         </button>
       </div>
       <div class="spotlight-box" id="spotlight-costs" aria-live="polite">
-        <div class="spotlight-text"><strong>Biaya Jalan Server + AI / Bulan:</strong> Rekomendasi pilot: VPS Lokal Jakarta 4 GB (Biznet GIO Rp220rb) + Database PostgreSQL Rp0 + panel Coolify Rp0 + Domain Rp20rb + Object Storage Rp0–65rb + AI DeepSeek/Gemini Rp15rb–50rb = ~Rp255rb–355rb/bln.</div>
-        <span class="spotlight-tag">Paling Pas: ~Rp255rb–355rb/bln</span>
+        <div class="spotlight-text"><strong>Biaya Jalan Server + AI / Bulan:</strong> Pakai VPS Cloud (Biznet GIO 4 GB Rp220rb): database PostgreSQL Rp0 (ikut 1 server) + Coolify Rp0 + Domain Rp20rb + Storage Rp0–65rb + AI Rp15rb–50rb = ~Rp255rb–355rb/bln. Pakai Managed Cloud (Laravel Cloud): database terkelola berbayar sesuai pakai (sudah masuk estimasi total Rp550rb–900rb/bln).</div>
+        <span class="spotlight-tag">VPS: DB Rp0 · Cloud Managed: DB berbayar</span>
       </div>
 
       <div class="budget-actions">
@@ -1033,8 +1033,9 @@
               <tr><td><strong>Kelas ~200–250rb #1 · Biznet GIO NEO Lite 4 GB</strong></td><td class="num">Rp220rb/bln</td><td>2 vCPU, 4 GB RAM, SSD Jakarta, faktur PPN; kuat aplikasi + database PostgreSQL + panel gratis Coolify.</td></tr>
               <tr><td>Kelas ~200–250rb #2 · Hostinger VPS KVM 2 Jakarta</td><td class="num">Rp245rb/bln</td><td>2 vCPU, 4 GB RAM, 50 GB NVMe Jakarta; promo Rp145rb/bln jika bayar 12 bln di muka.</td></tr>
               <tr><td>Kelas ~300–400rb · AWS Lightsail 4 GB Singapore</td><td class="num">Rp330rb/bln</td><td>2 vCPU, 4 GB RAM, 80 GB SSD, transfer besar ($20 flat), sangat stabil.</td></tr>
-              <tr><td>Terima Beres · Laravel Cloud</td><td class="num">Rp750rb/bln</td><td>Kisaran Rp550rb–900rb/bln; nol repot urus server, database &amp; keamanan otomatis terkelola.</td></tr>
-              <tr><td><strong>Database PostgreSQL 16+ (Ikut Server Utama)</strong></td><td class="num">Rp0</td><td>Lisensi gratis &amp; dipasang di VPS 4 GB yang sama + backup harian otomatis ke Object Storage. <em>(Opsi pisah Managed DB: Rp250rb–410rb/bln).</em></td></tr>
+              <tr><td>Terima Beres · Laravel Cloud</td><td class="num">Rp550rb–900rb/bln</td><td>Nol repot urus server; <strong>sudah termasuk estimasi biaya database PostgreSQL terkelola</strong> (~Rp100rb–250rb/bln sesuai pemakaian) + antrean &amp; SSL otomatis.</td></tr>
+              <tr><td><strong>Database PostgreSQL 16+ (di VPS / Server Kantor)</strong></td><td class="num">Rp0</td><td>Lisensi gratis &amp; dipasang di VPS Cloud / server kantor yang sama + backup harian otomatis ke Object Storage.</td></tr>
+              <tr><td>Database Terkelola Terpisah (Managed DB Cloud)</td><td class="num">Rp100rb–410rb/bln</td><td>Hanya bayar jika pakai Managed Cloud (seperti Laravel Cloud Postgres ~Rp100rb–250rb/bln) atau sengaja pisah server DB (Neon / Supabase / DO ~Rp250rb–410rb/bln).</td></tr>
               <tr><td>Server Kantor Hemat · Mini PC + UPS + HDD</td><td class="num">~Rp5,15 jt (1x)</td><td>Intel N100 16 GB RAM, 512 GB SSD + UPS + HDD backup; bulanan ~Rp70rb–165rb (listrik, domain, AI). Risiko: tanpa RAID/internet ganda.</td></tr>
               <tr><td><strong>Server Kantor UMKM Aman · Tower Xeon + RAID 1</strong></td><td class="num">Rp16–24 jt (1x)</td><td>Tower Xeon (Dell T150/HPE ML30), RAM ECC, 2x SSD RAID 1 (1 SSD mati tetap jalan), UPS auto-shutdown, internet cadangan 4G + backup cloud; bulanan ~Rp160rb–355rb.</td></tr>
               <tr><td>Server Enterprise · Rack Server + Ruang Server</td><td class="num">Rp50–80 jt+ (1x)</td><td>Standar korporasi/kampus (power ganda, NAS, AC 24 jam); pembanding agar terlihat hematnya sewa VPS/Tower UMKM.</td></tr>
