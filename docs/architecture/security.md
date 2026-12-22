@@ -1,6 +1,6 @@
 # Keamanan PT MAS Supply (FoodFlow Vol 2)
 
-Admin dapat membuka Daftar Belanja, Penerimaan Bahan dan Kartu Stok dari menu. Hak akses Gudang dan Portal RS tetap terpisah. `HerminaPilotSeeder` hanya berjalan pada SQLite lokal atau pengujian. Sandi akun baru berasal dari variabel lingkungan `PTMAS_DEMO_<KODE>_PASSWORD`.
+Admin dapat membuka Daftar Belanja, Penerimaan Bahan dan Kartu Stok dari menu. Hak akses Gudang dan Portal RS tetap terpisah. `HerminaPilotSeeder` hanya berjalan pada local, testing atau staging. Akun baru menggunakan sandi acak atau `PTMAS_DEMO_<KODE>_PASSWORD`. Admin dapat mengatur ulang sandi lewat Kelola Akun.
 
 Rute draf nota RS (`/supply-orders/{id}/draft-nota-pdf`) khusus pengguna customer aktif dari RS pemilik yang aktif. Hanya Confirmed dan Preparing dengan nomor nota dapat mengunduh draf. Setelah Delivered, gunakan jalur nota final. Kedua respons PDF menggunakan `private, no-store`. Berkas yang sudah diunduh tidak dapat ditarik kembali.
 
