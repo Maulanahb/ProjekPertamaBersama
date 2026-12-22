@@ -1,6 +1,8 @@
 # PT MAS Supply (FoodFlow Vol 2)
 
-Sistem ERP Distribusi Bahan Makanan & Frozen Food Rumah Sakit berbasis web untuk **PT MAS Supply**. Aplikasi ini menyatukan Portal Rumah Sakit (input PO multi-format berbantuan AI dengan *crosscheck* 2 langkah), operasional Admin & Gudang dengan isolasi harga ketat, cetak Nota Kirim & Invoice Bulanan PDF, serta Dashboard Margin & Analitik BI.
+Sistem ERP Distribusi Bahan Makanan & Frozen Food Rumah Sakit berbasis web untuk **PT MAS Supply**. Aplikasi ini menyatukan Portal Rumah Sakit (input PO multi-format berbantuan AI dengan *crosscheck* 2 langkah dan katalog harga jual hanya baca), operasional Admin & Gudang dengan isolasi harga ketat, cetak Nota Kirim & Invoice Bulanan PDF, serta Dashboard Margin & Analitik BI.
+
+> Lihat [riwayat rilis dan pembaruan R4](CHANGELOG.md).
 
 ---
 
@@ -8,19 +10,20 @@ Sistem ERP Distribusi Bahan Makanan & Frozen Food Rumah Sakit berbasis web untuk
 
 | Role | Hak Akses Utama | Batasan Isolasi |
 |---|---|---|
-| **Admin** (`admin`) | Penuh: master RS & harga kontrak, katalog SKU (`selling_price` & `standard_price`), PO vendor, review/approve Intake PO RS, pesanan suplai, invoice bulanan, biaya operasional, Dashboard Margin BI, manajemen akun & 2FA | Tidak ada (akses penuh operasional & finansial) |
+| **Admin** (`admin`) | Master RS, periode harga umum dan khusus RS, ekspor PDF/XLSX/CSV, harga beli, PO vendor, persetujuan PO, nota, invoice, biaya operasional, analisis margin dan akun | Konfirmasi fisik penerimaan mengikuti alur Gudang |
 | **Gudang** (`gudang`) | Stok & katalog bahan, penerimaan fisik PO vendor (`material-receipts`), kartu stok & penyesuaian opname, pemenuhan pengiriman (`supply-orders`), laporan & ekspor stok | **Bebas harga beli** (`standard_price`/`unit_price` disembunyikan di Inertia props, cetak/PDF, & ekspor); tidak dapat mengimpor CSV master bahan |
-| **Customer / Portal RS** (`customer`) | Dashboard RS, kirim PO (katalog atau unggah Foto/PDF/Excel/CSV/teks WA), crosscheck & revisi draft PO, riwayat pengiriman & unduh Nota PDF, daftar harga kontrak, unduh Invoice Bulanan PDF | Terikat ketat pada `customer_id` + status aktif user & RS; **bebas `cost_price`** dan terisolasi dari data RS lain |
+| **Customer / Portal RS** (`customer`) | Melihat harga kontrak, mengirim PO, memeriksa dan merevisi draf, memantau pengiriman, mengunduh nota dan invoice | Hanya data RS sendiri, tanpa harga beli atau margin. Akun dan RS harus aktif |
 
 ---
 
 ## Fitur Utama
 
-1. **AI PO Multi-Format & Crosscheck 2 Langkah**: Unggah PO rumah sakit dalam format foto, PDF (`GeminiOrderParser` dengan failover model), Excel/CSV (`SpreadsheetOrderParser`), atau teks WhatsApp (`LocalTextOrderParser`). Sistem memetakan alias SKU & harga kontrak per RS, lalu menyajikan layar split-screen revisi draft sebelum dikirim ke Admin PT MAS.
-2. **Review Intake & Manajemen Pesanan Suplai**: Admin meninjau item, menyesuaikan kuantitas/SKU/catatan, menyetujui menjadi `SupplyOrder`, mengonfirmasi pengiriman, dan mencetak **Nota Kirim PDF**.
-3. **Pengadaan Vendor, Penerimaan Fisik & Kartu Stok**: PO ke vendor/pasar, pemeriksaan barang tiba (`Baik`/`Rusak`/`Kedaluwarsa`/`Tidak Sesuai`) yang dikunci transaksi (`lockForUpdate`), dan kartu mutasi stok (`IN`/`OUT`/`ADJUSTMENT`).
-4. **Invoice Bulanan & Dashboard Margin BI**: Rekap otomatis seluruh pesanan `delivered` per RS per periode bulanan, pelacakan pelunasan idempoten, pencatatan biaya operasional, dan 4 grafik analitik BI (tren harga pasar vs kontrak, margin per RS, top SKU, dan rasio retur/kondisi penerimaan).
-5. **REST API v1 & Keamanan**: Endpoint Sanctum (`/api/v1/login`, `/logout`, `/ingredients`, `/supply-orders` + `Idempotency-Key`), 2FA TOTP & anti-replay recovery code, Google OAuth, `EnsureUserIsActive`, `UserSessionRevocationService`, netralisasi CSV Formula Injection, dan security headers (`COOP`/`CORP`).
+1. **Intake PO.** Unggah foto, PDF, XLSX atau CSV, atau tempel teks WhatsApp. RS memeriksa pesanan dari Portal sebelum Admin meninjau barang, satuan dan jumlah.
+2. **Harga dan nomor dokumen.** Harga mengikuti periode umum atau kontrak khusus RS pada tanggal PO. Untuk RS berkode, nomor PO dan nota memiliki urutan bulanan masing-masing. Admin mencatat satu peruntukan per pesanan.
+3. **Pengiriman.** Persetujuan Admin menghasilkan draf nota. Jadwal kirim menentukan kebutuhan belanja. Petugas memeriksa berat aktual sebelum menandai terkirim. Nota final memakai harga kontrak yang tersimpan.
+4. **Pengadaan dan stok.** Admin mencatat pembelian. Gudang memeriksa kondisi barang dan mengonfirmasi penerimaan fisik. Hanya jumlah layak yang menambah saldo.
+5. **Invoice dan analisis.** Rekap nota final yang layak per RS dan bulan realisasi. Admin memeriksa pelunasan, biaya operasional, omzet, estimasi HPP dan margin.
+6. **REST API v1.** Pesanan langsung melalui `POST /api/v1/supply-orders` memakai Sanctum dan `Idempotency-Key`. Pesanan menunggu konfirmasi Admin dalam status `pending`.
 
 ---
 
@@ -47,7 +50,7 @@ npm run build
 php artisan serve
 ```
 
-> Untuk mengaktifkan ekstraksi PO otomatis dari Foto & PDF, isi `GEMINI_API_KEY` dan `GEMINI_MODEL=gemini-flash-lite-latest` di `.env` lokal. Detail lengkap tersedia di [docs/development/setup.md](docs/development/setup.md).
+> Atur `GEMINI_API_KEY` untuk membaca foto, teks dan PDF. OrcaRouter dapat menjadi cadangan untuk teks dan gambar. Lihat [konfigurasi dan syarat pengalihan](docs/development/setup.md).
 
 ### Akun Demo Lokal (`PtMasDemoSeeder`, Password: `password123`)
 
@@ -75,6 +78,8 @@ php artisan test --compact
 
 ## Indeks Dokumentasi
 
+- **Rilis & Perubahan**:
+  - [Catatan Rilis (CHANGELOG.md)](CHANGELOG.md)
 - **Produk & Alur Bisnis**:
   - [PRD PT MAS Supply](docs/product/prd.md) *(dikelola oleh PM)*
   - [Alur Operasional & Use Cases](docs/product/workflows.md)

@@ -1,6 +1,17 @@
 # Kesiapan produksi PT MAS Supply (FoodFlow Vol 2)
 
-**Infrastruktur/server dan domain resmi produksi PT MAS Supply belum ditetapkan.** Daftar ini memuat persyaratan penerimaan lingkungan. Setiap butir perlu bukti verifikasi sebelum layanan dibuka untuk pengguna.
+Daftar periksa ini memuat persyaratan produksi resmi PT MAS Supply. Tim perlu mengumpulkan bukti verifikasi sebelum membuka layanan untuk transaksi operasional.
+
+## Status demo AWS per 23 Desember 2026
+
+Deployment [develop · 0050474](https://github.com/Maulanahb/ProjekPertamaBersama/actions/runs/51098543285) dan [main · bc06a54](https://github.com/Maulanahb/ProjekPertamaBersama/actions/runs/51101403291) berhasil. Setelah PR #13, kedua commit memiliki isi berkas yang sama. `develop` dipakai untuk pengujian dan `main` untuk demo stabil. Nama environment GitHub `production` pada alur `main` belum membuktikan kesiapan produksi resmi.
+
+Untuk memeriksa hasil deploy, gunakan [skrip deployment](../../deploy/scripts/deploy.sh) sebagai acuan.
+
+- Untuk `HEALTHCHECK_URL` HTTPS dengan host dan jalur biasa, skrip menghubungi Nginx lewat `127.0.0.1` dengan header `Host` dan `X-Forwarded-Proto`. Uji URL publik secara terpisah untuk memeriksa DNS, TLS dan akses dari luar.
+- Bila URL kosong, skrip melewati pemeriksaan HTTP. Periksa log sebelum menyimpulkan status layanan.
+- Hanya deploy `develop` yang menjalankan `HerminaPilotSeeder` saat `storage/app/hermina-pilot-v1.seeded` belum ada. Verifikasi pemisahan data dan worker setiap lingkungan.
+
 
 ## Infrastruktur dan runtime
 
@@ -23,7 +34,7 @@ Simpan nilai rahasia pada pengelola rahasia atau konfigurasi server yang aksesny
 | Sesi dan cache | Gunakan `SESSION_DRIVER=database` untuk pencabutan sesi terpusat, `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true` dan `SESSION_SAME_SITE=lax`. Tetapkan `CACHE_STORE` bersama untuk pembatasan permintaan, TOTP dan kunci penjadwal. |
 | Berkas | `FILESYSTEM_DISK=local` menggunakan penyimpanan privat. Pastikan proses web, pekerja dan penjadwal mengakses berkas yang sama jika berjalan pada mesin berbeda. |
 | Antrean | Siapkan `QUEUE_CONNECTION=database` atau koneksi persisten yang sudah diuji. Untuk antrean basis data, `DB_QUEUE_RETRY_AFTER` bawaan 90 detik harus tetap di atas batas waktu pekerjaan 60 detik. |
-| Integrasi opsional | Jika dipakai, periksa `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` dan `GOOGLE_REDIRECT_URI` dengan jalur `/auth/google/callback`. Aktifkan `GEMINI_API_KEY` dan `GEMINI_MODEL` hanya setelah alur pengiriman dokumen disetujui. Uji konfigurasi `MAIL_MAILER` untuk fitur pengiriman email yang digunakan. |
+| Integrasi opsional | Jika dipakai, periksa `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` dan `GOOGLE_REDIRECT_URI` dengan jalur `/auth/google/callback`. Atur `AI_PROVIDER` (`gemini` atau `orcarouter`), serta `GEMINI_API_KEY` / `GEMINI_MODEL` dan opsional `ORCAROUTER_API_KEY` / `ORCAROUTER_BASE_URL` (wajib HTTPS) / `ORCAROUTER_MODEL` (fallback teks & gambar) hanya setelah alur pengiriman dokumen disetujui. Uji konfigurasi `MAIL_MAILER` untuk fitur pengiriman email yang digunakan. |
 
 **Dilarang menjalankan `PtMasDemoSeeder` di produksi.** Jangan aktifkan `PTMAS_ALLOW_DEMO_SEED`. Siapkan akun Admin resmi melalui prosedur akses yang disetujui, aktifkan 2FA dan uji pemulihan akses.
 
@@ -46,15 +57,15 @@ Simpan nilai rahasia pada pengelola rahasia atau konfigurasi server yang aksesny
 - [ ] Pantau `/up`, respons 5xx, latensi, kegagalan login, koneksi PostgreSQL, antrean tertua, `failed_jobs`, eksekusi penjadwal, ruang disk dan kedaluwarsa sertifikat. Lengkapi pemeriksaan kesehatan HTTP dengan pengujian akses basis data dan antrean.
 - [ ] Kirim peringatan ke petugas yang bertanggung jawab. Samarkan token, kata sandi, kode pemulihan, isi dokumen RS dan tanda tangan. Uji bahwa peringatan benar-benar diterima.
 
-## Pemisahan Environment dan CI/CD
+## Pemisahan Environment dan CI/CD (Target Konfigurasi Template)
 
 | Environment | Branch | Template Env | `APP_ENV` | `APP_DEBUG` | Database | Catatan |
 | --- | --- | --- | --- | --- | --- | --- |
 | Local | fitur/fix | [`.env.example`](../../.env.example) | `local` | `true` | SQLite lokal | `SESSION_SECURE_COOKIE=false`, HTTP lokal |
-| Develop / Demo AWS | `develop` | [`deploy/env/develop.env.example`](../../deploy/env/develop.env.example) | `staging` | `false` | PostgreSQL 16 (`127.0.0.1` atau managed) | `PtMasDemoSeeder` diizinkan, HTTPS wajib (mis. Cloudflare Quick Tunnel `trycloudflare.com` atau DuckDNS + Caddy), HSTS nonaktif |
-| Production AWS | `main` | [`deploy/env/production.env.example`](../../deploy/env/production.env.example) | `production` | `false` | PostgreSQL 16+ (`DB_SSLMODE=require`) | HSTS aktif, `PtMasDemoSeeder` & demo presets terkunci mati |
+| Develop / Demo AWS | `develop` | [`deploy/env/develop.env.example`](../../deploy/env/develop.env.example) | `staging` | `false` | PostgreSQL 16 (`127.0.0.1` atau managed) | `PtMasDemoSeeder` & `HerminaPilotSeeder` diizinkan (khusus deploy `develop`), HTTPS wajib (mis. Cloudflare Quick Tunnel `trycloudflare.com` atau DuckDNS + Caddy), HSTS nonaktif |
+| Production AWS *(target)* | `main` | [`deploy/env/production.env.example`](../../deploy/env/production.env.example) | `production` | `false` | PostgreSQL 16+ (`DB_SSLMODE=require`) | Target rilis resmi: HSTS aktif, `PtMasDemoSeeder`, `HerminaPilotSeeder` & demo presets terkunci mati *(saat ini `main` di AWS masih berfungsi sebagai demo stabil)* |
 
-> Catatan Cloudflare SSL gratis: Universal SSL Cloudflare memerlukan custom domain yang DNS-nya dikelola di Cloudflare (tidak dapat dipasang ke IP EC2 langsung). Selama domain belum tersedia di lingkungan demo `develop`, gunakan `cloudflared` Quick Tunnel (`https://*.trycloudflare.com`) atau DuckDNS + Caddy. Setelah domain tersedia, aktifkan Proxy Cloudflare + mode SSL **Full (Strict)** + Origin CA certificate.
+> Sebelum rilis resmi, pastikan konfigurasi domain, TLS, HSTS dan akses basis data cocok dengan lingkungan tujuan. Jangan menyalin data atau akun demo ke produksi.
 
 ### Workflow GitHub Actions (`Maulanahb/ProjekPertamaBersama`)
 

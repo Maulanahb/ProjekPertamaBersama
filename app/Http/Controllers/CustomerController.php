@@ -25,6 +25,7 @@ class CustomerController extends Controller
             $search = strtolower($request->string('search')->trim());
             $query->where(function ($q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(nota_code) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(city) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
@@ -203,6 +204,11 @@ class CustomerController extends Controller
      * @return array{
      *     id: int,
      *     name: string,
+     *     city: string|null,
+     *     nota_code: string|null,
+     *     nota_categories: array<int, string>,
+     *     preferred_intake_channel: string,
+     *     payment_term_days: int,
      *     phone: string|null,
      *     email: string|null,
      *     address: string|null,

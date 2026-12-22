@@ -188,7 +188,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
 
                 <FilterBar
                     search={search}
-                    placeholder="Cari nama rumah sakit, kota, email, atau telepon..."
+                    placeholder="Cari nama rumah sakit, kode nota, kota, email, atau telepon..."
                     tabs={tabs}
                     onSearchSubmit={handleSearchSubmit}
                 >
@@ -271,9 +271,22 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
                                                 >
                                                     {item.name}
                                                 </div>
-                                                {item.city && (
-                                                    <div className="text-xs text-muted">
-                                                        {`${item.city} · TOP ${item.payment_term_days ?? 30} hari`}
+                                                {(item.nota_code ||
+                                                    item.city) && (
+                                                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                                                        {item.nota_code && (
+                                                            <Badge
+                                                                variant="info"
+                                                                className="font-mono"
+                                                            >
+                                                                {item.nota_code}
+                                                            </Badge>
+                                                        )}
+                                                        {item.city && (
+                                                            <span>
+                                                                {`${item.city} · TOP ${item.payment_term_days ?? 30} hari`}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 )}
                                             </td>

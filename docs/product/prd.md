@@ -1,8 +1,10 @@
    # PRD PT MAS Supply
 
-**Versi 1.6 · 21 Desember 2026 · Draf untuk validasi bersama mitra**
+**Versi 1.7 · 23 Desember 2026 · Draf untuk validasi bersama mitra**
 
 Dokumen ini menjelaskan perilaku produk yang dituju. Untuk membandingkannya dengan aplikasi saat ini, lihat [alur operasional](workflows.md). Prioritas dan kriteria uji di bawah merupakan usulan tim untuk pembahasan MVP.
+
+Revisi ini memuat hasil diskusi keempat (R4) tanggal 22 Desember. [Daftar revisi](revisi.md) membedakan fitur yang tersedia, target pengembangan dan keputusan terbuka. Lihat juga [riwayat rilis](../../CHANGELOG.md).
 
 ## 1. Gambaran produk
 
@@ -20,11 +22,11 @@ Masukan Pak Yoga pada 18 Desember menjadi dasar rancangan pipeline, uji teknolog
 
 PT MAS membeli bahan pangan berdasarkan pesanan rumah sakit. Setiap RS dapat mempertahankan format PO masing-masing. Tim PT MAS perlu mencatat pesanan sekali, menggabungkan kebutuhan belanja, lalu menelusuri setiap tagihan sampai ke barang yang dikirim. Owner perlu mengetahui dampak perubahan harga beli terhadap keuntungan bulanan.
 
-Tiga tanggal menentukan hasil transaksi.
+Acuan waktu untuk harga, belanja dan penagihan
 
 | Acuan | Penggunaan |
 |---|---|
-| Tanggal pemesanan | Tanggal pembuatan draf menentukan periode harga jual sesuai RS. Tanggal kirim diisi manual |
+| Tanggal PO | Intake Admin dan Portal memakai hari pembuatan draf. Tanggal dokumen disimpan terpisah bila terbaca. API memakai `order_date` atau hari penerimaan jika kosong. Hak koreksi dan kebijakan PO yang terlambat diinput perlu dikonfirmasi |
 | Tanggal pembelian aktual | Mencatat biaya dan riwayat harga beli |
 | Tanggal pengiriman | Mengelompokkan kebutuhan belanja berdasarkan jadwal dan nota berdasarkan realisasi pengiriman untuk invoice bulanan |
 
@@ -61,15 +63,17 @@ Admin mengelola harga jual per RS melalui menu **Harga Jual**. Form bahan baku t
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
 | FR-01.01 | Master barang | Cari berdasarkan kode atau nama. Tampilkan satuan dan harga pada periode yang dipilih. Bedakan barang bernama serupa dengan kode dan satuan. Jika barang belum terdaftar, Admin memeriksa master sebelum memetakan baris PO. |
-| FR-01.02 | Buat periode | Masukkan tanggal awal dan akhir. Keduanya termasuk dalam masa berlaku. Tolak akhir sebelum awal. Contoh periode 1–7 Januari dan 8–14 Januari tidak bertabrakan. Periode kedua yang mulai tanggal 7 bertabrakan. |
+| FR-01.02 | Buat periode | Masukkan tanggal awal dan akhir. Keduanya termasuk dalam masa berlaku. Tolak akhir sebelum awal. Periksa bentrok hanya untuk RS yang sama atau sesama periode umum. Contoh periode 1–7 Januari dan 8–14 Januari tidak bertabrakan. Periode kedua yang mulai tanggal 7 bertabrakan. |
 | FR-01.03 | Salin dan ubah | Pilih periode sumber. Salin harga per barang dan satuan ke draf independen. Tampilkan harga lama, harga baru dan selisih. Bedakan kolom kosong dari nilai nol. Simpan draf tanpa mengubah penawaran yang sudah aktif. |
 | FR-01.04 | Publikasi | Periksa konflik tanggal saat mengaktifkan. Jika gagal, tampilkan periode yang bentrok dan pertahankan draf. PDF berisi periode, nama barang, satuan dan harga jual. Jangan sertakan modal, margin atau data transaksi RS lain. |
-| FR-01.05 | Pencarian harga PO | Gunakan tanggal pemesanan asli untuk mencari periode berlaku dan harga barang. Ikuti FR-02.02 untuk menentukan tanggal pemesanan. Tanggal persetujuan dan pengiriman tidak menggantikannya. Simpan referensi periode dan nilai yang dipakai agar cetak ulang tetap konsisten. |
-| FR-01.06 | Jeda periode | Jika tanggal PO tidak tercakup, gunakan periode terbit terakhir yang sudah berakhir sebelum tanggal PO. Abaikan draf dan periode mendatang. Tanpa periode terbit pada atau sebelum tanggal PO, simpan pengajuan dokumen atau teks sebagai draf. Tahan persetujuan dan pembuatan order API sampai tersedia harga. Jangan mengambil harga dari periode mendatang, harga beli atau tarif lama per RS. |
+| FR-01.05 | Pencarian harga PO | Ambil periode terbit terbaru untuk RS tersebut yang sudah mulai pada tanggal PO tersimpan. Jika tidak ada, cari periode umum dengan aturan yang sama. Simpan periode dan harga pada baris transaksi. Tanggal persetujuan dan pengiriman tidak mengubah harga. |
+| FR-01.06 | Jeda periode | Jika periode terpilih sudah berakhir, tampilkan sumber harga untuk diperiksa Admin. Tanpa periode terbit, simpan intake sebagai draf dan tahan persetujuan atau pembuatan pesanan API. Tahan juga jika barang atau satuan tidak cocok dengan daftar terpilih. Jangan memakai harga beli, harga master atau kontrak RS lain. |
 
-Owner membuat periode mingguan, bulanan, atau rentang khusus di web. Owner dapat menyalin periode sebelumnya, mengedit hanya barang yang berubah, meninjau selisih, dan menerbitkan daftar harga atau surat penawaran PDF. Semua RS memakai daftar yang sama. Ongkir dicatat terpisah sebagai biaya operasional.
+Owner membuat periode mingguan, bulanan, atau rentang khusus di web. Owner dapat menyalin periode sebelumnya, mengedit hanya barang yang berubah, meninjau selisih, dan menerbitkan daftar harga atau surat penawaran PDF. Setiap RS dapat memiliki daftar dan harga berbeda pada tanggal yang sama. Gunakan tren harian, harga beli terendah dan tertinggi bulan lalu sebagai referensi periode berikutnya. Ongkir dicatat terpisah sebagai biaya operasional.
 
-Sistem mencegah periode aktif tumpang tindih. Jika tanggal pemesanan atau harga barang belum tersedia, Admin harus melengkapinya sebelum menyetujui PO. Simpan periode, satuan, dan harga satuan pada setiap baris transaksi. Pergantian periode tidak mengubah transaksi lama.
+Sistem mencegah periode terbit tumpang tindih dalam cakupan yang sama. Jika tanggal pemesanan atau harga barang belum tersedia, Admin harus melengkapinya sebelum menyetujui PO. Simpan periode, satuan, dan harga satuan pada setiap baris transaksi. Pergantian periode tidak mengubah transaksi lama.
+
+**R4 · TASK-16 dan TASK-21.** Admin dapat memberi pelanggan kode unik untuk penomoran PO dan nota. Nomor lama tetap tersimpan. Untuk impor, pilih pelanggan dan periode, lalu unggah XLSX atau CSV. Periksa lembar, nama barang, alias pelanggan, satuan, duplikat dan harga. Koreksi atau keluarkan baris bermasalah. Menerapkan pratinjau hanya mengisi formulir. Admin harus menyimpan draf dan menerbitkannya secara terpisah.
 
 ### FR-02 · Penerimaan dan pemeriksaan PO
 
@@ -78,7 +82,7 @@ Mengubah dokumen menjadi draf yang dapat diperiksa. Customer memeriksa unggahann
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
 | FR-02.01 | Identitas dan sumber | Portal mengambil RS dari akun. Untuk WA, Admin memilih RS dan menyimpan pesan atau berkas asal. Nama dalam dokumen yang berbeda dari RS terpilih harus ditandai untuk diperiksa. AI tidak boleh memindahkan pesanan antar-RS. |
-| FR-02.02 | Data kepala PO | Nomor PO otomatis per bulan dan kode RS (contoh PO-011226-HTKP) ditetapkan saat draf dibuat. Nomor eksternal hasil ekstraksi tetap terpisah. Tanggal pesan otomatis hari pembuatan draf, tetap saat dikonfirmasi atau disetujui. Tanggal kirim diisi manual dan wajib sebelum persetujuan. Admin dapat mengetik peruntukan opsional hingga 40 karakter. Tampilkan total di atas dan harga kontrak di samping nama bahan. |
+| FR-02.02 | Data kepala PO | Untuk RS berkode, nomor PO otomatis per bulan dan kode RS (contoh PO-011226-HTKP) ditetapkan saat draf dibuat. Nomor eksternal hasil ekstraksi tetap terpisah. Tanggal pesan otomatis hari pembuatan draf, tetap saat dikonfirmasi atau disetujui. Tanggal kirim diisi manual dan wajib sebelum persetujuan. Admin dapat mengetik peruntukan opsional hingga 40 karakter. Tampilkan total di atas dan harga kontrak di samping nama bahan. |
 | FR-02.03 | Rincian barang | Pertahankan teks asli, usulan barang master, jumlah, satuan, harga pada dokumen bila tercantum, dan catatan. Tampilkan satu baris per rincian. Jangan menggabungkan baris bernama mirip sebelum validasi. Harga dokumen hanya pembanding terhadap FR-01. |
 | FR-02.04 | Koreksi dan input manual | Pengguna dapat menambah baris terlewat, memperbaiki nilai atau menghapus hasil baca ganda dari draf. Pertahankan sumber asli. Jika AI hanya membaca sebagian, jangan membuang koreksi yang sudah dilakukan. Admin dapat mulai manual tanpa menunggu AI. |
 | FR-02.05 | Pemeriksaan akhir | Tandai sumber identik atau nomor PO yang pernah digunakan oleh RS yang sama. Tawarkan pemeriksaan terhadap PO terdahulu. Jangan otomatis menghapus pengajuan karena kemungkinan revisi. Tahan persetujuan bila tidak ada baris valid, jumlah tidak positif, barang ambigu, satuan tidak sesuai atau harga belum tersedia. |
@@ -88,6 +92,8 @@ Mengubah dokumen menjadi draf yang dapat diperiksa. Customer memeriksa unggahann
 | FR-02.09 | Satuan dan pemetaan customer | Pertahankan satuan dari sumber. Jika kosong, customer wajib melengkapinya sebelum mengirim. Satuan katalog hanya saran. Tampilkan status Terpetakan atau Belum terpetakan serta ringkasan yang bisa difilter. Barang tanpa padanan boleh dikirim untuk diperiksa Admin. |
 
 RS dapat mengirim PDF, Excel, CSV, foto, atau teks melalui portal. Jika pesanan datang melalui WhatsApp, Admin memilih RS lalu mengunggah berkas atau menempelkan pesan. Daftar harga RS hanya untuk dilihat. Pencarian SKU tetap tersedia saat koreksi PO. Pemesanan langsung dari katalog dan pengulangan pesanan tanpa PO tidak tersedia.
+
+**Target R4 · TASK-17.** Pisahkan nota pasien, dokter dan karyawan. Saat ini Admin dapat mencatat satu peruntukan per pesanan. Untuk menguji pemisahan, gunakan PO terpisah per tujuan. Pemecahan otomatis satu PO campuran masih menunggu keputusan mitra.
 
 1. Simpan dokumen asli secara privat bersama identitas RS dan waktu penerimaan.
 2. Baca data terstruktur dengan parser lokal. Gunakan AI untuk dokumen visual atau teks yang sulit diurai. Sediakan input manual jika proses gagal.
@@ -110,7 +116,7 @@ Menjaga bukti perubahan dan memastikan hanya versi yang disetujui memengaruhi pe
 | FR-03.04 | Persetujuan | Periksa kembali versi PO sebelum menyimpan. Jika muncul revisi lain, tampilkan versi terbaru untuk ditinjau ulang. Simpan bukti bersama keputusan. Revisi yang ditolak dan permintaan yang belum diputuskan tidak mengubah data aktif. |
 | FR-03.05 | Dampak belanja | Jika kebutuhan naik, tampilkan hanya tambahan yang belum tercakup. Jika turun, lepaskan kelebihan cadangan yang belum keluar dan pertahankan transaksi pembelian. Jangan menimpa nota final atau invoice. Prosedur koreksi dokumen final menunggu validasi mitra. |
 
-Semua tambahan barang memakai periode harga tanggal PO asli, termasuk revisi setelah pergantian periode. Jika harga barang tidak tersedia pada periode tersebut, tahan persetujuan sampai Admin menyelesaikan kekosongan harga. Jangan mengambil harga periode baru secara otomatis.
+Semua tambahan barang memakai periode harga yang tersimpan pada PO awal, termasuk revisi setelah pergantian periode. Jika harga barang tidak tersedia pada periode tersebut, tahan persetujuan sampai Admin menyelesaikan kekosongan harga. Jangan mengambil harga periode baru secara otomatis.
 
 Customer mengajukan perubahan melalui portal atau WhatsApp. Admin memilih PO asal dan memasukkan koreksi manual atau meminta AI membaca pesan. Tampilkan nilai lama, perubahan, dan hasil akhir sebelum persetujuan. Bedakan “tambah 5 kg” dari “jadi 5 kg”.
 
@@ -134,8 +140,10 @@ Admin dan Gudang menggunakan daftar yang sama. Admin menentukan lingkup PO untuk
 
 Sediakan dua tampilan dalam satu halaman. Pertahankan filter tanggal kirim (Hari Ini, Besok, Semua, atau rentang tanggal) saat pengguna beralih tampilan.
 
-- **Gabungan** (tampilan awal). Tampilkan total kebutuhan seluruh PO yang disetujui per tanggal kirim dan barang. Pengguna dapat membuka rincian RS dan nomor PO pada setiap baris.
+- **Gabungan** (tampilan awal saat ini). Tampilkan total kebutuhan seluruh PO yang disetujui per tanggal kirim dan barang. Pengguna dapat membuka rincian RS dan nomor PO pada setiap baris.
 - **Per PO**. Pengguna mencari atau memilih satu pesanan berdasarkan nomor PO dan nama RS. Tampilkan tanggal kirim serta rincian barang hanya untuk PO terpilih. Dua PO milik RS yang sama dapat diperiksa terpisah.
+
+**Target R4 · TASK-19.** Kelompokkan kebutuhan per tanggal kirim, lalu per RS dan nomor PO. Pertahankan rekap gabungan untuk belanja. Setelah revisi atau alokasi, total sisa per RS harus sama dengan total gabungan pada filter yang sama. Konfirmasikan tampilan awal dan status PO yang boleh masuk.
 
 Kedua tampilan menggunakan revisi terakhir yang disetujui dan alokasi pembelian yang sama. Tampilkan barang, satuan, kebutuhan, jumlah yang dialokasikan, dan selisih. Beralih tampilan tidak membuat transaksi baru. Pembelian yang belum dialokasikan ditampilkan terpisah agar tidak dianggap memenuhi beberapa PO sekaligus. Cetak dan unduh mengikuti tampilan serta filter aktif.
 
@@ -176,7 +184,7 @@ Admin dan Gudang mencatat pemenuhan internal. Akun RS aktif hanya dapat mengundu
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
 | FR-06.01 | Pending dan Confirmed | Pending menunggu keputusan dan belum menjadi kebutuhan belanja. Setelah Admin menyetujui, versi aktif menjadi Confirmed, masuk rekap dan memiliki draf nota. Draf bukan dasar penagihan akhir bulan. |
-| FR-06.02 | Preparing | Tampilkan jumlah PO, barang tersedia untuk PO itu dan kekurangan. Jika sesuai, petugas dapat mengonfirmasi seluruh baris sekaligus. Jangan mewajibkan input timbang ulang. Jika kurang, tampilkan opsi melengkapi pembelian atau meminta keputusan Admin atas koreksi. |
+| FR-06.02 | Preparing | Tampilkan jumlah PO, barang tersedia untuk PO itu dan kekurangan. Jika sesuai, petugas dapat mengonfirmasi seluruh baris sekaligus. Petugas memeriksa hasil timbang sebelum menandai terkirim. Tidak perlu mengetik ulang angka yang sudah benar. Jika kurang, tampilkan opsi melengkapi pembelian atau meminta keputusan Admin atas koreksi. |
 | FR-06.03 | Draf dan nota final | Saat Confirmed atau Preparing, tampilkan watermark “DRAF – BELUM MENJADI TAGIHAN”, versi PO, jadwal dan estimasi dari jumlah yang disetujui × harga jual awal. Hasil timbang sementara tidak mengubah draf. Setelah Delivered, tutup akses draf dan sediakan nota final dengan tanggal realisasi, jumlah aktual, subtotal dan total. Pertahankan nomor nota, referensi PO, RS, barang, satuan dan harga jual. Nomor nota memiliki urutan tersendiri per bulan dan RS (contoh 011226-HTKP). Cetak peruntukan secara terpisah pada nota dan laporan pesanan. PDF RS tidak memuat harga beli, pemasok atau catatan internal. |
 | FR-06.04 | Delivered | Konfirmasi internal mencatat tanggal realisasi, petugas dan jumlah akhir. Ubah cadangan yang dipakai menjadi stok keluar satu kali dan masukkan transaksi ke omzet serta daftar nota siap rekap. Pengunduhan PDF atau pembukaan WhatsApp tidak menjalankan langkah ini. |
 | FR-06.05 | Pembatalan dan pengecualian | Pada pembatalan sebelum realisasi, keluarkan kebutuhan dari daftar aktif dan lepaskan cadangan yang belum dipakai. Pertahankan pembelian dan riwayatnya. Setelah realisasi, jangan menghapus transaksi atau mengembalikannya diam-diam ke Preparing. Tandai untuk koreksi Admin. |
@@ -227,6 +235,8 @@ Usulan indikator awal memakai selisih harga satuan dibagi harga jual. Aman mulai
 Grafik perbandingan memakai harga jual terbit pada akhir bulan yang dipilih atau hari ini jika lebih awal. Tanpa harga terbit, tampilkan “Belum tersedia”. Laporan transaksi tetap memakai harga saat transaksi.
 
 Owner dapat melihat omzet, estimasi HPP, laba kotor dan margin per periode untuk seluruh usaha, per RS, dan per barang. Setiap angka dapat ditelusuri ke nota, PO dan alokasi pembelian. Tampilkan uang masuk, piutang, pembelian, biaya operasional termasuk ongkir, dan laba operasional usaha secara terpisah. Jangan membagi biaya bersama ke RS atau barang sebelum dasar pembagiannya disepakati.
+
+**Target R4 · TASK-23.** Tampilkan jumlah RS beserta dasar hitungnya. Dahulukan PO baru dan yang perlu diperiksa. Sediakan akses ke pesanan, nota dan pembelian sumber. Tunjukkan RS dan periode pada pembanding harga kontrak.
 
 **Metode pilot HPP adalah rata-rata tertimbang bergerak.** Rumus final masih menunggu validasi mitra untuk susut, tenaga kerja dan alokasi biaya. Beri label “Estimasi” pada HPP, margin dan laba yang bergantung pada metode sementara.
 
@@ -305,6 +315,10 @@ Margin kotor = 240.000 ÷ 1.275.000 × 100% ≈ 18,82%. Jika ongkir Rp40.000 mer
 | UAT-22 | Jalankan contoh ayam FR-08, lalu masukkan pembelian baru dengan harga berbeda | Total HPP historis tetap Rp1.035.000. Rekap usaha, per RS dan per barang cocok |
 | UAT-23 | RS mengunduh draf 20 kg. Revisi tambah 5 kg menunggu, lalu disetujui. Gudang mencatat timbang sementara 23 kg | Versi 1 tetap 20 kg sampai persetujuan. Unduhan berikutnya versi 2 berisi 25 kg. Keduanya bertanda draf dan belum masuk invoice |
 | UAT-24 | Jadwal 31 Desember, realisasi 1 Januari sebanyak 23 kg | Tautan draf ditutup. Nota final memuat 23 kg dan ditagihkan satu kali pada Januari. RS lain dan RS nonaktif tidak dapat mengunduh kedua PDF |
+| UAT-25 | Dua RS memesan barang yang sama dengan kontrak Rp40.000 dan Rp43.000/kg | Untuk 1 kg per RS, nilai nota Rp40.000 dan Rp43.000. Harga periode berikutnya tidak mengubah keduanya |
+| UAT-26 | Tiga PO masing-masing 1 kg dengan stok cukup dan harga Rp40.000/kg. Kirim 1,03 kg, 1,20 kg dan 1,40 kg | Nota Rp41.200, Rp48.000 dan Rp56.000. Stok keluar 3,63 kg. Invoice satu RS dalam bulan yang sama Rp145.200 tanpa koreksi atau nota lain |
+| UAT-27 | Tiga PO terpisah untuk pasien, dokter dan karyawan pada satu RS dan hari yang sama | Tiga nomor nota berbeda dengan peruntukan yang benar. Setiap nota layak masuk invoice tepat sekali |
+| UAT-28 | Dokumen PO bertanggal 31 Januari, draf dibuat 1 Februari, kirim 2 Februari | Catat tanggal dokumen, tanggal draf dan harga terpilih. Intake saat ini memakai 1 Februari. Validasi kebijakan lintas periode bersama mitra |
 
 ## 5. Success metrics dan pengukuran pilot
 
@@ -318,7 +332,7 @@ FR-01 sampai FR-08 mencakup harga per periode, dua jalur input PO, revisi dengan
 
 ### 6.2 Di luar MVP
 
-Di luar MVP adalah forecasting, katalog belanja customer, impor rutin harga jual dari Excel, registrasi dan kontrak vendor, PO vendor wajib, gudang kompleks, kalkulasi ongkir otomatis, bot pesan, dan pengiriman otomatis melalui WhatsApp API.
+Di luar MVP adalah forecasting, katalog belanja customer, registrasi dan kontrak vendor, PO vendor wajib, gudang kompleks, kalkulasi ongkir otomatis, bot pesan, dan pengiriman otomatis melalui WhatsApp API.
 
 MVP juga mengecualikan pengelolaan armada, pelacakan dan optimasi rute, akun pengemudi, konfirmasi penerimaan RS melalui web, modul bukti serah terima, tanda tangan digital, integrasi bank, payment gateway, dan verifikasi bukti transfer oleh AI. Pembayaran sebagian ditunda.
 
@@ -328,6 +342,12 @@ Fitur inti tetap masuk MVP. Aturan berikut perlu dikonfirmasi sebelum tim menguj
 
 | Hal yang perlu diputuskan | Dampak |
 |---|---|
+| Barang tanpa harga, jeda periode dan penambahan barang setelah terbit | Konfirmasi kapan memakai daftar umum atau periode sebelumnya dan kapan pesanan ditahan |
+| Tanggal dokumen berbeda dari tanggal draf | Tentukan acuan kontrak, hak koreksi Admin dan jejak perubahan |
+| Beberapa peruntukan pada satu PO | Pilih PO terpisah atau pemecahan per baris. Format `PO-RSA-261222-P-001` dan `NT-RSA-261222-P-001` masih usulan |
+| Hak Gudang atas harga jual | Pengelolaan tetap khusus Admin sampai ada keputusan. Harga beli dan margin tetap rahasia |
+| Belanja dan serah terima antar-Admin | Tetapkan urutan menu, tampilan awal, syarat persetujuan PO dan penanggung jawab berikutnya |
+| Omzet dan dashboard nota harian | Sepakati definisi jumlah RS, cakupan nota final, perlakuan koreksi, pajak dan batas bulan invoice |
 | Prioritas jika beberapa RS kekurangan barang pada tanggal sama | Admin membagi manual. Konfirmasi bila ada aturan khusus mitra |
 | Dasar tagihan saat jumlah diterima berbeda dari nota, termasuk batas kelebihan kirim | Menentukan koreksi, retur, dan kelayakan nota untuk ditagih |
 | Tenggat pembayaran tiap RS dan kebutuhan cicilan | Pembayaran sebagian ditunda sampai mitra mengonfirmasi kebutuhan |

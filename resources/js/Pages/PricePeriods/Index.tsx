@@ -1,5 +1,5 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -7,8 +7,13 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
+import ImportPreviewPanel, {
+    type ApplyPreviewPayload,
+    type ApplyPreviewResult,
+    type CatalogItem,
+} from './ImportPreviewPanel';
 
-type Item = { id: number; name: string; unit: string; selling_price: string | null };
+type Item = CatalogItem;
 type CustomerOption = { id: number; name: string; city?: string | null; nota_code?: string | null };
 type PriceEntry = { name: string; unit: string; price: number };
 type Period = {
@@ -102,22 +107,49 @@ function DiffCell({ current, prev }: { current: number | null; prev: number | nu
     );
 }
 
+function resolveCustomerFilter(
+    selectedCustomerId: number | string | null | undefined,
+    customers: CustomerOption[],
+): string {
+    if (selectedCustomerId === null || selectedCustomerId === undefined || selectedCustomerId === '') {
+        return 'all';
+    }
+    const normalized = String(selectedCustomerId);
+    if (customers.length > 0 && !customers.some((c) => String(c.id) === normalized)) {
+        return 'all';
+    }
+    return normalized;
+}
+
 export default function Index({
     catalog,
     periods,
     customers = [],
+    selectedCustomerId = null,
 }: {
     catalog: Item[];
     periods: Period[];
     customers?: CustomerOption[];
+    selectedCustomerId?: number | string | null;
 }) {
-    const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>('all');
+    const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>(() =>
+        resolveCustomerFilter(selectedCustomerId, customers),
+    );
+    const prevSelectedCustomerIdRef = useRef(selectedCustomerId);
+    const [draftSessionKey, setDraftSessionKey] = useState(0);
     const [search, setSearch] = useState('');
     const [draftOnlyChanged, setDraftOnlyChanged] = useState(false);
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
     const errors = usePage().props.errors;
+
+    useEffect(() => {
+        if (prevSelectedCustomerIdRef.current !== selectedCustomerId) {
+            prevSelectedCustomerIdRef.current = selectedCustomerId;
+            setSelectedCustomerFilter(resolveCustomerFilter(selectedCustomerId, customers));
+        }
+    }, [selectedCustomerId, customers]);
 
     const [viewing, setViewing] = useState<number | null>(null);
     const [viewSearch, setViewSearch] = useState('');
@@ -184,6 +216,7 @@ export default function Index({
         );
         setSearch('');
         setDraftOnlyChanged(false);
+        setDraftSessionKey((k) => k + 1);
         form.setData({
             id: edit && period ? period.id : null,
             customer_id: defaultCustomerId,
@@ -191,6 +224,86 @@ export default function Index({
             ends_on: edit && period ? period.ends_on : '',
             prices,
         });
+    }
+
+    const activeDraftCustomerLabel = useMemo(() => {
+        if (!form.data.customer_id) {
+            return '';
+        }
+        const match = customers.find((c) => String(c.id) === form.data.customer_id);
+        if (!match) {
+            return `RS #${form.data.customer_id}`;
+        }
+        return match.nota_code ? `${match.nota_code} — ${match.name}` : match.name;
+    }, [customers, form.data.customer_id]);
+
+    function handleApplyImportPreview(payload: ApplyPreviewPayload): ApplyPreviewResult {
+        if (
+            !payload.customerId ||
+            payload.customerId !== form.data.customer_id ||
+            payload.startsOn !== form.data.starts_on ||
+            payload.endsOn !== form.data.ends_on
+        ) {
+            return {
+                ok: false,
+                message:
+                    'Konteks rumah sakit atau tanggal periode berubah. Muat ulang pratinjau sebelum menerapkan ke draf.',
+            };
+        }
+
+        const activeCatalogIds = new Set(catalog.map((item) => item.id));
+        const seen = new Set<number>();
+        for (const entry of payload.entries) {
+            if (!activeCatalogIds.has(entry.ingredient_id)) {
+                return {
+                    ok: false,
+                    message: `SKU #${entry.ingredient_id} tidak ada di katalog aktif.`,
+                };
+            }
+            if (seen.has(entry.ingredient_id)) {
+                return {
+                    ok: false,
+                    message: `SKU #${entry.ingredient_id} duplikat dan tidak dapat diterapkan.`,
+                };
+            }
+            seen.add(entry.ingredient_id);
+        }
+
+        const nextPrices: Record<number, string> = {};
+        let cleared = 0;
+        let kept = 0;
+        for (const item of catalog) {
+            if (payload.replaceUnlisted) {
+                if (!seen.has(item.id) && form.data.prices[item.id]) {
+                    cleared += 1;
+                }
+                nextPrices[item.id] = '';
+            } else {
+                const currentValue = form.data.prices[item.id] ?? '';
+                nextPrices[item.id] = currentValue;
+                if (!seen.has(item.id) && currentValue !== '') {
+                    kept += 1;
+                }
+            }
+        }
+
+        for (const entry of payload.entries) {
+            nextPrices[entry.ingredient_id] = entry.price;
+        }
+
+        form.setData('prices', nextPrices);
+        const detail = payload.replaceUnlisted
+            ? cleared > 0
+                ? ` ${cleared} SKU di luar berkas dikosongkan.`
+                : ''
+            : kept > 0
+              ? ` ${kept} SKU lain tetap dipertahankan.`
+              : '';
+
+        return {
+            ok: true,
+            message: `${payload.entries.length} harga SKU berhasil diterapkan ke draf (belum tersimpan).${detail} Klik "Simpan Draf" untuk menyimpan.`,
+        };
     }
 
     const draftStats = useMemo(() => {
@@ -634,6 +747,16 @@ export default function Index({
                                 />
                             </div>
                         </div>
+
+                        <ImportPreviewPanel
+                            key={draftSessionKey}
+                            catalog={catalog}
+                            customerId={form.data.customer_id}
+                            customerName={activeDraftCustomerLabel}
+                            startsOn={form.data.starts_on}
+                            endsOn={form.data.ends_on}
+                            onApply={handleApplyImportPreview}
+                        />
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                             <span>
