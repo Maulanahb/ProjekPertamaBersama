@@ -1,7 +1,7 @@
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -17,6 +17,7 @@ interface Props {
     corrections: {id:number;reason:string;actor_id:number;created_at:string;changes:string}[];
     order: {
         id: number;
+        version: number;
         order_number: string;
         nota_category?: string | null;
         nota_number: string | null;
@@ -48,7 +49,11 @@ interface Props {
     canFulfill: boolean;
 }
 
-export default function SupplyOrderShow({ order, corrections, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
+export default function SupplyOrderShow(props: Props) {
+    return <SupplyOrderDetail key={`${props.order.id}:${props.order.version}`} {...props} />;
+}
+
+function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
     const meta = getSupplyOrderStatus(order.status);
     const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
         const init: Record<number, string> = {};
@@ -58,6 +63,9 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
         return init;
     });
     const [saving, setSaving] = useState(false);
+    const [reviewOpen, setReviewOpen] = useState(false);
+    const reviewButton = useRef<HTMLButtonElement>(null);
+    const [weightError, setWeightError] = useState('');
     const [reason,setReason]=useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
     const [shareOpen, setShareOpen] = useState(false);
@@ -69,17 +77,22 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
         if (!canFulfill) {
             return item.delivered_quantity ?? item.quantity;
         }
-        const parsed = parseFloat(qtyMap[item.id] ?? '');
-        return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1000) / 1000 : 0;
+        return parseFloat(qtyMap[item.id] ?? '');
     };
 
+    const isCorrection = order.status === 'delivered';
+    const quantitiesValid = order.items.every((item) => Number.isFinite(resolveEffectiveQty(item)) && resolveEffectiveQty(item) >= 0);
+    const edited = canFulfill && order.items.some((item) => resolveEffectiveQty(item) !== (item.delivered_quantity ?? item.quantity));
+    const amountLabel = isCorrection ? (edited ? 'Pratinjau koreksi' : 'Tagihan final') : 'Estimasi timbang';
+    const orderedSubtotal = (item: SupplyOrderItemDetail) => Math.round(item.quantity * (item.unit_sell_price ?? 0) * 100) / 100;
+    const orderedTotal = order.items.reduce((sum, item) => sum + orderedSubtotal(item), 0);
     const liveTotalSell = order.items.reduce(
         (sum, item) => sum + Math.round(resolveEffectiveQty(item) * (item.unit_sell_price ?? 0) * 100) / 100,
         0,
     );
     const liveHasCompleteCost =
         order.is_cost_complete !== false &&
-        order.items.every((item) => item.is_cost_complete !== false && item.unit_cost_price !== null && item.unit_cost_price !== undefined);
+        order.items.every((item) => resolveEffectiveQty(item) === 0 || (item.is_cost_complete !== false && item.unit_cost_price != null));
     const liveTotalCost = liveHasCompleteCost
         ? order.items.reduce(
               (sum, item) => sum + Math.round(resolveEffectiveQty(item) * (item.unit_cost_price ?? 0) * 100) / 100,
@@ -87,6 +100,9 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
           )
         : null;
     const liveMargin = liveTotalCost !== null ? Math.round((liveTotalSell - liveTotalCost) * 100) / 100 : null;
+    const previewAmounts = canFulfill && (!isCorrection || edited);
+    const totalCost = previewAmounts ? liveTotalCost : order.total_cost_amount;
+    const margin = previewAmounts ? liveMargin : order.margin_amount;
 
     const notaDownloadUrl = order.nota_pdf_url
         ? `${order.nota_pdf_url}${order.nota_pdf_url.includes('?') ? '&' : '?'}download=1`
@@ -194,23 +210,29 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
         router.post(`/supply-orders/${order.id}/confirm`);
     };
 
-    const handleFulfill = (e: FormEvent, nextStatus: 'preparing' | 'delivered') => {
-        e.preventDefault();
+    const handleFulfill = (nextStatus: 'preparing' | 'delivered') => {
+        if (saving || !quantitiesValid) return;
+        setReviewOpen(false);
+        setWeightError('');
         setSaving(true);
         router.post(
             `/supply-orders/${order.id}/fulfill`,
             {
                 status: nextStatus, reason,
+                version: order.version,
+                weight_confirmed: nextStatus === 'delivered',
                 realization_date: nextStatus === 'delivered' && !order.realization_date ? realization : null,
                 items: order.items.map((it) => ({
                     id: it.id,
-                    delivered_quantity: parseFloat(qtyMap[it.id] ?? String(it.quantity)) || 0,
+                    delivered_quantity: resolveEffectiveQty(it),
                 })),
             },
             {
+                onError: (errors) => setWeightError(Object.values(errors).flat().join(' ')),
                 onSuccess: (page) => {
                     const flash = (page.props as { flash?: { error?: string } }).flash;
                     if (nextStatus === 'delivered' && !flash?.error) {
+                        setReason('');
                         setShareNotice('');
                         setShareOpen(true);
                     }
@@ -302,27 +324,23 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                         </div>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs text-muted">Omzet Kontrak RS</p>
-                        <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(canFulfill ? liveTotalSell : (order.total_sell_amount ?? 0))}</p>
+                        <p className="text-xs text-muted">Estimasi PO</p>
+                        <p className="font-semibold tabular-nums">{formatRupiah(orderedTotal)}</p>
+                        {(canFulfill || isCorrection) && <>
+                            <p className="mt-2 text-xs text-muted">{amountLabel}</p>
+                            <p className="text-lg font-bold text-blue-700 tabular-nums">{quantitiesValid ? formatRupiah(isCorrection && !edited ? order.total_sell_amount : liveTotalSell) : '—'}</p>
+                        </>}
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi HPP (Pilot)</p>
                         <p className="mt-1 text-lg font-bold text-ink tabular-nums">
-                            {(canFulfill ? liveTotalCost : order.total_cost_amount) === null ||
-                            (canFulfill ? liveTotalCost : order.total_cost_amount) === undefined ||
-                            order.is_cost_complete === false
-                                ? 'Biaya belum lengkap'
-                                : formatRupiah((canFulfill ? liveTotalCost : order.total_cost_amount) ?? 0)}
+                            {!quantitiesValid ? '—' : totalCost == null ? 'Biaya belum lengkap' : formatRupiah(totalCost)}
                         </p>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi Laba Kotor</p>
                         <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
-                            {(canFulfill ? liveMargin : order.margin_amount) === null ||
-                            (canFulfill ? liveMargin : order.margin_amount) === undefined ||
-                            order.is_cost_complete === false
-                                ? 'Biaya belum lengkap'
-                                : formatRupiah((canFulfill ? liveMargin : order.margin_amount) ?? 0)}
+                            {!quantitiesValid ? '—' : margin == null ? 'Biaya belum lengkap' : formatRupiah(margin)}
                         </p>
                     </div>
                 </div>
@@ -342,7 +360,22 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                 </div>
             )}
 
-            <form onSubmit={(e) => handleFulfill(e, 'delivered')} className="rounded-xl border border-line bg-white overflow-hidden">
+            <form onSubmit={(event) => {
+                event.preventDefault();
+                if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'preparing') {
+                    handleFulfill('preparing');
+                    return;
+                }
+                for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[name="weight"]')) {
+                    if (Number(input.valueAsNumber.toFixed(2)) !== input.valueAsNumber) {
+                        input.setCustomValidity('Periksa kembali hasil timbang. Stok hanya mendukung dua angka desimal.');
+                        input.reportValidity();
+                        input.setCustomValidity('');
+                        return;
+                    }
+                }
+                setReviewOpen(true);
+            }} className="rounded-xl border border-line bg-white overflow-hidden">
                 {canFulfill && order.status==='delivered' && <label className="block p-4 text-sm">Alasan koreksi nota final <input required maxLength={500} className="rounded-lg border-line" value={reason} onChange={e=>setReason(e.target.value)}/></label>}
                 {order.status === 'delivered' ? <p className="p-4 text-sm">Tanggal realisasi · {order.realization_date ? formatCompactDate(order.realization_date) : 'Belum tercatat'}</p> : canFulfill && (
                     <div className="flex flex-wrap items-center gap-4 border-b border-line p-4 text-sm">
@@ -352,7 +385,12 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                     </div>
                 )}
                 <div className="border-b border-line px-5 py-3.5 flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-ink">{`Rincian Item & Timbang Aktual (${order.items.length} baris)`}</h2>
+                    <div>
+                        <h2 className="text-sm font-bold text-ink">{`Rincian Item & Timbang Aktual (${order.items.length} baris)`}</h2>
+                        {canFulfill && <p id="weight-precision" className="mt-1 text-xs text-muted">
+                            {isCorrection ? 'Koreksi maksimal 2 angka desimal.' : 'Draf maksimal 3 angka desimal. Pengiriman final maksimal 2 angka desimal.'}
+                        </p>}
+                    </div>
                     {canViewFinancials && order.invoice_number && (
                         <Badge variant="success">{`Terekap di ${order.invoice_number}`}</Badge>
                     )}
@@ -367,14 +405,15 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                 <th className="px-4 py-3 text-right w-36">Jumlah Ditimbang</th>
                                 <th className="px-4 py-3">Satuan</th>
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Est. Biaya Satuan</th>}
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Subtotal Jual</th>}
+                                {canViewFinancials && <th className="px-4 py-3 text-right">Estimasi PO</th>}
+                                {canViewFinancials && (canFulfill || isCorrection) && <th className="px-4 py-3 text-right">{amountLabel}</th>}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
                             {order.items.map((item) => {
                                 const effectiveQty = resolveEffectiveQty(item);
                                 const qtyDiff = Math.round((effectiveQty - item.quantity) * 1000) / 1000;
-                                const rowSubtotalSell = canFulfill
+                                const rowSubtotalSell = previewAmounts
                                     ? Math.round(effectiveQty * (item.unit_sell_price ?? 0) * 100) / 100
                                     : (item.subtotal_sell ?? 0);
                                 return (
@@ -410,14 +449,18 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                             <div className="flex flex-col items-end gap-1">
                                                 <input
                                                     type="number"
+                                                    name="weight"
+                                                    aria-describedby="weight-precision"
+                                                    required
+                                                    disabled={saving}
                                                     aria-label={`Jumlah timbang ${item.ingredient_name || item.raw_item_name}`}
-                                                    step="0.01"
+                                                    step={isCorrection ? '0.01' : '0.001'}
                                                     min="0"
                                                     value={qtyMap[item.id] ?? String(item.quantity)}
                                                     onChange={(e) => setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
                                                     className="min-h-8 w-28 focus:ring-2 focus:ring-primary rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums"
                                                 />
-                                                {qtyDiff !== 0 && (
+                                                {Number.isFinite(qtyDiff) && qtyDiff !== 0 && (
                                                     <span className={`text-[11px] font-semibold tabular-nums ${qtyDiff > 0 ? 'text-primary' : 'text-amber-700'}`}>
                                                         {`${qtyDiff > 0 ? '+' : ''}${formatDecimal(qtyDiff, 2)} ${item.unit}`}
                                                     </span>
@@ -437,9 +480,10 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                                 : formatRupiah(item.unit_cost_price)}
                                         </td>
                                     )}
-                                    {canViewFinancials && (
+                                    {canViewFinancials && <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums">{formatRupiah(orderedSubtotal(item))}</td>}
+                                    {canViewFinancials && (canFulfill || isCorrection) && (
                                         <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-ink tabular-nums">
-                                            {formatRupiah(rowSubtotalSell)}
+                                            {Number.isFinite(effectiveQty) && effectiveQty >= 0 ? formatRupiah(rowSubtotalSell) : '—'}
                                         </td>
                                     )}
                                 </tr>
@@ -449,29 +493,78 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                     </table>
                 </div>
 
+                {weightError && <p role="alert" className="px-5 py-3 text-sm text-danger-text">{weightError}</p>}
                 {canFulfill && (
                     <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-5 py-3.5">
                         {order.status !== 'delivered' && (
                             <button
-                                type="button"
+                                type="submit"
+                                value="preparing"
                                 disabled={saving}
-                                onClick={(e) => handleFulfill(e, 'preparing')}
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100"
                             >
                                 Simpan Draf Timbang
                             </button>
                         )}
                         <button
+                            ref={reviewButton}
                             type="submit"
                             disabled={saving}
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                         >
                             <Icon name="truck" className="h-4 w-4" />
-                            {saving ? 'Menyimpan...' : order.status === 'delivered' ? 'Perbarui Timbang Aktual' : 'Simpan Timbang & Tandai Terkirim'}
+                            {saving ? 'Menyimpan...' : isCorrection ? 'Tinjau Koreksi' : 'Tinjau Hasil Timbang'}
                         </button>
                     </div>
                 )}
             </form>
+
+            <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+                <DialogContent onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    reviewButton.current?.focus();
+                }}>
+                    <DialogTitle>{isCorrection ? 'Konfirmasi koreksi nota' : 'Konfirmasi hasil timbang'}</DialogTitle>
+                    <DialogDescription className="mt-1">
+                        {order.customer_name} · {order.order_number} v{order.version}{order.nota_category && ` · ${order.nota_category}`} · {formatCompactDate(realization)}
+                    </DialogDescription>
+                    <div className="my-4 max-h-[40dvh] overflow-y-auto" tabIndex={0} role="region" aria-label="Perbandingan jumlah pesanan dan hasil timbang">
+                        <table className="w-full text-right text-sm tabular-nums">
+                            <thead className="sticky top-0 bg-slate-50 text-xs text-muted">
+                                <tr><th className="py-2 text-left">Barang</th><th>PO</th><th>Aktual</th><th>Selisih</th></tr>
+                            </thead>
+                            <tbody className="divide-y divide-line">
+                                {order.items.map((item) => {
+                                    const actual = resolveEffectiveQty(item);
+                                    const delta = Math.round((actual - item.quantity) * 1000) / 1000;
+                                    return (
+                                        <tr key={item.id}>
+                                            <th scope="row" className="py-2 pr-2 text-left font-medium [overflow-wrap:anywhere]">{item.ingredient_name || item.raw_item_name} ({item.unit})</th>
+                                            <td>{formatDecimal(item.quantity, 3)}</td>
+                                            <td className="px-2 font-semibold">{formatDecimal(actual, 3)}</td>
+                                            <td className={delta ? 'font-semibold text-amber-800' : 'text-muted'}>{delta > 0 ? '+' : ''}{formatDecimal(delta, 3)}</td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                    {canViewFinancials && <p className="mb-3 text-sm">Estimasi PO {formatRupiah(orderedTotal)} · {amountLabel} <strong>{formatRupiah(liveTotalSell)}</strong></p>}
+                    <form onSubmit={(event) => {
+                        event.preventDefault();
+                        handleFulfill('delivered');
+                    }}>
+                        <label className="flex items-start gap-2 text-sm">
+                            <input type="checkbox" required className="mt-0.5 rounded border-line text-primary focus:ring-primary" />
+                            Saya sudah memeriksa hasil timbang seluruh barang.
+                        </label>
+                        <div className="mt-5 flex flex-wrap justify-end gap-2">
+                            <DialogClose asChild><button type="button" className="px-3 py-2 text-sm font-semibold">Kembali</button></DialogClose>
+                            <Button type="submit" loading={saving}>{isCorrection ? 'Konfirmasi Koreksi' : 'Konfirmasi & Tandai Terkirim'}</Button>
+                        </div>
+                    </form>
+                </DialogContent>
+            </Dialog>
 
             <Dialog open={shareOpen} onOpenChange={setShareOpen}>
                 <DialogContent aria-describedby="nota-share-desc">

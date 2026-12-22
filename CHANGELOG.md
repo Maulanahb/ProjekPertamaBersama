@@ -2,6 +2,12 @@
 
 Tanggal rilis mengacu pada penggabungan kode. Versi PRD menandai revisi dokumen. Status pengujian lapangan dicatat terpisah oleh tim QA.
 
+## Belum dirilis · TASK-18
+
+- Penyimpanan memeriksa versi PO. Koreksi memerlukan bukti stok keluar per bahan yang sudah dikirim. Draf mendukung tiga angka desimal, sedangkan finalisasi dan koreksi mengikuti dua desimal saldo stok.
+- Admin dan Gudang meninjau jumlah aktual dan selisih dari PO sebelum mengonfirmasi pengiriman. Server menolak finalisasi tanpa konfirmasi atau jika ada barang yang belum dipetakan.
+- Draf timbang mempertahankan nilai PO dan saldo stok. Admin dapat membandingkan estimasi PO dan tagihan final dengan harga kontrak yang sama.
+
 ## 23 Desember 2026 · Dokumentasi R4
 
 - [PRD v1.7](docs/product/prd.md) dan [daftar revisi](docs/product/revisi.md) memetakan 12 butir diskusi mitra ke tiket TASK-14–TASK-28. Format nomor, aturan PO campuran dan akses harga masih menunggu keputusan.
