@@ -96,10 +96,10 @@ function SidebarGroup({
                                         <span
                                             data-nav-badge={item.routeName ?? ''}
                                             aria-label={`${badgeCount} menunggu tindakan`}
-                                            className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                                            className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
                                                 item.active
-                                                    ? 'bg-white/20 text-white'
-                                                    : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30'
+                                                    ? 'bg-white text-[#141D2B]'
+                                                    : 'bg-[#1F2B3D] text-[#EEF2F7]'
                                             }`}
                                         >
                                             {formatBadgeCount(badgeCount)}
@@ -147,7 +147,7 @@ function SidebarGroup({
                         {!open && groupBadgeTotal > 0 && (
                             <span
                                 aria-label={`${groupBadgeTotal} item menunggu di ${group.title}`}
-                                className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-300 ring-1 ring-amber-400/30 tabular-nums"
+                                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1F2B3D] px-1.5 text-[11px] font-bold leading-none text-[#EEF2F7] tabular-nums"
                             >
                                 {formatBadgeCount(groupBadgeTotal)}
                             </span>
@@ -305,8 +305,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                     {/* 3. Kartu Profil Bawah */}
                     {user && (
-                        <div className="shrink-0 border-t border-slate-800 bg-[#0B132B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                            <div className="space-y-2.5 rounded-xl border border-slate-800/90 bg-slate-900/90 p-2.5 shadow-inner">
+                        <div className="shrink-0 border-t border-white/10 bg-[#141D2B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                            <div className="space-y-2.5 rounded-[16px] border border-white/10 bg-[#1F2B3D] p-2.5">
                                 <div className="flex items-start gap-2.5">
                                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3E68A8] font-sans text-xs font-bold text-white">
                                         {user.initial}
