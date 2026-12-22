@@ -41,7 +41,7 @@ class PrdAlignmentTest extends TestCase
         $this->post('/shopping-list/selection')->assertForbidden();
         $url = "/supply-orders/{$order->id}/fulfill";
         // Stok tidak cukup (>50) tetap ditolak
-        $payload = ['status' => 'delivered', 'items' => [['id' => $line->id, 'delivered_quantity' => 55]]];
+        $payload = ['version' => 1, 'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $line->id, 'delivered_quantity' => 55]]];
         $this->post($url, $payload)->assertSessionHas('error');
         $this->assertEquals(50, $rice->refresh()->current_stock);
         // Penyesuaian tambah di atas PO (20 -> 21.5 kg) diperbolehkan selama stok cukup & dihitung proporsional

@@ -91,9 +91,10 @@ class SupplyOrderItem extends Model
         return (float) $this->unit_cost_price > 0 ? (float) $this->unit_cost_price : null;
     }
 
-    public function hasCompleteCost(): bool
+    public function hasCompleteCost(bool $useOrderedQuantity = false): bool
     {
-        if ($this->effectiveQuantity() <= 0.0001) {
+        $quantity = $useOrderedQuantity ? (float) $this->quantity : $this->effectiveQuantity();
+        if ($quantity <= 0.0001) {
             return true;
         }
 

@@ -77,6 +77,10 @@ Gunakan [UAT-25 sampai UAT-28 dalam PRD](../product/prd.md). Angka berikut adala
 
 ### TASK-18 · UAT-26
 
+- [ ] Simpan 1,035 kg sebagai draf. Finalisasi harus tertahan tanpa pembulatan. Setelah timbang ulang, masukkan hasil dengan maksimal dua desimal.
+- [ ] Buka PO di dua sesi. Setujui revisi jumlah di sesi pertama. Pastikan sesi kedua tidak bisa menyimpan draf atau mengirim versi lama meski ID barang tetap sama.
+- [ ] Pada data sintetis, hilangkan bukti stok keluar satu SKU dan sisakan transaksi masuk. Koreksi harus ditolak tanpa perubahan saldo atau nota.
+
 Siapkan tiga PO terpisah untuk satu RS, satu SKU dan satu bulan realisasi. Masing-masing memesan 1 kg pada harga kontrak Rp40.000/kg. Mulai dengan stok bebas 5 kg tanpa alokasi lain. Jangan sertakan transaksi lain, diskon atau koreksi dalam invoice pertama.
 
 | PO | Timbang aktual | Nota final | Sisa stok berurutan |
@@ -85,7 +89,8 @@ Siapkan tiga PO terpisah untuk satu RS, satu SKU dan satu bulan realisasi. Masin
 | B | 1,20 kg | Rp48.000 | 2,77 kg |
 | C | 1,40 kg | Rp56.000 | 1,37 kg |
 
-- [ ] Sebelum final, pastikan jumlah awal 1 kg diperiksa petugas. Simpan draf timbang. PDF draf tetap menunjukkan estimasi Rp40.000 per PO, stok tetap dan invoice belum memuat nota tersebut.
+- [ ] Kosongkan jumlah dan pastikan tinjauan tertahan. Isi kembali, buka tinjauan, centang, kembali lalu ubah jumlah. Pastikan konfirmasi harus diulang. Periksa juga pengiriman yang sama persis dengan PO.
+- [ ] Simpan draf timbang. PDF draf tetap menunjukkan estimasi Rp40.000 per PO, stok tetap dan invoice belum memuat nota tersebut. Di pesanan terpisah, cocokkan PO 1 kg dan realisasi 1,5 kg dengan estimasi Rp40.000 serta tagihan final Rp60.000.
 - [ ] Setelah setiap realisasi, cocokkan PDF Admin dan RS pemilik dengan kartu stok serta laporan pengiriman. Surat jalan Gudang harus bebas harga. Cetak ulang tidak mengubah saldo.
 - [ ] Rekap tiga nota sekali saja. Total 3,63 kg dan Rp145.200. Ulangi rekap dan pastikan tidak ada duplikasi. Setelah masuk invoice, koreksi timbang ditolak.
 - [ ] Pada data uji terpisah, kirim 1,03 kg lalu koreksi menjadi 1 kg sebelum penagihan. Hanya Admin dengan alasan yang dapat mengoreksi. Saldo bertambah 0,03 kg dan nota menjadi Rp40.000.

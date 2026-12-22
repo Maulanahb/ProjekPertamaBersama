@@ -38,13 +38,14 @@ class OrderRevisionTest extends TestCase
         $this->post(route('revisions.store', $order), ['message' => 'Tambah 5 kg', 'version' => 1, 'changes' => [['line' => $line->id, 'action' => 'add', 'quantity' => 5]]])->assertSessionHasNoErrors();
         $check(1);
         $this->actingAs($admin)->post("/supply-orders/{$order->id}/revisions/1/approve")->assertSessionHasNoErrors();
-        $payload = ['status' => 'preparing', 'items' => [['id' => $line->id, 'delivered_quantity' => 23]]];
+        $payload = ['version' => 2, 'status' => 'preparing', 'items' => [['id' => $line->id, 'delivered_quantity' => 23]]];
         $this->post(route('supply-orders.fulfill', $order), $payload)->assertSessionHas('success');
         $check(2);
         $this->get(route('portal.orders.show', $order))->assertInertia(fn ($p) => $p->where('order.draft_nota_url', $draft)->where('order.nota_pdf_url', null)->where('order.total_sell_amount', 300000)->where('order.items.0.delivered_quantity', null));
         $this->assertNull(app(MonthlyInvoiceService::class)->generateForCustomerPeriod($rs->id, today()->format('Y-m'), $admin));
         $this->assertEquals(50, $rice->refresh()->current_stock);
         $payload['status'] = 'delivered';
+        $payload['weight_confirmed'] = true;
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $order), $payload)->assertSessionHas('success');
         $this->actingAs($user)->get($draft)->assertNotFound();
         $this->get(route('supply-orders.nota-pdf', $order))->assertOk();

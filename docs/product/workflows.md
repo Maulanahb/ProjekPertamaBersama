@@ -50,7 +50,13 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 Di portal RS, buka **Riwayat & Nota → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota Final PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
 
-Sebelum menandai **Terkirim**, cocokkan RS, peruntukan, tanggal realisasi dan hasil timbang setiap baris. Angka awal mengikuti jumlah PO jika belum ada hasil timbang tersimpan. Simpan draf jika pemeriksaan belum selesai.
+Angka awal mengikuti jumlah PO jika belum ada hasil timbang tersimpan. Isi setiap baris, termasuk angka nol untuk barang yang tidak dikirim. **Simpan Draf Timbang** menyimpan hingga tiga angka desimal tanpa memotong stok atau mengubah estimasi PO. Untuk pengiriman final dan koreksi, periksa ulang angka yang melebihi dua desimal sesuai presisi stok. Sistem tidak membulatkannya otomatis.
+
+Jika versi PO berubah saat formulir terbuka, penyimpanan draf maupun finalisasi ditolak. Buka kembali versi terbaru dan cocokkan semua hasil timbang. Untuk koreksi nota lama, periksa kartu stok jika riwayat stok keluar salah satu bahan yang pernah dikirim tidak ditemukan.
+
+Pilih **Tinjau Hasil Timbang**. Cocokkan RS, peruntukan, tanggal realisasi, jumlah aktual dan selisih dari PO. Centang konfirmasi seluruh barang lalu pilih **Konfirmasi & Tandai Terkirim**. Jika angka berubah, periksa ulang sebelum mengonfirmasi. Barang yang belum dipetakan ke katalog harus diselesaikan oleh Admin terlebih dahulu.
+
+Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang memeriksa jumlah tanpa melihat harga.
 
 Jumlah aktual boleh lebih kecil atau lebih besar dari PO selama stok bebas mencukupi. Untuk PO 1 kg seharga Rp40.000/kg, pengiriman 1,03 kg mengurangi stok 1,03 kg dan menghasilkan nota Rp41.200. Jika stok kurang, lengkapi penerimaan atau sesuaikan jumlah yang benar-benar dikirim. Jangan mengubah harga kontrak.
 
@@ -134,7 +140,7 @@ Daftar harga di Portal hanya untuk dilihat. Pesanan langsung melalui `POST /api/
 Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpdate()`:
 
 1. Pesanan API berstatus **Pending** menunggu konfirmasi Admin. Persetujuan intake langsung menghasilkan **Confirmed**.
-2. Pada **Confirmed** atau **Preparing**, Admin atau Gudang dapat menyimpan draf timbang di **Preparing**. Setelah memeriksa berat, simpan jumlah aktual dan tanggal realisasi melalui `POST /supply-orders/{id}/fulfill` dengan status `delivered`.
+2. Pada **Confirmed** atau **Preparing**, Admin atau Gudang dapat menyimpan draf timbang di **Preparing**. Sertakan `version` dari PO yang ditinjau pada setiap `POST /supply-orders/{id}/fulfill`. Setelah memeriksa berat, kirim jumlah aktual dan tanggal realisasi dengan status `delivered` dan `weight_confirmed=true`. Koreksi Admin juga memerlukan konfirmasi dan alasan.
 3. Saat realisasi pertama berhasil, sistem mencatat pengeluaran stok. Menyimpan draf tidak mengurangi stok.
    - Mutasi stok keluar (`OUT`) tercatat pada `ingredient_stock_transactions` dan mengurangi `ingredients.current_stock`.
 - RS pemilik dapat mengunduh draf saat **Confirmed** atau **Preparing** dan nota final setelah **Delivered**. Gudang mendapat surat jalan tanpa harga.

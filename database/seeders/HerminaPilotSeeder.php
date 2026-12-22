@@ -9,6 +9,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\OrderIntakeApprovalService;
+use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\PricePeriodService;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\Request;
@@ -85,7 +86,8 @@ class HerminaPilotSeeder extends Seeder
                 ]);
                 $order = app(OrderIntakeApprovalService::class)->approve($draft, $payload, $admin);
                 $request = Request::create('/', 'POST', [
-                    'status' => 'delivered', 'realization_date' => $day,
+                    'version' => app(OrderRevisionService::class)->version($order),
+                    'status' => 'delivered', 'weight_confirmed' => true, 'realization_date' => $day,
                     'items' => [['id' => $order->items->sole()->id, 'delivered_quantity' => $weight]],
                 ]);
                 $request->setUserResolver(fn (): User => $admin);
