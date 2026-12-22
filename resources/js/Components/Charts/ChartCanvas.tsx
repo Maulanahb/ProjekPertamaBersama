@@ -1,6 +1,36 @@
-import Chart from 'chart.js/auto';
-import type { ChartConfiguration, ChartType } from 'chart.js';
+import {
+    ArcElement,
+    BarController,
+    BarElement,
+    CategoryScale,
+    Chart,
+    DoughnutController,
+    Filler,
+    Legend,
+    LinearScale,
+    LineController,
+    LineElement,
+    PointElement,
+    Tooltip,
+    type ChartConfiguration,
+    type ChartType,
+} from 'chart.js';
 import { useEffect, useRef } from 'react';
+
+Chart.register(
+    LineController,
+    BarController,
+    DoughnutController,
+    CategoryScale,
+    LinearScale,
+    PointElement,
+    LineElement,
+    BarElement,
+    ArcElement,
+    Filler,
+    Legend,
+    Tooltip,
+);
 
 export interface ChartCanvasProps<TType extends ChartType = ChartType> {
     config: ChartConfiguration<TType>;

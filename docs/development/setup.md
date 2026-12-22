@@ -170,3 +170,8 @@ php artisan test --compact
 - **"Unable to locate file in Vite manifest"**: jalankan `npm run build` atau nyalakan `npm run dev`.
 - **Session / CSRF 419 di lokal HTTP**: pastikan `SESSION_SECURE_COOKIE=false` dan `APP_URL=http://localhost:8000` (sesuai URL yang dibuka di browser), lalu jalankan `php artisan optimize:clear`.
 - **Ekstraksi Foto/PDF menampilkan info manual fallback**: periksa apakah `GEMINI_API_KEY` terisi valid di `.env` lokal dan jalankan `php artisan config:clear`.
+- **Login & navigasi lokal terasa lambat (Windows/Laragon)**:
+  - Aktifkan ekstensi PHP **OPcache** di `php.ini` (`zend_extension=opcache`, `opcache.enable=1`, `opcache.enable_cli=0`, `opcache.validate_timestamps=1`), lalu restart server lokal.
+  - Buka `http://127.0.0.1:8000` (bukan `http://localhost:8000`) untuk menghindari jeda fallback IPv6 `::1` Windows (~300 ms per request).
+  - Saat demo/testing tanpa edit React, matikan `npm run dev` (pastikan berkas `public/hot` terhapus) dan pakai hasil `npm run build`.
+  - Biarkan `INERTIA_DEVTOOLS_ENABLED=false` (default); aktifkan hanya saat perlu debugging props Inertia.

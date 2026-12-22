@@ -5,7 +5,7 @@
 ## Infrastruktur dan runtime
 
 - [ ] Tentukan penanggung jawab layanan, lokasi data, lingkungan uji terpisah, kapasitas awal, akses administrasi terbatas, dan prosedur penanganan insiden.
-- [ ] Sediakan PHP 8.4 untuk proses web dan CLI, Composer, penggerak `pdo_pgsql`, ekstensi `mbstring`, `fileinfo`, `zip`, XML dan SimpleXML. Jalankan `composer check-platform-reqs --no-dev` pada artefak rilis. Uji pembacaan XLSX dan pembuatan PDF.
+- [ ] Sediakan PHP 8.4 untuk proses web dan CLI, Composer, penggerak `pdo_pgsql`, ekstensi `mbstring`, `fileinfo`, `zip`, XML dan SimpleXML. Aktifkan **OPcache** produksi (`opcache.enable=1`, `opcache.validate_timestamps=0`, `opcache.memory_consumption=128`, `opcache.max_accelerated_files=20000`). Jalankan `composer install --no-dev --optimize-autoloader` serta `composer check-platform-reqs --no-dev` pada artefak rilis, lalu jalankan `php artisan optimize` (config, route, view, event cache) setiap rilis. Uji pembacaan XLSX dan pembuatan PDF.
 - [ ] Siapkan PostgreSQL 16+ dengan akun aplikasi berizin terbatas. Periksa koneksi terenkripsi, ruang penyimpanan, indeks, migrasi serta penguncian transaksi serentak di lingkungan uji.
 - [ ] Bangun aset dengan `npm ci`, `npm run typecheck` dan `npm run build` dari berkas pengunci dependensi. Pastikan manifest dan aset Vite dari versi yang sama tersedia di server.
 - [ ] Arahkan akar situs hanya ke `public/`. Batasi hak tulis proses aplikasi pada direktori yang diperlukan seperti `storage/` dan `bootstrap/cache/`. Pastikan berkas konfigurasi, kode dan log tidak dapat diunduh publik.

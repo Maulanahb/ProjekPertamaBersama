@@ -16,6 +16,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use Tighten\Ziggy\Ziggy;
 
 class AdminQueryPerformanceTest extends TestCase
 {
@@ -147,5 +148,26 @@ class AdminQueryPerformanceTest extends TestCase
         DB::disableQueryLog();
 
         $this->assertLessThanOrEqual(15, count($queries), 'Dashboard Admin PT MAS dengan data transaksi harus berjalan dalam <= 15 query (aktual: '.count($queries).').');
+    }
+
+    public function test_runtime_performance_defaults_disable_inertia_devtools_and_trim_non_spa_ziggy_routes(): void
+    {
+        $this->assertFalse(config('inertia.devtools.enabled'));
+        $this->assertSame('WAL', config('database.connections.sqlite.journal_mode'));
+        $this->assertSame('NORMAL', config('database.connections.sqlite.synchronous'));
+        $this->assertGreaterThanOrEqual(5000, (int) config('database.connections.sqlite.busy_timeout'));
+
+        Ziggy::clearRoutes();
+        $ziggyRoutes = array_keys((new Ziggy)->toArray()['routes']);
+
+        $this->assertContains('login', $ziggyRoutes);
+        $this->assertContains('admin.dashboard', $ziggyRoutes);
+        $this->assertNotContains('up', $ziggyRoutes);
+
+        foreach ($ziggyRoutes as $routeName) {
+            $this->assertStringStartsNotWith('api.', $routeName);
+            $this->assertStringStartsNotWith('boost.', $routeName);
+            $this->assertStringStartsNotWith('sanctum.', $routeName);
+        }
     }
 }
