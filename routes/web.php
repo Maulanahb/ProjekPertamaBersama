@@ -93,6 +93,7 @@ Route::middleware(['auth', 'role:admin,gudang', 'throttle:60,1'])->prefix('looku
 // Pusat Cetak Laporan (Admin & Gudang)
 Route::middleware(['auth', 'role:admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [ReportController::class, 'index'])->name('index');
+    Route::get('/supply-orders', [ReportController::class, 'supplyOrders'])->name('supply-orders');
     Route::get('/inventory', [ReportController::class, 'inventory'])->name('inventory');
     Route::get('/stock-cards', [ReportController::class, 'stockCards'])->name('stock-cards');
     Route::get('/material-receipts', [ReportController::class, 'materialReceipts'])->name('material-receipts');

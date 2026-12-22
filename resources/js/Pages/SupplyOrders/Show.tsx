@@ -64,6 +64,29 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
     const [copiedWa, setCopiedWa] = useState(false);
     const [shareNotice, setShareNotice] = useState('');
 
+    const resolveEffectiveQty = (item: SupplyOrderItemDetail): number => {
+        if (!canFulfill) {
+            return item.delivered_quantity ?? item.quantity;
+        }
+        const parsed = parseFloat(qtyMap[item.id] ?? '');
+        return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1000) / 1000 : 0;
+    };
+
+    const liveTotalSell = order.items.reduce(
+        (sum, item) => sum + Math.round(resolveEffectiveQty(item) * (item.unit_sell_price ?? 0) * 100) / 100,
+        0,
+    );
+    const liveHasCompleteCost =
+        order.is_cost_complete !== false &&
+        order.items.every((item) => item.is_cost_complete !== false && item.unit_cost_price !== null && item.unit_cost_price !== undefined);
+    const liveTotalCost = liveHasCompleteCost
+        ? order.items.reduce(
+              (sum, item) => sum + Math.round(resolveEffectiveQty(item) * (item.unit_cost_price ?? 0) * 100) / 100,
+              0,
+          )
+        : null;
+    const liveMargin = liveTotalCost !== null ? Math.round((liveTotalSell - liveTotalCost) * 100) / 100 : null;
+
     const notaDownloadUrl = order.nota_pdf_url
         ? `${order.nota_pdf_url}${order.nota_pdf_url.includes('?') ? '&' : '?'}download=1`
         : null;
@@ -278,22 +301,26 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Omzet Kontrak RS</p>
-                        <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(order.total_sell_amount ?? 0)}</p>
+                        <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(canFulfill ? liveTotalSell : (order.total_sell_amount ?? 0))}</p>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi HPP (Pilot)</p>
                         <p className="mt-1 text-lg font-bold text-ink tabular-nums">
-                            {order.is_cost_complete === false || order.total_cost_amount === null || order.total_cost_amount === undefined
+                            {(canFulfill ? liveTotalCost : order.total_cost_amount) === null ||
+                            (canFulfill ? liveTotalCost : order.total_cost_amount) === undefined ||
+                            order.is_cost_complete === false
                                 ? 'Biaya belum lengkap'
-                                : formatRupiah(order.total_cost_amount)}
+                                : formatRupiah((canFulfill ? liveTotalCost : order.total_cost_amount) ?? 0)}
                         </p>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi Laba Kotor</p>
                         <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
-                            {order.is_cost_complete === false || order.margin_amount === null || order.margin_amount === undefined
+                            {(canFulfill ? liveMargin : order.margin_amount) === null ||
+                            (canFulfill ? liveMargin : order.margin_amount) === undefined ||
+                            order.is_cost_complete === false
                                 ? 'Biaya belum lengkap'
-                                : formatRupiah(order.margin_amount)}
+                                : formatRupiah((canFulfill ? liveMargin : order.margin_amount) ?? 0)}
                         </p>
                     </div>
                 </div>
@@ -342,7 +369,13 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
-                            {order.items.map((item) => (
+                            {order.items.map((item) => {
+                                const effectiveQty = resolveEffectiveQty(item);
+                                const qtyDiff = Math.round((effectiveQty - item.quantity) * 1000) / 1000;
+                                const rowSubtotalSell = canFulfill
+                                    ? Math.round(effectiveQty * (item.unit_sell_price ?? 0) * 100) / 100
+                                    : (item.subtotal_sell ?? 0);
+                                return (
                                 <tr key={item.id}>
                                     <td className="px-4 py-2.5">
                                         <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
@@ -367,15 +400,22 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                     <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatDecimal(item.quantity, 3)}</td>
                                     <td className="px-4 py-2.5 text-right">
                                         {canFulfill ? (
-                                            <input
-                                                type="number"
-                                                aria-label={`Jumlah timbang ${item.ingredient_name || item.raw_item_name}`}
-                                                step="0.001"
-                                                min="0"
-                                                value={qtyMap[item.id] ?? String(item.quantity)}
-                                                onChange={(e) => setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                                                className="min-h-8 w-28 focus:ring-2 focus:ring-primary rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums"
-                                            />
+                                            <div className="flex flex-col items-end gap-1">
+                                                <input
+                                                    type="number"
+                                                    aria-label={`Jumlah timbang ${item.ingredient_name || item.raw_item_name}`}
+                                                    step="0.01"
+                                                    min="0"
+                                                    value={qtyMap[item.id] ?? String(item.quantity)}
+                                                    onChange={(e) => setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                                                    className="min-h-8 w-28 focus:ring-2 focus:ring-primary rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums"
+                                                />
+                                                {qtyDiff !== 0 && (
+                                                    <span className={`text-[11px] font-semibold tabular-nums ${qtyDiff > 0 ? 'text-primary' : 'text-amber-700'}`}>
+                                                        {`${qtyDiff > 0 ? '+' : ''}${formatDecimal(qtyDiff, 2)} ${item.unit}`}
+                                                    </span>
+                                                )}
+                                            </div>
                                         ) : (
                                             <span className="font-mono font-semibold tabular-nums">
                                                 {item.delivered_quantity == null ? '-' : formatDecimal(item.delivered_quantity, 3)}
@@ -397,11 +437,12 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                     )}
                                     {canViewFinancials && (
                                         <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-ink tabular-nums">
-                                            {formatRupiah(item.subtotal_sell ?? 0)}
+                                            {formatRupiah(rowSubtotalSell)}
                                         </td>
                                     )}
                                 </tr>
-                            ))}
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>

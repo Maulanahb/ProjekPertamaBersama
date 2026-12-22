@@ -352,9 +352,6 @@ class SupplyOrderController extends Controller
                 $checkItem = $itemsMap[(int) $row['id']];
                 $previousDelivered = $checkItem->delivered_quantity !== null ? (float) $checkItem->delivered_quantity : 0.0;
                 $deliveredQty = round((float) $row['delivered_quantity'], 3);
-                if ($deliveredQty > (float) $checkItem->quantity) {
-                    return "Jumlah {$checkItem->raw_item_name} melebihi PO. Setujui revisi terlebih dahulu atau buat PO tambahan bila nota sudah final.";
-                }
                 $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
 
                 if ($validated['status'] === 'delivered' && $checkItem->ingredient_id !== null) {
