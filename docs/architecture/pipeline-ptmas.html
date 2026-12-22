@@ -894,7 +894,7 @@
           >
           <span class="diagram-zoom-hint">Klik untuk perbesar</span>
         </button>
-        <figcaption>Cukup ikuti alur gambar dari kiri ke kanan: pesanan masuk -&gt; dibaca &amp; dicek Admin -&gt; tersimpan di database -&gt; dibelanjakan &amp; dikirim Gudang -&gt; otomatis jadi nota, invoice, dan laporan.</figcaption>
+        <figcaption>Ikuti pesanan dari pemeriksaan PO dan kontrak RS hingga penimbangan, penerbitan nota dan rekap bulanan.</figcaption>
       </figure>
 
       <div class="step-grid">
@@ -903,28 +903,28 @@
           <div class="node-title">Pesanan RS &amp; Nota Masuk</div>
           <p class="node-desc">RS tetap kirim pesanan lewat chat WA, PDF, foto, Excel/CSV, atau Portal RS (opsional). Admin juga bisa unggah foto nota belanja pasar atau ketik manual. Jika ada berkas atau nomor yang sama, muncul notifikasi peringatan ganda agar dicek dulu.</p>
         </button>
-        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 2 · Baca &amp; Cek Admin" aria-pressed="false" data-summary="Excel/CSV dibaca langsung sistem (Rp0). Foto, PDF, dan chat WA dibantu DeepSeek Flash atau Google Gemini Flash-Lite jadi tabel rapi. Keputusan tetap di Admin; ketik manual selalu siap jika AI gangguan." data-tag="Biaya AI: Rp15rb–50rb/bln · Excel Rp0">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 2 · Baca &amp; Cek Admin" aria-pressed="false" data-summary="Sistem membaca XLSX dan CSV secara lokal. Gemini membantu membaca PDF, foto dan teks. Saat Gemini terkendala, OrcaRouter dapat membantu untuk foto dan teks jika sudah dikonfigurasi." data-tag="Biaya AI: Rp15rb–50rb/bln · Excel Rp0">
           <span class="step-num">2 · BACA &amp; CEK ADMIN</span>
           <div class="node-title">Ubah Jadi Tabel (Bantuan AI)</div>
-          <p class="node-desc">Excel/CSV dibaca langsung sistem (<strong>Rp0</strong>). Foto, PDF &amp; chat WA dibantu <strong>DeepSeek Flash</strong> atau <strong>Google Gemini Flash-Lite</strong> (Rp15rb–50rb/bln) untuk diubah jadi tabel rapi. Admin selalu cek &amp; setujui; kalau AI gangguan tinggal ketik manual.</p>
+          <p class="node-desc">Admin memeriksa hasil baca, memilih jenis barang yang belum jelas, lalu memastikan jumlah, satuan dan jadwal kirim. Jika AI gagal, Admin dapat mengisi pesanan secara manual.</p>
         </button>
-        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 3 · Database &amp; Arsip" aria-pressed="false" data-summary="Satu sumber data rapi di PostgreSQL (ikut server utama, Rp0 lisensi) dilengkapi backup rutin ke gudang file terpisah (Object Storage). Harga jual otomatis terkunci sesuai tanggal pesanan." data-tag="Server + DB: mulai Rp220rb/bln">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 3 · Database &amp; Arsip" aria-pressed="false" data-summary="Harga mengikuti kontrak RS pada tanggal PO tersimpan. Draf memakai tanggal input. Sistem menyimpan harga per baris agar periode baru tidak mengubah transaksi lama." data-tag="Server + DB: mulai Rp220rb/bln">
           <span class="step-num">3 · DATABASE &amp; ARSIP</span>
-          <div class="node-title">Satu Sumber Data Aman</div>
-          <p class="node-desc">Semua pesanan, revisi berversi, harga jual sesuai tanggal pesan, nota, dan arsip berkas disimpan aman di database PostgreSQL (ikut server utama) + cadangan rutin ke gudang file terpisah.</p>
+          <div class="node-title">Harga Kontrak &amp; Arsip PO</div>
+          <p class="node-desc">Setiap RS dapat memiliki harga berbeda. Admin mencatat satu peruntukan per pesanan. Gunakan PO terpisah untuk nota pasien, dokter dan karyawan.</p>
         </button>
       </div>
 
       <div class="step-grid-bottom">
-        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 4 · Kerja Gudang" aria-pressed="false" data-summary="Tim Gudang memakai daftar belanja (gabungan atau per pesanan + pengingat stok sisa), memeriksa fisik barang layak/rusak, lalu mengirim barang beserta Nota Resmi PDF tanpa melihat harga beli pasar." data-tag="Gudang bebas harga beli · Stok potong 1x">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 4 · Kerja Gudang" aria-pressed="false" data-summary="Gudang memeriksa tujuan RS, stok bebas dan hasil timbang sebelum menandai terkirim. Nota final memakai jumlah aktual dikali harga kontrak. Gudang mencetak surat jalan tanpa harga." data-tag="Gudang bebas harga beli · Stok potong 1x">
           <span class="step-num">4 · KERJA GUDANG</span>
           <div class="node-title">Belanja, Cek Fisik &amp; Kirim ke RS</div>
-          <p class="node-desc">Gudang melihat daftar belanja (gabungan atau per pesanan + pengingat sisa stok), memeriksa barang layak/rusak, lalu mengirim barang beserta <strong>Nota Resmi PDF</strong>. Sebelum kirim, RS hanya menerima <em>draf nota</em> (belum jadi tagihan).</p>
+          <p class="node-desc">Gudang dapat melihat belanja gabungan atau per PO. Berat kirim boleh berbeda dari pesanan selama stok cukup. RS menerima draf sebelum pengiriman dan nota final setelah realisasi.</p>
         </button>
-        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 5 · Hasil Data" aria-pressed="false" data-summary="Nota terkirim direkap otomatis jadi invoice bulanan sesuai bulan kirim tanpa duplikasi. Pemilik langsung melihat omzet, estimasi HPP rata-rata, untung per RS/barang, 5 grafik, dan peringatan harga pasar." data-tag="Rekap otomatis · 5 grafik pemilik">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 5 · Hasil Data" aria-pressed="false" data-summary="Admin memeriksa draf invoice per RS untuk bulan realisasi. Nota yang berselisih ditahan. Omzet, estimasi HPP dan margin dapat ditelusuri hingga nota sumber." data-tag="Rekap per RS · Bulan realisasi">
           <span class="step-num">5 · HASIL DATA</span>
           <div class="node-title">Invoice Bulanan, Untung &amp; Peringatan Harga</div>
-          <p class="node-desc">Nota terkirim direkap otomatis jadi <strong>invoice bulanan</strong> sesuai bulan kirim (anti-dobel). Pemilik langsung melihat omzet, perkiraan modal barang (HPP rata-rata), untung per RS/barang, 5 grafik, dan peringatan bila harga beli di pasar menipiskan untung.</p>
+          <p class="node-desc">Setiap nota final yang memenuhi syarat masuk satu kali dalam rekap bulanan RS. Pemilik dapat meninjau omzet, estimasi HPP dan margin per RS.</p>
         </button>
       </div>
 
@@ -934,7 +934,7 @@
       </div>
 
       <div class="example-strip">
-        <strong>Contoh nyata:</strong> Pesanan tanggal 31 Januari, dikirim 1 Februari, dibayar 5 Maret -&gt; harga jual ikut daftar Januari, masuk invoice bulan Februari (jatuh tempo sementara: tanggal terbit + masa bayar RS), dan uang masuk tercatat di bulan Maret.
+        <strong>Contoh timbang.</strong> PO 1 kg dibuat 31 Januari dengan harga kontrak Rp40.000/kg. Jika hasil timbang 1,03 kg dikirim 1 Februari, nota Rp41.200 masuk invoice Februari. Pembayaran 5 Maret tercatat sebagai kas masuk Maret.
       </div>
     </section>
 

@@ -1,12 +1,20 @@
 # Kamus data PT MAS Supply (FoodFlow Vol 2)
 
-Tabel `customer_po_sequences` menyimpan nomor PO terakhir (`last_number`) per kunci bulan, tahun dan kode RS (`suffix`). Penghitung bertambah saat nomor dipesan. Nomor PO disimpan di `parsed_payload.po_number` dan peruntukan di `nota_category`.
+`customer_po_sequences` menyimpan penghitung `last_number` per `suffix` bulan dan kode RS, misalnya `1226-HTKP`. `OrderIntake::poNumber()` memakai bulan saat nomor dipesan dan menaikkan penghitung dalam transaksi. Draf menyimpan nomor seperti `PO-011226-HTKP` di `parsed_payload.po_number`. Untuk RS berkode, persetujuan menyalinnya ke `supply_orders.order_number`. API langsung memesan nomor saat membuat pesanan. Tanpa kode RS, nomor intake memakai tanggal dan 12 karakter acak, sedangkan persetujuan intake memakai `SupplyOrder::generateOrderNumber()`.
+
+`SupplyOrder::generateNotaNumber()` memakai bulan `order_date` dan kode RS untuk urutan nota tersendiri, misalnya `011226-HTKP`. Pencarian memperhitungkan nomor pada pesanan yang dihapus secara lunak. Tanpa kode RS, formatnya `NT-YYYYMMDD-XXXX`. Kolom `nota_category` pada `order_intakes` dan `supply_orders` menyimpan satu peruntukan opsional di luar nomor nota.
 
 Instalasi PostgreSQL baru menjalankan migrasi dari awal. Relasi `catering_orders.customer_id` dan `catering_order_details.product_id` dibuat setelah tabel `customers` dan `products` tersedia. Keduanya tetap memakai `ON DELETE CASCADE`. SQLite mendefinisikan relasi langsung saat membuat tabel detail.
 
 ## FR-01 — Periode harga jual
 
-`price_periods` menyimpan batas inklusif `starts_on` dan `ends_on`, pembuat, waktu publikasi (kosong untuk draf), serta `prices` berupa JSON dengan kunci ID bahan dan nilai nama, satuan serta harga jual. Publikasi dikunci dalam transaksi untuk mencegah periode terbit bertumpuk. Baris `supply_order_items` menyimpan `price_period_id` dan harga transaksi. Referensi periode kosong untuk data lama.
+`price_periods` menyimpan `customer_id` opsional (FK ke `customers.id`, `nullOnDelete`, indeks `['customer_id', 'starts_on']`), batas inklusif `starts_on` dan `ends_on`, pembuat, waktu publikasi (kosong untuk draf), serta `prices` berupa JSON dengan kunci ID bahan dan nilai nama, satuan serta harga jual.
+
+- Jika `customer_id` kosong, periode berlaku umum. Jika terisi, periode khusus untuk RS itu.
+- Publikasi mengunci baris periode dan memeriksa bentrok tanggal inklusif dalam cakupan yang sama. Dua RS berbeda dapat menerbitkan periode dengan rentang identik.
+- `PricePeriodService::quote()` memilih periode terbit RS terbaru yang sudah dimulai pada tanggal PO. Jika tidak ada, pencarian berlanjut ke daftar umum. Bila periode terpilih sudah berakhir, persetujuan intake memerlukan konfirmasi `period-{id}`. Untuk penambahan bahan, `forDate()` hanya mencari periode yang masih mencakup tanggal PO, juga dengan prioritas RS lalu umum.
+
+Baris `supply_order_items` menyimpan `price_period_id` dan harga transaksi. Referensi periode kosong untuk data lama.
 
 Nama tabel di bawah mengikuti migrasi dalam `database/migrations` dan pemetaan Eloquent di `app/Models`. Migrasi `2026_12_18_000001_add_pt_mas_supply_tables.php` menambahkan kontrak RS, pengolahan PO, pengiriman, penagihan, dan analisis biaya pada skema persediaan.
 
@@ -44,6 +52,8 @@ Diagram menggunakan nama fisik. `||` berarti tepat satu, `o|` atau `|o` berarti 
 ```mermaid
 erDiagram
     customers |o--o{ users : menaungi
+    customers |o--o{ price_periods : memiliki
+    price_periods |o--o{ supply_order_items : menentukan
     customers ||--o{ customer_item_prices : menyepakati
     ingredients ||--o{ customer_item_prices : memiliki
     customers ||--o{ customer_item_aliases : menggunakan
@@ -79,7 +89,7 @@ erDiagram
 | Tabel | Kolom utama dan aturan |
 | --- | --- |
 | `users` | `email`, `password`, `role`, `status`, `customer_id` opsional, `google_id`, `two_factor_secret`, `two_factor_recovery_codes`, `two_factor_confirmed_at`, `deleted_at`. Peran `admin`, `gudang`, `customer`. Status `aktif` atau `tidak_aktif`. |
-| `customers` | Profil RS dengan `name`, `email`, `phone`, `address`, `city`, `preferred_intake_channel`, `payment_term_days` dan `is_active`. Identitas RS membatasi data portal. |
+| `customers` | Profil RS dengan `name`, `email`, `phone`, `address`, `city`, `nota_code` (`string(20)`, opsional), `nota_categories` (JSON opsional daftar peruntukan), `preferred_intake_channel`, `payment_term_days` dan `is_active`. Identitas RS membatasi data portal. |
 | `ingredients` | SKU dengan `name`, `category`, `unit`, `current_stock`, `minimum_stock`, `is_active`, `standard_price` untuk harga beli, `average_unit_cost`, `inventory_value`, dan `cost_incomplete` untuk metode pilot HPP rata-rata tertimbang bergerak, serta `selling_price` sebagai data lama untuk inisialisasi draf pertama. |
 | `customer_item_prices` | `contract_price` desimal (14,2), `is_active`. Kombinasi `customer_id`, `ingredient_id` dan `effective_period` unik. Periode menggunakan `YYYY-MM`. |
 | `customer_item_aliases` | `alias_name`, `normalized_alias`, `unit_hint`, `ingredient_id` dan `created_by`. Indeks `customer_id` bersama `normalized_alias` mendukung pencarian per RS. |
@@ -89,13 +99,21 @@ erDiagram
 
 | Tabel | Kolom utama dan aturan |
 | --- | --- |
-| `order_intakes` | `customer_id`, `uploaded_by`, `source_type`, `parser_engine`, `external_po_number`, `delivery_date`, `file_path`, `file_hash`, `is_duplicate`, `raw_text`, `parsed_payload` dan `supply_order_id`. Status aplikasi meliputi `customer_draft`, `needs_review`, `approved` dan `rejected`. |
-| `supply_orders` | `order_number` unik, `nota_number` unik jika diisi, `customer_id`, `intake_id` dan `monthly_invoice_id` opsional untuk dua relasi terakhir, `order_date`, `delivery_date`, `total_sell_amount`, `total_cost_amount` dan `billing_dispute_reason` opsional untuk menahan nota berselisih dari penagihan. Status yang dikenali meliputi `pending`, `confirmed`, `preparing`, `delivered`, `cancelled`. |
-| `supply_order_items` | `supply_order_id`, `ingredient_id` opsional, `raw_item_name`, `unit`, `quantity` dan `delivered_quantity` desimal (10,3), `po_unit_price`, `unit_sell_price`, `unit_cost_price`, `unit_cost_snapshot` desimal (14,4) untuk presisi HPP historis, `subtotal_sell`, `subtotal_cost`, `is_cost_complete` untuk menandai kelengkapan HPP baris, `has_price_discrepancy` dan `notes`. |
+| `order_intakes` | `customer_id`, `uploaded_by`, `source_type`, `parser_engine`, `external_po_number`, `nota_category` (peruntukan opsional, maks. 40 karakter), `delivery_date`, `file_path`, `file_hash`, `is_duplicate`, `raw_text`, `parsed_payload` (termasuk `po_number`, `order_date` hari pembuatan draf, dan `document_order_date` jika terbaca dari dokumen) dan `supply_order_id`. Status aplikasi meliputi `customer_draft`, `needs_review`, `approved` dan `rejected`. |
+| `supply_orders` | `order_number` unik, `nota_number` unik jika diisi (tanpa peruntukan di dalam nomor), `nota_category` (peruntukan opsional, maks. 40 karakter), `customer_id`, `intake_id` dan `monthly_invoice_id` opsional untuk dua relasi terakhir, tiga tanggal utama (`order_date`, `delivery_date`, `delivered_at`), `delivered_by`, `cancelled_at`/`cancelled_by`/`cancellation_reason`, `total_sell_amount`, `total_cost_amount` dan `billing_dispute_reason` opsional untuk menahan nota berselisih dari penagihan. Status yang dikenali meliputi `pending`, `confirmed`, `preparing`, `delivered`, `cancelled`. |
+| `supply_order_items` | `supply_order_id`, `ingredient_id` dan `price_period_id` opsional, `raw_item_name`, `unit`, `quantity` dan `delivered_quantity` desimal (10,3), `po_unit_price`, `unit_sell_price`, `unit_cost_price`, `unit_cost_snapshot` desimal (14,4) untuk presisi HPP historis, `subtotal_sell`, `subtotal_cost`, `is_cost_complete` untuk menandai kelengkapan HPP baris, `has_price_discrepancy` dan `notes`. |
 | `monthly_invoices` | `invoice_number` unik, `customer_id`, `billing_period`, `issue_date`, `due_date`, `payment_term_days`, `total_amount`, `adjustment_amount`, `nota_count`, `issued_at`/`issued_by`, `sent_at`/`sent_by`, `paid_at`, `paid_date`, `paid_amount`, `paid_by`, `payment_reference`, `payment_proof_path`, `payment_proof_name`, `payment_check_note`, dan `audit_trail` (JSON append-only). Status `draft`, `issued`, `sent`, atau `paid`. Indeks `['status', 'due_date']` mendukung pantauan jatuh tempo. |
 | `operational_expenses` | `expense_date`, `category` (`shipping`, `manpower`, `waste`, `transport`, `other`), `description`, `amount` desimal (15,2) dan `created_by`. Indeks tanggal dan kategori. |
 
 `supply_orders.intake_id` merupakan kunci asing opsional. Penunjuk balik `order_intakes.supply_order_id` berupa bilangan tanpa batasan kunci asing pada migrasi tersebut. Layanan persetujuan mengunci dokumen sumber untuk mencegah persetujuan berulang. Untuk penagihan, `monthly_invoice_id` yang sudah terisi mengecualikan pesanan dari pemilihan berikutnya.
+
+### Tanggal PO dan pengiriman
+
+| Kolom | Peran | Penetapan |
+| --- | --- | --- |
+| `order_date` | Acuan harga dan bulan nomor nota untuk RS berkode | Hari pembuatan draf pada intake. API menerima tanggal PO hingga tanggal kirim, dengan nilai bawaan hari ini. |
+| `delivery_date` | Jadwal kirim dan filter belanja | Diisi manual di Portal dan wajib sebelum persetujuan Admin. |
+| `delivered_at` | Realisasi pertama, dasar invoice dan analisis margin | Mengikuti `realization_date` saat menjadi `delivered`, paling lambat hari ini. Data lama tanpa realisasi memakai `delivery_date`. |
 
 ### Pengadaan dan persediaan
 

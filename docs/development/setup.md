@@ -2,6 +2,8 @@
 
 Panduan ini menyiapkan lingkungan lokal yang seragam bagi seluruh pengembang **PT MAS Supply (FoodFlow Vol 2)** pada Windows (Laragon/PowerShell), macOS, maupun Linux.
 
+Lihat [fitur aplikasi](../../README.md) dan [riwayat rilis](../../CHANGELOG.md) sebelum menyiapkan lingkungan lokal.
+
 ---
 
 ## 1. Prasyarat Sistem
@@ -101,6 +103,8 @@ ORCAROUTER_BASE_URL=https://api.orcarouter.ai/v1
 ORCAROUTER_MODEL=deepseek/deepseek-v4.1-flash-1214-free
 ```
 
+**OrcaRouter sebagai cadangan.** Pertahankan `AI_PROVIDER=gemini` dan isi `ORCAROUTER_API_KEY` serta `ORCAROUTER_BASE_URL` HTTPS. Teks dan gambar PO dapat dialihkan jika kunci Gemini kosong, koneksi gagal atau model yang dicoba berakhir dengan HTTP 404, 429, 500, 502, 503 atau 504. Respons 400, 401, 403 atau hasil JSON yang tidak valid tidak memicu perpindahan. PDF biner tetap menggunakan Gemini, pembacaan teks lokal atau pemeriksaan manual.
+
 ### Konfigurasi Google OAuth (Opsional)
 
 ```env
@@ -130,7 +134,7 @@ php artisan migrate --seed --seeder=PtMasDemoSeeder --no-interaction
 
 Untuk database lokal yang sudah memiliki Admin aktif, jalankan `php artisan migrate` lalu `php artisan db:seed --class=HerminaPilotSeeder`. Jangan jalankan ulang seeder umum pada database bersama karena sandi dan stok demo lama bisa berubah.
 
-Deploy develop menjalankan HerminaPilotSeeder sekali setelah pemeriksaan kesehatan berhasil (penanda `storage/app/hermina-pilot-v1.seeded`). Empat pesanan selesai memakai kontrak RS masing-masing. Jika RS belum punya periode, seeder menambahkan satu bahan contoh per RS untuk Desember 2026. Stok berkurang sesuai realisasi. Pesanan yang sudah ada dilewati berdasarkan referensi DEMO-HERMINA. Admin dapat mengatur sandi akun baru di Kelola Akun.
+Deploy cabang `develop` menjalankan `HerminaPilotSeeder` sekali setelah tahap pemeriksaan kesehatan (penanda `storage/app/hermina-pilot-v1.seeded`). Seeder ini menolak berjalan di luar `local`, `testing`, atau `staging` (tidak dijalankan di `main`/produksi). Empat pesanan selesai memakai kontrak RS masing-masing. Jika RS belum punya periode, seeder menambahkan satu bahan contoh per RS untuk Desember 2026. Stok berkurang sesuai realisasi. Pesanan yang sudah ada dilewati berdasarkan referensi DEMO-HERMINA. Admin dapat mengatur sandi akun baru di Kelola Akun.
 
 > Catatan keamanan: `PtMasDemoSeeder` otomatis menolak berjalan saat `APP_ENV=production` kecuali `PTMAS_ALLOW_DEMO_SEED=true` ditetapkan secara eksplisit.
 
