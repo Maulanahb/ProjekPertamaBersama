@@ -8,7 +8,7 @@ $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 
 
 return [
 
-    // 1. Admin & Pemilik PT MAS — 7 menu inti terkelompok rapi tanpa dropdown
+    // 1. Admin & Pemilik PT MAS — 8 menu inti terkelompok rapi tanpa dropdown
     'admin' => [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
@@ -16,6 +16,7 @@ return [
         ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
             ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
+            ['label' => 'Harga Jual / Kontrak', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
         ]],
         ['title' => 'Master, Akun & Laporan', 'items' => [
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
