@@ -79,7 +79,7 @@ function DisputeForm({ order }: { order: BillingCandidateOrder }) {
                             <p>Pastikan selisih sudah selesai agar nota dapat ditagih kembali.</p>
                         ) : (
                             <FormField htmlFor={fieldId} label="Alasan selisih" required error={errors.billing_dispute_reason}>
-                                <TextInput id={fieldId} name="billing_dispute_reason" required maxLength={255} pattern=".*\S.*" />
+                                <TextInput id={fieldId} name="billing_dispute_reason" required maxLength={255} pattern=".*\S.*" className="rounded-[20px]" />
                             </FormField>
                         )}
                         <Button type="submit" size="sm" variant="outline" loading={processing}>
@@ -180,7 +180,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 <p className="text-xl font-bold tabular-nums text-primary">{formatRupiah(selection.eligible_total)}</p>
                             </div>
                             <FormField htmlFor="draft-notes" label="Catatan internal draf — tidak tercetak di PDF (opsional)" error={errors.notes}>
-                                <TextInput id="draft-notes" name="notes" maxLength={1000} />
+                                <TextInput id="draft-notes" name="notes" maxLength={1000} className="rounded-[20px]" />
                             </FormField>
                             <Button type="submit" className="min-h-11" loading={processing}
                                 disabled={searching || changed || !selection.customer_id || selection.eligible_count === 0}>
@@ -299,6 +299,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                     placeholder="Cari no. invoice, RS, atau periode"
                                     value={invoiceSearch}
                                     onChange={(event) => setInvoiceSearch(event.target.value)}
+                                    className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal"
                                 />
                             </div>
                         </div>
@@ -310,8 +311,8 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                     routeName="monthly-invoices.index"
                                     preserveScroll
                                     aria-current={filters.status === status ? 'page' : undefined}
-                                    className={`inline-flex min-h-8 items-center rounded-btn border focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-small font-semibold ${filters.status === status
-                                        ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-slate-50'}`}
+                                    className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
+                                        ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
                                 >
                                     {!status ? 'Semua' : status === 'overdue' ? 'Lewat Jatuh Tempo' : getMonthlyInvoiceStatus(status).label}
                                 </AppLink>
@@ -332,7 +333,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                     </div>
                     <div className="table-region max-h-[65vh] overflow-x-auto" tabIndex={0} role="region" aria-labelledby="invoice-list">
                         <table className="w-full min-w-[1100px] text-left text-small text-ink">
-                            <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
+                            <thead className="sticky top-0 z-10 bg-white text-xs text-muted [&_th]:px-4 [&_th]:py-3">
                                 <tr>
                                     <th scope="col">No. Invoice</th>
                                     <th scope="col">Rumah Sakit</th>
