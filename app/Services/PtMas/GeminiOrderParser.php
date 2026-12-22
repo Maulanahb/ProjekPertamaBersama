@@ -13,6 +13,8 @@ class GeminiOrderParser
 
     private ?string $lastError = null;
 
+    private bool $geminiRetryableFailure = false;
+
     public function lastError(): ?string
     {
         return $this->lastError;
@@ -25,12 +27,22 @@ class GeminiOrderParser
         return $provider === '' ? 'gemini' : $provider;
     }
 
+    private static function isGeminiConfigured(): bool
+    {
+        return trim((string) config('services.gemini.api_key', '')) !== '';
+    }
+
+    private static function isOrcaRouterConfigured(): bool
+    {
+        return trim((string) config('services.orcarouter.api_key', '')) !== ''
+            && self::hasValidHttpsBaseUrl((string) config('services.orcarouter.base_url', ''));
+    }
+
     public static function isConfigured(): bool
     {
         return match (self::activeProvider()) {
-            'gemini' => trim((string) config('services.gemini.api_key', '')) !== '',
-            'orcarouter' => trim((string) config('services.orcarouter.api_key', '')) !== ''
-                && self::hasValidHttpsBaseUrl((string) config('services.orcarouter.base_url', '')),
+            'gemini' => self::isGeminiConfigured() || self::isOrcaRouterConfigured(),
+            'orcarouter' => self::isOrcaRouterConfigured(),
             default => false,
         };
     }
@@ -70,6 +82,7 @@ class GeminiOrderParser
     public function parse(string $sourceType, ?string $filePath, ?string $rawText, ?string $mimeType): ?array
     {
         $this->lastError = null;
+        $this->geminiRetryableFailure = false;
         $provider = self::activeProvider();
 
         if ($provider === 'orcarouter') {
@@ -82,7 +95,47 @@ class GeminiOrderParser
             return null;
         }
 
-        return $this->parseWithGemini($filePath, $rawText, $mimeType);
+        $result = $this->parseWithGemini($filePath, $rawText, $mimeType);
+        if ($result !== null || ! $this->geminiRetryableFailure || ! self::isOrcaRouterConfigured()) {
+            return $result;
+        }
+
+        $geminiError = $this->lastError;
+        if (! $this->supportsOrcaRouterFallback($sourceType, $filePath, $mimeType)) {
+            $note = 'OrcaRouter tidak mendukung fallback untuk PDF biner.';
+            $this->lastError = $geminiError !== null ? "{$geminiError} ({$note})" : $note;
+
+            return null;
+        }
+
+        $fallback = $this->parseWithOrcaRouter($filePath, $rawText, $mimeType);
+        if ($fallback !== null) {
+            $fallback['warnings'][] = $geminiError !== null
+                ? 'Gemini sedang terbatas/gagal; ekstraksi dialihkan otomatis ke OrcaRouter.'
+                : 'GEMINI_API_KEY belum aktif; ekstraksi dijalankan menggunakan OrcaRouter.';
+
+            return $fallback;
+        }
+
+        $orcaError = $this->lastError;
+        $this->lastError = trim(($geminiError ?? 'Gemini gagal').($orcaError !== null ? " | Fallback OrcaRouter: {$orcaError}" : ''));
+
+        return null;
+    }
+
+    private function supportsOrcaRouterFallback(string $sourceType, ?string $filePath, ?string $mimeType): bool
+    {
+        if (strtolower(trim($sourceType)) === 'pdf') {
+            return false;
+        }
+
+        if ($filePath !== null && is_file($filePath)) {
+            $resolvedMime = trim((string) ($mimeType ?: (mime_content_type($filePath) ?: 'application/octet-stream')));
+
+            return preg_match('#^image/[a-z0-9.+-]+$#i', $resolvedMime) === 1;
+        }
+
+        return true;
     }
 
     /**
@@ -98,8 +151,11 @@ class GeminiOrderParser
      */
     private function parseWithGemini(?string $filePath, ?string $rawText, ?string $mimeType): ?array
     {
+        $this->geminiRetryableFailure = false;
         $apiKey = trim((string) config('services.gemini.api_key', ''));
         if ($apiKey === '') {
+            $this->geminiRetryableFailure = true;
+
             return null;
         }
 
@@ -172,12 +228,14 @@ class GeminiOrderParser
 
         if ($response === null || ! $response->successful()) {
             if ($response === null && $lastExceptionMessage !== null) {
+                $this->geminiRetryableFailure = true;
                 $this->lastError = 'Gagal menghubungi Gemini API: '.$lastExceptionMessage;
 
                 return null;
             }
 
             $status = $response?->status() ?? 0;
+            $this->geminiRetryableFailure = in_array($status, [404, 429, 500, 502, 503, 504], true);
             $errMsg = (string) data_get($response?->json(), 'error.message', 'HTTP '.$status);
             $this->lastError = "Gemini API mengembalikan error ({$status}): {$errMsg}";
 
