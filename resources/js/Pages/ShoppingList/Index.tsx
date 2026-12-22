@@ -8,8 +8,8 @@ type Line = { id: number; sku: number | null; name: string; unit: string; quanti
 type Order = { selected: boolean; id: number; po: string; number: string; rs: string; date: string; lines: Line[]; changes: {name: string; delta: number; unit: string}[] };
 type Source = { id: number; sku: number; name: string; receipt: string; date: string; unit: string; remaining: number; earlier: boolean; destinations: {id: number; order_number: string; quantity: number}[] };
 type Props = { rows: Order[]; today: string; tomorrow: string; from: string; to: string; all: boolean; sources: Source[]; admin: boolean };
-const button = 'rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50';
-const active = 'rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
+const button = 'inline-flex h-8 items-center justify-center rounded-full border border-line bg-white px-3 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
+const active = 'inline-flex h-8 items-center justify-center rounded-full bg-[#E4EDF9] px-3 text-xs font-semibold text-[#24457A] transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
 const fmt = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 const date = (s: string) => s.slice(0,10).split('-').reverse().join('/');
 const label = (o: Order) => o.rs + ' · ' + o.po + (o.number === o.po ? '' : ' · ' + o.number);
@@ -32,7 +32,7 @@ function Stock({ line, order }: { line: Line; order: Order }) {
         <button className="font-semibold text-blue-700" aria-expanded={open} onClick={() => setOpen(!open)}>
             {line.reserved ? 'Ubah cadangan' : 'Gunakan stok'} · {fmt(line.free)} {line.unit} bebas
         </button>
-        {open && <form className="mt-2 space-y-2 rounded-lg bg-blue-50 p-3" onSubmit={e => {
+        {open && <form className="mt-2 space-y-2 rounded-[20px] border border-line bg-white p-4" onSubmit={e => {
             e.preventDefault();
             setBusy(true);
             setError('');
@@ -43,7 +43,7 @@ function Stock({ line, order }: { line: Line; order: Order }) {
                 onError: errors => setError(String(Object.values(errors)[0])), onFinish: () => setBusy(false) });
         }}>
             <p>Saldo gudang · {line.incoming ? 'Terakhir masuk ' + date(line.incoming) : 'Tanggal masuk belum tercatat'}</p>
-            <label className="block">Total cadangan untuk PO ini ({line.unit}) <input key={max + ':' + line.reserved} name="quantity" type="number" required min="0" max={max} step="0.001" defaultValue={max} className="w-28 rounded-lg border-line" /></label>
+            <label className="block">Total cadangan untuk PO ini ({line.unit}) <input key={max + ':' + line.reserved} name="quantity" type="number" required min="0" max={max} step="0.001" defaultValue={max} className="ml-2 w-28 rounded-[20px] border border-line bg-white px-3 py-1.5 text-sm text-ink" /></label>
             <p className="text-xs">Kurangi angka untuk memakai sebagian. Isi 0 untuk melepas cadangan.</p>
             <label className="flex items-center gap-2"><input required type="checkbox" /> Saya sudah memeriksa jumlah dan memastikan stok yang dipakai layak serta belum kedaluwarsa.</label>
             <button className={active} disabled={busy}>Konfirmasi</button>{' '}
@@ -77,7 +77,7 @@ function Allocation({ sources, chosen, rows }: Pick<Props,'sources'|'rows'> & {c
     const entries=preview.map(({order,line,need})=>({order:order.id,id:line.id,open:need,qty:Number(manual[line.id]??(proposals.get(order.date)?need:0))}));
     const total=Number(entries.reduce((n,r)=>n+r.qty,0).toFixed(3));
     const earlier=source?.earlier || rows.some(o=>o.date<parts[0]?.order.date && !chosen.includes(o) && o.lines.some(eligible));
-    return <details className="mb-4 rounded-xl border border-line bg-white p-4 text-sm print:hidden">
+    return <details className="mb-4 rounded-[20px] border border-line bg-white p-5 text-sm print:hidden">
         <summary className="cursor-pointer font-semibold text-blue-700">Alokasi pembelian · {sources.filter(s=>s.remaining>0).length} baris nota bersisa</summary>
         <p className="my-2">Hanya penerimaan layak yang dikonfirmasi gudang. Jumlah dibatasi saldo bebas bersama.</p>
         <a href="/material-receipts/create" className="font-semibold text-blue-700">Catat pembelian</a>
@@ -173,11 +173,14 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
             </div>
             {!single && matches.length>0 && <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={chosen.length===matches.length}
                 onChange={e=>setSelected(e.target.checked ? [...new Set([...selected,...matches.map(o=>o.id)])] : selected.filter(id=>!matches.some(o=>o.id===id)))} />Pilih semua hasil ({matches.length})</label>}
-            <div className="grid max-h-44 gap-2 overflow-auto md:grid-cols-2">
-                {matches.map(o=><label key={o.id} className="flex items-center gap-2">
-                    <input type={single?'radio':'checkbox'} name="orders" checked={single ? o.id===one : selected.includes(o.id)}
-                        onChange={e=>single ? setOne(o.id) : setSelected(e.target.checked ? [...selected,o.id] : selected.filter(id=>id!==o.id))} />
-                    {date(o.date)} · {label(o)} {o.date<today && <strong className="text-red-700">Terlambat</strong>}
+            <div className="grid max-h-44 gap-2 overflow-auto">
+                {matches.map(o=><label key={o.id} className="flex items-center justify-between gap-3">
+                    <span className="flex min-w-0 items-center gap-2">
+                        <input type={single?'radio':'checkbox'} name="orders" checked={single ? o.id===one : selected.includes(o.id)}
+                            onChange={e=>single ? setOne(o.id) : setSelected(e.target.checked ? [...selected,o.id] : selected.filter(id=>id!==o.id))} />
+                        <span className="truncate">{date(o.date)} · {label(o)}</span>
+                    </span>
+                    {o.date<today && <strong className="shrink-0 rounded-full bg-danger-bg px-2.5 py-0.5 text-xs font-semibold text-danger-text">Terlambat</strong>}
                 </label>)}
             </div>
         </section>
