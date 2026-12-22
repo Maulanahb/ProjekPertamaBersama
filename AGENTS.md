@@ -166,7 +166,8 @@ Proyek ini adalah transformasi FoodFlow menjadi sistem ERP & Portal Rumah Sakit 
 - Seluruh rute auth web & API wajib melewati `EnsureUserIsActive`; pencabutan sesi/token terpusat melalui `UserSessionRevocationService`; login API Sanctum memblokir akun ber-2FA aktif.
 
 ## 3. SOP Percabangan Git & Remote Guard (KRITIS)
-- **Zero Direct Work on `main`/`develop`**: Cek `git branch --show-current` sebelum mengedit kode; buat cabang fitur/fix (`feat/...`, `fix/...`, `security/...`).
+- **Zero Direct Work on `main`/`develop`**: Cek `git branch --show-current` sebelum mengedit kode; buat cabang fitur/fix (`feat/...`, `fix/...`, `security/...`) dari `projek-pertama-bersama/develop`.
+- **Target Push & Merge (`develop` saja; `main` wajib konfirmasi admin)**: Push & PR rutin **HANYA** diarahkan dan di-merge ke `develop` (auto-deploy ke `https://dev.ptmassupply.web.id`). **DILARANG** push atau merge ke `main` (`https://ptmassupply.web.id`) tanpa **konfirmasi eksplisit admin** (untuk rilis ke `main`, buka PR `develop -> main` dan tunggu persetujuan admin).
 - **Remote Guard**: Push & PR cabang PT MAS Supply **HANYA** ke `projek-pertama-bersama` (`Maulanahb/ProjekPertamaBersama`). **DILARANG** push ke `origin` (`pembunuhGila/Foodflow.git`).
 - **Larangan Commit Rahasia/Cache**: Jangan pernah stage/commit `.env`, `.github/context-mode/`, kredensial database/API nyata, atau `graphify-out/`.
 
