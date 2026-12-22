@@ -36,7 +36,7 @@ Simpan nilai rahasia pada pengelola rahasia atau konfigurasi server yang aksesny
 * * * * * cd /srv/ptmas/current && /usr/bin/php artisan schedule:run
 ```
 
-- [ ] Verifikasi `php artisan schedule:list`. Dua tugas harian berjalan pukul 00.00 waktu penjadwal, yaitu `sanctum:prune-expired --hours=24` dan `ptmas:prune-transient-artifacts`. Pastikan hasil ekspor dan kunci idempotensi berumur lebih dari 24 jam dibersihkan sesuai [aturan retensi](../architecture/overview.md).
+- [ ] Verifikasi `php artisan schedule:list`. Ada tiga tugas terjadwal di [routes/console.php](../../routes/console.php): dua tugas harian pukul 00.00 waktu penjadwal (`sanctum:prune-expired --hours=24` dan `ptmas:prune-transient-artifacts`) serta pembuatan draf tagihan bulanan (`ptmas:generate-monthly-invoice-drafts`) pada hari terakhir setiap bulan pukul 23.00 `Asia/Jakarta`. Pastikan hasil ekspor dan kunci idempotensi berumur lebih dari 24 jam dibersihkan sesuai [aturan retensi](../architecture/overview.md).
 - [ ] Pastikan `storage/app/private` tidak terhubung ke direktori publik. Tetapkan retensi dokumen PO asal secara terpisah dari retensi ekspor sementara.
 
 ## Pemulihan dan observabilitas
@@ -45,6 +45,25 @@ Simpan nilai rahasia pada pengelola rahasia atau konfigurasi server yang aksesny
 - [ ] Uji pemulihan pada lingkungan terisolasi. Cocokkan jumlah pesanan, saldo stok, relasi nota dan tagihan, keterbacaan berkas, serta data terenkripsi dengan kunci yang sesuai. Catat durasi aktual dan tanggal latihan.
 - [ ] Pantau `/up`, respons 5xx, latensi, kegagalan login, koneksi PostgreSQL, antrean tertua, `failed_jobs`, eksekusi penjadwal, ruang disk dan kedaluwarsa sertifikat. Lengkapi pemeriksaan kesehatan HTTP dengan pengujian akses basis data dan antrean.
 - [ ] Kirim peringatan ke petugas yang bertanggung jawab. Samarkan token, kata sandi, kode pemulihan, isi dokumen RS dan tanda tangan. Uji bahwa peringatan benar-benar diterima.
+
+## Pemisahan Environment dan CI/CD
+
+| Environment | Branch | Template Env | `APP_ENV` | `APP_DEBUG` | Database | Catatan |
+| --- | --- | --- | --- | --- | --- | --- |
+| Local | fitur/fix | [`.env.example`](../../.env.example) | `local` | `true` | SQLite lokal | `SESSION_SECURE_COOKIE=false`, HTTP lokal |
+| Develop / Demo AWS | `develop` | [`deploy/env/develop.env.example`](../../deploy/env/develop.env.example) | `staging` | `false` | PostgreSQL 16 (`127.0.0.1` atau managed) | `PtMasDemoSeeder` diizinkan, HTTPS wajib (mis. Cloudflare Quick Tunnel `trycloudflare.com` atau DuckDNS + Caddy), HSTS nonaktif |
+| Production AWS | `main` | [`deploy/env/production.env.example`](../../deploy/env/production.env.example) | `production` | `false` | PostgreSQL 16+ (`DB_SSLMODE=require`) | HSTS aktif, `PtMasDemoSeeder` & demo presets terkunci mati |
+
+> Catatan Cloudflare SSL gratis: Universal SSL Cloudflare memerlukan custom domain yang DNS-nya dikelola di Cloudflare (tidak dapat dipasang ke IP EC2 langsung). Selama domain belum tersedia di lingkungan demo `develop`, gunakan `cloudflared` Quick Tunnel (`https://*.trycloudflare.com`) atau DuckDNS + Caddy. Setelah domain tersedia, aktifkan Proxy Cloudflare + mode SSL **Full (Strict)** + Origin CA certificate.
+
+### Workflow GitHub Actions (`Maulanahb/ProjekPertamaBersama`)
+
+- [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): berjalan pada PR ke `develop`/`main` dan dipanggil oleh pipeline deploy (PHP 8.4 Pint + PHPUnit, smoke test migrasi & seeder PostgreSQL 16, serta TypeScript typecheck + Vite build).
+- [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml): berjalan saat push ke `develop` (environment `develop`) atau `main` (environment `production`), serta manual via `workflow_dispatch`. Aset `public/build` dikemas di runner CI dan dikirim atomik via SSH menggunakan [`deploy/scripts/deploy.sh`](../../deploy/scripts/deploy.sh) agar instance AWS kecil tidak kehabisan RAM saat build Vite.
+- Siapkan di **GitHub > Settings > Environments** masing-masing (`develop` dan `production`; aktifkan *Required reviewers* pada `production`):
+  - **Secrets wajib**: `SERVER_IP`, `SERVER_USER`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS` (hasil `ssh-keyscan -p <PORT> <SERVER_IP>`).
+  - **Variables opsional**: `APP_PATH` (default `/var/www/ptmas-develop` atau `/var/www/ptmas-production`), `SSH_PORT` (`22`), `PHP_BIN` (`php8.4`), `PHP_FPM_SERVICE` (`php8.4-fpm`), `APP_URL`, `HEALTHCHECK_URL`.
+- Pastikan akun `SERVER_USER` di server AWS memiliki izin `sudo` tanpa kata sandi khusus perintah reload PHP-FPM saja (contoh di `/etc/sudoers.d/ptmas-deploy`: `<SERVER_USER> ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.4-fpm`).
 
 ## Keputusan rilis
 
