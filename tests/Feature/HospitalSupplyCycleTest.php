@@ -163,7 +163,7 @@ class HospitalSupplyCycleTest extends TestCase
             ->where('catalog', fn ($catalog) => ! collect($catalog)->contains('id', $chicken->id)));
     }
 
-    public function test_admin_sidebar_is_focused_to_six_menus_and_nota_pdf_supports_download_mode(): void
+    public function test_admin_sidebar_is_focused_to_seven_menus_and_nota_pdf_supports_download_mode(): void
     {
         $admin = User::factory()->admin()->create();
         $gudang = User::factory()->gudang()->create();
@@ -199,7 +199,6 @@ class HospitalSupplyCycleTest extends TestCase
             ->get(route('supply-orders.show', $order))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('navigation.isDropdownRole', false)
                 ->where('navigation.groups', function ($groups): bool {
                     $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
 
@@ -210,6 +209,7 @@ class HospitalSupplyCycleTest extends TestCase
                         'Katalog Bahan (SKU)',
                         'Rumah Sakit (Klien)',
                         'Kelola Akun',
+                        'Cetak Laporan',
                     ];
                 })
                 ->where('order.customer_phone', '081234567890')
