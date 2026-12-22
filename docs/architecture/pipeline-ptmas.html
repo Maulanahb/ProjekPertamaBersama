@@ -511,32 +511,6 @@
     border-block-end: 1px solid var(--border);
   }
 
-  .btn-flow {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--sapphire);
-    border: 1.5px solid var(--cobalt);
-    font-family: var(--font-sans);
-    font-size: 0.74rem;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .btn-flow:hover, .btn-flow:focus-visible {
-    background: var(--accent-bg);
-    outline: 2px solid var(--cobalt);
-    outline-offset: 2px;
-  }
-
-  .btn-flow[data-playing="true"] {
-    background: var(--sapphire);
-    color: #ffffff;
-  }
-
   .diagram-trigger {
     display: block;
     inline-size: 100%;
@@ -567,7 +541,7 @@
     pointer-events: none;
   }
 
-  .step-card {
+  .interactive-card {
     appearance: none;
     inline-size: 100%;
     text-align: start;
@@ -577,24 +551,24 @@
     overflow: hidden;
   }
 
-  .step-card::after {
+  .interactive-card::after {
     content: "";
     position: absolute;
     inset-inline: 0;
     inset-block-start: 0;
     block-size: 3px;
-    background: linear-gradient(90deg, var(--sapphire), var(--cyan));
+    background: linear-gradient(90deg, var(--card-accent, var(--sapphire)), var(--card-accent-end, var(--cyan)));
     transform: scaleX(0);
     transform-origin: left center;
   }
 
-  .step-card[aria-pressed="true"] {
+  .interactive-card[aria-pressed="true"] {
     background: var(--surface);
-    border: 1.5px solid var(--cobalt);
+    border: 1.5px solid var(--card-accent, var(--cobalt));
     box-shadow: 0 8px 20px rgba(37, 99, 235, 0.14);
   }
 
-  .step-card[aria-pressed="true"]::after {
+  .interactive-card[aria-pressed="true"]::after {
     transform: scaleX(1);
   }
 
@@ -604,12 +578,16 @@
     border-color: var(--sapphire);
   }
 
-  .step-card:focus-visible {
-    outline: 2px solid var(--cobalt);
+  .role-card-admin { --card-accent: var(--sapphire); --card-accent-end: var(--cobalt); }
+  .role-card-gudang { --card-accent: var(--emerald); --card-accent-end: #22c55e; }
+  .role-card-rs { --card-accent: var(--cyan); --card-accent-end: #38bdf8; }
+
+  .interactive-card:focus-visible {
+    outline: 2px solid var(--card-accent, var(--cobalt));
     outline-offset: 2px;
   }
 
-  .step-spotlight {
+  .spotlight-box {
     margin-block-start: 10px;
     padding: 10px 12px;
     border-radius: calc(var(--radius) - 4px);
@@ -623,16 +601,16 @@
     gap: 8px;
   }
 
-  .step-spotlight-text {
+  .spotlight-text {
     font-size: 0.79rem;
     color: var(--ink);
   }
 
-  .step-spotlight-text strong {
+  .spotlight-text strong {
     color: var(--sapphire);
   }
 
-  .step-spotlight-tag {
+  .spotlight-tag {
     font-family: var(--font-mono);
     font-size: 0.7rem;
     font-weight: 700;
@@ -734,20 +712,20 @@
       transition: transform 0.2s ease;
     }
 
-    .ps-card, .step-card, .btn-notion, .btn-flow, .diagram-trigger img {
+    .ps-card, .interactive-card, .btn-notion, .diagram-trigger img {
       transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
     }
 
-    .step-card::after {
+    .interactive-card::after {
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .ps-card:hover, .step-card:hover {
+    .ps-card:hover, .interactive-card:hover {
       transform: translateY(-2px);
       box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
     }
 
-    .step-card:active, .btn-notion:active, .btn-flow:active {
+    .interactive-card:active, .btn-notion:active {
       transform: scale(0.985);
     }
 
@@ -756,7 +734,7 @@
       box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
     }
 
-    .step-spotlight.is-animating {
+    .spotlight-box.is-animating {
       animation: spotlight-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -845,7 +823,7 @@
     html, body { background: #ffffff; font-size: 12px; }
     .page { inline-size: 100%; padding: 8px; }
     .stage, .problem-solution, .cost-summary { box-shadow: none; break-inside: avoid; }
-    .btn-flow, .diagram-zoom-hint, .step-spotlight { display: none; }
+    .diagram-zoom-hint, .spotlight-box { display: none; }
   }
 </style>
 </head>
@@ -902,8 +880,7 @@
           <h2 class="stage-title">Gambaran Singkat Alur Masuk Data hingga Nota &amp; Laporan</h2>
         </div>
         <div class="stage-ref">
-          <span>Klik gambar untuk perbesar · Klik langkah 1–5</span>
-          <button type="button" class="btn-flow" id="btn-play-flow" data-playing="false">Putar Alur (1 -&gt; 5)</button>
+          <span>Klik gambar untuk perbesar · Klik kartu langkah 1–5</span>
         </div>
       </div>
       <figure class="diagram-figure">
@@ -921,17 +898,17 @@
       </figure>
 
       <div class="step-grid">
-        <button type="button" class="node step-card" data-step="1" aria-pressed="true" data-summary="RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali." data-tag="Akses: RS &amp; Admin · Anti-Dobel">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 1 · Sumber Data" aria-pressed="true" data-summary="RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali." data-tag="Akses: RS &amp; Admin · Anti-Dobel">
           <span class="step-num">1 · SUMBER DATA</span>
           <div class="node-title">Pesanan RS &amp; Nota Masuk</div>
           <p class="node-desc">RS tetap kirim pesanan lewat chat WA, PDF, foto, Excel/CSV, atau Portal RS (opsional). Admin juga bisa unggah foto nota belanja pasar atau ketik manual. Berkas yang sama otomatis ditolak agar tidak dobel.</p>
         </button>
-        <button type="button" class="node step-card" data-step="2" aria-pressed="false" data-summary="Excel/CSV dibaca langsung sistem (Rp0). Foto, PDF, dan chat WA dibantu DeepSeek Flash atau Google Gemini Flash-Lite jadi tabel rapi. Keputusan tetap di Admin; ketik manual selalu siap jika AI gangguan." data-tag="Biaya AI: Rp15rb–50rb/bln · Excel Rp0">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 2 · Baca &amp; Cek Admin" aria-pressed="false" data-summary="Excel/CSV dibaca langsung sistem (Rp0). Foto, PDF, dan chat WA dibantu DeepSeek Flash atau Google Gemini Flash-Lite jadi tabel rapi. Keputusan tetap di Admin; ketik manual selalu siap jika AI gangguan." data-tag="Biaya AI: Rp15rb–50rb/bln · Excel Rp0">
           <span class="step-num">2 · BACA &amp; CEK ADMIN</span>
           <div class="node-title">Ubah Jadi Tabel (Bantuan AI)</div>
           <p class="node-desc">Excel/CSV dibaca langsung sistem (<strong>Rp0</strong>). Foto, PDF &amp; chat WA dibantu <strong>DeepSeek Flash</strong> atau <strong>Google Gemini Flash-Lite</strong> (Rp15rb–50rb/bln) untuk diubah jadi tabel rapi. Admin selalu cek &amp; setujui; kalau AI gangguan tinggal ketik manual.</p>
         </button>
-        <button type="button" class="node step-card" data-step="3" aria-pressed="false" data-summary="Satu sumber data rapi di PostgreSQL (ikut server utama, Rp0 lisensi) dilengkapi backup rutin ke gudang file terpisah (Object Storage). Harga jual otomatis terkunci sesuai tanggal pesanan." data-tag="Server + DB: mulai Rp220rb/bln">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 3 · Database &amp; Arsip" aria-pressed="false" data-summary="Satu sumber data rapi di PostgreSQL (ikut server utama, Rp0 lisensi) dilengkapi backup rutin ke gudang file terpisah (Object Storage). Harga jual otomatis terkunci sesuai tanggal pesanan." data-tag="Server + DB: mulai Rp220rb/bln">
           <span class="step-num">3 · DATABASE &amp; ARSIP</span>
           <div class="node-title">Satu Sumber Data Aman</div>
           <p class="node-desc">Semua pesanan, revisi berversi, harga jual sesuai tanggal pesan, nota, dan arsip berkas disimpan aman di database PostgreSQL (ikut server utama) + cadangan rutin ke gudang file terpisah.</p>
@@ -939,21 +916,21 @@
       </div>
 
       <div class="step-grid-bottom">
-        <button type="button" class="node step-card" data-step="4" aria-pressed="false" data-summary="Tim Gudang memakai daftar belanja (gabungan atau per pesanan + pengingat stok sisa), memeriksa fisik barang layak/rusak, lalu mengirim barang beserta Nota Resmi PDF tanpa melihat harga beli pasar." data-tag="Gudang bebas harga beli · Stok potong 1x">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 4 · Kerja Gudang" aria-pressed="false" data-summary="Tim Gudang memakai daftar belanja (gabungan atau per pesanan + pengingat stok sisa), memeriksa fisik barang layak/rusak, lalu mengirim barang beserta Nota Resmi PDF tanpa melihat harga beli pasar." data-tag="Gudang bebas harga beli · Stok potong 1x">
           <span class="step-num">4 · KERJA GUDANG</span>
           <div class="node-title">Belanja, Cek Fisik &amp; Kirim ke RS</div>
           <p class="node-desc">Gudang melihat daftar belanja (gabungan atau per pesanan + pengingat sisa stok), memeriksa barang layak/rusak, lalu mengirim barang beserta <strong>Nota Resmi PDF</strong>. Sebelum kirim, RS hanya menerima <em>draf nota</em> (belum jadi tagihan).</p>
         </button>
-        <button type="button" class="node step-card" data-step="5" aria-pressed="false" data-summary="Nota terkirim direkap otomatis jadi invoice bulanan sesuai bulan kirim tanpa duplikasi. Pemilik langsung melihat omzet, estimasi HPP rata-rata, untung per RS/barang, 5 grafik, dan peringatan harga pasar." data-tag="Rekap otomatis · 5 grafik pemilik">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 5 · Hasil Data" aria-pressed="false" data-summary="Nota terkirim direkap otomatis jadi invoice bulanan sesuai bulan kirim tanpa duplikasi. Pemilik langsung melihat omzet, estimasi HPP rata-rata, untung per RS/barang, 5 grafik, dan peringatan harga pasar." data-tag="Rekap otomatis · 5 grafik pemilik">
           <span class="step-num">5 · HASIL DATA</span>
           <div class="node-title">Invoice Bulanan, Untung &amp; Peringatan Harga</div>
           <p class="node-desc">Nota terkirim direkap otomatis jadi <strong>invoice bulanan</strong> sesuai bulan kirim (anti-dobel). Pemilik langsung melihat omzet, perkiraan modal barang (HPP rata-rata), untung per RS/barang, 5 grafik, dan peringatan bila harga beli di pasar menipiskan untung.</p>
         </button>
       </div>
 
-      <div class="step-spotlight" id="step-spotlight" aria-live="polite">
-        <div class="step-spotlight-text"><strong>Langkah 1 · Sumber Data:</strong> RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali.</div>
-        <span class="step-spotlight-tag" id="step-spotlight-tag">Akses: RS &amp; Admin · Anti-Dobel</span>
+      <div class="spotlight-box" id="spotlight-steps" aria-live="polite">
+        <div class="spotlight-text"><strong>Langkah 1 · Sumber Data:</strong> RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali.</div>
+        <span class="spotlight-tag">Akses: RS &amp; Admin · Anti-Dobel</span>
       </div>
 
       <div class="example-strip">
@@ -968,21 +945,25 @@
           <span class="badge">3 Akses Terpisah</span>
           <h2 class="stage-title">Siapa Bisa Melihat Apa di HP &amp; Laptop</h2>
         </div>
-        <span class="stage-ref">Kerahasiaan harga beli &amp; data antar-RS terjaga otomatis</span>
+        <span class="stage-ref">Klik tiap peran untuk lihat batas aksesnya</span>
       </div>
       <div class="grid-3">
-        <div class="node">
+        <button type="button" class="node interactive-card role-card-admin" data-group="roles" data-title="Admin &amp; Pemilik" aria-pressed="true" data-summary="Akses penuh: kelola periode harga jual &amp; surat penawaran PDF, cek &amp; setujui PO/revisi/nota AI, catat belanja &amp; pembagian ke RS, terbitkan invoice bulanan, catat ongkir, dan pantau 5 grafik untung-rugi." data-tag="Akses Penuh · Satu-satunya yang lihat HPP">
           <div class="role-label role-admin">Admin &amp; Pemilik</div>
           <p class="node-desc">Atur harga periode &amp; penawaran PDF, cek hasil AI, catat belanja &amp; pembagian ke RS, terbitkan invoice, catat ongkir, dan pantau 5 grafik untung-rugi.</p>
-        </div>
-        <div class="node">
+        </button>
+        <button type="button" class="node interactive-card role-card-gudang" data-group="roles" data-title="Tim Gudang / Operasional" aria-pressed="false" data-summary="Fokus operasional stok: melihat daftar belanja gabungan/per PO, cek barang datang (layak/rusak/kurang), dan catat pengiriman. Harga beli pasar dan untung otomatis disembunyikan di layar, PDF, maupun file ekspor." data-tag="Bebas Harga Beli &amp; Margin">
           <div class="role-label role-gudang">Tim Gudang / Operasional</div>
           <p class="node-desc">Lihat daftar belanja, cek barang datang, siapkan &amp; kirim barang. <strong>Tidak bisa melihat harga beli pasar maupun keuntungan</strong> di layar, cetakan, atau file unduhan.</p>
-        </div>
-        <div class="node">
+        </button>
+        <button type="button" class="node interactive-card role-card-rs" data-group="roles" data-title="Portal Rumah Sakit" aria-pressed="false" data-summary="Terkunci per akun rumah sakit: lihat daftar harga jual (hanya lihat, bukan belanja bebas), unggah &amp; cek PO, ajukan revisi, unduh draf nota sebelum kirim lalu nota resmi &amp; invoice final. Data RS lain tidak dapat dibuka." data-tag="Terkunci Ketat per RS">
           <div class="role-label role-rs">Portal Rumah Sakit</div>
           <p class="node-desc">Lihat daftar harga jual (hanya lihat), kirim pesanan &amp; revisi, unduh draf nota lalu nota resmi &amp; invoice. <strong>Hanya bisa membuka data RS sendiri.</strong></p>
-        </div>
+        </button>
+      </div>
+      <div class="spotlight-box" id="spotlight-roles" aria-live="polite">
+        <div class="spotlight-text"><strong>Admin &amp; Pemilik:</strong> Akses penuh: kelola periode harga jual &amp; surat penawaran PDF, cek &amp; setujui PO/revisi/nota AI, catat belanja &amp; pembagian ke RS, terbitkan invoice bulanan, catat ongkir, dan pantau 5 grafik untung-rugi.</div>
+        <span class="spotlight-tag">Akses Penuh · Satu-satunya yang lihat HPP</span>
       </div>
     </section>
 
@@ -993,24 +974,28 @@
           <span class="badge badge-primary">Perkiraan Biaya</span>
           <h2 class="stage-title">Ringkasan Biaya Bulanan, Biaya Pembuatan &amp; Perkiraan Balik Modal</h2>
         </div>
-        <span class="stage-ref">Asumsi pemakaian: ~1.500 dokumen/bln (~1.050 dibaca AI + ~450 Excel gratis)</span>
+        <span class="stage-ref">Klik kartu biaya untuk lihat ringkasannya · Asumsi ~1.500 dok/bln</span>
       </div>
       <div class="grid-3">
-        <div class="node">
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Biaya Jalan Server + AI / Bulan" aria-pressed="true" data-summary="Rekomendasi pilot: VPS Lokal Jakarta 4 GB (Biznet GIO Rp220rb) + Database PostgreSQL Rp0 + panel Coolify Rp0 + Domain Rp20rb + Object Storage Rp0–65rb + AI DeepSeek/Gemini Rp15rb–50rb = ~Rp255rb–355rb/bln." data-tag="Paling Pas: ~Rp255rb–355rb/bln">
           <div class="node-title">Biaya Jalan Server + AI / Bulan</div>
           <div class="cost-kpi">Rp182–910 ribu</div>
           <p class="node-desc">Paket Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Terima Beres Rp710–910 ribu (sebelum biaya perawatan bulanan jika ada).</p>
-        </div>
-        <div class="node">
+        </button>
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Biaya Pembuatan Aplikasi (1x Bayar)" aria-pressed="false" data-summary="Mencakup 8 modul inti, Portal RS, isolasi 3 akses, dan 350 pengujian otomatis. Pilot Rp22 jt, Standar Rp38 jt, pembanding agency Rp60 jt. Tambahan fitur baru di luar paket awal Rp1,5–5 jt/fitur." data-tag="Patokan Tengah: Rp38 jt · 1x Bayar">
           <div class="node-title">Biaya Pembuatan Aplikasi (1x Bayar)</div>
           <div class="cost-kpi">Rp22–60 juta</div>
           <p class="node-desc">Uji coba terbatas Rp22 juta · Standar Rp38 juta · Paket lengkap Rp60 juta. Simulasi ini masih bahan diskusi sesuai cakupan fitur yang dipilih.</p>
-        </div>
-        <div class="node">
+        </button>
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Perkiraan Balik Modal" aria-pressed="false" data-summary="Simulasi omzet Rp350 jt/bln: bila 1% selisih nota/salah hitung dicegah (= Rp3,5 jt/bln), dikurangi biaya jalan Rp550rb/bln -> balik modal paket Standar Rp38 jt sekitar 12,9 bulan (19,5 bulan bila tambah perawatan Rp1 jt/bln)." data-tag="Simulasi: ~13 bln (Pilot ~7 bln)">
           <div class="node-title">Perkiraan Balik Modal (Paket Standar)</div>
           <div class="cost-kpi">~13 bulan</div>
           <p class="node-desc">Simulasi bila selisih nota/salah hitung yang bisa dicegah Rp3,5 juta/bln dikurangi biaya jalan Rp550 ribu/bln. Jika ditambah perawatan Rp1 juta/bln, sekitar 19,5 bulan.</p>
-        </div>
+        </button>
+      </div>
+      <div class="spotlight-box" id="spotlight-costs" aria-live="polite">
+        <div class="spotlight-text"><strong>Biaya Jalan Server + AI / Bulan:</strong> Rekomendasi pilot: VPS Lokal Jakarta 4 GB (Biznet GIO Rp220rb) + Database PostgreSQL Rp0 + panel Coolify Rp0 + Domain Rp20rb + Object Storage Rp0–65rb + AI DeepSeek/Gemini Rp15rb–50rb = ~Rp255rb–355rb/bln.</div>
+        <span class="spotlight-tag">Paling Pas: ~Rp255rb–355rb/bln</span>
       </div>
 
       <div class="budget-actions">
@@ -1110,76 +1095,41 @@
 
 <script>
   (() => {
-    const cards = Array.from(document.querySelectorAll('.step-card'));
-    const spotlight = document.getElementById('step-spotlight');
-    const spotlightText = spotlight?.querySelector('.step-spotlight-text');
-    const spotlightTag = document.getElementById('step-spotlight-tag');
-    const playBtn = document.getElementById('btn-play-flow');
+    function bindCardGroup(groupName, spotlightId) {
+      const cards = Array.from(document.querySelectorAll(`.interactive-card[data-group="${groupName}"]`));
+      const spotlight = document.getElementById(spotlightId);
+      const spotlightText = spotlight?.querySelector('.spotlight-text');
+      const spotlightTag = spotlight?.querySelector('.spotlight-tag');
+
+      cards.forEach((card) => {
+        card.addEventListener('click', () => {
+          cards.forEach((item) => item.setAttribute('aria-pressed', item === card ? 'true' : 'false'));
+          if (!spotlight || !spotlightText || !spotlightTag) return;
+
+          const title = card.dataset.title || '';
+          const summary = card.dataset.summary || '';
+          const tag = card.dataset.tag || '';
+
+          spotlightText.innerHTML = '';
+          const strong = document.createElement('strong');
+          strong.textContent = `${title}: `;
+          spotlightText.appendChild(strong);
+          spotlightText.appendChild(document.createTextNode(summary));
+          spotlightTag.textContent = tag;
+
+          spotlight.classList.remove('is-animating');
+          void spotlight.offsetWidth;
+          spotlight.classList.add('is-animating');
+        });
+      });
+    }
+
+    bindCardGroup('steps', 'spotlight-steps');
+    bindCardGroup('roles', 'spotlight-roles');
+    bindCardGroup('costs', 'spotlight-costs');
+
     const zoomBtn = document.getElementById('btn-zoom-diagram');
     const modal = document.getElementById('diagram-modal');
-
-    let currentIndex = 0;
-    let timerId = null;
-
-    function selectStep(index) {
-      currentIndex = index;
-      cards.forEach((card, i) => {
-        card.setAttribute('aria-pressed', i === index ? 'true' : 'false');
-      });
-
-      const active = cards[index];
-      if (!active || !spotlight || !spotlightText || !spotlightTag) return;
-
-      const label = active.querySelector('.step-num')?.textContent?.trim() || `Langkah ${index + 1}`;
-      const summary = active.dataset.summary || '';
-      const tag = active.dataset.tag || '';
-
-      spotlightText.innerHTML = '';
-      const strong = document.createElement('strong');
-      strong.textContent = `Fokus ${label}: `;
-      spotlightText.appendChild(strong);
-      spotlightText.appendChild(document.createTextNode(summary));
-      spotlightTag.textContent = tag;
-
-      spotlight.classList.remove('is-animating');
-      void spotlight.offsetWidth;
-      spotlight.classList.add('is-animating');
-    }
-
-    function stopPlay() {
-      if (timerId !== null) {
-        clearInterval(timerId);
-        timerId = null;
-      }
-      if (playBtn) {
-        playBtn.dataset.playing = 'false';
-        playBtn.textContent = 'Putar Alur (1 -> 5)';
-      }
-    }
-
-    cards.forEach((card, index) => {
-      card.addEventListener('click', () => {
-        stopPlay();
-        selectStep(index);
-      });
-    });
-
-    if (playBtn) {
-      playBtn.addEventListener('click', () => {
-        if (timerId !== null) {
-          stopPlay();
-          return;
-        }
-        playBtn.dataset.playing = 'true';
-        playBtn.textContent = 'Hentikan Alur';
-        let next = (currentIndex + 1) % cards.length;
-        selectStep(next);
-        timerId = window.setInterval(() => {
-          next = (currentIndex + 1) % cards.length;
-          selectStep(next);
-        }, 2400);
-      });
-    }
 
     if (zoomBtn && modal && typeof modal.showModal === 'function') {
       zoomBtn.addEventListener('click', () => modal.showModal());
