@@ -415,76 +415,6 @@ export default function PtMasAdminDashboard({
         };
     }, [activeTrend]);
 
-    // BI Chart #1b: Snapshot Bar Dual-Pricing Komoditas Utama sesuai bulan terpilih
-    const dualPricingBarConfig = useMemo<ChartConfiguration<'bar'>>(
-        () => ({
-            type: 'bar',
-            data: {
-                labels: priceComparisonChart.labels,
-                datasets: [
-                    {
-                        label: 'Harga Kontrak RS',
-                        data: priceComparisonChart.sellPrices,
-                        backgroundColor: 'rgba(29, 78, 216, 0.86)',
-                        borderRadius: 5,
-                    },
-                    {
-                        label: 'Harga Beli Nota',
-                        data: priceComparisonChart.buyPrices,
-                        backgroundColor: 'rgba(6, 182, 212, 0.65)',
-                        borderRadius: 5,
-                    },
-                ],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: {
-                        position: 'bottom',
-                        align: 'start',
-                        labels: {
-                            usePointStyle: true,
-                            pointStyle: 'line',
-                            boxWidth: 22,
-                            padding: 16,
-                            color: '#526074',
-                        },
-                    },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => {
-                                if (ctx.raw === null || ctx.raw === undefined) {
-                                    return `${ctx.dataset.label}: Belum tersedia`;
-                                }
-                                const base = `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`;
-                                if (ctx.datasetIndex === 1) {
-                                    const source = priceComparisonChart.sources?.[ctx.dataIndex];
-                                    const rawDate = priceComparisonChart.dates?.[ctx.dataIndex];
-                                    const carry = priceComparisonChart.isCarryOver?.[ctx.dataIndex];
-                                    const extras = [
-                                        source,
-                                        rawDate ? formatCompactDate(rawDate) : null,
-                                        carry ? 'harga terakhir sebelum periode' : null,
-                                    ].filter(Boolean);
-                                    return extras.length > 0 ? `${base} (${extras.join(', ')})` : base;
-                                }
-                                return base;
-                            },
-                        },
-                    },
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: { callback: (val) => formatCompactRp(Number(val)) },
-                    },
-                },
-            },
-        }),
-        [priceComparisonChart],
-    );
-
     // BI Chart #2: Grouped Bar Perbandingan Omzet, Modal HPP & Margin per Rumah Sakit
     const hospitalMarginBarConfig = useMemo<ChartConfiguration<'bar'>>(
         () => ({
@@ -567,65 +497,6 @@ export default function PtMasAdminDashboard({
         return rows.sort((a, b) => b[metric] - a[metric]).slice(0, 8);
     }, [ownerReport, topItems, topItemsByMetric, topItemMetric]);
 
-    const topItemsBarConfig = useMemo<ChartConfiguration<'bar'>>(() => {
-        const meta =
-            topItemMetric === 'margin'
-                ? { label: 'Estimasi Margin Kotor (Rp)', color: 'rgba(5, 150, 105, 0.86)' }
-                : topItemMetric === 'qty'
-                  ? { label: 'Volume Kirim (Unit)', color: 'rgba(8, 145, 178, 0.86)' }
-                  : { label: 'Omzet Kontrak (Rp)', color: 'rgba(29, 78, 216, 0.86)' };
-
-        return {
-            type: 'bar',
-            data: {
-                labels: sortedTopItems.map((it) => `${it.name} (${it.unit})`),
-                datasets: [
-                    {
-                        label: meta.label,
-                        data: sortedTopItems.map((it) =>
-                            topItemMetric === 'margin'
-                                ? it.total_margin
-                                : topItemMetric === 'qty'
-                                  ? it.total_qty
-                                  : it.total_revenue,
-                        ),
-                        backgroundColor: meta.color,
-                        borderRadius: 6,
-                    },
-                ],
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => {
-                                const val = Number(ctx.parsed.x ?? 0);
-                                if (topItemMetric === 'qty') {
-                                    const row = sortedTopItems[ctx.dataIndex];
-                                    return `${formatDecimal(val, 3)} ${row?.unit ?? ''}`;
-                                }
-                                return `${meta.label}: ${formatRupiah(val)}`;
-                            },
-                        },
-                    },
-                },
-                scales: {
-                    x: {
-                        beginAtZero: true,
-                        ticks: {
-                            callback: (val) =>
-                                topItemMetric === 'qty' ? formatDecimal(Number(val), 3) : formatCompactRp(Number(val)),
-                        },
-                    },
-                },
-            },
-        };
-    }, [sortedTopItems, topItemMetric]);
-
     const submitMarketPrice = (e: FormEvent) => {
         e.preventDefault();
         priceForm.post('/admin/market-prices', {
@@ -650,11 +521,6 @@ export default function PtMasAdminDashboard({
     const correction = formatInvoiceAdjustment(summary.invoice_adjustment);
     const operatingProfit = summary.operating_profit === undefined ? summary.net_profit : summary.operating_profit;
     const operatingMargin = summary.operating_margin_pct === undefined ? summary.net_margin_pct : summary.operating_margin_pct;
-    const profitStyle = !complete || operatingProfit === null
-        ? 'border-amber-200 bg-amber-50/50 text-amber-900'
-        : operatingProfit < 0
-            ? 'border-danger-border bg-danger-bg text-danger-text'
-            : 'border-emerald-200 bg-emerald-50/50 text-emerald-800';
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
 
     return (
@@ -797,39 +663,58 @@ export default function PtMasAdminDashboard({
             {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                        <div>
+                    <div className="mb-4 flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
                             <h2 className="text-sm font-bold text-ink">Tren Harga Beli vs Kontrak</h2>
-                            <p className="text-xs text-muted">
+                            <p className="mt-0.5 text-xs text-muted">
                                 {`Harga beli dari nota terverifikasi hingga ${formatPeriodMonth(period)}.`}
+                                {activeTrend?.latest_price_date && (
+                                    <span>
+                                        {` · Tercatat ${formatCompactDate(activeTrend.latest_price_date)}`}
+                                        {activeTrend.is_carry_over ? ` (harga terakhir sebelum ${formatPeriodMonth(period)})` : ''}
+                                    </span>
+                                )}
+                                {activeTrend?.margin_alert === 'ambiguous_price' && ' · Beberapa harga pada hari yang sama'}
                             </p>
                         </div>
-                        <div className="flex flex-wrap items-center gap-3">
-                            {activeTrend && (
-                                <div className="text-right">
-                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Sisa Selisih Margin</p>
-                                    <p className={`text-xs font-bold tabular-nums ${alertMeta ? SPREAD_COLORS[alertMeta.variant] : 'text-muted'}`}>
-                                        {activeTrend.spread_rp === null
-                                            ? '—'
-                                            : activeTrend.spread_pct !== null
-                                              ? `${formatRupiah(activeTrend.spread_rp)} (${formatPercent(activeTrend.spread_pct)})`
-                                              : formatRupiah(activeTrend.spread_rp)}
-                                    </p>
+                        <div className="flex shrink-0 flex-col items-end gap-2">
+                            <div className="flex items-center gap-3">
+                                {activeTrend && (
+                                    <div className="text-right">
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Sisa Selisih Margin</p>
+                                        <p className={`text-xs font-bold tabular-nums ${alertMeta ? SPREAD_COLORS[alertMeta.variant] : 'text-muted'}`}>
+                                            {activeTrend.spread_rp === null
+                                                ? '—'
+                                                : activeTrend.spread_pct !== null
+                                                  ? `${formatRupiah(activeTrend.spread_rp)} (${formatPercent(activeTrend.spread_pct)})`
+                                                  : formatRupiah(activeTrend.spread_rp)}
+                                        </p>
+                                    </div>
+                                )}
+                                {marketTrendAnalytics.length > 0 && (
+                                    <select
+                                        aria-label="Pilih komoditas tren harga"
+                                        value={activeTrend?.ingredient_id ?? ''}
+                                        onChange={(e) => setSelectedCommodityId(Number(e.target.value))}
+                                        className="rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                    >
+                                        {marketTrendAnalytics.map((item) => (
+                                            <option key={item.ingredient_id} value={item.ingredient_id}>
+                                                {item.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                            </div>
+                            {(alertMeta || activeTrend?.price_source_label) && (
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                    {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
+                                    {activeTrend?.price_source_label && (
+                                        <Badge variant={activeTrend.price_source === 'purchase_receipt' ? 'info' : 'warning'}>
+                                            {activeTrend.price_source_label}
+                                        </Badge>
+                                    )}
                                 </div>
-                            )}
-                            {marketTrendAnalytics.length > 0 && (
-                                <select
-                                    aria-label="Pilih komoditas tren harga"
-                                    value={activeTrend?.ingredient_id ?? ''}
-                                    onChange={(e) => setSelectedCommodityId(Number(e.target.value))}
-                                    className="rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                                >
-                                    {marketTrendAnalytics.map((item) => (
-                                        <option key={item.ingredient_id} value={item.ingredient_id}>
-                                            {item.name}
-                                        </option>
-                                    ))}
-                                </select>
                             )}
                         </div>
                     </div>
@@ -874,36 +759,42 @@ export default function PtMasAdminDashboard({
                             <div className="flex flex-col justify-between gap-4">
                                 <div className="space-y-3.5">
                                     {priceComparisonChart.labels.slice(0, 6).map((label, idx) => {
-                                        const sell = priceComparisonChart.sellPrices[idx] ?? 0;
-                                        const buy = priceComparisonChart.buyPrices[idx] ?? 0;
-                                        const sellWidth = sell > 0 ? Math.max(4, Math.round((sell / maxPrice) * 100)) : 0;
-                                        const buyWidth = buy > 0 ? Math.max(4, Math.round((buy / maxPrice) * 100)) : 0;
+                                        const sell = priceComparisonChart.sellPrices[idx];
+                                        const buy = priceComparisonChart.buyPrices[idx];
+                                        const sellWidth = sell !== null && sell > 0 ? Math.max(4, Math.round((sell / maxPrice) * 100)) : 0;
+                                        const buyWidth = buy !== null && buy > 0 ? Math.max(4, Math.round((buy / maxPrice) * 100)) : 0;
+                                        const sellText = sell === null ? 'Belum tersedia' : formatCompactRp(sell);
+                                        const buyText = buy === null ? 'Belum ada data' : formatCompactRp(buy);
 
                                         return (
                                             <div
                                                 key={label}
-                                                title={`${label} — Kontrak: ${formatRupiah(sell)} | Beli Nota: ${formatRupiah(buy)}`}
+                                                title={`${label} — Kontrak: ${sell === null ? 'Belum tersedia' : formatRupiah(sell)} | Beli Nota: ${buy === null ? 'Belum ada data' : formatRupiah(buy)}`}
                                                 className="group space-y-1.5 rounded-lg p-1 transition-colors hover:bg-[#F5F7FA]"
                                             >
                                                 <div className="flex items-center justify-between gap-2 text-xs">
                                                     <span className="truncate font-medium text-ink">{label}</span>
                                                     <span className="shrink-0 text-muted tabular-nums">
-                                                        {`${formatCompactRp(sell)} vs ${formatCompactRp(buy)}`}
+                                                        {`${sellText} vs ${buyText}`}
                                                     </span>
                                                 </div>
                                                 <div className="space-y-1">
-                                                    <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
-                                                        <div
-                                                            className="h-full rounded-full bg-[#3E68A8] transition-all"
-                                                            style={{ width: `${sellWidth}%` }}
-                                                        />
-                                                    </div>
-                                                    <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
-                                                        <div
-                                                            className="h-full rounded-full bg-[#E4EDF9] transition-all"
-                                                            style={{ width: `${buyWidth}%` }}
-                                                        />
-                                                    </div>
+                                                    {sell !== null && (
+                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
+                                                            <div
+                                                                className="h-full rounded-full bg-[#3E68A8] transition-all"
+                                                                style={{ width: `${sellWidth}%` }}
+                                                            />
+                                                        </div>
+                                                    )}
+                                                    {buy !== null && (
+                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
+                                                            <div
+                                                                className="h-full rounded-full bg-[#E4EDF9] transition-all"
+                                                                style={{ width: `${buyWidth}%` }}
+                                                            />
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         );
@@ -969,21 +860,7 @@ export default function PtMasAdminDashboard({
                                                     {rs.city} · {rs.orders_count} pengiriman
                                                 </p>
                                             </div>
-                                            <span
-                                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-                                                    !hasCompleteCost || rs.margin_pct === null
-                                                        ? 'bg-[#EDF1F7] text-muted'
-                                                        : rs.margin_pct >= 0
-                                                          ? 'bg-[#E8F6F0] text-[#1C5442]'
-                                                          : 'bg-[#F9EAEA] text-[#A64446]'
-                                                }`}
-                                            >
-                                                {!hasCompleteCost
-                                                    ? 'Belum lengkap'
-                                                    : rs.margin_pct === null
-                                                      ? '—'
-                                                      : formatPercent(rs.margin_pct)}
-                                            </span>
+                                            <HospitalMarginBadge complete={hasCompleteCost} pct={rs.margin_pct} />
                                         </div>
                                         {hasCompleteCost && (rs.margin_pct ?? 0) > 0 && (
                                             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
