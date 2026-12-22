@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
     FORM_INPUT_CLASS,
@@ -20,6 +20,7 @@ export interface CustomerFormProps {
 interface CustomerFormData {
     name: string;
     city: string;
+    nota_code: string;
     preferred_intake_channel: string;
     payment_term_days: number;
     phone: string;
@@ -41,11 +42,13 @@ const CHANNEL_OPTIONS = [
 
 export default function CustomerForm({ mode, customer }: CustomerFormProps) {
     const isEdit = mode === 'edit' && customer !== undefined;
+    const [notaCodeTouched, setNotaCodeTouched] = useState(false);
 
-    const { data, setData, post, put, processing, errors } =
+    const { data, setData, post, put, processing, errors, clearErrors } =
         useForm<CustomerFormData>({
             name: customer?.name ?? '',
             city: customer?.city ?? '',
+            nota_code: customer?.nota_code ?? '',
             preferred_intake_channel:
                 customer?.preferred_intake_channel ?? 'pdf',
             payment_term_days: customer?.payment_term_days ?? 30,
@@ -55,6 +58,41 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
             notes: customer?.notes ?? '',
             is_active: isEdit ? customer.is_active : true,
         });
+
+    const normalizedNotaCode = data.nota_code.trim().toUpperCase();
+    const isNotaCodeValid =
+        normalizedNotaCode === '' || /^[A-Z0-9]{1,20}$/.test(normalizedNotaCode);
+    const clientNotaCodeError =
+        notaCodeTouched && !isNotaCodeValid
+            ? 'Kode nota RS hanya boleh berisi huruf kapital dan angka (A-Z, 0-9), maksimal 20 karakter.'
+            : undefined;
+    const activeNotaCodeError = errors.nota_code ?? clientNotaCodeError;
+    const notaCodeDescribedBy = [
+        'nota_code_help',
+        !errors.nota_code && clientNotaCodeError
+            ? 'nota_code_client_error'
+            : null,
+    ]
+        .filter(Boolean)
+        .join(' ');
+
+    const now = new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yy = String(now.getFullYear()).slice(-2);
+    const dd = String(now.getDate()).padStart(2, '0');
+    const yyyy = String(now.getFullYear());
+    const poPreview =
+        normalizedNotaCode === ''
+            ? `PO-${yyyy}${mm}${dd}-XXXXXXXXXXXX`
+            : isNotaCodeValid
+              ? `PO-01${mm}${yy}-${normalizedNotaCode}`
+              : null;
+    const notaPreview =
+        normalizedNotaCode === ''
+            ? `NT-${yyyy}${mm}${dd}-0001`
+            : isNotaCodeValid
+              ? `01${mm}${yy}-${normalizedNotaCode}`
+              : null;
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -118,6 +156,93 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                                 placeholder="Contoh: Malang, Kepanjen, Pasuruan, Denpasar"
                             />
                         </FormField>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                        <FormField
+                            htmlFor="nota_code"
+                            label="Kode Nota RS (Opsional)"
+                            error={errors.nota_code}
+                        >
+                            <p
+                                id="nota_code_help"
+                                className="mb-1.5 text-small text-muted"
+                            >
+                                1-20 huruf kapital atau angka (A-Z, 0-9) tanpa
+                                spasi/simbol. Kosongkan untuk format harian
+                                otomatis.
+                            </p>
+                            <TextInput
+                                id="nota_code"
+                                type="text"
+                                name="nota_code"
+                                value={data.nota_code}
+                                onChange={(event) => {
+                                    setData(
+                                        'nota_code',
+                                        event.target.value.toUpperCase(),
+                                    );
+                                    if (errors.nota_code) {
+                                        clearErrors('nota_code');
+                                    }
+                                }}
+                                onBlur={() => setNotaCodeTouched(true)}
+                                maxLength={20}
+                                pattern="[A-Z0-9]*"
+                                autoCorrect="off"
+                                autoCapitalize="characters"
+                                spellCheck={false}
+                                aria-invalid={Boolean(activeNotaCodeError)}
+                                aria-describedby={notaCodeDescribedBy}
+                                placeholder="Contoh: HTKP"
+                                className={`font-mono uppercase tracking-wider ${activeNotaCodeError ? 'border-danger-text' : ''}`}
+                            />
+                            {!errors.nota_code && clientNotaCodeError && (
+                                <p
+                                    id="nota_code_client_error"
+                                    className="mt-1 text-small text-danger-text"
+                                >
+                                    {clientNotaCodeError}
+                                </p>
+                            )}
+                        </FormField>
+
+                        <div className="flex flex-col justify-between rounded-input border border-line bg-primary/5 p-4">
+                            <p className="text-label uppercase text-muted">
+                                Pratinjau Nomor PO &amp; Nota
+                            </p>
+                            {poPreview && notaPreview ? (
+                                <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <div>
+                                        <dt className="text-xs text-muted">
+                                            Contoh Nomor PO
+                                        </dt>
+                                        <dd className="mt-0.5 break-all font-mono text-small font-semibold tabular-nums text-ink">
+                                            {poPreview}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-xs text-muted">
+                                            Contoh Nomor Nota
+                                        </dt>
+                                        <dd className="mt-0.5 break-all font-mono text-small font-semibold tabular-nums text-ink">
+                                            {notaPreview}
+                                        </dd>
+                                    </div>
+                                </dl>
+                            ) : (
+                                <p className="mt-2 text-small text-danger-text">
+                                    Pratinjau tersedia setelah kode nota RS
+                                    hanya berisi A-Z dan 0-9 (maks. 20
+                                    karakter).
+                                </p>
+                            )}
+                            <p className="mt-2 text-xs text-muted">
+                                {isEdit
+                                    ? 'Perubahan kode hanya berlaku untuk PO dan nota baru. Nomor PO/nota historis tetap tersimpan.'
+                                    : 'Nomor urut dimulai dari 01 setiap bulan untuk tiap kode nota RS.'}
+                            </p>
+                        </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

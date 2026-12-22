@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Rules\ValidPhoneNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class UpdateCustomerRequest extends FormRequest
@@ -21,6 +22,19 @@ class UpdateCustomerRequest extends FormRequest
         $user = $this->user();
 
         return $user !== null && $user->role === UserRole::Admin;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if (! array_key_exists('nota_code', $this->all()) || ! is_string($this->input('nota_code'))) {
+            return;
+        }
+
+        $normalized = Str::upper(trim($this->input('nota_code')));
+
+        $this->merge([
+            'nota_code' => $normalized === '' ? null : $normalized,
+        ]);
     }
 
     /**
@@ -42,6 +56,14 @@ class UpdateCustomerRequest extends FormRequest
                 Rule::unique('customers', 'name')->ignore($customerId),
             ],
             'city' => ['nullable', 'string', 'max:100'],
+            'nota_code' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:20',
+                'regex:/^[A-Z0-9]+$/',
+                Rule::unique('customers', 'nota_code')->ignore($customerId),
+            ],
             'preferred_intake_channel' => ['nullable', 'string', 'in:pdf,image,text,excel,portal,api,manual'],
             'payment_term_days' => ['nullable', 'integer', 'min:0', 'max:180'],
             'phone' => ['nullable', 'string', 'max:50', new ValidPhoneNumber],
@@ -62,6 +84,9 @@ class UpdateCustomerRequest extends FormRequest
         return [
             'name.required' => 'Nama pelanggan wajib diisi.',
             'name.unique' => 'Nama pelanggan sudah terdaftar dalam sistem, silakan gunakan nama lain.',
+            'nota_code.max' => 'Kode nota RS maksimal 20 karakter.',
+            'nota_code.regex' => 'Kode nota RS hanya boleh berisi huruf kapital dan angka (A-Z, 0-9) tanpa spasi atau simbol.',
+            'nota_code.unique' => 'Kode nota RS sudah digunakan rumah sakit lain, silakan gunakan kode berbeda.',
             'email.email' => 'Format alamat email tidak valid.',
         ];
     }
@@ -76,6 +101,7 @@ class UpdateCustomerRequest extends FormRequest
         return [
             'name' => 'nama rumah sakit / klien',
             'city' => 'kota / wilayah',
+            'nota_code' => 'kode nota RS',
             'preferred_intake_channel' => 'kanal PO utama',
             'payment_term_days' => 'termin pembayaran (TOP)',
             'phone' => 'nomor telepon',
