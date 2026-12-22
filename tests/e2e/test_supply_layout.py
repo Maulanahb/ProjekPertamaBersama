@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -57,6 +58,9 @@ def test_upload_and_correct_csv(page: Page, login_as, width, height):
     page.set_viewport_size({"width": width, "height": height})
     login_as("customer")
     page.goto("/portal/orders/create")
+    date_field = page.locator("#file-date")
+    expect(date_field).to_have_value("")
+    date_field.fill((date.today() + timedelta(days=1)).strftime("%d/%m/%Y"))
     page.locator("#po-file").set_input_files({
         "name": f"uji-{width}.csv",
         "mimeType": "text/csv",

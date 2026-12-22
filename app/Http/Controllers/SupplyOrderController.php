@@ -150,6 +150,7 @@ class SupplyOrderController extends Controller
             'cancellation_reason' => $canViewFinancials ? $supplyOrder->cancellation_reason : null,
             'id' => $supplyOrder->id,
             'order_number' => $supplyOrder->order_number,
+            'nota_category' => $supplyOrder->nota_category,
             'nota_number' => $supplyOrder->nota_number,
             'customer_id' => $supplyOrder->customer_id,
             'customer_name' => $supplyOrder->customer?->name ?? '-',

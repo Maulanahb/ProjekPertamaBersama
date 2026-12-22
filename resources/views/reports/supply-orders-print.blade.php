@@ -23,6 +23,7 @@
                 <th class="border border-slate-200 px-2.5 py-2">No. Nota</th>
                 <th class="border border-slate-200 px-2.5 py-2">Tgl Kirim</th>
                 <th class="border border-slate-200 px-2.5 py-2">Rumah Sakit</th>
+                <th class="border border-slate-200 px-2 py-2">Peruntukan</th>
                 <th class="border border-slate-200 px-2.5 py-2">Uraian Bahan</th>
                 <th class="border border-slate-200 px-2.5 py-2 text-right">Qty PO</th>
                 <th class="border border-slate-200 px-2.5 py-2 text-right">Qty Kirim</th>
@@ -47,9 +48,10 @@
                     @endphp
                     <tr>
                         <td class="border border-slate-200 px-2.5 py-1.5 text-center">{{ $rowNo }}</td>
-                        <td class="border border-slate-200 px-2.5 py-1.5 font-mono font-semibold whitespace-nowrap">{{ $order->nota_number ?? $order->order_number }}</td>
+                        <td class="border border-slate-200 px-2.5 py-1.5 font-mono font-semibold whitespace-nowrap">{{ $order->nota_number ?? $order->order_number }}<br><small>{{ $order->order_number }}</small></td>
                         <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">{{ $order->realizationDate()->format('d/m/Y') }}</td>
                         <td class="border border-slate-200 px-2.5 py-1.5">{{ $order->customer?->name ?? '-' }}</td>
+                        <td class="border border-slate-200 px-2 py-1.5">{{ $order->nota_category ?? '-' }}</td>
                         <td class="border border-slate-200 px-2.5 py-1.5 font-medium">{{ $item->ingredient?->name ?? $item->raw_item_name }}</td>
                         <td class="border border-slate-200 px-2.5 py-1.5 text-right font-mono tabular-nums">{{ $fmtQty($qtyPo) }}</td>
                         <td class="border border-slate-200 px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums">{{ $fmtQty($qtyDelivered) }}</td>
@@ -65,7 +67,7 @@
                 @endforeach
             @empty
                 <tr>
-                    <td colspan="{{ $canViewPrices ? 11 : 9 }}" class="border border-slate-200 px-4 py-6 text-center text-slate-500">
+                    <td colspan="{{ $canViewPrices ? 12 : 10 }}" class="border border-slate-200 px-4 py-6 text-center text-slate-500">
                         Belum ada pengiriman berstatus Terkirim pada rentang tanggal ini.
                     </td>
                 </tr>
@@ -74,7 +76,7 @@
         @if ($canViewPrices && $orders->isNotEmpty())
             <tfoot class="bg-slate-50 font-bold text-slate-900">
                 <tr>
-                    <td colspan="10" class="border border-slate-200 px-2.5 py-2 text-right uppercase text-[11px]">Total Nilai Pengiriman Aktual</td>
+                    <td colspan="11" class="border border-slate-200 px-2.5 py-2 text-right uppercase text-[11px]">Total Nilai Pengiriman Aktual</td>
                     <td class="border border-slate-200 px-2.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">Rp {{ number_format($totalSell, 0, ',', '.') }}</td>
                 </tr>
             </tfoot>

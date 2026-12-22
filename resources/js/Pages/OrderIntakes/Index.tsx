@@ -12,6 +12,7 @@ import { formatCompactDate, formatCompactDateTime } from '@/lib/units';
 import type { OrderIntakeRow, PtMasCustomerOption } from '@/types/ptmas';
 
 interface Props {
+    today: string;
     intakes: OrderIntakeRow[];
     customers: PtMasCustomerOption[];
     geminiEnabled: boolean;
@@ -62,7 +63,7 @@ const DEMO_PRESETS = [
 ];
 
 export default function OrderIntakesIndex({
-    intakes,
+    today, intakes,
     customers,
     geminiEnabled,
     demoPresetsEnabled = false,
@@ -97,8 +98,6 @@ export default function OrderIntakesIndex({
         notes: '',
     });
 
-    const selectedCustomer = customers.find((c) => String(c.id) === form.data.customer_id) ?? null;
-    const customerNotaCategories = selectedCustomer?.nota_categories ?? [];
 
     const handleFileChange = (file: File | null) => {
         form.setData('file', file);
@@ -292,12 +291,10 @@ export default function OrderIntakesIndex({
                                     aria-describedby={form.errors.customer_id || validationNotice?.field === 'customer_id' ? 'po-customer-error' : undefined}
                                     onChange={(e) => {
                                         const nextId = e.target.value;
-                                        const nextCustomer = customers.find((c) => String(c.id) === nextId);
-                                        const defaultCat = nextCustomer?.nota_categories?.[0] ?? '';
                                         form.setData({
                                             ...form.data,
                                             customer_id: nextId,
-                                            nota_category: defaultCat,
+                                            nota_category: '',
                                         });
                                         if (nextId && validationNotice?.field === 'customer_id') {
                                             setValidationNotice(null);
@@ -335,16 +332,9 @@ export default function OrderIntakesIndex({
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label htmlFor="po-number" className="mb-1 block text-xs font-semibold text-ink">
-                                    Nomor PO Eksternal RS <span className="font-normal text-muted">(opsional, auto-baca)</span>
-                                </label>
-                                <input id="po-number"
-                                    type="text"
-                                    value={form.data.external_po_number}
-                                    onChange={(e) => form.setData('external_po_number', e.target.value)}
-                                    placeholder="Contoh: PO/RSB/2026/12/088"
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                />
+                                <p className="mb-1 text-xs font-semibold text-ink">Tanggal pesanan</p>
+                                <p className="text-sm font-medium">{formatCompactDate(today)} · Otomatis</p>
+                                <p className="text-xs text-muted">Nomor PO dibuat sesuai RS saat diproses.</p>
                             </div>
                             <div>
                                 <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">Jenis Format Sumber</label>
@@ -365,30 +355,11 @@ export default function OrderIntakesIndex({
                             </div>
                         </div>
 
-                        {customerNotaCategories.length > 0 && (
-                            <div className="rounded-xl border border-info-border bg-info-bg/50 px-4 py-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <label htmlFor="po-nota-category" className="text-xs font-semibold text-ink">
-                                        {`Kategori Nota (${selectedCustomer?.nota_code ?? 'RS'})`}
-                                    </label>
-                                    <span className="text-xs text-muted tabular-nums">
-                                        {`Format: 01${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getFullYear()).slice(-2)}-${selectedCustomer?.nota_code ?? 'RS'}-${form.data.nota_category || customerNotaCategories[0]}`}
-                                    </span>
-                                </div>
-                                <select
-                                    id="po-nota-category"
-                                    value={form.data.nota_category || customerNotaCategories[0]}
-                                    onChange={(e) => form.setData('nota_category', e.target.value)}
-                                    className="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary sm:max-w-xs"
-                                >
-                                    {customerNotaCategories.map((cat) => (
-                                        <option key={cat} value={cat}>
-                                            {cat}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        )}
+                        <label className="block text-xs font-semibold text-ink">
+                            Peruntukan (opsional)
+                            <input maxLength={40} className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" placeholder="Contoh: Pasien, Karyawan, Dapur lantai 2"
+                                value={form.data.nota_category} onChange={e => form.setData('nota_category', e.target.value)} />
+                        </label>
 
                         {mode === 'file' ? (
                             <div>
@@ -515,7 +486,7 @@ export default function OrderIntakesIndex({
                             <tr>
                                 <th className="px-4 py-3">Rumah Sakit</th>
                                 <th className="px-4 py-3">Format &amp; Sumber</th>
-                                <th className="px-4 py-3">No. PO RS</th>
+                                <th className="px-4 py-3">Nomor PO</th>
                                 <th className="px-4 py-3">Tgl Kirim</th>
                                 <th className="px-4 py-3 text-right">Baris</th>
                                 <th className="px-4 py-3">Status</th>
@@ -547,7 +518,7 @@ export default function OrderIntakesIndex({
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 font-mono text-xs text-ink">
-                                                {row.external_po_number || '-'}
+                                                {row.po_number || row.external_po_number || '-'}
                                                 {row.is_duplicate && (
                                                     <div className="mt-1">
                                                         <Badge variant="danger">Indikasi Duplikat</Badge>

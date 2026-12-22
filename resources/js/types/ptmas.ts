@@ -14,6 +14,7 @@ export interface OrderIntakeRow {
     customer_city?: string | null;
     source_type: 'pdf' | 'image' | 'text' | 'excel' | 'csv' | 'portal' | 'api' | string;
     parser_engine?: string | null;
+    po_number?: string | null;
     external_po_number?: string | null;
     delivery_date?: string | null;
     original_filename?: string | null;
