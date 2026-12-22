@@ -4,12 +4,6 @@ on:
   pull_request:
     branches: [develop, main]
   workflow_call:
-    inputs:
-      upload_build:
-        description: Unggah artefak public/build untuk job deploy
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: read
@@ -21,6 +15,7 @@ concurrency:
 jobs:
   backend:
     name: PHP 8.4 (Pint & PHPUnit)
+    needs: frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +45,12 @@ jobs:
 
       - name: Check formatting (Pint)
         run: vendor/bin/pint --test
+
+      - name: Download Vite build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vite-build
+          path: public/build
 
       - name: Run PHPUnit tests
         run: php artisan test --compact
@@ -131,7 +132,6 @@ jobs:
         run: npm run build
 
       - name: Upload Vite build artifact
-        if: inputs.upload_build
         uses: actions/upload-artifact@v4
         with:
           name: vite-build
