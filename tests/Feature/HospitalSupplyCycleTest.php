@@ -199,6 +199,7 @@ class HospitalSupplyCycleTest extends TestCase
             ->get(route('supply-orders.show', $order))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
+                ->where('navigation.isDropdownRole', false)
                 ->where('navigation.groups', function ($groups): bool {
                     $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
 

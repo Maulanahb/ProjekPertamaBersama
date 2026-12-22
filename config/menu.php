@@ -8,16 +8,12 @@ $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 
 
 return [
 
-    // 1. Admin & Pemilik PT MAS — Fokus Alur Inti (7 menu: Beranda, Operasional RS, Master, Akun & Laporan)
+    // 1. Admin & Pemilik PT MAS — 7 menu inti tampil langsung tanpa dropdown grup
     'admin' => [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
-        ]],
-        ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
             ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
-        ]],
-        ['title' => 'Master, Akun & Laporan', 'items' => [
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
             ['label' => 'Rumah Sakit (Klien)', 'route' => ['customers.index'], 'icon' => 'user'],
             ['label' => 'Kelola Akun', 'route' => ['admin.users.index'], 'icon' => 'users'],
