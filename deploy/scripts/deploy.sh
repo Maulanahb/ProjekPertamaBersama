@@ -106,8 +106,15 @@ sudo -n systemctl reload "$PHP_FPM_SERVICE"
 
 echo "[7/7] Health check..."
 if [[ -n "$HEALTHCHECK_URL" ]]; then
-  curl -fsS --max-time 10 "$HEALTHCHECK_URL" > /dev/null
-  echo "Health check OK: $HEALTHCHECK_URL"
+  if [[ "$HEALTHCHECK_URL" =~ ^https://([a-zA-Z0-9.-]+)(/.*)?$ ]]; then
+    HC_HOST="${BASH_REMATCH[1]}"
+    HC_PATH="${BASH_REMATCH[2]:-/up}"
+    curl -fsS --max-time 10 -H "Host: $HC_HOST" -H "X-Forwarded-Proto: https" "http://127.0.0.1${HC_PATH}" > /dev/null
+    echo "Health check OK (local vhost $HC_HOST): $HC_PATH"
+  else
+    curl -fsS --max-time 10 "$HEALTHCHECK_URL" > /dev/null
+    echo "Health check OK: $HEALTHCHECK_URL"
+  fi
 else
   echo "HEALTHCHECK_URL tidak diset; lewati probe HTTP."
 fi
