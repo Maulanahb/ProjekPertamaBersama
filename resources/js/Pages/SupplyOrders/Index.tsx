@@ -50,7 +50,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                             <AppLink
                                 href="/order-intakes"
                                 routeName="order-intakes.index"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA]"
                             >
                                 <Icon name="inbox" className="h-4 w-4" />
                                 Buka Intake PO
@@ -58,7 +58,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                             <AppLink
                                 href="/monthly-invoices"
                                 routeName="monthly-invoices.index"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="file" className="h-4 w-4" />
                                 <span>{`Rekap Invoice (${stats.unbilled_nota} siap ditagih bulan ini)`}</span>
@@ -69,27 +69,27 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
             />
 
             <div className={`mb-6 grid gap-4 ${canViewFinancials ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="rounded-[20px] border border-line bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Konfirmasi</p>
                     <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending}</p>
                 </div>
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="rounded-[20px] border border-line bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Gudang</p>
                     <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.confirmed}</p>
                 </div>
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="rounded-[20px] border border-line bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Sudah Terkirim</p>
                     <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered}</p>
                 </div>
                 {canViewFinancials && (
-                    <div className="rounded-xl border border-line bg-white p-4">
+                    <div className="rounded-[20px] border border-line bg-white p-5">
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Siap Ditagih Bulan Ini</p>
                         <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota}</p>
                     </div>
                 )}
             </div>
 
-            <div className="rounded-xl border border-line bg-white">
+            <div className="rounded-[20px] border border-line bg-white overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
                     <h2 className="text-sm font-bold text-ink">{`Daftar Pesanan (${orders.length})`}</h2>
                     <form
@@ -105,10 +105,11 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                             placeholder="Cari pesanan (SO), nota (NT), PO, atau RS"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
+                            className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal"
                         />
                         <select
                             aria-label="Status pesanan"
-                            className={FORM_INPUT_CLASS}
+                            className={`${FORM_INPUT_CLASS} h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal`}
                             value={filters.status}
                             onChange={(event) => applyFilters(event.target.value, search)}
                         >
@@ -117,10 +118,12 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                 <option key={status} value={status}>{meta.label}</option>
                             ))}
                         </select>
-                        <Button type="submit" variant="outline">Cari</Button>
+                        <Button type="submit" variant="outline" size="sm" className="shrink-0 whitespace-nowrap">Cari</Button>
                         <Button
                             type="button"
                             variant="outline"
+                            size="sm"
+                            className="shrink-0 whitespace-nowrap"
                             onClick={() => {
                                 setSearch('');
                                 if (filters.status || filters.search) {
@@ -134,8 +137,8 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                 </div>
 
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[820px] text-left text-sm">
-                        <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
+                    <table className="w-full min-w-[820px] text-left font-sans text-sm">
+                        <thead>
                             <tr>
                                 <th className="px-4 py-3"><abbr title="Pesanan Suplai (SO)">Pesanan</abbr> &amp; <abbr title="Nota Pengiriman (NT)">Nota</abbr></th>
                                 <th className="px-4 py-3">Rumah Sakit</th>
@@ -164,10 +167,10 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                 return (
                                     <tr key={order.id} className="hover:bg-slate-50/70">
                                         <td className="px-4 py-3">
-                                            <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
+                                            <div className="font-sans tabular-nums text-xs font-bold text-ink">{order.order_number}</div>
                                             {order.has_pending_revision && <span className="text-xs font-semibold text-amber-800">Revisi menunggu</span>}
                                             {order.nota_number && (
-                                                <div className="font-mono text-[11px] text-blue-700">{order.nota_number}</div>
+                                                <div className="font-sans tabular-nums text-[11px] text-blue-700">{order.nota_number}</div>
                                             )}
                                         </td>
                                         <td className="px-4 py-3">
@@ -176,17 +179,17 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                         </td>
                                         <td className="px-4 py-3">
                                             <Badge variant="neutral">{formatSourceType(order.source_type)}</Badge>
-                                            <div className="mt-1 font-mono text-[11px] text-muted">{order.external_po_number || '-'}</div>
+                                            <div className="mt-1 font-sans tabular-nums text-[11px] text-muted">{order.external_po_number || '-'}</div>
                                         </td>
                                         <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(order.delivery_date)}</td>
                                         <td className="px-4 py-3 text-right tabular-nums">{order.items_count}</td>
                                         {canViewFinancials && (
-                                            <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">
+                                            <td className="px-4 py-3 text-right font-sans tabular-nums text-xs font-semibold tabular-nums">
                                                 {formatRupiah(order.total_sell_amount ?? 0)}
                                             </td>
                                         )}
                                         {canViewFinancials && (
-                                            <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                                            <td className="px-4 py-3 text-right font-sans tabular-nums text-xs font-semibold text-emerald-700 tabular-nums">
                                                 {order.is_cost_complete === false || order.margin_amount === null || order.margin_amount === undefined
                                                     ? 'Belum lengkap'
                                                     : formatRupiah(order.margin_amount)}
@@ -198,7 +201,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                                 {overdue > 0 && <Badge variant="danger">{`Lewat ${overdue} hari`}</Badge>}
                                             </div>
                                             {canViewFinancials && order.invoice_number && (
-                                                <div className="mt-1 font-mono text-[10px] text-emerald-700">{order.invoice_number}</div>
+                                                <div className="mt-1 font-sans tabular-nums text-[10px] text-emerald-700">{order.invoice_number}</div>
                                             )}
                                         </td>
                                         <td className="px-4 py-3 text-right">
@@ -222,7 +225,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F5F7FA]"
                                                     >
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                                         {canViewFinancials ? 'Nota PDF' : 'Surat Jalan'}

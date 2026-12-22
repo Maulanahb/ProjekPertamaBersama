@@ -67,12 +67,12 @@ function SidebarGroup({
                                 onClick={onNavigate}
                                 aria-current={item.active ? 'page' : undefined}
                                 aria-busy={isItemLoading ? 'true' : undefined}
-                                className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:min-h-0 ${
+                                className={`flex min-h-[44px] items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:min-h-0 ${
                                     item.active
-                                        ? 'bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/60 ring-1 ring-blue-400/30'
+                                        ? 'bg-[#335A94] font-semibold text-white'
                                         : isItemLoading
-                                          ? 'bg-slate-800 text-white'
-                                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                                          ? 'bg-[#1F2B3D] text-white'
+                                          : 'text-[#EEF2F7]/85 hover:bg-[#1F2B3D] hover:text-white'
                                 }`}
                             >
                                 <Icon
@@ -96,10 +96,10 @@ function SidebarGroup({
                                         <span
                                             data-nav-badge={item.routeName ?? ''}
                                             aria-label={`${badgeCount} menunggu tindakan`}
-                                            className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                                            className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
                                                 item.active
-                                                    ? 'bg-white/20 text-white'
-                                                    : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30'
+                                                    ? 'bg-white text-[#141D2B]'
+                                                    : 'bg-[#1F2B3D] text-[#EEF2F7]'
                                             }`}
                                         >
                                             {formatBadgeCount(badgeCount)}
@@ -147,7 +147,7 @@ function SidebarGroup({
                         {!open && groupBadgeTotal > 0 && (
                             <span
                                 aria-label={`${groupBadgeTotal} item menunggu di ${group.title}`}
-                                className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-300 ring-1 ring-amber-400/30 tabular-nums"
+                                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1F2B3D] px-1.5 text-[11px] font-bold leading-none text-[#EEF2F7] tabular-nums"
                             >
                                 {formatBadgeCount(groupBadgeTotal)}
                             </span>
@@ -245,27 +245,27 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
             <div className="flex min-h-screen">
                 {/* Sidebar Gelap */}
                 <aside
-                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-slate-800 bg-[#0F172A] text-slate-200 shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
+                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
                     aria-label="Navigasi utama"
                 >
                     {/* 1. Logo & Branding */}
-                    <div className="flex shrink-0 items-center justify-between border-b border-slate-800/80 bg-[#0B132B]/50 px-5 py-4">
+                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#141D2B] px-5 py-4">
                         <AppLink
                             href={route('dashboard')}
                             routeName="dashboard"
                             className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                         >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/30 bg-white/95 p-1 shadow-sm transition group-hover:bg-white">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#3E68A8] p-1 shadow-sm transition group-hover:bg-[#335A94]">
                                 {app.logoUrl ? (
                                     <img
                                         src={app.logoUrl}
                                         alt="Logo PT MAS Supply"
-                                        className="h-full w-full object-contain"
+                                        className="h-full w-full rounded-full object-contain"
                                     />
                                 ) : (
-                                    <span className="flex h-full w-full items-center justify-center rounded-input bg-primary font-display font-bold text-white">
+                                    <span className="flex h-full w-full items-center justify-center rounded-full font-sans font-bold text-white">
                                         M
                                     </span>
                                 )}
@@ -305,10 +305,10 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                     {/* 3. Kartu Profil Bawah */}
                     {user && (
-                        <div className="shrink-0 border-t border-slate-800 bg-[#0B132B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                            <div className="space-y-2.5 rounded-xl border border-slate-800/90 bg-slate-900/90 p-2.5 shadow-inner">
+                        <div className="shrink-0 border-t border-white/10 bg-[#141D2B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                            <div className="space-y-2.5 rounded-[16px] border border-white/10 bg-[#1F2B3D] p-2.5">
                                 <div className="flex items-start gap-2.5">
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-display text-xs font-bold text-white shadow-sm ring-1 ring-blue-400/40">
+                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3E68A8] font-sans text-xs font-bold text-white">
                                         {user.initial}
                                     </div>
                                     <div className="min-w-0 flex-1 leading-snug">
@@ -325,7 +325,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                 </div>
 
                                 <div
-                                    className={`grid gap-1.5 border-t border-slate-800/80 pt-2 ${
+                                    className={`grid gap-2 border-t border-white/10 pt-2.5 ${
                                         auth.permissions['profile.edit']
                                             ? 'grid-cols-2'
                                             : 'grid-cols-1'
@@ -337,7 +337,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             routeName="profile.edit"
                                             aria-label="Pengaturan Akun & Profil"
                                             title="Pengaturan Akun & Profil"
-                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-white/10 bg-[#1F2B3D] px-2.5 py-1.5 text-xs font-medium text-[#EEF2F7] transition-colors duration-150 hover:bg-[#335A94] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                                         >
                                             <Icon
                                                 name="settings"
@@ -355,7 +355,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         }}
                                         aria-label="Keluar Sistem"
                                         title="Keluar Sistem"
-                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-rose-900/50 bg-rose-950/30 px-2 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-950/60 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-[#A64446]/40 bg-[#A64446]/15 px-2.5 py-1.5 text-xs font-medium text-[#F4D6D6] transition-colors duration-150 hover:bg-[#A64446]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                                     >
                                         <Icon
                                             name="logout"
@@ -415,16 +415,16 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     type="button"
                                     onClick={() => setPaletteOpen(true)}
                                     aria-label="Buka pencarian cepat (Ctrl+K)"
-                                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-slate-50/80 px-2.5 text-xs font-medium text-muted transition hover:border-primary/40 hover:bg-white hover:text-ink sm:px-3"
+                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-[#F0F4F9] px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-[#E5EAF1] hover:text-ink sm:px-3.5"
                                 >
                                     <Icon
                                         name="search"
-                                        className="h-4 w-4 shrink-0 text-slate-400"
+                                        className="h-4 w-4 shrink-0 text-muted"
                                     />
                                     <span className="hidden md:inline">
                                         Cari cepat...
                                     </span>
-                                    <kbd className="hidden rounded border border-line bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 sm:inline-block">
+                                    <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-[11px] font-medium text-muted sm:inline-block">
                                         Ctrl K
                                     </kbd>
                                 </button>
@@ -443,7 +443,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             {user.roleLabel}
                                         </div>
                                     </div>
-                                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary font-display text-sm font-bold text-white shadow-sm ring-2 ring-primary/20 transition group-hover:bg-primary-dark">
+                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#3E68A8] font-sans text-sm font-bold text-white transition-colors duration-150 group-hover:bg-[#24457A]">
                                         {user.initial}
                                     </div>
                                 </AppLink>
