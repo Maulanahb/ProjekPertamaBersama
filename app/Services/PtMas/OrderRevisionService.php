@@ -32,7 +32,7 @@ class OrderRevisionService
             return [];
         }
         $prices = $periods->isEmpty()
-            ? PricePeriodService::pricesOn($order->order_date->toDateString())
+            ? PricePeriodService::pricesOn($order->order_date->toDateString(), (int) $order->customer_id)
             : json_decode(DB::table('price_periods')->whereNotNull('published_at')->where('id', $periods->first())->value('prices') ?? '[]', true, 512, JSON_THROW_ON_ERROR);
 
         return Ingredient::where('is_active', true)->whereIn('id', array_keys($prices))
@@ -114,7 +114,7 @@ class OrderRevisionService
             if (! $line) {
                 $ingredient = Ingredient::findOrFail(-$row['line']);
                 $line = $order->items()->make([
-                    'ingredient_id' => $ingredient->id, 'price_period_id' => $order->items->pluck('price_period_id')->filter()->first() ?? PricePeriodService::quote($order->order_date->toDateString())->id,
+                    'ingredient_id' => $ingredient->id, 'price_period_id' => $order->items->pluck('price_period_id')->filter()->first() ?? PricePeriodService::quote($order->order_date->toDateString(), (int) $order->customer_id)->id,
                     'raw_item_name' => $row['name'], 'unit' => $row['unit'], 'unit_sell_price' => $row['price'], 'unit_cost_price' => $ingredient->standard_price ?? 0,
                 ]);
             }

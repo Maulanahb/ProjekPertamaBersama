@@ -48,7 +48,8 @@
             </td>
             <td style="width: 45%;">
                 <strong>No. Nota:</strong> {{ $order->nota_number ?? '-' }}<br>
-                <strong>No. Order:</strong> {{ $order->order_number }}<br>
+                @if ($order->nota_category)<strong>Peruntukan</strong> {{ $order->nota_category }}<br>@endif
+                <strong>No. PO:</strong> {{ $order->order_number }}<br>
                 <strong>Ref. PO RS:</strong> {{ $order->external_po_number ?? '-' }}<br>
                 <strong>{{ $order->status === 'delivered' ? 'Tgl Realisasi' : 'DRAF · Jadwal Kirim' }}:</strong> {{ $order->realizationDate()->format('d/m/Y') }}
             </td>

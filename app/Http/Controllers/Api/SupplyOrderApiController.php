@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
@@ -68,12 +69,12 @@ class SupplyOrderApiController extends Controller
 
         $order = DB::transaction(function () use ($customerId, $validated, $user): SupplyOrder {
             $orderDate = $validated['order_date'] ?? today()->toDateString();
-            $pricing = PricePeriodService::quote($orderDate);
+            $pricing = PricePeriodService::quote($orderDate, (int) $customerId);
             $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
             $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
 
             $order = SupplyOrder::create([
-                'order_number' => SupplyOrder::generateOrderNumber(),
+                'order_number' => OrderIntake::poNumber(Customer::findOrFail($customerId), true),
                 'customer_id' => (int) $customerId,
                 'external_po_number' => $validated['external_po_number'] ?? null,
                 'source_type' => 'api',

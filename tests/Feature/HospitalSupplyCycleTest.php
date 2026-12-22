@@ -42,6 +42,7 @@ class HospitalSupplyCycleTest extends TestCase
 
         $orders = [];
         foreach ([['A', '07', 20, 42500], ['B', '08', 12, 44000]] as [$code, $day, $qty, $price]) {
+            $this->travelTo('2027-01-'.$day.' 08:00:00');
             $hospital = Customer::factory()->create(['name' => 'RS '.$code, 'is_active' => true]);
             $csv = "Nama Barang,Qty,Satuan,Harga PO\nAyam,{$qty},kg,{$price}\n";
             $this->post(route('order-intakes.store'), [
@@ -49,13 +50,14 @@ class HospitalSupplyCycleTest extends TestCase
                 'external_po_number' => 'PO-'.$code, 'file' => UploadedFile::fake()->createWithContent("po-{$code}.csv", $csv),
             ])->assertSessionHasNoErrors();
             $intake = OrderIntake::where('customer_id', $hospital->id)->sole();
+            $this->travelTo('2027-01-08 09:00:00');
             $this->assertSame($csv, Storage::disk('local')->get($intake->file_path));
             $parsed = $intake->parsed_payload['items'][0];
             $this->assertSame('Ayam', $parsed['raw_name']);
             $this->assertEquals($qty, $parsed['quantity']);
             $this->assertEquals($price, $parsed['po_unit_price']);
             $this->post(route('order-intakes.approve', $intake), [
-                'order_date' => '2027-01-'.$day, 'delivery_date' => '2027-01-09', 'external_po_number' => 'PO-'.$code,
+                'order_date' => '2027-01-08', 'delivery_date' => '2027-01-09', 'external_po_number' => 'PO-'.$code,
                 'items' => [['ingredient_id' => $chicken->id] + $parsed],
             ])->assertSessionHasNoErrors();
             $orders[$code] = SupplyOrder::where('intake_id', $intake->id)->sole();
@@ -161,5 +163,83 @@ class HospitalSupplyCycleTest extends TestCase
             ->where('matchedItems.0.matched_name', $chicken->name)
             ->where('matchedItems.0.match_status', 'exact_master')
             ->where('catalog', fn ($catalog) => ! collect($catalog)->contains('id', $chicken->id)));
+    }
+
+    public function test_admin_sidebar_includes_core_warehouse_menus_and_nota_pdf_supports_download_mode(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $hospital = Customer::factory()->create(['phone' => '081234567890']);
+        $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 20, 'is_active' => true]);
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-SHARE-0001',
+            'nota_number' => 'NT-SHARE-0001',
+            'customer_id' => $hospital->id,
+            'source_type' => 'manual',
+            'order_date' => today()->toDateString(),
+            'delivery_date' => today()->toDateString(),
+            'delivered_at' => now(),
+            'status' => 'delivered',
+            'total_sell_amount' => 425000,
+            'total_cost_amount' => 340000,
+            'created_by' => $admin->id,
+        ]);
+        $order->items()->create([
+            'ingredient_id' => $ingredient->id,
+            'raw_item_name' => $ingredient->name,
+            'unit' => 'kg',
+            'quantity' => 10,
+            'delivered_quantity' => 10,
+            'unit_sell_price' => 42500,
+            'unit_cost_price' => 34000,
+            'subtotal_sell' => 425000,
+            'subtotal_cost' => 340000,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('supply-orders.show', $order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('navigation.isDropdownRole', false)
+                ->where('navigation.groups', function ($groups): bool {
+                    $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
+
+                    return $labels === [
+                        'Beranda & Margin',
+                        'Intake PO Masuk',
+                        'Pesanan & Nota Kirim',
+                        'Harga Jual / Kontrak',
+                        'Daftar Belanja',
+                        'Penerimaan Bahan',
+                        'Kartu Stok',
+                        'Katalog Bahan (SKU)',
+                        'Rumah Sakit (Klien)',
+                        'Kelola Akun',
+                        'Cetak Laporan',
+                    ];
+                })
+                ->where('order.customer_phone', '081234567890')
+            );
+
+        $this->actingAs($gudang)
+            ->get(route('supply-orders.show', $order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewFinancials', false)
+                ->where('order.customer_phone', '081234567890')
+                ->missing('order.total_sell_amount')
+            );
+
+        $downloadResponse = $this->actingAs($admin)
+            ->get(route('supply-orders.nota-pdf', ['supplyOrder' => $order, 'download' => 1]));
+        $downloadResponse->assertOk();
+        $this->assertStringContainsString('attachment;', (string) $downloadResponse->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('NT-SHARE-0001.pdf', (string) $downloadResponse->headers->get('Content-Disposition'));
+
+        $inlineResponse = $this->actingAs($admin)
+            ->get(route('supply-orders.nota-pdf', $order));
+        $inlineResponse->assertOk();
+        $this->assertStringContainsString('inline;', (string) $inlineResponse->headers->get('Content-Disposition'));
     }
 }

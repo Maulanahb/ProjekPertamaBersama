@@ -2,6 +2,7 @@
 
 namespace App\Services\PtMas;
 
+use App\Models\Customer;
 use App\Models\CustomerItemAlias;
 use App\Models\Ingredient;
 use App\Models\OrderIntake;
@@ -54,12 +55,18 @@ class OrderIntakeApprovalService
                 ->all();
 
             $ingredients = Ingredient::query()->where('is_active', true)->whereIn('id', $ingredientIds)->get()->keyBy('id');
-            $pricing = PricePeriodService::quote($payload['order_date'] ?? null);
+            $pricing = PricePeriodService::quote($payload['order_date'] ?? null, (int) $lockedIntake->customer_id);
             $pricing->checkConfirmation($payload['confirmed_price_source'] ?? null);
 
+            $customer = Customer::query()->lockForUpdate()->findOrFail($lockedIntake->customer_id);
+            $notaCategory = trim((string) (array_key_exists('nota_category', $payload)
+                ? $payload['nota_category'] : $lockedIntake->nota_category));
+            $notaCategory = $notaCategory === '' ? null : $notaCategory;
+
             $order = SupplyOrder::create([
-                'order_number' => SupplyOrder::generateOrderNumber(),
-                'nota_number' => SupplyOrder::generateNotaNumber(),
+                'order_number' => $customer->nota_code ? ($lockedIntake->parsed_payload['po_number'] ?? OrderIntake::poNumber($customer, true)) : SupplyOrder::generateOrderNumber(),
+                'nota_number' => SupplyOrder::generateNotaNumber($customer, $notaCategory, Carbon::parse($payload['order_date'])),
+                'nota_category' => $notaCategory,
                 'customer_id' => $lockedIntake->customer_id,
                 'intake_id' => $lockedIntake->id,
                 'external_po_number' => isset($payload['external_po_number']) && trim((string) $payload['external_po_number']) !== ''
@@ -135,6 +142,7 @@ class OrderIntakeApprovalService
             $lockedIntake->update([
                 'status' => 'approved',
                 'supply_order_id' => $order->id,
+                'nota_category' => $notaCategory,
                 'external_po_number' => $order->external_po_number,
                 'delivery_date' => $order->delivery_date,
                 'parsed_payload' => array_merge($lockedIntake->parsed_payload ?? [], ['order_date' => $payload['order_date']]),

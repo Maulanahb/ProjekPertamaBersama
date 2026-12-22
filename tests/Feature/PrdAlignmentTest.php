@@ -40,16 +40,27 @@ class PrdAlignmentTest extends TestCase
         $this->get($url)->assertForbidden();
         $this->post('/shopping-list/selection')->assertForbidden();
         $url = "/supply-orders/{$order->id}/fulfill";
-        $payload = ['status' => 'delivered', 'items' => [['id' => $line->id, 'delivered_quantity' => 21]]];
+        // Stok tidak cukup (>50) tetap ditolak
+        $payload = ['status' => 'delivered', 'items' => [['id' => $line->id, 'delivered_quantity' => 55]]];
         $this->post($url, $payload)->assertSessionHas('error');
         $this->assertEquals(50, $rice->refresh()->current_stock);
-        $payload['items'][0]['delivered_quantity'] = 20;
+        // Penyesuaian tambah di atas PO (20 -> 21.5 kg) diperbolehkan selama stok cukup & dihitung proporsional
+        $payload['items'][0]['delivered_quantity'] = 21.5;
         $this->post($url, $payload)->assertSessionHas('success');
-        $payload['items'][0]['delivered_quantity'] = 19;
+        $this->assertEquals(28.5, $rice->refresh()->current_stock);
+        $this->assertEquals(258000.0, (float) $line->refresh()->subtotal_sell);
+        // Koreksi pasca delivered tetap khusus Admin dengan alasan & mendukung desimal 0.5 (setengah harga)
+        $payload['items'][0]['delivered_quantity'] = 0.5;
         $this->post($url, $payload)->assertForbidden();
         $this->actingAs($admin)->post($url, $payload)->assertSessionHas('error');
-        $this->post($url, $payload + ['reason' => 'Timbang ulang'])->assertSessionHas('success');
-        $this->assertDatabaseHas('delivery_corrections', ['actor_id' => $admin->id, 'reason' => 'Timbang ulang']);
-        $this->assertEquals(31, $rice->refresh()->current_stock);
+        $this->post($url, $payload + ['reason' => 'Timbang ulang 0,5 kg'])->assertSessionHas('success');
+        $this->assertDatabaseHas('delivery_corrections', ['actor_id' => $admin->id, 'reason' => 'Timbang ulang 0,5 kg']);
+        $this->assertEquals(49.5, $rice->refresh()->current_stock);
+        $this->assertEquals(6000.0, (float) $line->refresh()->subtotal_sell);
+        $this->assertEquals(6000.0, (float) $order->refresh()->total_sell_amount);
+
+        // Laporan Pengiriman & Nota RS: Admin melihat subtotal proporsional, Gudang bebas harga
+        $this->actingAs($admin)->get(route('reports.supply-orders'))->assertOk()->assertSee('Rp 6.000');
+        $this->actingAs($warehouse)->get(route('reports.supply-orders'))->assertOk()->assertDontSee('Rp 6.000');
     }
 }

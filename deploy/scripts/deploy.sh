@@ -119,4 +119,9 @@ else
   echo "HEALTHCHECK_URL tidak diset; lewati probe HTTP."
 fi
 
+if [[ "$BRANCH" == "develop" && ! -f storage/app/hermina-pilot-v1.seeded ]]; then
+  "$PHP_BIN" artisan db:seed --class=HerminaPilotSeeder --force --no-interaction
+  touch storage/app/hermina-pilot-v1.seeded
+fi
+
 echo "Deploy selesai: $BRANCH @ $(git rev-parse --short HEAD)"

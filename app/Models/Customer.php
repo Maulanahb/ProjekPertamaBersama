@@ -33,6 +33,8 @@ class Customer extends Model
         'email',
         'address',
         'city',
+        'nota_code',
+        'nota_categories',
         'preferred_intake_channel',
         'payment_term_days',
         'notes',
@@ -49,6 +51,7 @@ class Customer extends Model
         return [
             'is_active' => 'boolean',
             'payment_term_days' => 'integer',
+            'nota_categories' => 'array',
         ];
     }
 

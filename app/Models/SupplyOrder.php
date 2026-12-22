@@ -16,6 +16,7 @@ class SupplyOrder extends Model
     protected $fillable = [
         'order_number',
         'nota_number',
+        'nota_category',
         'customer_id',
         'intake_id',
         'monthly_invoice_id',
@@ -69,8 +70,35 @@ class SupplyOrder extends Model
         return $candidate;
     }
 
-    public static function generateNotaNumber(): string
+    public static function generateNotaNumber(?Customer $customer = null, ?string $notaCategory = null, ?Carbon $date = null): string
     {
+        $notaCode = $customer instanceof Customer ? strtoupper(trim((string) ($customer->nota_code ?? ''))) : '';
+        if ($notaCode !== '') {
+            $mmyy = ($date ?? now())->format('my');
+            $baseSuffix = "{$mmyy}-{$notaCode}";
+
+            $existing = self::withTrashed()
+                ->where('nota_number', 'like', "%{$baseSuffix}%")
+                ->pluck('nota_number');
+
+            $maxSeq = 0;
+            $pattern = '/^(\d+)'.preg_quote($baseSuffix, '/').'(?:-|$)/';
+            foreach ($existing as $num) {
+                if (preg_match($pattern, (string) $num, $m)) {
+                    $maxSeq = max($maxSeq, (int) $m[1]);
+                }
+            }
+
+            $next = $maxSeq + 1;
+            $candidate = sprintf('%02d%s', $next, $baseSuffix);
+            while (self::withTrashed()->where('nota_number', $candidate)->exists()) {
+                $next++;
+                $candidate = sprintf('%02d%s', $next, $baseSuffix);
+            }
+
+            return $candidate;
+        }
+
         $prefix = 'NT-'.now()->format('Ymd').'-';
         $latest = self::withTrashed()
             ->where('nota_number', 'like', $prefix.'%')

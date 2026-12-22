@@ -2,25 +2,43 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Services\ExportService;
 use App\Services\PtMas\PricePeriodService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use ZipArchive;
 
 class PricePeriodController extends Controller
 {
     public function index(): \Inertia\Response
     {
+        $customers = Customer::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'city', 'nota_code']);
+
+        $customerNames = $customers->pluck('name', 'id');
+        $customerCodes = $customers->pluck('nota_code', 'id');
+
         return Inertia::render('PricePeriods/Index', [
+            'customers' => $customers,
             'catalog' => Ingredient::where('is_active', true)->orderBy('name')->get(['id', 'name', 'unit', 'selling_price']),
-            'periods' => DB::table('price_periods')->latest('id')->get()->map(function (object $row): object {
+            'periods' => DB::table('price_periods')->latest('id')->get()->map(function (object $row) use ($customerNames, $customerCodes): object {
                 $row->prices = json_decode($row->prices, true);
+                $row->customer_id = $row->customer_id !== null ? (int) $row->customer_id : null;
+                $row->customer_name = $row->customer_id !== null ? ($customerNames[$row->customer_id] ?? 'RS #'.$row->customer_id) : null;
+                $row->customer_nota_code = $row->customer_id !== null ? ($customerCodes[$row->customer_id] ?? null) : null;
 
                 return $row;
             }),
@@ -29,14 +47,26 @@ class PricePeriodController extends Controller
 
     public function lookup(Request $request): JsonResponse
     {
-        $date = $request->validate(['date' => 'required|date_format:Y-m-d'])['date'];
+        $validated = $request->validate([
+            'date' => 'required|date_format:Y-m-d',
+            'customer_id' => 'nullable|integer|exists:customers,id',
+        ]);
 
-        return response()->json(PricePeriodService::quote($date));
+        $customerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
+
+        return response()->json(PricePeriodService::quote($validated['date'], $customerId));
     }
 
     public function save(Request $request): RedirectResponse
     {
-        $data = $request->validate(['id' => 'nullable|integer', 'starts_on' => 'required|date_format:Y-m-d', 'ends_on' => 'required|date_format:Y-m-d|after_or_equal:starts_on', 'prices' => 'required|array', 'prices.*' => 'nullable|numeric|min:0|max:999999999999|decimal:0,2']);
+        $data = $request->validate([
+            'id' => 'nullable|integer',
+            'customer_id' => 'nullable|integer|exists:customers,id',
+            'starts_on' => 'required|date_format:Y-m-d',
+            'ends_on' => 'required|date_format:Y-m-d|after_or_equal:starts_on',
+            'prices' => 'required|array',
+            'prices.*' => 'nullable|numeric|min:0|max:999999999999|decimal:0,2',
+        ]);
         $prices = [];
         foreach (Ingredient::where('is_active', true)->get(['id', 'name', 'unit']) as $item) {
             $value = $data['prices'][$item->id] ?? null;
@@ -47,7 +77,13 @@ class PricePeriodController extends Controller
         if (count($prices) !== count(array_filter($data['prices'], fn (mixed $v): bool => $v !== null))) {
             throw ValidationException::withMessages(['prices' => 'Daftar barang berubah. Muat ulang katalog.']);
         }
-        $attributes = ['starts_on' => $data['starts_on'], 'ends_on' => $data['ends_on'], 'prices' => json_encode($prices, JSON_THROW_ON_ERROR), 'updated_at' => now()];
+        $attributes = [
+            'customer_id' => isset($data['customer_id']) ? (int) $data['customer_id'] : null,
+            'starts_on' => $data['starts_on'],
+            'ends_on' => $data['ends_on'],
+            'prices' => json_encode($prices, JSON_THROW_ON_ERROR),
+            'updated_at' => now(),
+        ];
         if (isset($data['id'])) {
             abort_unless(DB::table('price_periods')->where('id', $data['id'])->whereNull('published_at')->update($attributes), 409);
         } else {
@@ -66,7 +102,16 @@ class PricePeriodController extends Controller
             if ($row->published_at) {
                 return;
             }
-            $other = DB::table('price_periods')->whereNotNull('published_at')->where('starts_on', '<=', $row->ends_on)->where('ends_on', '>=', $row->starts_on)->first();
+            $other = DB::table('price_periods')
+                ->whereNotNull('published_at')
+                ->when(
+                    $row->customer_id !== null,
+                    fn ($q) => $q->where('customer_id', $row->customer_id),
+                    fn ($q) => $q->whereNull('customer_id'),
+                )
+                ->where('starts_on', '<=', $row->ends_on)
+                ->where('ends_on', '>=', $row->starts_on)
+                ->first();
             if ($other) {
                 throw ValidationException::withMessages(['period' => "Bentrok dengan {$other->starts_on} sampai {$other->ends_on}. Draf tetap tersimpan."]);
             }
@@ -84,6 +129,220 @@ class PricePeriodController extends Controller
         $row = DB::table('price_periods')->whereNotNull('published_at')->find($id);
         abort_unless($row, 404);
 
-        return Pdf::loadView('pdf.price-period', ['period' => $row, 'prices' => json_decode($row->prices, true)])->download("penawaran-{$row->starts_on}.pdf");
+        $customer = $row->customer_id ? Customer::query()->find($row->customer_id) : null;
+        $prices = $this->sortedPriceItems($row->prices);
+        $periodDate = Carbon::parse($row->starts_on);
+        $monthLabel = $periodDate->locale('id')->translatedFormat('F Y');
+        $codeSlug = $customer?->nota_code ?: 'UMUM';
+
+        return Pdf::loadView('pdf.price-period', [
+            'period' => $row,
+            'customer' => $customer,
+            'monthLabel' => $monthLabel,
+            'prices' => $prices,
+        ])->download("Update-Harga-PT-MAS-{$codeSlug}-{$row->starts_on}.pdf");
+    }
+
+    public function export(Request $request, int $id): BinaryFileResponse|StreamedResponse
+    {
+        $row = DB::table('price_periods')->find($id);
+        abort_unless($row, 404);
+
+        $format = strtolower((string) $request->query('format', 'xlsx'));
+        $customer = $row->customer_id ? Customer::query()->find($row->customer_id) : null;
+        $prices = $this->sortedPriceItems($row->prices);
+        $periodDate = Carbon::parse($row->starts_on);
+        $monthLabel = $periodDate->locale('id')->translatedFormat('F Y');
+        $shortMonth = $periodDate->locale('id')->translatedFormat('M Y');
+        $codeSlug = $customer?->nota_code ?: 'UMUM';
+        $customerLabel = $customer
+            ? ($customer->nota_code ? "{$customer->name} ({$customer->nota_code})" : $customer->name)
+            : 'Seluruh Rumah Sakit';
+        $baseName = "Update-Harga-PT-MAS-{$codeSlug}-{$periodDate->format('Y-m')}";
+
+        if ($format === 'csv') {
+            return response()->streamDownload(function () use ($prices, $customerLabel, $row, $monthLabel): void {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ExportService::sanitizeCsvRow(['PT MAS Supply — Ruko Griya Maharaja AR5, Bocek - Karangploso - Kabupaten Malang']), ';', '"', '');
+                fputcsv($out, ExportService::sanitizeCsvRow(['Hp : +62 81 25 25 5334', 'Rumah Sakit: '.$customerLabel]), ';', '"', '');
+                fputcsv($out, ExportService::sanitizeCsvRow(['Periode: '.$row->starts_on.' s.d. '.$row->ends_on, 'Update: '.$monthLabel]), ';', '"', '');
+                fputcsv($out, [], ';', '"', '');
+                fputcsv($out, ExportService::sanitizeCsvRow(['NO', 'Nama barang', 'Satuan', $monthLabel]), ';', '"', '');
+                $no = 0;
+                foreach ($prices as $item) {
+                    $no++;
+                    fputcsv($out, ExportService::sanitizeCsvRow([$no, $item['name'], $item['unit'], $item['price']]), ';', '"', '');
+                }
+                fclose($out);
+            }, "{$baseName}.csv", [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Cache-Control' => 'private, no-store',
+            ]);
+        }
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'ptmas_price_').'.xlsx';
+        $this->buildPtMasXlsx($tmpPath, $shortMonth, $monthLabel, $customerLabel, (string) $row->starts_on, (string) $row->ends_on, $prices);
+
+        return response()
+            ->download($tmpPath, "{$baseName}.xlsx", [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Cache-Control' => 'private, no-store',
+            ])
+            ->deleteFileAfterSend(true);
+    }
+
+    /**
+     * @return list<array{id: int, name: string, unit: string, price: float}>
+     */
+    private function sortedPriceItems(string $rawJson): array
+    {
+        $decoded = json_decode($rawJson, true) ?: [];
+        $items = [];
+        foreach ($decoded as $ingId => $entry) {
+            $items[] = [
+                'id' => (int) $ingId,
+                'name' => (string) ($entry['name'] ?? ''),
+                'unit' => (string) ($entry['unit'] ?? ''),
+                'price' => round((float) ($entry['price'] ?? 0), 2),
+            ];
+        }
+        usort($items, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+
+        return $items;
+    }
+
+    /**
+     * @param  list<array{id: int, name: string, unit: string, price: float}>  $items
+     */
+    private function buildPtMasXlsx(
+        string $path,
+        string $sheetTitle,
+        string $monthLabel,
+        string $customerLabel,
+        string $startsOn,
+        string $endsOn,
+        array $items,
+    ): void {
+        $zip = new ZipArchive;
+        if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            abort(500, 'Gagal membuat berkas Excel daftar harga.');
+        }
+
+        $esc = static fn (string $v): string => htmlspecialchars(ExportService::neutralizeCsvCell($v), ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $safeSheet = preg_replace('/[\\\\\/\?\*\[\]:]/', '-', $sheetTitle) ?: 'Harga';
+        $safeSheet = substr($safeSheet, 0, 31);
+
+        $rowsXml = '';
+        $headerMeta = [
+            1 => ['', 'PT MAS SUPPLY — DAFTAR HARGA BAHAN MAKANAN', '', ''],
+            2 => ['', 'Ruko Griya Maharaja AR5', '', ''],
+            3 => ['', 'Bocek - Karangploso - Kabupaten Malang', '', ''],
+            4 => ['', 'Hp : +62 81 25 25 5334', '', ''],
+            5 => ['', 'Rumah Sakit: '.$customerLabel, '', ''],
+            6 => ['', 'Periode Berlaku: '.$startsOn.' s.d. '.$endsOn, 'Update:', $monthLabel],
+        ];
+        foreach ($headerMeta as $rNum => $cols) {
+            $style = $rNum === 1 ? ' s="1"' : '';
+            $rowsXml .= "<row r=\"{$rNum}\">";
+            foreach (['A', 'B', 'C', 'D'] as $i => $col) {
+                $val = $cols[$i];
+                if ($val !== '') {
+                    $rowsXml .= "<c r=\"{$col}{$rNum}\" t=\"inlineStr\"{$style}><is><t>{$esc($val)}</t></is></c>";
+                }
+            }
+            $rowsXml .= '</row>';
+        }
+
+        // Baris 8: Header Tabel persis format PT MAS (NO | Nama barang | Satuan | Bulan Tahun)
+        $rowsXml .= '<row r="8">';
+        foreach (['A' => 'NO', 'B' => 'Nama barang', 'C' => 'Satuan', 'D' => $monthLabel] as $col => $title) {
+            $rowsXml .= "<c r=\"{$col}8\" t=\"inlineStr\" s=\"2\"><is><t>{$esc($title)}</t></is></c>";
+        }
+        $rowsXml .= '</row>';
+
+        foreach ($items as $idx => $item) {
+            $rNum = $idx + 9;
+            $no = $idx + 1;
+            $price = $item['price'];
+            $rowsXml .= "<row r=\"{$rNum}\">"
+                ."<c r=\"A{$rNum}\" t=\"n\" s=\"3\"><v>{$no}</v></c>"
+                ."<c r=\"B{$rNum}\" t=\"inlineStr\" s=\"3\"><is><t>{$esc($item['name'])}</t></is></c>"
+                ."<c r=\"C{$rNum}\" t=\"inlineStr\" s=\"3\"><is><t>{$esc($item['unit'])}</t></is></c>"
+                ."<c r=\"D{$rNum}\" t=\"n\" s=\"4\"><v>{$price}</v></c>"
+                .'</row>';
+        }
+
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>');
+
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>');
+
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="'.$esc($safeSheet).'" sheetId="1" r:id="rId1"/></sheets>
+</workbook>');
+
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>');
+
+        $zip->addFromString('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1">
+    <numFmt numFmtId="164" formatCode="_-&quot;Rp&quot;* #,##0_-;\-&quot;Rp&quot;* #,##0_-;_-&quot;Rp&quot;* &quot;-&quot;_-;_-@_-"/>
+  </numFmts>
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFCC66"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFCBD5E1"/></left>
+      <right style="thin"><color rgb="FFCBD5E1"/></right>
+      <top style="thin"><color rgb="FFCBD5E1"/></top>
+      <bottom style="thin"><color rgb="FFCBD5E1"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="5">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0"/>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0"/>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1"/>
+  </cellXfs>
+</styleSheet>');
+
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols>
+    <col min="1" max="1" width="7" customWidth="1"/>
+    <col min="2" max="2" width="44" customWidth="1"/>
+    <col min="3" max="3" width="14" customWidth="1"/>
+    <col min="4" max="4" width="20" customWidth="1"/>
+  </cols>
+  <sheetData>'.$rowsXml.'</sheetData>
+</worksheet>');
+
+        $zip->close();
     }
 }

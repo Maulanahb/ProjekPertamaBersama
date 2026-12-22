@@ -150,9 +150,11 @@ class SupplyOrderController extends Controller
             'cancellation_reason' => $canViewFinancials ? $supplyOrder->cancellation_reason : null,
             'id' => $supplyOrder->id,
             'order_number' => $supplyOrder->order_number,
+            'nota_category' => $supplyOrder->nota_category,
             'nota_number' => $supplyOrder->nota_number,
             'customer_id' => $supplyOrder->customer_id,
             'customer_name' => $supplyOrder->customer?->name ?? '-',
+            'customer_phone' => $supplyOrder->customer?->phone,
             'customer_city' => $supplyOrder->customer?->city,
             'customer_address' => $supplyOrder->customer?->address,
             'external_po_number' => $supplyOrder->external_po_number,
@@ -237,9 +239,10 @@ class SupplyOrderController extends Controller
                 return back()->with('warning', 'Hanya order yang menunggu konfirmasi dan belum ditagih yang dapat dikonfirmasi.');
             }
 
+            $lockedOrder->loadMissing('customer');
             $lockedOrder->update([
                 'status' => 'confirmed',
-                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
+                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber($lockedOrder->customer, $lockedOrder->nota_category, $lockedOrder->order_date),
                 'confirmed_by' => $actor->id,
                 'confirmed_at' => now(),
             ]);
@@ -350,9 +353,6 @@ class SupplyOrderController extends Controller
                 $checkItem = $itemsMap[(int) $row['id']];
                 $previousDelivered = $checkItem->delivered_quantity !== null ? (float) $checkItem->delivered_quantity : 0.0;
                 $deliveredQty = round((float) $row['delivered_quantity'], 3);
-                if ($deliveredQty > (float) $checkItem->quantity) {
-                    return "Jumlah {$checkItem->raw_item_name} melebihi PO. Setujui revisi terlebih dahulu atau buat PO tambahan bila nota sudah final.";
-                }
                 $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
 
                 if ($validated['status'] === 'delivered' && $checkItem->ingredient_id !== null) {
@@ -631,10 +631,11 @@ class SupplyOrderController extends Controller
                     }
                 }
             }
+            $lockedOrder->loadMissing('customer');
             $lockedOrder->update([
                 'status' => $validated['status'],
                 'delivered_by' => $firstDelivery ? $actor->id : $lockedOrder->delivered_by,
-                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
+                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber($lockedOrder->customer, $lockedOrder->nota_category, $lockedOrder->order_date),
                 'delivered_at' => $firstDelivery ? now()->setDateFrom($validated['realization_date'] ?? today()) : $lockedOrder->delivered_at,
             ]);
 
@@ -689,7 +690,10 @@ class SupplyOrderController extends Controller
         ])->setPaper('a4', 'portrait');
 
         $prefix = $draft ? "DRAF-v{$version}-" : '';
-        $response = $pdf->stream($prefix.$supplyOrder->nota_number.'.pdf');
+        $filename = $prefix.$supplyOrder->nota_number.'.pdf';
+        $response = $request->boolean('download')
+            ? $pdf->download($filename)
+            : $pdf->stream($filename);
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;

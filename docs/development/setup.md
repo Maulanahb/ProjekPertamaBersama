@@ -128,6 +128,10 @@ php artisan migrate --seed --seeder=PtMasDemoSeeder --no-interaction
 | Customer (RS) | `customer@rsmalang.test` | Portal RSUD Dr. Saiful Anwar Malang |
 | Customer (RS) | `customer@rspasuruan.test` | Portal RSUD Bangil Pasuruan |
 
+Untuk database lokal yang sudah memiliki Admin aktif, jalankan `php artisan migrate` lalu `php artisan db:seed --class=HerminaPilotSeeder`. Jangan jalankan ulang seeder umum pada database bersama karena sandi dan stok demo lama bisa berubah.
+
+Deploy develop menjalankan HerminaPilotSeeder sekali setelah pemeriksaan kesehatan berhasil (penanda `storage/app/hermina-pilot-v1.seeded`). Empat pesanan selesai memakai kontrak RS masing-masing. Jika RS belum punya periode, seeder menambahkan satu bahan contoh per RS untuk Desember 2026. Stok berkurang sesuai realisasi. Pesanan yang sudah ada dilewati berdasarkan referensi DEMO-HERMINA. Admin dapat mengatur sandi akun baru di Kelola Akun.
+
 > Catatan keamanan: `PtMasDemoSeeder` otomatis menolak berjalan saat `APP_ENV=production` kecuali `PTMAS_ALLOW_DEMO_SEED=true` ditetapkan secara eksplisit.
 
 ---

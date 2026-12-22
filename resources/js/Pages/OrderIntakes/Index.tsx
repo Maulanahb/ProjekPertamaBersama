@@ -1,6 +1,6 @@
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -12,6 +12,7 @@ import { formatCompactDate, formatCompactDateTime } from '@/lib/units';
 import type { OrderIntakeRow, PtMasCustomerOption } from '@/types/ptmas';
 
 interface Props {
+    today: string;
     intakes: OrderIntakeRow[];
     customers: PtMasCustomerOption[];
     geminiEnabled: boolean;
@@ -62,7 +63,7 @@ const DEMO_PRESETS = [
 ];
 
 export default function OrderIntakesIndex({
-    intakes,
+    today, intakes,
     customers,
     geminiEnabled,
     demoPresetsEnabled = false,
@@ -70,12 +71,19 @@ export default function OrderIntakesIndex({
     stats,
 }: Props) {
     const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
+    const [validationNotice, setValidationNotice] = useState<{
+        field: 'customer_id' | 'file' | 'raw_text';
+        message: string;
+    } | null>(null);
+    const customerSelectRef = useRef<HTMLSelectElement | null>(null);
+    const rawTextRef = useRef<HTMLTextAreaElement | null>(null);
 
     const form = useForm<{
         customer_id: string;
         source_type: string;
         delivery_date: string;
         external_po_number: string;
+        nota_category: string;
         raw_text: string;
         file: File | null;
         notes: string;
@@ -84,13 +92,18 @@ export default function OrderIntakesIndex({
         source_type: 'excel',
         delivery_date: '',
         external_po_number: '',
+        nota_category: '',
         raw_text: '',
         file: null,
         notes: '',
     });
 
+
     const handleFileChange = (file: File | null) => {
         form.setData('file', file);
+        if (file && validationNotice?.field === 'file') {
+            setValidationNotice(null);
+        }
         if (!file) return;
         const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
         if (ext === 'pdf') form.setData('source_type', 'pdf');
@@ -100,16 +113,63 @@ export default function OrderIntakesIndex({
     };
 
     const mode = form.data.source_type === 'text' ? 'text' : 'file';
-    const manualReason = form.processing ? 'PO sedang diproses.'
-        : !customers.length ? 'Belum ada rumah sakit aktif.'
-        : !form.data.customer_id ? 'Pilih rumah sakit pengirim terlebih dahulu.' : '';
-    const processReason = manualReason || (mode === 'file'
-        ? !form.data.file && 'Pilih berkas PO untuk diproses.'
-        : !form.data.raw_text.trim() && 'Tempel pesan WhatsApp untuk diproses.');
+
+    const requireCustomer = (): boolean => {
+        if (!customers.length) {
+            setValidationNotice({
+                field: 'customer_id',
+                message: 'Belum ada rumah sakit aktif. Tambahkan rumah sakit terlebih dahulu.',
+            });
+            return false;
+        }
+        if (!form.data.customer_id) {
+            setValidationNotice({
+                field: 'customer_id',
+                message: 'Rumah sakit pengirim belum diisi. Pilih rumah sakit terlebih dahulu sebelum melanjutkan.',
+            });
+            customerSelectRef.current?.focus();
+            customerSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return false;
+        }
+        return true;
+    };
+
+    const handleManualSubmit = () => {
+        if (form.processing) return;
+        if (!requireCustomer()) return;
+        setValidationNotice(null);
+        router.post('/order-intakes', {
+            customer_id: form.data.customer_id,
+            source_type: 'manual',
+            delivery_date: form.data.delivery_date || null,
+            external_po_number: form.data.external_po_number || null,
+            nota_category: form.data.nota_category || null,
+        });
+    };
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        if (processReason) return;
+        if (form.processing) return;
+        if (!requireCustomer()) return;
+
+        if (mode === 'file' && !form.data.file) {
+            setValidationNotice({
+                field: 'file',
+                message: 'Berkas PO belum dipilih. Unggah file PDF, foto, Excel, atau CSV terlebih dahulu.',
+            });
+            return;
+        }
+
+        if (mode === 'text' && !form.data.raw_text.trim()) {
+            setValidationNotice({
+                field: 'raw_text',
+                message: 'Pesan WhatsApp masih kosong. Tempel daftar pesanan terlebih dahulu.',
+            });
+            rawTextRef.current?.focus();
+            return;
+        }
+
+        setValidationNotice(null);
         form.transform(data => ({ ...data, raw_text: mode === 'text' ? data.raw_text : '' }));
         form.post('/order-intakes', {
             forceFormData: true,
@@ -132,10 +192,16 @@ export default function OrderIntakesIndex({
                 title="Intake PO Masuk Rumah Sakit"
                 subtitle="Unggah PO dari rumah sakit atau tempel pesan WhatsApp, lalu periksa hasilnya sebelum membuat order."
                 actions={
-                    <Badge variant={geminiEnabled ? 'success' : 'info'}>
-                        <Icon name="activity" className="h-3.5 w-3.5" />
-                        {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" href="/admin/price-periods" routeName="admin.price-periods.index">
+                            <Icon name="file" className="h-3.5 w-3.5" />
+                            <span>Harga Jual per RS</span>
+                        </Button>
+                        <Badge variant={geminiEnabled ? 'success' : 'info'}>
+                            <Icon name="activity" className="h-3.5 w-3.5" />
+                            {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
+                        </Badge>
+                    </div>
                 }
             />
 
@@ -193,14 +259,52 @@ export default function OrderIntakesIndex({
                         </div>
                     </div>
 
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                        {validationNotice && (
+                            <div
+                                role="alert"
+                                className="flex items-start gap-2.5 rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-xs font-medium text-danger-text"
+                            >
+                                <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span className="flex-1">{validationNotice.message}</span>
+                                <button
+                                    type="button"
+                                    aria-label="Tutup peringatan"
+                                    onClick={() => setValidationNotice(null)}
+                                    className="rounded p-0.5 text-danger-text/80 hover:bg-danger-border/40"
+                                >
+                                    <Icon name="close" className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        )}
+
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">Rumah Sakit Pengirim</label>
-                                <select id="po-customer"
+                                <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">
+                                    Rumah Sakit Pengirim <span className="text-danger-text" aria-hidden="true">*</span>
+                                </label>
+                                <select
+                                    ref={customerSelectRef}
+                                    id="po-customer"
                                     value={form.data.customer_id}
-                                    onChange={(e) => form.setData('customer_id', e.target.value)}
-                                    className="w-full rounded-[20px] border border-line bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    aria-invalid={Boolean(form.errors.customer_id || validationNotice?.field === 'customer_id')}
+                                    aria-describedby={form.errors.customer_id || validationNotice?.field === 'customer_id' ? 'po-customer-error' : undefined}
+                                    onChange={(e) => {
+                                        const nextId = e.target.value;
+                                        form.setData({
+                                            ...form.data,
+                                            customer_id: nextId,
+                                            nota_category: '',
+                                        });
+                                        if (nextId && validationNotice?.field === 'customer_id') {
+                                            setValidationNotice(null);
+                                        }
+                                    }}
+                                    className={`w-full rounded-[20px] border bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary ${
+                                        form.errors.customer_id || validationNotice?.field === 'customer_id'
+                                            ? 'border-danger-text ring-2 ring-danger-border'
+                                            : 'border-line'
+                                    }`}
                                     required
                                 >
                                     <option value="">Pilih rumah sakit</option>
@@ -210,8 +314,10 @@ export default function OrderIntakesIndex({
                                         </option>
                                     ))}
                                 </select>
-                                {form.errors.customer_id && (
-                                    <p className="mt-1 text-xs text-red-600">{form.errors.customer_id}</p>
+                                {(form.errors.customer_id || validationNotice?.field === 'customer_id') && (
+                                    <p id="po-customer-error" className="mt-1 text-xs font-medium text-danger-text">
+                                        {form.errors.customer_id || validationNotice?.message}
+                                    </p>
                                 )}
                             </div>
                             <div>
@@ -226,16 +332,9 @@ export default function OrderIntakesIndex({
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label htmlFor="po-number" className="mb-1 block text-xs font-semibold text-ink">
-                                    Nomor PO Eksternal RS <span className="font-normal text-muted">(opsional, auto-baca)</span>
-                                </label>
-                                <input id="po-number"
-                                    type="text"
-                                    value={form.data.external_po_number}
-                                    onChange={(e) => form.setData('external_po_number', e.target.value)}
-                                    placeholder="Contoh: PO/RSB/2026/12/088"
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                />
+                                <p className="mb-1 text-xs font-semibold text-ink">Tanggal pesanan</p>
+                                <p className="text-sm font-medium">{formatCompactDate(today)} · Otomatis</p>
+                                <p className="text-xs text-muted">Nomor PO dibuat sesuai RS saat diproses.</p>
                             </div>
                             <div>
                                 <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">Jenis Format Sumber</label>
@@ -255,6 +354,12 @@ export default function OrderIntakesIndex({
                                 </select>
                             </div>
                         </div>
+
+                        <label className="block text-xs font-semibold text-ink">
+                            Peruntukan (opsional)
+                            <input maxLength={40} className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" placeholder="Contoh: Pasien, Karyawan, Dapur lantai 2"
+                                value={form.data.nota_category} onChange={e => form.setData('nota_category', e.target.value)} />
+                        </label>
 
                         {mode === 'file' ? (
                             <div>
@@ -279,10 +384,18 @@ export default function OrderIntakesIndex({
                                 <label htmlFor="po-message" className="mb-1 block text-xs font-semibold text-ink">
                                     Tempel Daftar Belanja / Pesan WA
                                 </label>
-                                <textarea id="po-message"
+                                <textarea
+                                    ref={rawTextRef}
+                                    id="po-message"
                                     rows={5}
                                     value={form.data.raw_text}
-                                    onChange={(e) => form.setData('raw_text', e.target.value)}
+                                    aria-invalid={Boolean(form.errors.raw_text || validationNotice?.field === 'raw_text')}
+                                    onChange={(e) => {
+                                        form.setData('raw_text', e.target.value);
+                                        if (e.target.value.trim() && validationNotice?.field === 'raw_text') {
+                                            setValidationNotice(null);
+                                        }
+                                    }}
                                     placeholder={"PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"}
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
@@ -293,21 +406,18 @@ export default function OrderIntakesIndex({
                         )}
 
                         <div className="flex flex-wrap justify-end gap-3">
-                            <Button variant="outline" disabled={!!manualReason} aria-describedby={manualReason ? 'po-reason' : undefined}
-                                onClick={(event) => event.currentTarget.form?.reportValidity() && router.post('/order-intakes', {
-                                    customer_id: form.data.customer_id, source_type: 'manual',
-                                    delivery_date: form.data.delivery_date || null,
-                                    external_po_number: form.data.external_po_number || null,
-                                })}
+                            <Button
+                                variant="outline"
+                                disabled={form.processing}
+                                onClick={handleManualSubmit}
                             >
                                 Input manual atau pesan WA
                             </Button>
-                            <Button type="submit" disabled={!!processReason} aria-describedby={processReason ? 'po-reason' : undefined}>
+                            <Button type="submit" disabled={form.processing}>
                                 <Icon name="send" className="h-4 w-4" />
                                 {form.processing ? 'Mengekstrak PO...' : geminiEnabled && ['image', 'pdf', 'text'].includes(form.data.source_type) ? 'Baca dengan Gemini' : 'Proses & Buka Layar Tinjau'}
                             </Button>
                         </div>
-                        {processReason && <p id="po-reason" role="status" className="text-sm text-muted sm:text-right">{processReason}</p>}
                     </form>
                 </div>
 
@@ -376,7 +486,7 @@ export default function OrderIntakesIndex({
                             <tr>
                                 <th className="px-4 py-3">Rumah Sakit</th>
                                 <th className="px-4 py-3">Format &amp; Sumber</th>
-                                <th className="px-4 py-3">No. PO RS</th>
+                                <th className="px-4 py-3">Nomor PO</th>
                                 <th className="px-4 py-3">Tgl Kirim</th>
                                 <th className="px-4 py-3 text-right">Baris</th>
                                 <th className="px-4 py-3">Status</th>
@@ -408,7 +518,7 @@ export default function OrderIntakesIndex({
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 font-mono text-xs text-ink">
-                                                {row.external_po_number || '-'}
+                                                {row.po_number || row.external_po_number || '-'}
                                                 {row.is_duplicate && (
                                                     <div className="mt-1">
                                                         <Badge variant="danger">Indikasi Duplikat</Badge>
