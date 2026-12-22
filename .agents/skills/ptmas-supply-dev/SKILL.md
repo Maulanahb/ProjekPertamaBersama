@@ -44,7 +44,8 @@ Sistem PT MAS Supply hanya menggunakan **3 role aktif** (`App\Enums\UserRole`):
 
 - **DILARANG keras push cabang/fitur PT MAS Supply ke remote `origin` (`pembunuhGila/Foodflow.git`)!**
 - **Remote resmi PT MAS Supply**: `projek-pertama-bersama` (`https://github.com/Maulanahb/ProjekPertamaBersama.git`).
-- **DILARANG mengedit atau commit langsung ke `main`**. Selalu cek cabang aktif (`git branch --show-current`) dan kerjakan di cabang fitur/perbaikan (`feat/...`, `fix/...`, `security/...`, `docs/...`) yang ditarik dari `projek-pertama-bersama/main`.
+- **DILARANG mengedit atau commit langsung ke `main` maupun `develop`**. Selalu cek cabang aktif (`git branch --show-current`) dan kerjakan di cabang fitur/perbaikan (`feat/...`, `fix/...`, `security/...`, `docs/...`) yang ditarik dari `projek-pertama-bersama/develop`.
+- **Alur Merge (`develop` saja; `main` wajib konfirmasi admin)**: Push & merge PR rutin **HANYA** ke `develop` (auto-deploy ke `https://dev.ptmassupply.web.id`). **DILARANG** push atau merge ke `main` (`https://ptmassupply.web.id`) tanpa **konfirmasi eksplisit admin**.
 - **DILARANG men-stage/commit**: `.env`, `.env.*` (kecuali `.env.example`), `.github/context-mode/`, kredensial API/DB nyata, atau artefak cache lokal (`graphify-out/`, `public/build/`).
 
 ---
@@ -54,7 +55,7 @@ Sistem PT MAS Supply hanya menggunakan **3 role aktif** (`App\Enums\UserRole`):
 ### Tahap 1: Setup Branch & Sinkronisasi
 ```bash
 git fetch projek-pertama-bersama
-git checkout -b feat/<nama-fitur> projek-pertama-bersama/main
+git checkout -b feat/<nama-fitur> projek-pertama-bersama/develop
 ```
 
 ### Tahap 2: Implementasi Backend & Frontend
@@ -91,7 +92,7 @@ graphify update .
   ```bash
   git push projek-pertama-bersama <nama-branch>
   ```
-- Buat PR ke `Maulanahb/ProjekPertamaBersama` base `main` dengan ringkasan perubahan & bukti verifikasi.
+- Buat PR ke `Maulanahb/ProjekPertamaBersama` base `develop` dengan ringkasan perubahan & bukti verifikasi, lalu merge ke `develop` setelah CI lulus. Untuk naik ke `main`, buka PR `develop -> main` dan **tunggu konfirmasi eksplisit admin**.
 
 ---
 
