@@ -62,7 +62,8 @@ Pada **setiap prompt atau tugas**, sebelum menulis kode atau mengambil asumsi se
 
 ## 5. Protokol Percabangan Git (Feature Branch & Remote Guard)
 - **Zero Direct Work on Main/Develop**: DILARANG keras mengedit kode atau membuat komit langsung di cabang `main` atau `develop`.
-- **Pre-Flight Branch Check**: Sebelum menyentuh kode aplikasi, periksa cabang aktif via `git branch --show-current`. Jika berada di `main` atau `develop`, segera buat cabang fitur/perbaikan baru (`git checkout -b feat/<nama-fitur>` atau `fix/<nama-fix>`).
+- **Pre-Flight Branch Check**: Sebelum menyentuh kode aplikasi, periksa cabang aktif via `git branch --show-current`. Jika berada di `main` atau `develop`, segera buat cabang fitur/perbaikan baru dari `projek-pertama-bersama/develop` (`git checkout -b feat/<nama-fitur> projek-pertama-bersama/develop` atau `fix/<nama-fix>`).
+- **Target Push & Merge (`develop` saja; `main` wajib konfirmasi admin)**: Alur harian hanya push & merge PR ke `develop` (auto-deploy ke `https://dev.ptmassupply.web.id`). **DILARANG** push atau merge ke `main` (`https://ptmassupply.web.id`) tanpa **konfirmasi eksplisit admin** (untuk rilis, siapkan PR `develop -> main` dan tunggu persetujuan admin).
 - **Remote Guard PT MAS Supply**: Push & Pull Request pekerjaan PT MAS Supply **HANYA** ke remote `projek-pertama-bersama` (`Maulanahb/ProjekPertamaBersama`). **DILARANG** push ke `origin` (`pembunuhGila/Foodflow.git`).
 - **Secret & Scratch Guard**: Jangan pernah men-stage/commit `.env`, `.github/context-mode/`, atau kredensial nyata.
 

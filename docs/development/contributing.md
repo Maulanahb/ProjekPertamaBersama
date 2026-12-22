@@ -18,12 +18,15 @@ Dokumen ini menjadi standar kerja bersama bagi tim pengembang **PT MAS Supply (F
 ## 2. Alur Percabangan Git & Remote Guard
 
 1. **Remote Resmi**: Seluruh push dan Pull Request diarahkan **hanya** ke repositori `Maulanahb/ProjekPertamaBersama` (remote `projek-pertama-bersama` atau `origin` jika di-clone langsung dari repo tersebut). Jangan pernah push pekerjaan PT MAS Supply ke repositori lama di luar proyek ini.
-2. **Dilarang Commit Langsung ke `main`**: Setiap pekerjaan wajib dibuat pada cabang terpisah dari `main` terbaru:
+2. **Dilarang Commit Langsung ke `main` / `develop`**: Setiap pekerjaan wajib dibuat pada cabang terpisah dari `develop` terbaru:
 
 ```bash
 git fetch projek-pertama-bersama
-git checkout -b feat/<nama-fitur> projek-pertama-bersama/main
+git checkout -b feat/<nama-fitur> projek-pertama-bersama/develop
 ```
+
+   - **Push & merge rutin hanya ke `develop`** (auto-deploy ke `https://dev.ptmassupply.web.id`).
+   - **`main`** (`https://ptmassupply.web.id`) hanya menerima PR `develop -> main` dan **wajib menunggu konfirmasi eksplisit admin** sebelum di-merge.
 
 3. **Konvensi Nama Cabang**:
    - `feat/<topik>` — fitur baru (mis. `feat/whatsapp-po-webhook`)
@@ -75,8 +78,8 @@ git diff --check
 
 ## 5. Checklist Pull Request
 
-Sebelum meminta review PR ke `main`:
-- [ ] Cabang dibuat dari `main` terbaru dan bebas merge conflict.
+Sebelum meminta review PR ke `develop`:
+- [ ] Cabang dibuat dari `develop` terbaru dan bebas merge conflict.
 - [ ] Seluruh perintah verifikasi di atas lulus tanpa error.
 - [ ] Fitur atau perbaikan bug baru disertai minimal 1 PHPUnit Feature/Unit Test.
 - [ ] Isolasi 3 role (`admin`, `gudang`, `customer`) tetap terjaga tanpa kebocoran harga/data RS lain.
