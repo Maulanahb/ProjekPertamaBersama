@@ -82,7 +82,7 @@ class HospitalSupplyCycleTest extends TestCase
 
         $this->travelTo('2027-01-09 09:00:00');
         $this->actingAs($warehouse)->post(route('supply-orders.fulfill', $second), [
-            'status' => 'delivered', 'items' => [['id' => $second->items()->sole()->id, 'delivered_quantity' => 10]],
+            'version' => 2, 'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $second->items()->sole()->id, 'delivered_quantity' => 10]],
         ])->assertSessionHas('error');
         $this->assertSame('confirmed', $second->refresh()->status);
         $this->assertEquals(0, $chicken->refresh()->current_stock);
@@ -108,7 +108,8 @@ class HospitalSupplyCycleTest extends TestCase
         foreach ($orders as $order) {
             $line = $order->items()->sole();
             $this->actingAs($warehouse)->post(route('supply-orders.fulfill', $order), [
-                'status' => 'delivered', 'items' => [['id' => $line->id, 'delivered_quantity' => $line->quantity]],
+                'version' => $order->is($second) ? 2 : 1,
+                'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $line->id, 'delivered_quantity' => $line->quantity]],
             ])->assertSessionHasNoErrors();
             $this->assertSame('delivered', $order->refresh()->status);
             $this->assertNotNull($order->nota_number);

@@ -99,11 +99,15 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->travelTo(now()->setDate(2026, 12, 11)->startOfDay());
 
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderA), [
+            'version' => 1,
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [['id' => $itemA->id, 'delivered_quantity' => 20]],
         ])->assertRedirect();
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderB), [
+            'version' => 1,
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [['id' => $itemB->id, 'delivered_quantity' => 10]],
         ])->assertRedirect();
 
@@ -396,7 +400,8 @@ class OwnerAnalyticsFr08Test extends TestCase
             'subtotal_sell' => 450000, 'subtotal_cost' => 320000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
-            'status' => 'delivered', 'items' => [['id' => $item->id, 'delivered_quantity' => 10]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $item->id, 'delivered_quantity' => 10]],
         ])->assertRedirect();
 
         $item->refresh();
@@ -437,7 +442,8 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => null, 'subtotal_sell' => 44000, 'subtotal_cost' => 0, 'is_cost_complete' => false,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $unvaluedOrder), [
-            'status' => 'delivered', 'items' => [['id' => $unvaluedItem->id, 'delivered_quantity' => 2]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $unvaluedItem->id, 'delivered_quantity' => 2]],
         ])->assertRedirect();
         $this->assertFalse($unvaluedItem->fresh()->is_cost_complete);
         $this->assertNull($unvaluedItem->fresh()->unit_cost_snapshot);
@@ -607,14 +613,16 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 100.3333, 'subtotal_sell' => 600, 'subtotal_cost' => 301.00, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderFrac), [
-            'status' => 'delivered', 'items' => [['id' => $itemFrac->id, 'delivered_quantity' => 3]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $itemFrac->id, 'delivered_quantity' => 3]],
         ])->assertRedirect();
         $this->assertEquals(301.00, (float) $itemFrac->fresh()->subtotal_cost);
         $this->assertEquals(100.3333, (float) $itemFrac->fresh()->unit_cost_snapshot);
 
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderFrac), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
-            'status' => 'delivered', 'items' => [['id' => $itemFrac->id, 'delivered_quantity' => 3]],
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $itemFrac->id, 'delivered_quantity' => 3]],
         ])->assertRedirect();
         $this->assertEquals(301.00, (float) $itemFrac->fresh()->subtotal_cost);
 
@@ -634,7 +642,8 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 30000, 'subtotal_sell' => 225000, 'subtotal_cost' => 150000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
-            'status' => 'delivered', 'items' => [['id' => $item->id, 'delivered_quantity' => 5]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $item->id, 'delivered_quantity' => 5]],
         ])->assertRedirect();
 
         $receipt = app(MaterialReceiptService::class)->createDraft([
@@ -646,8 +655,9 @@ class OwnerAnalyticsFr08Test extends TestCase
 
         // Retur 2 kg dari pengiriman lama berbiaya Rp 30.000/kg -> nilai 560.000 untuk 12 kg, avg = 46.666,6667
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $order), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
-            'status' => 'delivered', 'items' => [['id' => $item->id, 'delivered_quantity' => 3]],
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $item->id, 'delivered_quantity' => 3]],
         ])->assertRedirect();
         $ing->refresh();
         $this->assertEquals(12.0, (float) $ing->current_stock);
@@ -701,7 +711,8 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 100, 'subtotal_sell' => 400, 'subtotal_cost' => 200, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $negOrder), [
-            'status' => 'delivered', 'items' => [['id' => $negItem->id, 'delivered_quantity' => 2]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $negItem->id, 'delivered_quantity' => 2]],
         ])->assertRedirect();
 
         $cheapReceipt = app(MaterialReceiptService::class)->createDraft([
@@ -712,8 +723,9 @@ class OwnerAnalyticsFr08Test extends TestCase
         $this->assertEquals(100.0, (float) $negIng->fresh()->inventory_value);
 
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $negOrder), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
-            'status' => 'delivered', 'items' => [['id' => $negItem->id, 'delivered_quantity' => 4]],
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $negItem->id, 'delivered_quantity' => 4]],
         ])->assertRedirect();
         $negIng->refresh();
         $negItem->refresh();
@@ -741,8 +753,9 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 35000, 'subtotal_sell' => 45000, 'subtotal_cost' => 35000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $precOrder), [
-            'status' => 'delivered', 'items' => [['id' => $precItem->id, 'delivered_quantity' => 0.001]],
-        ])->assertSessionHas('error');
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $precItem->id, 'delivered_quantity' => 0.001]],
+        ])->assertSessionHasErrors('items.0.delivered_quantity');
         $this->assertSame('confirmed', $precOrder->fresh()->status);
         $this->assertEquals(1.0, (float) $precIng->fresh()->current_stock);
         $this->assertEquals(35000.0, (float) $precIng->fresh()->inventory_value);
@@ -1158,7 +1171,9 @@ class OwnerAnalyticsFr08Test extends TestCase
 
         // Delivery pertama: Item A = 5 kg, Item B = 0 kg
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+            'version' => 1,
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [
                 ['id' => $itemA->id, 'delivered_quantity' => 5],
                 ['id' => $itemB->id, 'delivered_quantity' => 0],
@@ -1174,8 +1189,10 @@ class OwnerAnalyticsFr08Test extends TestCase
 
         // Edit Item B dari 0 -> 4 kg: wajib memakai Rp15.000 dan TIDAK merusak valuasi Item B
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $order), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [
                 ['id' => $itemA->id, 'delivered_quantity' => 5],
                 ['id' => $itemB->id, 'delivered_quantity' => 4],
@@ -1207,11 +1224,13 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 30000, 'subtotal_sell' => 250000, 'subtotal_cost' => 150000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderC), [
-            'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 5]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $itemC->id, 'delivered_quantity' => 5]],
         ])->assertSessionHas('success');
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderC), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
-            'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 0]],
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $itemC->id, 'delivered_quantity' => 0]],
         ])->assertSessionHas('success');
         $this->assertNull($itemC->fresh()->unit_cost_snapshot);
         $this->assertEquals(5.0, (float) $ingC->fresh()->current_stock);
@@ -1225,8 +1244,9 @@ class OwnerAnalyticsFr08Test extends TestCase
         $receiptService->confirmReceipt($draftC, $gudang);
 
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderC), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
-            'status' => 'delivered', 'items' => [['id' => $itemC->id, 'delivered_quantity' => 4]],
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $itemC->id, 'delivered_quantity' => 4]],
         ])->assertSessionHas('success');
         $itemC->refresh();
         $ingC->refresh();
@@ -1251,7 +1271,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         ]);
 
         $overRes = $this->actingAs($gudang)->post(route('supply-orders.fulfill', $overOrder), [
-            'status' => 'delivered', 'items' => [['id' => $overItem->id, 'delivered_quantity' => 25]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $overItem->id, 'delivered_quantity' => 25]],
         ])->assertSessionHas('error');
         $errMsg = (string) session('error');
         $this->assertStringNotContainsString('35000', $errMsg);
@@ -1280,7 +1301,9 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 35000, 'subtotal_sell' => 255000, 'subtotal_cost' => 210000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $cumOrder), [
+            'version' => 1,
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [
                 ['id' => $cum1->id, 'delivered_quantity' => 6],
                 ['id' => $cum2->id, 'delivered_quantity' => 6],
@@ -1482,7 +1505,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         $deletedIng->delete();
 
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $delOrder), [
-            'status' => 'delivered', 'items' => [['id' => $delItem->id, 'delivered_quantity' => 3]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $delItem->id, 'delivered_quantity' => 3]],
         ])->assertSessionHas('error');
         $this->assertSame('confirmed', $delOrder->fresh()->status);
         $this->assertDatabaseMissing('ingredient_stock_transactions', [
@@ -1554,7 +1578,8 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit_cost_snapshot' => 30000, 'subtotal_sell' => 275000, 'subtotal_cost' => 150000, 'is_cost_complete' => true,
         ]);
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $consOrder), [
-            'status' => 'delivered', 'items' => [['id' => $consItem->id, 'delivered_quantity' => 5]],
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $consItem->id, 'delivered_quantity' => 5]],
         ])->assertSessionHas('success');
 
         $buy5 = $receiptService->createDraft([
@@ -1564,8 +1589,9 @@ class OwnerAnalyticsFr08Test extends TestCase
         $receiptService->confirmReceipt($buy5, $gudang);
 
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $consOrder), [
+            'version' => 1,
             'reason' => 'Koreksi hasil timbang terverifikasi',
-            'status' => 'delivered', 'items' => [['id' => $consItem->id, 'delivered_quantity' => 10]],
+            'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $consItem->id, 'delivered_quantity' => 10]],
         ])->assertSessionHas('success');
         $consIng->refresh();
         $consItem->refresh();
@@ -1962,7 +1988,7 @@ class OwnerAnalyticsFr08Test extends TestCase
         $orderA = SupplyOrder::query()->create([
             'order_number' => 'SO-ALLOC-A', 'nota_number' => 'NT-ALLOC-A', 'external_po_number' => 'PO-RS-001',
             'customer_id' => $rsA->id, 'order_date' => '2026-12-07', 'delivery_date' => '2026-12-08',
-            'delivered_at' => '2026-12-08 10:00:00', 'status' => 'delivered', 'created_by' => $admin->id,
+            'status' => 'confirmed', 'created_by' => $admin->id,
         ]);
         $itemAAyam = SupplyOrderItem::query()->create([
             'supply_order_id' => $orderA->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
@@ -1974,7 +2000,16 @@ class OwnerAnalyticsFr08Test extends TestCase
             'unit' => 'kg', 'quantity' => 5, 'delivered_quantity' => 5, 'unit_sell_price' => 32000,
             'unit_cost_price' => 25000, 'unit_cost_snapshot' => 25000, 'subtotal_sell' => 160000, 'subtotal_cost' => 125000, 'is_cost_complete' => true,
         ]);
-        $orderA->recalculateTotals();
+        $this->actingAs($gudang)->post(route('supply-orders.fulfill', $orderA), [
+            'version' => 1,
+            'status' => 'delivered', 'weight_confirmed' => true, 'realization_date' => '2026-12-08',
+            'items' => [
+                ['id' => $itemAAyam->id, 'delivered_quantity' => 12],
+                ['id' => $itemATelur->id, 'delivered_quantity' => 5],
+            ],
+        ])->assertSessionHas('success');
+        $itemAAyam->refresh()->update(['unit_cost_price' => 31000, 'unit_cost_snapshot' => 31000, 'subtotal_cost' => 372000]);
+        $orderA->refresh()->recalculateTotals();
 
         // Order RS B: Ayam 8 kg (HPP 34.000/kg = 272.000) & Beras 4 kg tanpa alokasi (HPP 48.000)
         $orderB = SupplyOrder::query()->create([
@@ -2072,7 +2107,8 @@ class OwnerAnalyticsFr08Test extends TestCase
         }
 
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $orderA), [
-            'reason' => 'Koreksi hasil timbang akhir', 'status' => 'delivered', 'items' => [
+            'version' => 1,
+            'reason' => 'Koreksi hasil timbang akhir', 'status' => 'delivered', 'weight_confirmed' => true, 'items' => [
                 ['id' => $itemAAyam->id, 'delivered_quantity' => 8],
                 ['id' => $itemATelur->id, 'delivered_quantity' => 5],
             ],
