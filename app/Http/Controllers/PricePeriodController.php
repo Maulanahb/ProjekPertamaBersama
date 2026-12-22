@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Services\ExportService;
+use App\Services\PtMas\PricePeriodImportPreviewService;
 use App\Services\PtMas\PricePeriodService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -13,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -21,18 +23,26 @@ use ZipArchive;
 
 class PricePeriodController extends Controller
 {
-    public function index(): \Inertia\Response
+    public function index(Request $request): \Inertia\Response
     {
         $customers = Customer::query()
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'city', 'nota_code']);
 
+        $rawCustomerId = $request->query('customer_id');
+        $selectedCustomerId = (is_string($rawCustomerId) || is_int($rawCustomerId))
+            && ctype_digit((string) $rawCustomerId)
+            && $customers->contains('id', (int) $rawCustomerId)
+            ? (int) $rawCustomerId
+            : null;
+
         $customerNames = $customers->pluck('name', 'id');
         $customerCodes = $customers->pluck('nota_code', 'id');
 
         return Inertia::render('PricePeriods/Index', [
             'customers' => $customers,
+            'selectedCustomerId' => $selectedCustomerId,
             'catalog' => Ingredient::where('is_active', true)->orderBy('name')->get(['id', 'name', 'unit', 'selling_price']),
             'periods' => DB::table('price_periods')->latest('id')->get()->map(function (object $row) use ($customerNames, $customerCodes): object {
                 $row->prices = json_decode($row->prices, true);
@@ -55,6 +65,34 @@ class PricePeriodController extends Controller
         $customerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
 
         return response()->json(PricePeriodService::quote($validated['date'], $customerId));
+    }
+
+    public function importPreview(Request $request, PricePeriodImportPreviewService $importer): JsonResponse
+    {
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+            'customer_id' => [
+                'required',
+                'integer',
+                Rule::exists('customers', 'id')->where('is_active', true)->whereNull('deleted_at'),
+            ],
+            'starts_on' => ['required', 'date_format:Y-m-d'],
+            'ends_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:starts_on'],
+            'sheet' => ['nullable', 'integer', 'min:0', 'max:200'],
+        ], [
+            'file.required' => 'Unggah berkas daftar harga (.xlsx atau .csv).',
+            'file.max' => 'Ukuran berkas maksimal 10 MB.',
+            'customer_id.required' => 'Rumah sakit wajib dipilih.',
+            'customer_id.exists' => 'Rumah sakit tidak ditemukan atau tidak aktif.',
+            'starts_on.required' => 'Tanggal mulai periode wajib diisi.',
+            'ends_on.required' => 'Tanggal akhir periode wajib diisi.',
+            'ends_on.after_or_equal' => 'Tanggal akhir harus sama atau setelah tanggal mulai.',
+        ]);
+
+        $file = $request->file('file');
+        $sheetIndex = isset($validated['sheet']) ? (int) $validated['sheet'] : 0;
+
+        return response()->json($importer->preview($file, (int) $validated['customer_id'], $sheetIndex));
     }
 
     public function save(Request $request): RedirectResponse
