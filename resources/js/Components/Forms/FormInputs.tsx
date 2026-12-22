@@ -8,7 +8,7 @@ import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-input border border-line bg-white px-3 py-2.5 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+    'block w-full rounded-[20px] border border-line bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
 export const FORM_LABEL_CLASS =
     'mb-1.5 block text-label uppercase text-muted';
@@ -175,7 +175,7 @@ export function DateInput({
                 required={required}
                 disabled={disabled}
                 readOnly={readOnly}
-                className={cn(FORM_INPUT_CLASS, className, 'pr-10 [&:user-invalid]:border-danger-text')}
+                className={cn(FORM_INPUT_CLASS, 'rounded-[20px] py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text', className)}
                 onChange={(event) => {
                     const raw = event.target.value;
                     update(raw.replace(/^(\d{2})\/?(\d{2})\/?(\d{1,4})$/, '$1/$2/$3')
