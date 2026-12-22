@@ -7,6 +7,10 @@ use Throwable;
 
 class GeminiOrderParser
 {
+    public const DEFAULT_ORCAROUTER_BASE_URL = 'https://api.orcarouter.ai/v1';
+
+    public const DEFAULT_ORCAROUTER_MODEL = 'deepseek/deepseek-v4.1-flash-1214-free';
+
     private ?string $lastError = null;
 
     public function lastError(): ?string
@@ -14,11 +18,48 @@ class GeminiOrderParser
         return $this->lastError;
     }
 
+    public static function activeProvider(): string
+    {
+        $provider = strtolower(trim((string) config('services.ai.provider', 'gemini')));
+
+        return $provider === '' ? 'gemini' : $provider;
+    }
+
+    public static function isConfigured(): bool
+    {
+        return match (self::activeProvider()) {
+            'gemini' => trim((string) config('services.gemini.api_key', '')) !== '',
+            'orcarouter' => trim((string) config('services.orcarouter.api_key', '')) !== ''
+                && self::hasValidHttpsBaseUrl((string) config('services.orcarouter.base_url', '')),
+            default => false,
+        };
+    }
+
+    private static function hasValidHttpsBaseUrl(string $rawBaseUrl): bool
+    {
+        $baseUrl = rtrim(trim($rawBaseUrl), '/');
+        if ($baseUrl === '' || filter_var($baseUrl, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+
+        $parts = parse_url($baseUrl);
+
+        return is_array($parts)
+            && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+            && ! empty($parts['host'])
+            && empty($parts['user'])
+            && empty($parts['pass'])
+            && empty($parts['query'])
+            && empty($parts['fragment']);
+    }
+
     /**
-     * Ekstrak PO PDF / Foto / Teks WA ke JSON terstruktur menggunakan Gemini Flash API.
-     * Mengembalikan null jika GEMINI_API_KEY kosong atau request gagal agar pemanggil jatuh ke fallback aman.
+     * Ekstrak PO PDF / Foto / Teks WA ke JSON terstruktur menggunakan provider AI aktif (Gemini atau OrcaRouter).
+     * Mengembalikan null jika API key kosong, konfigurasi tidak valid, atau request gagal agar pemanggil jatuh ke fallback aman.
      *
      * @return array{
+     *     customer_name: ?string,
+     *     order_date: ?string,
      *     external_po_number: ?string,
      *     delivery_date: ?string,
      *     items: list<array{raw_name: string, quantity: float, unit: string, po_unit_price: ?float, notes: ?string}>,
@@ -29,6 +70,34 @@ class GeminiOrderParser
     public function parse(string $sourceType, ?string $filePath, ?string $rawText, ?string $mimeType): ?array
     {
         $this->lastError = null;
+        $provider = self::activeProvider();
+
+        if ($provider === 'orcarouter') {
+            return $this->parseWithOrcaRouter($filePath, $rawText, $mimeType);
+        }
+
+        if ($provider !== 'gemini') {
+            $this->lastError = "Provider AI '{$provider}' tidak didukung (gunakan gemini atau orcarouter).";
+
+            return null;
+        }
+
+        return $this->parseWithGemini($filePath, $rawText, $mimeType);
+    }
+
+    /**
+     * @return array{
+     *     customer_name: ?string,
+     *     order_date: ?string,
+     *     external_po_number: ?string,
+     *     delivery_date: ?string,
+     *     items: list<array{raw_name: string, quantity: float, unit: string, po_unit_price: ?float, notes: ?string}>,
+     *     parser_engine: string,
+     *     warnings: list<string>
+     * }|null
+     */
+    private function parseWithGemini(?string $filePath, ?string $rawText, ?string $mimeType): ?array
+    {
         $apiKey = trim((string) config('services.gemini.api_key', ''));
         if ($apiKey === '') {
             return null;
@@ -43,14 +112,7 @@ class GeminiOrderParser
             'gemini-flash-latest',
         ])));
 
-        $prompt = implode("\n", [
-            'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
-            'Ekstrak daftar barang yang dipesan dari dokumen/teks berikut ke JSON valid dengan struktur EXACT:',
-            '{"external_po_number": string|null, "customer_name": string|null, "order_date": "YYYY-MM-DD"|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
-            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris. Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); jangan mengarang item yang tidak ada.',
-        ]);
-
-        $parts = [['text' => $prompt]];
+        $parts = [['text' => $this->extractionPrompt()]];
 
         if ($filePath !== null && is_file($filePath)) {
             $bytes = @file_get_contents($filePath);
@@ -124,57 +186,185 @@ class GeminiOrderParser
 
         try {
             $text = trim((string) data_get($response->json(), 'candidates.0.content.parts.0.text', ''));
-            if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/is', $text, $m)) {
-                $text = $m[1];
-            }
-            $decoded = json_decode($text, true);
-            if (! is_array($decoded) || ! isset($decoded['items']) || ! is_array($decoded['items'])) {
-                $this->lastError = 'Respons Gemini tidak berisi daftar item JSON yang valid.';
 
-                return null;
-            }
-
-            $items = [];
-            foreach ($decoded['items'] as $row) {
-                if (! is_array($row)) {
-                    continue;
-                }
-                $name = trim((string) ($row['raw_name'] ?? ''));
-                $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
-                if ($name === '' && $qty <= 0) {
-                    continue;
-                }
-                $poPrice = isset($row['po_unit_price']) && is_numeric($row['po_unit_price'])
-                    ? round((float) $row['po_unit_price'], 2)
-                    : null;
-
-                $items[] = [
-                    'raw_name' => $name,
-                    'quantity' => round($qty, 3),
-                    'unit' => trim((string) ($row['unit'] ?? '')) === '' ? '' : UnitNormalizer::normalize($row['unit']),
-                    'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
-                    'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
-                ];
-            }
-
-            $dates = validator($decoded, [
-                'order_date' => ['nullable', 'date_format:Y-m-d'],
-                'delivery_date' => ['nullable', 'date_format:Y-m-d'],
-            ]);
-
-            return [
-                'customer_name' => is_string($decoded['customer_name'] ?? null) ? trim($decoded['customer_name']) : null,
-                'order_date' => $dates->errors()->has('order_date') ? null : ($decoded['order_date'] ?? null),
-                'external_po_number' => isset($decoded['external_po_number']) && is_string($decoded['external_po_number']) ? trim($decoded['external_po_number']) : null,
-                'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
-                'items' => $items,
-                'parser_engine' => 'gemini_flash',
-                'warnings' => [],
-            ];
+            return $this->decodeExtractionJson($text, 'gemini_flash', 'Gemini');
         } catch (Throwable $e) {
             $this->lastError = 'Gagal menghubungi Gemini API: '.$e->getMessage();
 
             return null;
         }
+    }
+
+    /**
+     * @return array{
+     *     customer_name: ?string,
+     *     order_date: ?string,
+     *     external_po_number: ?string,
+     *     delivery_date: ?string,
+     *     items: list<array{raw_name: string, quantity: float, unit: string, po_unit_price: ?float, notes: ?string}>,
+     *     parser_engine: string,
+     *     warnings: list<string>
+     * }|null
+     */
+    private function parseWithOrcaRouter(?string $filePath, ?string $rawText, ?string $mimeType): ?array
+    {
+        $apiKey = trim((string) config('services.orcarouter.api_key', ''));
+        if ($apiKey === '') {
+            return null;
+        }
+
+        $baseUrl = rtrim(trim((string) config('services.orcarouter.base_url', self::DEFAULT_ORCAROUTER_BASE_URL)), '/');
+        if (! self::hasValidHttpsBaseUrl($baseUrl)) {
+            $this->lastError = 'ORCAROUTER_BASE_URL harus berupa URL HTTPS yang valid.';
+
+            return null;
+        }
+
+        $model = trim((string) config('services.orcarouter.model', self::DEFAULT_ORCAROUTER_MODEL));
+        if ($model === '') {
+            $model = self::DEFAULT_ORCAROUTER_MODEL;
+        }
+
+        $content = [['type' => 'text', 'text' => $this->extractionPrompt()]];
+
+        if ($filePath !== null && is_file($filePath)) {
+            $resolvedMime = trim((string) ($mimeType ?: (mime_content_type($filePath) ?: 'application/octet-stream')));
+            if (preg_match('#^image/[a-z0-9.+-]+$#i', $resolvedMime) !== 1) {
+                if ($rawText === null || trim($rawText) === '') {
+                    $this->lastError = 'OrcaRouter hanya mendukung input teks dan gambar (bukan PDF biner).';
+
+                    return null;
+                }
+            } else {
+                $bytes = @file_get_contents($filePath);
+                if (is_string($bytes) && $bytes !== '') {
+                    $content[] = [
+                        'type' => 'image_url',
+                        'image_url' => [
+                            'url' => "data:{$resolvedMime};base64,".base64_encode($bytes),
+                        ],
+                    ];
+                }
+            }
+        }
+
+        if ($rawText !== null && trim($rawText) !== '') {
+            $content[] = ['type' => 'text', 'text' => "Isi pesan/PO:\n".$rawText];
+        }
+
+        if (count($content) === 1) {
+            return null;
+        }
+
+        try {
+            $response = Http::connectTimeout(5)
+                ->timeout(25)
+                ->withToken($apiKey)
+                ->acceptJson()
+                ->post("{$baseUrl}/chat/completions", [
+                    'model' => $model,
+                    'temperature' => 0.1,
+                    'response_format' => ['type' => 'json_object'],
+                    'messages' => [
+                        ['role' => 'user', 'content' => $content],
+                    ],
+                ]);
+        } catch (Throwable $e) {
+            $this->lastError = 'Gagal menghubungi OrcaRouter API: '.$e->getMessage();
+
+            return null;
+        }
+
+        if (! $response->successful()) {
+            $status = $response->status();
+            $errMsg = (string) data_get($response->json(), 'error.message', 'HTTP '.$status);
+            $this->lastError = "OrcaRouter API mengembalikan error ({$status}): {$errMsg}";
+
+            return null;
+        }
+
+        try {
+            $rawContent = data_get($response->json(), 'choices.0.message.content', '');
+            $text = is_string($rawContent) ? trim($rawContent) : '';
+
+            return $this->decodeExtractionJson($text, 'orcarouter_deepseek', 'OrcaRouter');
+        } catch (Throwable $e) {
+            $this->lastError = 'Gagal memproses respons OrcaRouter API: '.$e->getMessage();
+
+            return null;
+        }
+    }
+
+    private function extractionPrompt(): string
+    {
+        return implode("\n", [
+            'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
+            'Ekstrak daftar barang yang dipesan dari dokumen/teks berikut ke JSON valid dengan struktur EXACT:',
+            '{"external_po_number": string|null, "customer_name": string|null, "order_date": "YYYY-MM-DD"|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
+            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris. Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); jangan mengarang item yang tidak ada.',
+        ]);
+    }
+
+    /**
+     * @return array{
+     *     customer_name: ?string,
+     *     order_date: ?string,
+     *     external_po_number: ?string,
+     *     delivery_date: ?string,
+     *     items: list<array{raw_name: string, quantity: float, unit: string, po_unit_price: ?float, notes: ?string}>,
+     *     parser_engine: string,
+     *     warnings: list<string>
+     * }|null
+     */
+    private function decodeExtractionJson(string $text, string $parserEngine, string $providerLabel): ?array
+    {
+        if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/is', $text, $m)) {
+            $text = $m[1];
+        }
+
+        $decoded = json_decode($text, true);
+        if (! is_array($decoded) || ! isset($decoded['items']) || ! is_array($decoded['items'])) {
+            $this->lastError = "Respons {$providerLabel} tidak berisi daftar item JSON yang valid.";
+
+            return null;
+        }
+
+        $items = [];
+        foreach ($decoded['items'] as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $name = trim((string) ($row['raw_name'] ?? ''));
+            $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
+            if ($name === '' && $qty <= 0) {
+                continue;
+            }
+            $poPrice = isset($row['po_unit_price']) && is_numeric($row['po_unit_price'])
+                ? round((float) $row['po_unit_price'], 2)
+                : null;
+
+            $items[] = [
+                'raw_name' => $name,
+                'quantity' => round($qty, 3),
+                'unit' => trim((string) ($row['unit'] ?? '')) === '' ? '' : UnitNormalizer::normalize($row['unit']),
+                'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
+                'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
+            ];
+        }
+
+        $dates = validator($decoded, [
+            'order_date' => ['nullable', 'date_format:Y-m-d'],
+            'delivery_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        return [
+            'customer_name' => is_string($decoded['customer_name'] ?? null) ? trim($decoded['customer_name']) : null,
+            'order_date' => $dates->errors()->has('order_date') ? null : ($decoded['order_date'] ?? null),
+            'external_po_number' => isset($decoded['external_po_number']) && is_string($decoded['external_po_number']) ? trim($decoded['external_po_number']) : null,
+            'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
+            'items' => $items,
+            'parser_engine' => $parserEngine,
+            'warnings' => [],
+        ];
     }
 }

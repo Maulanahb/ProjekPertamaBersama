@@ -13,6 +13,7 @@ use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\SpreadsheetOrderParser;
 use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 use ZipArchive;
@@ -272,5 +273,118 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         config()->set('services.gemini.api_key', '');
         $fallback = app(GeminiOrderParser::class)->parse('text', null, null, null);
         $this->assertNull($fallback);
+    }
+
+    public function test_orcarouter_parser_extracts_text_and_image_via_openai_compatible_endpoint(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'orcarouter');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1/');
+        config()->set('services.orcarouter.model', 'deepseek/deepseek-v4.1-flash-1214-free');
+
+        $this->assertTrue(GeminiOrderParser::isConfigured());
+
+        Http::fake([
+            'api.orcarouter.ai/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => "```json\n".json_encode([
+                            'external_po_number' => 'PO/ORCA/007',
+                            'customer_name' => 'RS Uji Orca',
+                            'order_date' => '2026-12-20',
+                            'delivery_date' => '2026-12-21',
+                            'items' => [
+                                ['raw_name' => 'Ayam Dada', 'quantity' => 5.5, 'unit' => 'KG', 'po_unit_price' => 42000, 'notes' => 'potong dadu'],
+                            ],
+                        ])."\n```",
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $imagePath = tempnam(sys_get_temp_dir(), 'ptmas_orca_img_').'.png';
+        file_put_contents($imagePath, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+
+        try {
+            $parsed = app(OrderIntakeParserService::class)->parse('image', $imagePath, 'PO/ORCA/007', 'image/png');
+        } finally {
+            @unlink($imagePath);
+        }
+
+        $this->assertSame('orcarouter_deepseek', $parsed['parser_engine']);
+        $this->assertSame('PO/ORCA/007', $parsed['external_po_number']);
+        $this->assertSame('RS Uji Orca', $parsed['customer_name']);
+        $this->assertSame('2026-12-20', $parsed['order_date']);
+        $this->assertSame('2026-12-21', $parsed['delivery_date']);
+        $this->assertCount(1, $parsed['items']);
+        $this->assertSame('kg', $parsed['items'][0]['unit']);
+        $this->assertSame(5.5, $parsed['items'][0]['quantity']);
+
+        Http::assertSent(function (Request $request): bool {
+            $content = $request->data()['messages'][0]['content'] ?? [];
+            $hasImageUrl = collect($content)->contains(
+                fn (array $part): bool => ($part['type'] ?? null) === 'image_url'
+                    && str_starts_with((string) data_get($part, 'image_url.url'), 'data:image/png;base64,')
+            );
+
+            return $request->url() === 'https://api.orcarouter.ai/v1/chat/completions'
+                && $request->hasHeader('Authorization', 'Bearer fake-orca-key')
+                && ($request->data()['model'] ?? null) === 'deepseek/deepseek-v4.1-flash-1214-free'
+                && data_get($request->data(), 'response_format.type') === 'json_object'
+                && $hasImageUrl;
+        });
+    }
+
+    public function test_orcarouter_fails_closed_for_pdf_missing_key_insecure_url_rate_limit_and_unknown_provider(): void
+    {
+        Http::preventStrayRequests();
+
+        // 1. Key kosong
+        config()->set('services.ai.provider', 'orcarouter');
+        config()->set('services.orcarouter.api_key', '');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+        $this->assertFalse(GeminiOrderParser::isConfigured());
+        $missingKeyFallback = app(OrderIntakeParserService::class)->parse('image', null, null, null);
+        $this->assertSame('manual_review_fallback', $missingKeyFallback['parser_engine']);
+        $this->assertStringContainsString('ORCAROUTER_API_KEY', $missingKeyFallback['warnings'][0]);
+
+        // 2. Non-HTTPS base URL ditolak
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'http://api.orcarouter.ai/v1');
+        $this->assertFalse(GeminiOrderParser::isConfigured());
+        $parser = app(GeminiOrderParser::class);
+        $this->assertNull($parser->parse('text', null, 'Ayam 2 kg', null));
+        $this->assertStringContainsString('HTTPS', (string) $parser->lastError());
+
+        // 3. PDF biner tanpa teks tidak dikirim ke image_url
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+        $pdfPath = tempnam(sys_get_temp_dir(), 'ptmas_orca_pdf_').'.pdf';
+        file_put_contents($pdfPath, "%PDF-1.4\n%%EOF\n");
+        try {
+            $pdfResult = $parser->parse('pdf', $pdfPath, null, 'application/pdf');
+        } finally {
+            @unlink($pdfPath);
+        }
+        $this->assertNull($pdfResult);
+        $this->assertStringContainsString('PDF', (string) $parser->lastError());
+
+        // 4. Provider tidak dikenal fail-closed tanpa request keluar
+        config()->set('services.ai.provider', 'unknown-ai');
+        $this->assertFalse(GeminiOrderParser::isConfigured());
+        $this->assertNull($parser->parse('text', null, 'Ayam 2 kg', null));
+        $this->assertStringContainsString('unknown-ai', (string) $parser->lastError());
+
+        Http::assertNothingSent();
+
+        // 5. HTTP 429 rate-limit tercatat rapi
+        config()->set('services.ai.provider', 'orcarouter');
+        Http::fake([
+            'api.orcarouter.ai/v1/chat/completions' => Http::response(['error' => ['message' => 'free_rate_limited']], 429),
+        ]);
+        $rateLimited = $parser->parse('text', null, 'Ayam 2 kg', null);
+        $this->assertNull($rateLimited);
+        $this->assertStringContainsString('429', (string) $parser->lastError());
+        $this->assertStringContainsString('free_rate_limited', (string) $parser->lastError());
     }
 }

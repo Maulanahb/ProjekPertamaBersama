@@ -68,13 +68,22 @@ class OrderIntakeParserService
             }
         }
 
-        $hasGeminiKey = trim((string) config('services.gemini.api_key', '')) !== '';
+        $provider = GeminiOrderParser::activeProvider();
+        $hasAiKey = GeminiOrderParser::isConfigured();
+        $providerLabel = match ($provider) {
+            'orcarouter' => 'OrcaRouter',
+            'gemini' => 'Gemini',
+            default => "Provider AI ({$provider})",
+        };
+        $envKeyName = $provider === 'orcarouter' ? 'ORCAROUTER_API_KEY' : 'GEMINI_API_KEY';
         $geminiErr = $this->geminiParser->lastError();
-        $warningMessage = ! $hasGeminiKey
-            ? 'GEMINI_API_KEY belum aktif di .env — dokumen PDF/gambar tetap tersimpan untuk preview split-screen; aktifkan key Gemini Flash untuk ekstraksi otomatis penuh.'
-            : ($geminiErr !== null
-                ? "Ekstraksi otomatis Gemini gagal ({$geminiErr}) — dokumen tetap tersimpan untuk preview split-screen dan pengisian manual."
-                : 'Gemini tidak mendeteksi baris barang pada dokumen ini — silakan lengkapi tabel secara manual sambil melihat dokumen asli di kiri.');
+        $warningMessage = ! in_array($provider, ['gemini', 'orcarouter'], true)
+            ? ($geminiErr ?? "Provider AI '{$provider}' tidak didukung — dokumen tetap tersimpan untuk preview split-screen dan pengisian manual.")
+            : (! $hasAiKey
+                ? "{$envKeyName} belum aktif di .env — dokumen PDF/gambar tetap tersimpan untuk preview split-screen; aktifkan konfigurasi {$providerLabel} untuk ekstraksi otomatis penuh."
+                : ($geminiErr !== null
+                    ? "Ekstraksi otomatis {$providerLabel} gagal ({$geminiErr}) — dokumen tetap tersimpan untuk preview split-screen dan pengisian manual."
+                    : "{$providerLabel} tidak mendeteksi baris barang pada dokumen ini — silakan lengkapi tabel secara manual sambil melihat dokumen asli di kiri."));
 
         return [
             'external_po_number' => null,

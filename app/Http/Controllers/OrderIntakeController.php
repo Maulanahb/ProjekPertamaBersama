@@ -79,7 +79,7 @@ class OrderIntakeController extends Controller
         return Inertia::render('OrderIntakes/Index', [
             'intakes' => $intakes,
             'customers' => $customers,
-            'geminiEnabled' => trim((string) config('services.gemini.api_key', '')) !== '',
+            'geminiEnabled' => GeminiOrderParser::isConfigured(),
             'demoPresetsEnabled' => $this->demoPresetsEnabled(),
             'filters' => [
                 'status' => $status,
@@ -442,7 +442,7 @@ class OrderIntakeController extends Controller
             })->latest('id')->first();
 
         return Inertia::render('OrderIntakes/Review', [
-            'geminiEnabled' => trim((string) config('services.gemini.api_key', '')) !== '',
+            'geminiEnabled' => GeminiOrderParser::isConfigured(),
             'intake' => [
                 'id' => $orderIntake->id,
                 'customer_id' => $orderIntake->customer_id,
