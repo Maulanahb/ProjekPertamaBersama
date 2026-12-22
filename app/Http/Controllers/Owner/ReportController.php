@@ -9,6 +9,7 @@ use App\Models\IngredientStockTransaction;
 use App\Models\MaterialReceipt;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
+use App\Models\SupplyOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
@@ -33,6 +34,15 @@ class ReportController extends Controller
 
         /** @var list<array{icon: string, title: string, description: string, routeName: string, button: string}> $reports */
         $reports = [
+            [
+                'icon' => 'truck',
+                'title' => 'Laporan Pengiriman & Nota RS',
+                'description' => $isAdmin
+                    ? 'Rekap pengiriman harian per RS & nomor nota Hermina beserta perbandingan Qty PO vs timbang aktual (kurang/tambah) dan subtotal proporsional per berat.'
+                    : 'Rekap pengiriman harian per RS & nomor surat jalan beserta perbandingan Qty PO vs timbang aktual (tanpa harga).',
+                'routeName' => 'reports.supply-orders',
+                'button' => 'Cetak Laporan Pengiriman RS (PDF)',
+            ],
             [
                 'icon' => 'package',
                 'title' => 'Laporan Mutasi Persediaan Bahan',
@@ -79,6 +89,40 @@ class ReportController extends Controller
             'reports' => $reports,
             'fromDate' => $now->format('Y-m-01'),
             'toDate' => $now->format('Y-m-t'),
+        ]);
+    }
+
+    /**
+     * Laporan Resmi Pengiriman & Nota Rumah Sakit (Qty PO vs Timbang Aktual & Biaya Proporsional).
+     */
+    public function supplyOrders(Request $request): View
+    {
+        $now = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
+        $fromDate = $request->input('from_date', $now->copy()->startOfMonth()->format('Y-m-d'));
+        $toDate = $request->input('to_date', $now->copy()->endOfMonth()->format('Y-m-d'));
+        $canViewPrices = (bool) $request->user()?->isAdmin();
+
+        $orders = SupplyOrder::query()
+            ->with(['customer:id,name,city,nota_code', 'items.ingredient:id,name,unit'])
+            ->where('status', 'delivered')
+            ->realizedInPeriod($fromDate, $toDate)
+            ->orderByRaw('COALESCE(delivered_at, delivery_date) asc')
+            ->orderBy('id')
+            ->get();
+
+        $totalSell = $canViewPrices
+            ? round((float) $orders->sum(fn (SupplyOrder $o): float => (float) $o->total_sell_amount), 2)
+            : 0.0;
+        $totalItems = (int) $orders->sum(fn (SupplyOrder $o): int => $o->items->count());
+
+        return view('reports.supply-orders-print', [
+            'orders' => $orders,
+            'totalSell' => $totalSell,
+            'totalItems' => $totalItems,
+            'canViewPrices' => $canViewPrices,
+            'fromDate' => $fromDate,
+            'toDate' => $toDate,
+            'printedAt' => $now,
         ]);
     }
 

@@ -144,7 +144,7 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
         $period = now()->format('Y-m');
-        $prices = PricePeriodService::pricesOn(today()->toDateString());
+        $prices = PricePeriodService::pricesOn(today()->toDateString(), (int) $customer->id);
         $search = strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
 
@@ -256,10 +256,10 @@ class PortalController extends Controller
 
     public function intakePrices(Request $request): JsonResponse
     {
-        $this->requireCustomer($request);
+        $customer = $this->requireCustomer($request);
         $date = $request->validate(['date' => 'required|date_format:Y-m-d'])['date'];
 
-        $quote = PricePeriodService::quote($date);
+        $quote = PricePeriodService::quote($date, (int) $customer->id);
 
         return response()->json($quote->prices)->header('X-Price-Source', $quote->fallback ?? 'active')
             ->header('X-Price-Period', $quote->startsOn.' - '.$quote->endsOn);
@@ -369,7 +369,7 @@ class PortalController extends Controller
         $period = substr($orderDate, 0, 7);
         $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
 
-        $contractPrices = PricePeriodService::pricesOn($orderDate);
+        $contractPrices = PricePeriodService::pricesOn($orderDate, (int) $customer->id);
 
         $ingredients = Ingredient::query()
             ->where('is_active', true)
@@ -488,7 +488,7 @@ class PortalController extends Controller
             'items.min' => 'Minimal satu baris barang wajib ada sebelum mengirim PO ke PT MAS.',
         ]);
 
-        $contractPrices = PricePeriodService::pricesOn(today()->toDateString());
+        $contractPrices = PricePeriodService::pricesOn(today()->toDateString(), (int) $customer->id);
         $ids = collect($validated['items'])->pluck('ingredient_id')->filter()->unique()->all();
         $ingredients = $ids !== []
             ? Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id')

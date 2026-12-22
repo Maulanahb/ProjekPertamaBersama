@@ -68,7 +68,7 @@ class SupplyOrderApiController extends Controller
 
         $order = DB::transaction(function () use ($customerId, $validated, $user): SupplyOrder {
             $orderDate = $validated['order_date'] ?? today()->toDateString();
-            $pricing = PricePeriodService::quote($orderDate);
+            $pricing = PricePeriodService::quote($orderDate, (int) $customerId);
             $ids = collect($validated['items'])->pluck('ingredient_id')->unique()->all();
             $ingredients = Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id');
 

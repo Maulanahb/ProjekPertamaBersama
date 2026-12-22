@@ -8,25 +8,19 @@ $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 
 
 return [
 
-    // 1. Admin & Pemilik PT MAS — Pusat Kendali, Margin, Intake PO, Harga Jual, Nota & Invoice
+    // 1. Admin & Pemilik PT MAS — 8 menu inti terkelompok rapi tanpa dropdown
     'admin' => [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
-        ['title' => 'Pesanan & Penagihan RS', 'items' => [
-            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
+        ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
-            ['label' => 'Daftar Belanja', 'route' => ['shopping-list.index'], 'icon' => 'cart'],
             ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
-            ['label' => 'Invoice Bulanan', 'route' => ['monthly-invoices.index'], 'icon' => 'file'],
+            ['label' => 'Harga Jual / Kontrak', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
         ]],
-        ['title' => 'Master Data', 'items' => [
+        ['title' => 'Master, Akun & Laporan', 'items' => [
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
             ['label' => 'Rumah Sakit (Klien)', 'route' => ['customers.index'], 'icon' => 'user'],
-            ['label' => 'Vendor / Pasar', 'route' => ['suppliers.index'], 'icon' => 'truck'],
-        ]],
-        ['title' => 'Pengadaan & Stok', 'items' => [$purchaseOrder, $penerimaan, $kartuStok]],
-        ['title' => 'Pengguna & Laporan', 'items' => [
             ['label' => 'Kelola Akun', 'route' => ['admin.users.index'], 'icon' => 'users'],
             $laporan,
         ]],

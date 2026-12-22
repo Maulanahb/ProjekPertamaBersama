@@ -1,13 +1,24 @@
 import { usePage } from '@inertiajs/react';
+import { useState } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
+import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatCompactDate, formatRupiah } from '@/lib/units';
 import type { CustomerShowProps } from '@/types/customer';
 
-export default function Show({ customer }: CustomerShowProps) {
+export default function Show({ customer, activePricePeriod = null, contractPrices = [] }: CustomerShowProps) {
     const { auth } = usePage().props;
+    const [priceSearch, setPriceSearch] = useState('');
+
+    const filteredPrices = priceSearch.trim()
+        ? contractPrices.filter((row) =>
+              `#${row.ingredient_id} ${row.name} ${row.unit}`.toLowerCase().includes(priceSearch.trim().toLowerCase()),
+          )
+        : contractPrices;
 
     return (
         <ErpLayout title={`Detail Rumah Sakit: ${customer.name}`}>
@@ -99,10 +110,16 @@ export default function Show({ customer }: CustomerShowProps) {
                     <dl className="mt-6 grid grid-cols-1 gap-4 border-t border-line pt-6 md:grid-cols-2">
                         <div className="rounded-input border border-line bg-primary/5 p-4">
                             <dt className="text-label uppercase text-muted">
-                                Kota / Wilayah
+                                Kota / Wilayah &amp; Kode Nota
                             </dt>
-                            <dd className="mt-1.5 text-body font-medium text-ink">
-                                {customer.city || '-'}
+                            <dd className="mt-1.5 flex flex-wrap items-center gap-2 text-body font-medium text-ink">
+                                <span>{customer.city || '-'}</span>
+                                {customer.nota_code && <Badge variant="info">{customer.nota_code}</Badge>}
+                                {(customer.nota_categories?.length ?? 0) > 0 && (
+                                    <span className="text-xs text-muted">
+                                        {`(${customer.nota_categories?.join(' / ')})`}
+                                    </span>
+                                )}
                             </dd>
                         </div>
 
@@ -152,6 +169,119 @@ export default function Show({ customer }: CustomerShowProps) {
                             </dd>
                         </div>
                     </dl>
+                </Card>
+
+                {/* Daftar Harga Kontrak Aktif per Rumah Sakit */}
+                <Card className="w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+                        <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h2 className="text-base font-bold text-ink">Daftar Harga Kontrak Aktif</h2>
+                                {activePricePeriod ? (
+                                    <Badge variant="success">
+                                        {`${formatCompactDate(activePricePeriod.starts_on)} — ${formatCompactDate(activePricePeriod.ends_on)} · ${activePricePeriod.items_count} barang`}
+                                    </Badge>
+                                ) : (
+                                    <Badge variant="warning">Belum ada periode terbit</Badge>
+                                )}
+                            </div>
+                            <p className="mt-1 text-xs text-muted">
+                                Harga jual kontrak khusus untuk rumah sakit ini (otomatis dipakai saat Intake PO &amp; Nota).
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            {activePricePeriod && (
+                                <>
+                                    <a
+                                        href={`/admin/price-periods/${activePricePeriod.id}/export?format=xlsx`}
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
+                                        <span>Unduh Excel</span>
+                                    </a>
+                                    <a
+                                        href={`/admin/price-periods/${activePricePeriod.id}/pdf`}
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="file" className="h-3.5 w-3.5 text-primary" />
+                                        <span>Unduh PDF</span>
+                                    </a>
+                                </>
+                            )}
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                href="/admin/price-periods"
+                                routeName="admin.price-periods.index"
+                            >
+                                <Icon name="pencil" className="h-3.5 w-3.5" />
+                                <span>Kelola Periode Harga</span>
+                            </Button>
+                        </div>
+                    </div>
+
+                    {contractPrices.length === 0 ? (
+                        <p className="py-6 text-center text-sm text-muted">
+                            Belum ada daftar harga kontrak terbit untuk rumah sakit ini.
+                        </p>
+                    ) : (
+                        <div className="mt-4 space-y-3">
+                            <div className="relative max-w-sm">
+                                <Icon
+                                    name="search"
+                                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                                />
+                                <input
+                                    type="search"
+                                    aria-label="Cari bahan harga kontrak"
+                                    placeholder={`Cari dari ${contractPrices.length} bahan kontrak...`}
+                                    value={priceSearch}
+                                    onChange={(e) => setPriceSearch(e.target.value)}
+                                    className="h-9 w-full rounded-full border border-line bg-white pl-9 pr-4 text-xs text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                            </div>
+
+                            <div
+                                tabIndex={0}
+                                role="region"
+                                aria-label="Tabel harga kontrak rumah sakit"
+                                className="max-h-96 overflow-auto rounded-xl border border-line"
+                            >
+                                <table className="w-full min-w-[520px] text-left text-sm tabular-nums">
+                                    <thead className="sticky top-0 border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
+                                        <tr>
+                                            <th scope="col" className="px-4 py-2.5">Bahan Makanan</th>
+                                            <th scope="col" className="px-3 py-2.5">Satuan</th>
+                                            <th scope="col" className="px-4 py-2.5 text-right">Harga Kontrak (Rp)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-line">
+                                        {filteredPrices.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={3} className="px-4 py-6 text-center text-xs text-muted">
+                                                    Tidak ada bahan yang cocok dengan pencarian.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredPrices.map((row) => (
+                                                <tr key={row.ingredient_id} className="hover:bg-[#F8FAFC]">
+                                                    <td className="px-4 py-2 font-medium text-ink">
+                                                        <span className="mr-1.5 text-xs text-muted">#{row.ingredient_id}</span>
+                                                        {row.name}
+                                                    </td>
+                                                    <td className="px-3 py-2 text-xs text-muted">{row.unit}</td>
+                                                    <td className="px-4 py-2 text-right font-semibold text-ink">
+                                                        {formatRupiah(row.price)}
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
                 </Card>
             </div>
         </ErpLayout>

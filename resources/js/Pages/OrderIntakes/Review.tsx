@@ -21,6 +21,9 @@ interface IntakeDetail {
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
+    customer_nota_code?: string | null;
+    customer_nota_categories?: string[];
+    nota_category?: string | null;
     source_type: string;
     parser_engine?: string | null;
     po_number: string;
@@ -79,6 +82,9 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const hasApprovedOrder = intake.status === 'approved' && !!intake.order_number;
     const status = getOrderIntakeStatus(intake.status);
     const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
+    const [notaCategory, setNotaCategory] = useState(
+        intake.nota_category ?? intake.customer_nota_categories?.[0] ?? '',
+    );
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
     const [submitting, setSubmitting] = useState(false);
@@ -154,7 +160,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         }
         if (!periodPricing) return;
         const controller = new AbortController();
-        fetch('/admin/price-periods/lookup?date=' + orderDate, {
+        fetch('/admin/price-periods/lookup?date=' + orderDate + '&customer_id=' + intake.customer_id, {
             headers: {Accept: 'application/json'}, signal: controller.signal,
         }).then(async response => {
             if (response.status === 422 && !controller.signal.aborted) {
@@ -245,6 +251,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
             `/order-intakes/${intake.id}/approve`,
             {
                 external_po_number: externalPo || null,
+                nota_category: notaCategory || null,
                 order_date: orderDate || null,
                 confirmed_price_source: fallback?.source ?? null,
                 delivery_date: deliveryDate,
@@ -479,6 +486,31 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
                             />
                         </div>
+                        {(intake.customer_nota_categories?.length ?? 0) > 0 && (
+                            <div className="sm:col-span-3 flex flex-wrap items-center gap-3 rounded-lg border border-info-border bg-info-bg/40 px-3 py-2 text-xs">
+                                <label htmlFor="review-nota-category" className="font-semibold text-ink">
+                                    {`Kategori Nota (${intake.customer_nota_code ?? 'RS'}):`}
+                                </label>
+                                <select
+                                    id="review-nota-category"
+                                    disabled={isLocked}
+                                    value={notaCategory}
+                                    onChange={(e) => setNotaCategory(e.target.value)}
+                                    className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    {intake.customer_nota_categories?.map((cat) => (
+                                        <option key={cat} value={cat}>
+                                            {cat}
+                                        </option>
+                                    ))}
+                                </select>
+                                {intake.customer_nota_code && (
+                                    <span className="text-muted tabular-nums">
+                                        {`Contoh no. nota: 01${(orderDate || '2026-12-01').slice(5, 7)}${(orderDate || '2026-12-01').slice(2, 4)}-${intake.customer_nota_code}-${notaCategory || intake.customer_nota_categories?.[0]}`}
+                                    </span>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <div className="mb-3 flex items-center justify-between">

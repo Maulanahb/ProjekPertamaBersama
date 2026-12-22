@@ -2,6 +2,8 @@ export interface PtMasCustomerOption {
     id: number;
     name: string;
     city?: string | null;
+    nota_code?: string | null;
+    nota_categories?: string[] | null;
     preferred_intake_channel?: string | null;
 }
 
