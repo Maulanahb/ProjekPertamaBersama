@@ -21,8 +21,6 @@ jobs:
   ci:
     name: CI Gate
     uses: ./.github/workflows/ci.yml
-    with:
-      upload_build: true
 
   deploy:
     name: Deploy to ${{ (github.event_name == 'workflow_dispatch' && inputs.target_env) || (github.ref == 'refs/heads/main' && 'production' || 'develop') }}
