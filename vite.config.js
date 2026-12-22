@@ -21,4 +21,32 @@ export default defineConfig({
             'ziggy-js': fileURLToPath(new URL('./vendor/tightenco/ziggy', import.meta.url)),
         },
     },
+    build: {
+        rollupOptions: {
+            output: {
+                manualChunks(id) {
+                    if (!id.includes('node_modules')) {
+                        return undefined;
+                    }
+                    if (id.includes('chart.js') || id.includes('@kurkle/color')) {
+                        return 'vendor-charts';
+                    }
+                    if (id.includes('@inertiajs')) {
+                        return 'vendor-inertia';
+                    }
+                    if (
+                        id.includes('/react/') ||
+                        id.includes('\\react\\') ||
+                        id.includes('/react-dom/') ||
+                        id.includes('\\react-dom\\') ||
+                        id.includes('/scheduler/') ||
+                        id.includes('\\scheduler\\')
+                    ) {
+                        return 'vendor-react';
+                    }
+                    return undefined;
+                },
+            },
+        },
+    },
 });
