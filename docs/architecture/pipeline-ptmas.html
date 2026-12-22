@@ -464,18 +464,326 @@
     padding: 8px 12px;
   }
 
+  .budget-details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  .budget-details:not([open])::details-content {
+    block-size: 0;
+  }
+
   .budget-details summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     cursor: pointer;
     font-size: 0.82rem;
     font-weight: 700;
     color: var(--sapphire);
-    padding-block: 2px;
+    padding-block: 3px;
+    user-select: none;
+  }
+
+  .budget-details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .budget-details summary::before {
+    content: "";
+    inline-size: 0.65em;
+    block-size: 0.65em;
+    flex-shrink: 0;
+    border-inline-end: 2px solid currentColor;
+    border-block-end: 2px solid currentColor;
+    transform: rotate(-45deg);
+  }
+
+  .budget-details[open] > summary::before {
+    transform: rotate(45deg);
   }
 
   .budget-details[open] summary {
     margin-block-end: 10px;
     padding-block-end: 8px;
     border-block-end: 1px solid var(--border);
+  }
+
+  .btn-flow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--sapphire);
+    border: 1.5px solid var(--cobalt);
+    font-family: var(--font-sans);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .btn-flow:hover, .btn-flow:focus-visible {
+    background: var(--accent-bg);
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  .btn-flow[data-playing="true"] {
+    background: var(--sapphire);
+    color: #ffffff;
+  }
+
+  .diagram-trigger {
+    display: block;
+    inline-size: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: zoom-in;
+    border-radius: calc(var(--radius) - 4px);
+    position: relative;
+    text-align: start;
+  }
+
+  .diagram-trigger:focus-visible {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 3px;
+  }
+
+  .diagram-zoom-hint {
+    position: absolute;
+    inset-inline-end: 10px;
+    inset-block-end: 10px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.8);
+    color: #ffffff;
+    font-size: 0.7rem;
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  .step-card {
+    appearance: none;
+    inline-size: 100%;
+    text-align: start;
+    font-family: inherit;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .step-card::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    block-size: 3px;
+    background: linear-gradient(90deg, var(--sapphire), var(--cyan));
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+
+  .step-card[aria-pressed="true"] {
+    background: var(--surface);
+    border: 1.5px solid var(--cobalt);
+    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.14);
+  }
+
+  .step-card[aria-pressed="true"]::after {
+    transform: scaleX(1);
+  }
+
+  .step-card[aria-pressed="true"] .step-num {
+    background: var(--sapphire);
+    color: #ffffff;
+    border-color: var(--sapphire);
+  }
+
+  .step-card:focus-visible {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  .step-spotlight {
+    margin-block-start: 10px;
+    padding: 10px 12px;
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--surface);
+    border: 1.5px solid var(--cobalt);
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.08);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .step-spotlight-text {
+    font-size: 0.79rem;
+    color: var(--ink);
+  }
+
+  .step-spotlight-text strong {
+    color: var(--sapphire);
+  }
+
+  .step-spotlight-tag {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--emerald-bg);
+    color: var(--emerald);
+    border: 1px solid #86efac;
+  }
+
+  .diagram-dialog {
+    margin: auto;
+    max-inline-size: min(94vw, 1180px);
+    max-block-size: 760px;
+    padding: 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  .diagram-dialog[open] {
+    opacity: 1;
+  }
+
+  .diagram-dialog::backdrop {
+    background: rgba(15, 23, 42, 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  .diagram-dialog[open]::backdrop {
+    background: rgba(15, 23, 42, 0.65);
+  }
+
+  .dialog-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 10px;
+  }
+
+  .dialog-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .btn-close-dialog {
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-subtle);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .btn-close-dialog:hover, .btn-close-dialog:focus-visible {
+    background: var(--border);
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  .diagram-dialog img {
+    display: block;
+    inline-size: 100%;
+    max-block-size: 660px;
+    object-fit: contain;
+    border-radius: calc(var(--radius) - 4px);
+    border: 1px solid var(--border);
+  }
+
+  @keyframes spotlight-pop {
+    from { opacity: 0.2; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .budget-details::details-content {
+      transition: block-size, content-visibility, display;
+      transition-duration: 0.28s;
+      transition-timing-function: ease-in-out;
+      transition-behavior: allow-discrete;
+    }
+
+    .budget-details summary::before {
+      transition: transform 0.2s ease;
+    }
+
+    .ps-card, .step-card, .btn-notion, .btn-flow, .diagram-trigger img {
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .step-card::after {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ps-card:hover, .step-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+    }
+
+    .step-card:active, .btn-notion:active, .btn-flow:active {
+      transform: scale(0.985);
+    }
+
+    .diagram-trigger:hover img {
+      transform: scale(1.006);
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
+    }
+
+    .step-spotlight.is-animating {
+      animation: spotlight-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .diagram-dialog {
+      transform: scale(0.95);
+    }
+
+    .diagram-dialog[open] {
+      transform: scale(1);
+    }
+
+    @starting-style {
+      .diagram-dialog[open] {
+        opacity: 0;
+        transform: scale(0.95);
+      }
+
+      .diagram-dialog[open]::backdrop {
+        background: rgba(15, 23, 42, 0);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .diagram-dialog, .diagram-dialog::backdrop {
+      transition-duration: 0.1s;
+    }
   }
 
   .budget-subhead {
@@ -537,6 +845,7 @@
     html, body { background: #ffffff; font-size: 12px; }
     .page { inline-size: 100%; padding: 8px; }
     .stage, .problem-solution, .cost-summary { box-shadow: none; break-inside: avoid; }
+    .btn-flow, .diagram-zoom-hint, .step-spotlight { display: none; }
   }
 </style>
 </head>
@@ -592,48 +901,59 @@
           <span class="badge badge-cyan">Alur Utama</span>
           <h2 class="stage-title">Gambaran Singkat Alur Masuk Data hingga Nota &amp; Laporan</h2>
         </div>
-        <span class="stage-ref">Customer (RS) · Admin · Gudang · Database &amp; Hasil Data</span>
+        <div class="stage-ref">
+          <span>Klik gambar untuk perbesar · Klik langkah 1–5</span>
+          <button type="button" class="btn-flow" id="btn-play-flow" data-playing="false">Putar Alur (1 -&gt; 5)</button>
+        </div>
       </div>
       <figure class="diagram-figure">
-        <img
-          src="data-ingestion-ptmas.png"
-          alt="Diagram alur masuk data PT MAS Supply: sumber data dari Customer (chat WhatsApp RS, PDF dan foto PO, Excel/CSV, Portal RS opsional), nota belanja pasar, dan ketik manual diperiksa Admin, masuk proses pengecekan ganda dan pembacaan AI atau sistem, disimpan ke database dan arsip, digunakan Gudang untuk belanja dan kirim barang beserta nota ke RS, serta menghasilkan daftar belanja, nota kirim PDF, invoice bulanan, laporan untung, dan peringatan harga."
-          width="1600"
-          height="976"
-          loading="lazy"
-        >
+        <button type="button" class="diagram-trigger" id="btn-zoom-diagram" aria-label="Perbesar gambar alur masuk data PT MAS Supply">
+          <img
+            src="data-ingestion-ptmas.png"
+            alt="Diagram alur masuk data PT MAS Supply: sumber data dari Customer (chat WhatsApp RS, PDF dan foto PO, Excel/CSV, Portal RS opsional), nota belanja pasar, dan ketik manual diperiksa Admin, masuk proses pengecekan ganda dan pembacaan AI atau sistem, disimpan ke database dan arsip, digunakan Gudang untuk belanja dan kirim barang beserta nota ke RS, serta menghasilkan daftar belanja, nota kirim PDF, invoice bulanan, laporan untung, dan peringatan harga."
+            width="1600"
+            height="976"
+            loading="lazy"
+          >
+          <span class="diagram-zoom-hint">Klik untuk perbesar</span>
+        </button>
         <figcaption>Cukup ikuti alur gambar dari kiri ke kanan: pesanan masuk -&gt; dibaca &amp; dicek Admin -&gt; tersimpan di database -&gt; dibelanjakan &amp; dikirim Gudang -&gt; otomatis jadi nota, invoice, dan laporan.</figcaption>
       </figure>
 
       <div class="step-grid">
-        <div class="node">
+        <button type="button" class="node step-card" data-step="1" aria-pressed="true" data-summary="RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali." data-tag="Akses: RS &amp; Admin · Anti-Dobel">
           <span class="step-num">1 · SUMBER DATA</span>
           <div class="node-title">Pesanan RS &amp; Nota Masuk</div>
           <p class="node-desc">RS tetap kirim pesanan lewat chat WA, PDF, foto, Excel/CSV, atau Portal RS (opsional). Admin juga bisa unggah foto nota belanja pasar atau ketik manual. Berkas yang sama otomatis ditolak agar tidak dobel.</p>
-        </div>
-        <div class="node node-focus">
+        </button>
+        <button type="button" class="node step-card" data-step="2" aria-pressed="false" data-summary="Excel/CSV dibaca langsung sistem (Rp0). Foto, PDF, dan chat WA dibantu DeepSeek Flash atau Google Gemini Flash-Lite jadi tabel rapi. Keputusan tetap di Admin; ketik manual selalu siap jika AI gangguan." data-tag="Biaya AI: Rp15rb–50rb/bln · Excel Rp0">
           <span class="step-num">2 · BACA &amp; CEK ADMIN</span>
           <div class="node-title">Ubah Jadi Tabel (Bantuan AI)</div>
           <p class="node-desc">Excel/CSV dibaca langsung sistem (<strong>Rp0</strong>). Foto, PDF &amp; chat WA dibantu <strong>DeepSeek Flash</strong> atau <strong>Google Gemini Flash-Lite</strong> (Rp15rb–50rb/bln) untuk diubah jadi tabel rapi. Admin selalu cek &amp; setujui; kalau AI gangguan tinggal ketik manual.</p>
-        </div>
-        <div class="node">
+        </button>
+        <button type="button" class="node step-card" data-step="3" aria-pressed="false" data-summary="Satu sumber data rapi di PostgreSQL (ikut server utama, Rp0 lisensi) dilengkapi backup rutin ke gudang file terpisah (Object Storage). Harga jual otomatis terkunci sesuai tanggal pesanan." data-tag="Server + DB: mulai Rp220rb/bln">
           <span class="step-num">3 · DATABASE &amp; ARSIP</span>
           <div class="node-title">Satu Sumber Data Aman</div>
           <p class="node-desc">Semua pesanan, revisi berversi, harga jual sesuai tanggal pesan, nota, dan arsip berkas disimpan aman di database PostgreSQL (ikut server utama) + cadangan rutin ke gudang file terpisah.</p>
-        </div>
+        </button>
       </div>
 
       <div class="step-grid-bottom">
-        <div class="node">
+        <button type="button" class="node step-card" data-step="4" aria-pressed="false" data-summary="Tim Gudang memakai daftar belanja (gabungan atau per pesanan + pengingat stok sisa), memeriksa fisik barang layak/rusak, lalu mengirim barang beserta Nota Resmi PDF tanpa melihat harga beli pasar." data-tag="Gudang bebas harga beli · Stok potong 1x">
           <span class="step-num">4 · KERJA GUDANG</span>
           <div class="node-title">Belanja, Cek Fisik &amp; Kirim ke RS</div>
           <p class="node-desc">Gudang melihat daftar belanja (gabungan atau per pesanan + pengingat sisa stok), memeriksa barang layak/rusak, lalu mengirim barang beserta <strong>Nota Resmi PDF</strong>. Sebelum kirim, RS hanya menerima <em>draf nota</em> (belum jadi tagihan).</p>
-        </div>
-        <div class="node">
+        </button>
+        <button type="button" class="node step-card" data-step="5" aria-pressed="false" data-summary="Nota terkirim direkap otomatis jadi invoice bulanan sesuai bulan kirim tanpa duplikasi. Pemilik langsung melihat omzet, estimasi HPP rata-rata, untung per RS/barang, 5 grafik, dan peringatan harga pasar." data-tag="Rekap otomatis · 5 grafik pemilik">
           <span class="step-num">5 · HASIL DATA</span>
           <div class="node-title">Invoice Bulanan, Untung &amp; Peringatan Harga</div>
           <p class="node-desc">Nota terkirim direkap otomatis jadi <strong>invoice bulanan</strong> sesuai bulan kirim (anti-dobel). Pemilik langsung melihat omzet, perkiraan modal barang (HPP rata-rata), untung per RS/barang, 5 grafik, dan peringatan bila harga beli di pasar menipiskan untung.</p>
-        </div>
+        </button>
+      </div>
+
+      <div class="step-spotlight" id="step-spotlight" aria-live="polite">
+        <div class="step-spotlight-text"><strong>Langkah 1 · Sumber Data:</strong> RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali.</div>
+        <span class="step-spotlight-tag" id="step-spotlight-tag">Akses: RS &amp; Admin · Anti-Dobel</span>
       </div>
 
       <div class="example-strip">
@@ -772,5 +1092,104 @@
     <span>Budget Plan Notion: <a href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer">Budget Plan PT MAS</a> · Panduan uji coba: docs/quality/testing.md</span>
   </footer>
 </main>
+
+<dialog class="diagram-dialog" id="diagram-modal" closedby="any" aria-labelledby="diagram-modal-title">
+  <div class="dialog-bar">
+    <span class="dialog-title" id="diagram-modal-title">Peta Alur Masuk Data — PT MAS Supply</span>
+    <form method="dialog">
+      <button type="submit" class="btn-close-dialog">Tutup (Esc)</button>
+    </form>
+  </div>
+  <img
+    src="data-ingestion-ptmas.png"
+    alt="Versi besar diagram alur masuk data PT MAS Supply"
+    width="1600"
+    height="976"
+  >
+</dialog>
+
+<script>
+  (() => {
+    const cards = Array.from(document.querySelectorAll('.step-card'));
+    const spotlight = document.getElementById('step-spotlight');
+    const spotlightText = spotlight?.querySelector('.step-spotlight-text');
+    const spotlightTag = document.getElementById('step-spotlight-tag');
+    const playBtn = document.getElementById('btn-play-flow');
+    const zoomBtn = document.getElementById('btn-zoom-diagram');
+    const modal = document.getElementById('diagram-modal');
+
+    let currentIndex = 0;
+    let timerId = null;
+
+    function selectStep(index) {
+      currentIndex = index;
+      cards.forEach((card, i) => {
+        card.setAttribute('aria-pressed', i === index ? 'true' : 'false');
+      });
+
+      const active = cards[index];
+      if (!active || !spotlight || !spotlightText || !spotlightTag) return;
+
+      const label = active.querySelector('.step-num')?.textContent?.trim() || `Langkah ${index + 1}`;
+      const summary = active.dataset.summary || '';
+      const tag = active.dataset.tag || '';
+
+      spotlightText.innerHTML = '';
+      const strong = document.createElement('strong');
+      strong.textContent = `Fokus ${label}: `;
+      spotlightText.appendChild(strong);
+      spotlightText.appendChild(document.createTextNode(summary));
+      spotlightTag.textContent = tag;
+
+      spotlight.classList.remove('is-animating');
+      void spotlight.offsetWidth;
+      spotlight.classList.add('is-animating');
+    }
+
+    function stopPlay() {
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+      if (playBtn) {
+        playBtn.dataset.playing = 'false';
+        playBtn.textContent = 'Putar Alur (1 -> 5)';
+      }
+    }
+
+    cards.forEach((card, index) => {
+      card.addEventListener('click', () => {
+        stopPlay();
+        selectStep(index);
+      });
+    });
+
+    if (playBtn) {
+      playBtn.addEventListener('click', () => {
+        if (timerId !== null) {
+          stopPlay();
+          return;
+        }
+        playBtn.dataset.playing = 'true';
+        playBtn.textContent = 'Hentikan Alur';
+        let next = (currentIndex + 1) % cards.length;
+        selectStep(next);
+        timerId = window.setInterval(() => {
+          next = (currentIndex + 1) % cards.length;
+          selectStep(next);
+        }, 2400);
+      });
+    }
+
+    if (zoomBtn && modal && typeof modal.showModal === 'function') {
+      zoomBtn.addEventListener('click', () => modal.showModal());
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) {
+          modal.close();
+        }
+      });
+    }
+  })();
+</script>
 </body>
 </html>
