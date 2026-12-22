@@ -37,7 +37,7 @@ def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, 
     assert not amount.evaluate("input => input.checkValidity()")
     amount.fill("1.5")
     check_layout(page)
-    review.click()
+    amount.press("Enter")
     dialog = page.get_by_role("dialog", name="Konfirmasi hasil timbang")
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text(re.compile(r" v[1-9]\d*"))

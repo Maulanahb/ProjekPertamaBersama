@@ -352,7 +352,7 @@ class SupplyOrderController extends Controller
             if ($validated['status'] === 'delivered' && $revisions->history($lockedOrder)->where('status', 'pending')->exists()) {
                 return 'Admin perlu memutuskan revisi terlebih dahulu.';
             }
-            if ($lockedOrder->status === 'delivered' && empty($validated['reason'])) {
+            if ($lockedOrder->status === 'delivered' && trim($validated['reason'] ?? '') === '') {
                 return 'Koreksi nota final memerlukan alasan Admin.';
             }
 

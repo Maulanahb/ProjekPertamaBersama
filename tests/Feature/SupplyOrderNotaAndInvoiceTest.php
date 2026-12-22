@@ -474,14 +474,14 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
-            'reason' => 'Timbang ulang',
+            'reason' => '0',
             'items' => [['id' => $item->id, 'delivered_quantity' => 1.5]],
         ])->assertSessionHas('success');
         $this->assertEquals(1.5, (float) $item->refresh()->delivered_quantity);
         $this->assertEquals(40000, $item->orderedSubtotal());
         $this->assertEquals(60000, $order->refresh()->total_sell_amount);
         $this->assertEquals(18.5, (float) $ayam->refresh()->current_stock);
-        $this->assertDatabaseHas('delivery_corrections', ['supply_order_id' => $order->id, 'reason' => 'Timbang ulang']);
+        $this->assertDatabaseHas('delivery_corrections', ['supply_order_id' => $order->id, 'reason' => '0']);
 
         $ayam->stockTransactions()->where('reference_type', 'supply_order')->where('reference_id', $order->id)->delete();
         $this->actingAs($admin)->post($fulfillUrl, [

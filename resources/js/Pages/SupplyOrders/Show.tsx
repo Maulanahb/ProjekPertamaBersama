@@ -362,10 +362,6 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
 
             <form onSubmit={(event) => {
                 event.preventDefault();
-                if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'preparing') {
-                    handleFulfill('preparing');
-                    return;
-                }
                 for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[name="weight"]')) {
                     if (Number(input.valueAsNumber.toFixed(2)) !== input.valueAsNumber) {
                         input.setCustomValidity('Periksa kembali hasil timbang. Stok hanya mendukung dua angka desimal.');
@@ -498,8 +494,10 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                     <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-5 py-3.5">
                         {order.status !== 'delivered' && (
                             <button
-                                type="submit"
-                                value="preparing"
+                                type="button"
+                                onClick={(event) => {
+                                    if (event.currentTarget.form?.reportValidity()) handleFulfill('preparing');
+                                }}
                                 disabled={saving}
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100"
                             >
