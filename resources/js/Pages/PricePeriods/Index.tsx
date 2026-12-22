@@ -9,15 +9,25 @@ import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
 
 type Item = { id: number; name: string; unit: string; selling_price: string | null };
+type CustomerOption = { id: number; name: string; city?: string | null; nota_code?: string | null };
 type PriceEntry = { name: string; unit: string; price: number };
 type Period = {
     id: number;
+    customer_id: number | null;
+    customer_name?: string | null;
+    customer_nota_code?: string | null;
     starts_on: string;
     ends_on: string;
     published_at: string | null;
     prices: Record<number, PriceEntry>;
 };
-type Draft = { id: number | null; starts_on: string; ends_on: string; prices: Record<number, string> };
+type Draft = {
+    id: number | null;
+    customer_id: string;
+    starts_on: string;
+    ends_on: string;
+    prices: Record<number, string>;
+};
 
 function formatSignedPercent(diff: number, prev: number): string {
     if (prev <= 0) {
@@ -30,7 +40,13 @@ function formatSignedPercent(diff: number, prev: number): string {
 
 function findPreviousPublished(target: Period, allPeriods: Period[]): Period | null {
     const candidates = allPeriods
-        .filter((p) => p.published_at !== null && p.id !== target.id && p.starts_on < target.starts_on)
+        .filter(
+            (p) =>
+                p.published_at !== null &&
+                p.id !== target.id &&
+                p.customer_id === target.customer_id &&
+                p.starts_on < target.starts_on,
+        )
         .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id);
 
     return candidates[0] ?? null;
@@ -86,24 +102,44 @@ function DiffCell({ current, prev }: { current: number | null; prev: number | nu
     );
 }
 
-export default function Index({ catalog, periods }: { catalog: Item[]; periods: Period[] }) {
+export default function Index({
+    catalog,
+    periods,
+    customers = [],
+}: {
+    catalog: Item[];
+    periods: Period[];
+    customers?: CustomerOption[];
+}) {
+    const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>('all');
     const [search, setSearch] = useState('');
     const [draftOnlyChanged, setDraftOnlyChanged] = useState(false);
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
-    const form = useForm<Draft>({ id: null, starts_on: '', ends_on: '', prices: {} });
+    const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
     const errors = usePage().props.errors;
 
     const [viewing, setViewing] = useState<number | null>(null);
     const [viewSearch, setViewSearch] = useState('');
     const [viewOnlyChanged, setViewOnlyChanged] = useState(false);
 
+    const visiblePeriods = useMemo(() => {
+        if (selectedCustomerFilter === 'all') {
+            return periods;
+        }
+        if (selectedCustomerFilter === 'global') {
+            return periods.filter((p) => p.customer_id === null);
+        }
+        const targetId = Number(selectedCustomerFilter);
+        return periods.filter((p) => p.customer_id === targetId);
+    }, [periods, selectedCustomerFilter]);
+
     const latestPublished = useMemo(
         () =>
-            periods
+            visiblePeriods
                 .filter((p) => p.published_at)
                 .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null,
-        [periods],
+        [visiblePeriods],
     );
 
     function openDraft(period?: Period, edit = false) {
@@ -133,16 +169,24 @@ export default function Index({ catalog, periods }: { catalog: Item[]; periods: 
                   : '';
         }
 
+        const defaultCustomerId =
+            period?.customer_id != null
+                ? String(period.customer_id)
+                : selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global'
+                  ? selectedCustomerFilter
+                  : '';
+
         setBase(baseline);
         setBaseLabel(
             referencePeriod
-                ? `${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
+                ? `${referencePeriod.customer_name ? `${referencePeriod.customer_name} · ` : ''}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
                 : 'Harga dasar katalog',
         );
         setSearch('');
         setDraftOnlyChanged(false);
         form.setData({
             id: edit && period ? period.id : null,
+            customer_id: defaultCustomerId,
             starts_on: edit && period ? period.starts_on : '',
             ends_on: edit && period ? period.ends_on : '',
             prices,
@@ -169,8 +213,8 @@ export default function Index({ catalog, periods }: { catalog: Item[]; periods: 
         <ErpLayout title="Periode harga jual">
             <section className="space-y-4 text-ink">
                 <PageHeader
-                    title="Harga Jual Seluruh Rumah Sakit"
-                    subtitle="Harga mengikuti tanggal Pesanan Pembelian (PO) asli. Selisih harga dihitung otomatis terhadap periode terbit sebelumnya."
+                    title="Harga Jual per Rumah Sakit"
+                    subtitle="Setiap rumah sakit memiliki daftar harga jual periode masing-masing. Harga PO mengikuti tanggal pesanan asli dan RS pengirim."
                     actions={
                         <Button variant="primary" onClick={() => openDraft(latestPublished ?? undefined)}>
                             <Icon name="plus" className="h-4 w-4" />
@@ -178,6 +222,42 @@ export default function Index({ catalog, periods }: { catalog: Item[]; periods: 
                         </Button>
                     }
                 />
+
+                {customers.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-[20px] border border-line bg-white px-4 py-3">
+                        <span className="mr-1 text-xs font-semibold text-muted">Filter Rumah Sakit:</span>
+                        <button
+                            type="button"
+                            onClick={() => setSelectedCustomerFilter('all')}
+                            className={`inline-flex h-8 items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                                selectedCustomerFilter === 'all'
+                                    ? 'bg-primary text-white'
+                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                            }`}
+                        >
+                            {`Semua RS (${periods.length})`}
+                        </button>
+                        {customers.map((c) => {
+                            const count = periods.filter((p) => p.customer_id === c.id).length;
+                            const active = selectedCustomerFilter === String(c.id);
+                            return (
+                                <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() => setSelectedCustomerFilter(String(c.id))}
+                                    className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                                        active
+                                            ? 'bg-primary text-white'
+                                            : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                    }`}
+                                >
+                                    <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
+                                    <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
 
                 {Object.values(errors).map((error, i) => (
                     <div
@@ -190,7 +270,7 @@ export default function Index({ catalog, periods }: { catalog: Item[]; periods: 
                     </div>
                 ))}
 
-                {periods.map((period) => {
+                {visiblePeriods.map((period) => {
                     const prevPeriod = findPreviousPublished(period, periods);
                     const diffSummary = summarizeDiff(period.prices, prevPeriod);
                     const isViewing = viewing === period.id;
@@ -224,6 +304,13 @@ export default function Index({ catalog, periods }: { catalog: Item[]; periods: 
                             <div className="flex flex-wrap items-center gap-3 px-5 py-4">
                                 <div className="mr-auto min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
+                                        <Badge variant={period.customer_id ? 'info' : 'neutral'}>
+                                            {period.customer_name
+                                                ? period.customer_nota_code
+                                                    ? `${period.customer_nota_code} · ${period.customer_name}`
+                                                    : period.customer_name
+                                                : 'Umum (Semua RS)'}
+                                        </Badge>
                                         <strong className="text-sm font-bold text-ink">
                                             {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
                                         </strong>
@@ -451,7 +538,25 @@ export default function Index({ catalog, periods }: { catalog: Item[]; periods: 
                             </div>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="grid gap-3 sm:grid-cols-4">
+                            <div>
+                                <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
+                                    Rumah Sakit
+                                </label>
+                                <select
+                                    id="draft-customer"
+                                    className={FORM_INPUT_CLASS}
+                                    value={form.data.customer_id}
+                                    onChange={(e) => form.setData('customer_id', e.target.value)}
+                                >
+                                    <option value="">Umum (Semua RS)</option>
+                                    {customers.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.nota_code ? `${c.nota_code} — ${c.name}` : c.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
                             <div>
                                 <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
                                     Mulai Berlaku

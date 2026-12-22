@@ -111,4 +111,46 @@ class PricePeriodTest extends TestCase
         $this->expectException(ValidationException::class);
         PricePeriodService::forDate('2027-01-08');
     }
+
+    public function test_per_hospital_price_periods_and_hermina_nota_number_format(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $item = Ingredient::create(['name' => 'ayam dada', 'category' => 'Hewani', 'unit' => 'kg', 'current_stock' => 50, 'minimum_stock' => 10, 'is_active' => true]);
+
+        $htkp = Customer::factory()->create(['name' => 'RS Hermina Tangkuban Perahu Malang', 'nota_code' => 'HTKP', 'nota_categories' => null]);
+        $hkpn = Customer::factory()->create(['name' => 'RS Hermina Kepanjen Malang', 'nota_code' => 'HKPN', 'nota_categories' => null]);
+        $hpsn = Customer::factory()->create(['name' => 'RS Hermina Pasuruan', 'nota_code' => 'HPSN', 'nota_categories' => ['Pasien', 'Karyawan', 'Dokter', 'Marketing']]);
+        $hbbd = Customer::factory()->create(['name' => 'RS Hermina Badung Bali', 'nota_code' => 'HBBD', 'nota_categories' => ['Pasien', 'Karyawan']]);
+
+        $this->actingAs($admin);
+        $this->post('/admin/price-periods', ['customer_id' => $htkp->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31', 'prices' => [$item->id => 42500]])->assertSessionHasNoErrors();
+        $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
+
+        $this->post('/admin/price-periods', ['customer_id' => $hbbd->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31', 'prices' => [$item->id => 52000]])->assertSessionHasNoErrors();
+        $this->post('/admin/price-periods/2/publish')->assertSessionHasNoErrors();
+
+        $this->assertSame(42500.0, PricePeriodService::quote('2026-12-22', $htkp->id)->price($item->id, 'kg'));
+        $this->assertSame(52000.0, PricePeriodService::quote('2026-12-22', $hbbd->id)->price($item->id, 'kg'));
+
+        $dec = Carbon::parse('2026-12-22');
+        $nota1 = SupplyOrder::generateNotaNumber($htkp, null, $dec);
+        $this->assertSame('011226-HTKP', $nota1);
+        SupplyOrder::create([
+            'order_number' => 'SO-TEST-1', 'nota_number' => $nota1, 'customer_id' => $htkp->id,
+            'source_type' => 'manual', 'order_date' => '2026-12-22', 'delivery_date' => '2026-12-22', 'status' => 'confirmed',
+        ]);
+        $this->assertSame('021226-HTKP', SupplyOrder::generateNotaNumber($htkp, null, $dec));
+
+        $this->assertSame('011226-HKPN', SupplyOrder::generateNotaNumber($hkpn, null, $dec));
+
+        $notaHpsn1 = SupplyOrder::generateNotaNumber($hpsn, 'Pasien', $dec);
+        $this->assertSame('011226-HPSN-Pasien', $notaHpsn1);
+        SupplyOrder::create([
+            'order_number' => 'SO-TEST-2', 'nota_number' => $notaHpsn1, 'nota_category' => 'Pasien', 'customer_id' => $hpsn->id,
+            'source_type' => 'manual', 'order_date' => '2026-12-22', 'delivery_date' => '2026-12-22', 'status' => 'confirmed',
+        ]);
+        $this->assertSame('021226-HPSN-Marketing', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
+
+        $this->assertSame('011226-HBBD-Karyawan', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
+    }
 }

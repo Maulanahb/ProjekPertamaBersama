@@ -238,9 +238,10 @@ class SupplyOrderController extends Controller
                 return back()->with('warning', 'Hanya order yang menunggu konfirmasi dan belum ditagih yang dapat dikonfirmasi.');
             }
 
+            $lockedOrder->loadMissing('customer');
             $lockedOrder->update([
                 'status' => 'confirmed',
-                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
+                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber($lockedOrder->customer, $lockedOrder->nota_category, $lockedOrder->order_date),
                 'confirmed_by' => $actor->id,
                 'confirmed_at' => now(),
             ]);
@@ -632,10 +633,11 @@ class SupplyOrderController extends Controller
                     }
                 }
             }
+            $lockedOrder->loadMissing('customer');
             $lockedOrder->update([
                 'status' => $validated['status'],
                 'delivered_by' => $firstDelivery ? $actor->id : $lockedOrder->delivered_by,
-                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber(),
+                'nota_number' => $lockedOrder->nota_number ?: SupplyOrder::generateNotaNumber($lockedOrder->customer, $lockedOrder->nota_category, $lockedOrder->order_date),
                 'delivered_at' => $firstDelivery ? now()->setDateFrom($validated['realization_date'] ?? today()) : $lockedOrder->delivered_at,
             ]);
 

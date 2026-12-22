@@ -2,6 +2,7 @@
 
 namespace App\Services\PtMas;
 
+use App\Models\Customer;
 use App\Models\CustomerItemAlias;
 use App\Models\Ingredient;
 use App\Models\OrderIntake;
@@ -54,12 +55,21 @@ class OrderIntakeApprovalService
                 ->all();
 
             $ingredients = Ingredient::query()->where('is_active', true)->whereIn('id', $ingredientIds)->get()->keyBy('id');
-            $pricing = PricePeriodService::quote($payload['order_date'] ?? null);
+            $pricing = PricePeriodService::quote($payload['order_date'] ?? null, (int) $lockedIntake->customer_id);
             $pricing->checkConfirmation($payload['confirmed_price_source'] ?? null);
+
+            $customer = Customer::query()->find($lockedIntake->customer_id);
+            $notaCategory = isset($payload['nota_category']) && trim((string) $payload['nota_category']) !== ''
+                ? trim((string) $payload['nota_category'])
+                : ($lockedIntake->nota_category ?: null);
+            if ($notaCategory === null && is_array($customer?->nota_categories) && $customer->nota_categories !== []) {
+                $notaCategory = (string) $customer->nota_categories[0];
+            }
 
             $order = SupplyOrder::create([
                 'order_number' => SupplyOrder::generateOrderNumber(),
-                'nota_number' => SupplyOrder::generateNotaNumber(),
+                'nota_number' => SupplyOrder::generateNotaNumber($customer, $notaCategory, Carbon::parse($payload['order_date'])),
+                'nota_category' => $notaCategory,
                 'customer_id' => $lockedIntake->customer_id,
                 'intake_id' => $lockedIntake->id,
                 'external_po_number' => isset($payload['external_po_number']) && trim((string) $payload['external_po_number']) !== ''

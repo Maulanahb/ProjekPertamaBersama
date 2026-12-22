@@ -74,7 +74,7 @@ class OrderIntakeController extends Controller
         $customers = Customer::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'city', 'preferred_intake_channel']);
+            ->get(['id', 'name', 'city', 'nota_code', 'nota_categories', 'preferred_intake_channel']);
 
         return Inertia::render('OrderIntakes/Index', [
             'intakes' => $intakes,
@@ -99,6 +99,7 @@ class OrderIntakeController extends Controller
             'source_type' => ['required', 'in:pdf,image,text,excel,csv,manual'],
             'delivery_date' => ['nullable', 'date'],
             'external_po_number' => ['nullable', 'string', 'max:120'],
+            'nota_category' => ['nullable', 'string', 'max:40'],
             'raw_text' => ['nullable', 'string', 'max:20000'],
             'file' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -145,6 +146,9 @@ class OrderIntakeController extends Controller
             'source_type' => $validated['source_type'],
             'parser_engine' => $parsed['parser_engine'],
             'external_po_number' => $externalPo,
+            'nota_category' => isset($validated['nota_category']) && trim((string) $validated['nota_category']) !== ''
+                ? trim((string) $validated['nota_category'])
+                : null,
             'delivery_date' => ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?? null),
             'original_filename' => $originalFilename,
             'mime_type' => $mimeType,
@@ -309,7 +313,7 @@ class OrderIntakeController extends Controller
         DB::transaction(function () use ($orderIntake, $data): void {
             $draft = OrderIntake::query()->lockForUpdate()->findOrFail($orderIntake->id);
             abort_unless($draft->status === 'needs_review', 409);
-            $period = PricePeriodService::forDate($data['order_date']);
+            $period = PricePeriodService::forDate($data['order_date'], (int) $draft->customer_id);
             $item = Ingredient::create(array_intersect_key($data, array_flip(['name', 'category', 'unit'])) + [
                 'current_stock' => 0, 'minimum_stock' => 0, 'standard_price' => 0, 'is_active' => true,
                 'selling_price' => 0,
@@ -364,13 +368,13 @@ class OrderIntakeController extends Controller
             abort(404, 'Draft PO ini masih dalam tahap crosscheck oleh pihak rumah sakit.');
         }
 
-        $orderIntake->load(['customer:id,name,city,payment_term_days', 'supplyOrder:id,order_number,nota_number']);
+        $orderIntake->load(['customer:id,name,city,nota_code,nota_categories,payment_term_days', 'supplyOrder:id,order_number,nota_number']);
         $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
         $orderDate = $this->orderDate($orderIntake);
         $period = $orderDate ? substr($orderDate, 0, 7) : now()->format('Y-m');
 
         $approvedOrder = $orderIntake->status === 'approved' ? $orderIntake->supplyOrder : null;
-        $prices = $orderDate && ! $approvedOrder ? PricePeriodService::pricesOn($orderDate) : [];
+        $prices = $orderDate && ! $approvedOrder ? PricePeriodService::pricesOn($orderDate, (int) $orderIntake->customer_id) : [];
         $savedMatched = $orderIntake->parsed_payload['verified_items'] ?? null;
         if ($approvedOrder) {
             $savedMatched = $approvedOrder->items()->orderBy('id')->get([
@@ -448,6 +452,9 @@ class OrderIntakeController extends Controller
                 'customer_id' => $orderIntake->customer_id,
                 'customer_name' => $orderIntake->customer?->name ?? '-',
                 'customer_city' => $orderIntake->customer?->city,
+                'customer_nota_code' => $orderIntake->customer?->nota_code,
+                'customer_nota_categories' => $orderIntake->customer?->nota_categories ?? [],
+                'nota_category' => $orderIntake->nota_category,
                 'source_type' => $orderIntake->source_type,
                 'parser_engine' => $orderIntake->parser_engine,
                 'po_number' => $orderIntake->external_po_number
@@ -494,6 +501,7 @@ class OrderIntakeController extends Controller
         $request->mergeIfMissing(['order_date' => $this->orderDate($orderIntake)]);
         $validated = $request->validate([
             'external_po_number' => ['nullable', 'string', 'max:120'],
+            'nota_category' => ['nullable', 'string', 'max:40'],
             'order_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:delivery_date'],
             'confirmed_price_source' => ['nullable', 'string', 'max:50'],
             'delivery_date' => ['required', 'date'],

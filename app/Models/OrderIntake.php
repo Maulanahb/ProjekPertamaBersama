@@ -13,6 +13,7 @@ class OrderIntake extends Model
         'source_type',
         'parser_engine',
         'external_po_number',
+        'nota_category',
         'delivery_date',
         'original_filename',
         'mime_type',

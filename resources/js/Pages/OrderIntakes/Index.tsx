@@ -82,6 +82,7 @@ export default function OrderIntakesIndex({
         source_type: string;
         delivery_date: string;
         external_po_number: string;
+        nota_category: string;
         raw_text: string;
         file: File | null;
         notes: string;
@@ -90,10 +91,14 @@ export default function OrderIntakesIndex({
         source_type: 'excel',
         delivery_date: '',
         external_po_number: '',
+        nota_category: '',
         raw_text: '',
         file: null,
         notes: '',
     });
+
+    const selectedCustomer = customers.find((c) => String(c.id) === form.data.customer_id) ?? null;
+    const customerNotaCategories = selectedCustomer?.nota_categories ?? [];
 
     const handleFileChange = (file: File | null) => {
         form.setData('file', file);
@@ -139,6 +144,7 @@ export default function OrderIntakesIndex({
             source_type: 'manual',
             delivery_date: form.data.delivery_date || null,
             external_po_number: form.data.external_po_number || null,
+            nota_category: form.data.nota_category || null,
         });
     };
 
@@ -187,10 +193,16 @@ export default function OrderIntakesIndex({
                 title="Intake PO Masuk Rumah Sakit"
                 subtitle="Unggah PO dari rumah sakit atau tempel pesan WhatsApp, lalu periksa hasilnya sebelum membuat order."
                 actions={
-                    <Badge variant={geminiEnabled ? 'success' : 'info'}>
-                        <Icon name="activity" className="h-3.5 w-3.5" />
-                        {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" href="/admin/price-periods" routeName="admin.price-periods.index">
+                            <Icon name="file" className="h-3.5 w-3.5" />
+                            <span>Harga Jual per RS</span>
+                        </Button>
+                        <Badge variant={geminiEnabled ? 'success' : 'info'}>
+                            <Icon name="activity" className="h-3.5 w-3.5" />
+                            {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
+                        </Badge>
+                    </div>
                 }
             />
 
@@ -279,8 +291,15 @@ export default function OrderIntakesIndex({
                                     aria-invalid={Boolean(form.errors.customer_id || validationNotice?.field === 'customer_id')}
                                     aria-describedby={form.errors.customer_id || validationNotice?.field === 'customer_id' ? 'po-customer-error' : undefined}
                                     onChange={(e) => {
-                                        form.setData('customer_id', e.target.value);
-                                        if (e.target.value && validationNotice?.field === 'customer_id') {
+                                        const nextId = e.target.value;
+                                        const nextCustomer = customers.find((c) => String(c.id) === nextId);
+                                        const defaultCat = nextCustomer?.nota_categories?.[0] ?? '';
+                                        form.setData({
+                                            ...form.data,
+                                            customer_id: nextId,
+                                            nota_category: defaultCat,
+                                        });
+                                        if (nextId && validationNotice?.field === 'customer_id') {
                                             setValidationNotice(null);
                                         }
                                     }}
@@ -345,6 +364,31 @@ export default function OrderIntakesIndex({
                                 </select>
                             </div>
                         </div>
+
+                        {customerNotaCategories.length > 0 && (
+                            <div className="rounded-xl border border-info-border bg-info-bg/50 px-4 py-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label htmlFor="po-nota-category" className="text-xs font-semibold text-ink">
+                                        {`Kategori Nota (${selectedCustomer?.nota_code ?? 'RS'})`}
+                                    </label>
+                                    <span className="text-xs text-muted tabular-nums">
+                                        {`Format: 01${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getFullYear()).slice(-2)}-${selectedCustomer?.nota_code ?? 'RS'}-${form.data.nota_category || customerNotaCategories[0]}`}
+                                    </span>
+                                </div>
+                                <select
+                                    id="po-nota-category"
+                                    value={form.data.nota_category || customerNotaCategories[0]}
+                                    onChange={(e) => form.setData('nota_category', e.target.value)}
+                                    className="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary sm:max-w-xs"
+                                >
+                                    {customerNotaCategories.map((cat) => (
+                                        <option key={cat} value={cat}>
+                                            {cat}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
                         {mode === 'file' ? (
                             <div>
