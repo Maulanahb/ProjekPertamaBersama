@@ -235,8 +235,10 @@ class PtMasOrderParserAndMatcherTest extends TestCase
 
     public function test_gemini_parser_extracts_structured_json_and_falls_back_safely_when_offline(): void
     {
+        config()->set('services.ai.provider', 'gemini');
         config()->set('services.gemini.api_key', 'fake-key');
         config()->set('services.gemini.model', 'gemini-2.5-flash');
+        config()->set('services.orcarouter.api_key', '');
 
         Http::fake([
             'generativelanguage.googleapis.com/*' => Http::response([
@@ -386,5 +388,197 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertNull($rateLimited);
         $this->assertStringContainsString('429', (string) $parser->lastError());
         $this->assertStringContainsString('free_rate_limited', (string) $parser->lastError());
+    }
+
+    public function test_gemini_falls_back_to_orcarouter_on_rate_limit_for_text_and_image(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-flash-lite-latest');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+        config()->set('services.orcarouter.model', 'deepseek/deepseek-v4.1-flash-1214-free');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota_exceeded']], 429),
+            'api.orcarouter.ai/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'external_po_number' => 'PO/FB/001',
+                            'order_date' => '2026-12-22',
+                            'delivery_date' => '2026-12-23',
+                            'items' => [
+                                ['raw_name' => 'Wortel', 'quantity' => 3, 'unit' => 'kg', 'po_unit_price' => 12000, 'notes' => null],
+                            ],
+                        ]),
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $textResult = $parser->parse('text', null, 'Wortel 3 kg', null);
+        $this->assertNotNull($textResult);
+        $this->assertSame('orcarouter_deepseek', $textResult['parser_engine']);
+        $this->assertSame('PO/FB/001', $textResult['external_po_number']);
+        $this->assertCount(1, $textResult['items']);
+        $this->assertStringContainsString('dialihkan otomatis ke OrcaRouter', implode(' ', $textResult['warnings']));
+
+        $imagePath = tempnam(sys_get_temp_dir(), 'ptmas_fb_img_').'.png';
+        file_put_contents($imagePath, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+        try {
+            $imageResult = $parser->parse('image', $imagePath, null, 'image/png');
+        } finally {
+            @unlink($imagePath);
+        }
+
+        $this->assertNotNull($imageResult);
+        $this->assertSame('orcarouter_deepseek', $imageResult['parser_engine']);
+        $this->assertStringContainsString('dialihkan otomatis ke OrcaRouter', implode(' ', $imageResult['warnings']));
+    }
+
+    public function test_gemini_uses_orcarouter_when_gemini_key_is_empty_and_is_configured_returns_true(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', '');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+
+        $this->assertTrue(GeminiOrderParser::isConfigured());
+
+        Http::fake([
+            'api.orcarouter.ai/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'items' => [
+                                ['raw_name' => 'Kentang', 'quantity' => 2, 'unit' => 'kg'],
+                            ],
+                        ]),
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $result = app(GeminiOrderParser::class)->parse('text', null, 'Kentang 2 kg', null);
+        $this->assertNotNull($result);
+        $this->assertSame('orcarouter_deepseek', $result['parser_engine']);
+        $this->assertStringContainsString('GEMINI_API_KEY belum aktif', implode(' ', $result['warnings']));
+
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'generativelanguage.googleapis.com'));
+    }
+
+    public function test_gemini_does_not_fall_back_for_binary_pdf_even_with_raw_text(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'rate_limit']], 429),
+        ]);
+
+        $pdfPath = tempnam(sys_get_temp_dir(), 'ptmas_fb_pdf_').'.pdf';
+        file_put_contents($pdfPath, "%PDF-1.4\n%%EOF\n");
+        $parser = app(GeminiOrderParser::class);
+        try {
+            $result = $parser->parse('pdf', $pdfPath, 'Catatan tambahan', 'application/pdf');
+        } finally {
+            @unlink($pdfPath);
+        }
+
+        $this->assertNull($result);
+        $this->assertStringContainsString('429', (string) $parser->lastError());
+        $this->assertStringContainsString('PDF', (string) $parser->lastError());
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'api.orcarouter.ai'));
+    }
+
+    public function test_gemini_does_not_fall_back_on_empty_success_json(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => '{"items":[]}']]],
+                ]],
+            ], 200),
+        ]);
+
+        $result = app(GeminiOrderParser::class)->parse('text', null, 'tidak ada item', null);
+        $this->assertNotNull($result);
+        $this->assertSame('gemini_flash', $result['parser_engine']);
+        $this->assertSame([], $result['items']);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'api.orcarouter.ai'));
+    }
+
+    public function test_gemini_does_not_fall_back_on_client_auth_error(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'invalid-gemini-key');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'API_KEY_INVALID']], 401),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, 'Ayam 2 kg', null);
+        $this->assertNull($result);
+        $this->assertStringContainsString('401', (string) $parser->lastError());
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'api.orcarouter.ai'));
+    }
+
+    public function test_gemini_fallback_fails_closed_for_insecure_orcarouter_url(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'http://api.orcarouter.ai/v1');
+
+        $this->assertTrue(GeminiOrderParser::isConfigured());
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota_exceeded']], 429),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, 'Ayam 2 kg', null);
+        $this->assertNull($result);
+        $this->assertStringContainsString('429', (string) $parser->lastError());
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'api.orcarouter.ai'));
+    }
+
+    public function test_gemini_fallback_reports_both_errors_when_both_providers_fail(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.orcarouter.api_key', 'fake-orca-key');
+        config()->set('services.orcarouter.base_url', 'https://api.orcarouter.ai/v1');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota_exceeded']], 429),
+            'api.orcarouter.ai/v1/chat/completions' => Http::response(['error' => ['message' => 'upstream_down']], 503),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, 'Ayam 2 kg', null);
+        $this->assertNull($result);
+        $this->assertStringContainsString('429', (string) $parser->lastError());
+        $this->assertStringContainsString('503', (string) $parser->lastError());
+        $this->assertStringContainsString('Fallback OrcaRouter', (string) $parser->lastError());
     }
 }
