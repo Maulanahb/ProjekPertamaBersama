@@ -153,6 +153,7 @@ class SupplyOrderController extends Controller
             'nota_number' => $supplyOrder->nota_number,
             'customer_id' => $supplyOrder->customer_id,
             'customer_name' => $supplyOrder->customer?->name ?? '-',
+            'customer_phone' => $supplyOrder->customer?->phone,
             'customer_city' => $supplyOrder->customer?->city,
             'customer_address' => $supplyOrder->customer?->address,
             'external_po_number' => $supplyOrder->external_po_number,
@@ -689,7 +690,10 @@ class SupplyOrderController extends Controller
         ])->setPaper('a4', 'portrait');
 
         $prefix = $draft ? "DRAF-v{$version}-" : '';
-        $response = $pdf->stream($prefix.$supplyOrder->nota_number.'.pdf');
+        $filename = $prefix.$supplyOrder->nota_number.'.pdf';
+        $response = $request->boolean('download')
+            ? $pdf->download($filename)
+            : $pdf->stream($filename);
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;

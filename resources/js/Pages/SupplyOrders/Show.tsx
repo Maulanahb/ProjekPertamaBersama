@@ -4,6 +4,8 @@ import { router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -18,6 +20,7 @@ interface Props {
         order_number: string;
         nota_number: string | null;
         customer_name: string;
+        customer_phone?: string | null;
         customer_city?: string | null;
         customer_address?: string | null;
         external_po_number: string | null;
@@ -56,6 +59,112 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
     const [saving, setSaving] = useState(false);
     const [reason,setReason]=useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
+    const [shareOpen, setShareOpen] = useState(false);
+    const [sharingWa, setSharingWa] = useState(false);
+    const [copiedWa, setCopiedWa] = useState(false);
+    const [shareNotice, setShareNotice] = useState('');
+
+    const notaDownloadUrl = order.nota_pdf_url
+        ? `${order.nota_pdf_url}${order.nota_pdf_url.includes('?') ? '&' : '?'}download=1`
+        : null;
+
+    const buildWhatsAppMessage = (): string => {
+        const docTitle = canViewFinancials ? 'Nota Pengiriman Resmi' : 'Surat Jalan Pengiriman';
+        const headerLines = [
+            `${docTitle} — PT MAS Supply`,
+            `No. Nota: ${order.nota_number || order.order_number}`,
+            `Rumah Sakit: ${order.customer_name}`,
+            `No. PO RS: ${order.external_po_number || '-'}`,
+            `Tanggal Kirim: ${formatCompactDate(order.realization_date || order.delivery_date)}`,
+            '',
+            'Rincian Barang Terkirim:',
+            ...order.items.map((item) => {
+                const delivered = item.delivered_quantity ?? item.quantity;
+                return `- ${item.ingredient_name || item.raw_item_name}: ${formatDecimal(delivered, 3)} ${item.unit}`;
+            }),
+        ];
+
+        if (canViewFinancials && order.total_sell_amount !== undefined) {
+            headerLines.push('', `Total Nota: ${formatRupiah(order.total_sell_amount)}`);
+        }
+
+        headerLines.push('', `Dokumen ${canViewFinancials ? 'Nota PDF' : 'Surat Jalan PDF'} terlampir.`);
+
+        return headerLines.join('\n');
+    };
+
+    const resolveWhatsAppUrl = (message: string): string => {
+        const rawDigits = (order.customer_phone ?? '').replace(/\D+/g, '');
+        let waPhone = '';
+        if (rawDigits.startsWith('08') && rawDigits.length >= 10 && rawDigits.length <= 15) {
+            waPhone = `62${rawDigits.slice(1)}`;
+        } else if (rawDigits.startsWith('628') && rawDigits.length >= 11 && rawDigits.length <= 15) {
+            waPhone = rawDigits;
+        }
+        const encoded = encodeURIComponent(message);
+        return waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+    };
+
+    const triggerPdfDownload = () => {
+        if (!notaDownloadUrl) return;
+        const link = document.createElement('a');
+        link.href = notaDownloadUrl;
+        link.download = `${order.nota_number || order.order_number}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    };
+
+    const handleShareWhatsApp = async () => {
+        const message = buildWhatsAppMessage();
+        const filename = `${order.nota_number || order.order_number}.pdf`;
+        setShareNotice('');
+
+        if (
+            notaDownloadUrl &&
+            typeof navigator !== 'undefined' &&
+            typeof navigator.share === 'function' &&
+            typeof navigator.canShare === 'function'
+        ) {
+            setSharingWa(true);
+            try {
+                const response = await fetch(notaDownloadUrl, { credentials: 'same-origin' });
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const pdfFile = new File([blob], filename, { type: 'application/pdf' });
+                    if (navigator.canShare({ files: [pdfFile] })) {
+                        await navigator.share({
+                            title: `${canViewFinancials ? 'Nota' : 'Surat Jalan'} ${order.nota_number || order.order_number}`,
+                            text: message,
+                            files: [pdfFile],
+                        });
+                        setShareNotice('Berkas PDF siap dibagikan lewat menu berbagi perangkat.');
+                        return;
+                    }
+                }
+            } catch (err) {
+                if (err instanceof DOMException && err.name === 'AbortError') {
+                    return;
+                }
+            } finally {
+                setSharingWa(false);
+            }
+        }
+
+        triggerPdfDownload();
+        window.open(resolveWhatsAppUrl(message), '_blank', 'noopener,noreferrer');
+        setShareNotice('PDF mulai diunduh dan WhatsApp dibuka. Lampirkan file PDF yang terunduh ke chat tujuan.');
+    };
+
+    const handleCopyWhatsAppText = async () => {
+        try {
+            await navigator.clipboard.writeText(buildWhatsAppMessage());
+            setCopiedWa(true);
+            window.setTimeout(() => setCopiedWa(false), 2000);
+        } catch {
+            setShareNotice('Gagal menyalin otomatis. Gunakan tombol Bagikan ke WhatsApp.');
+        }
+    };
 
     const handleConfirm = () => {
         router.post(`/supply-orders/${order.id}/confirm`);
@@ -74,7 +183,16 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                     delivered_quantity: parseFloat(qtyMap[it.id] ?? String(it.quantity)) || 0,
                 })),
             },
-            { onFinish: () => setSaving(false) },
+            {
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (nextStatus === 'delivered' && !flash?.error) {
+                        setShareNotice('');
+                        setShareOpen(true);
+                    }
+                },
+                onFinish: () => setSaving(false),
+            },
         );
     };
 
@@ -96,6 +214,19 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                 <Icon name="check" className="h-4 w-4" />
                                 Konfirmasi &amp; Terbitkan Nota
                             </button>
+                        )}
+                        {order.nota_pdf_url && order.status === 'delivered' && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                    setShareNotice('');
+                                    setShareOpen(true);
+                                }}
+                            >
+                                <Icon name="send" className="h-4 w-4" />
+                                <span>{canViewFinancials ? 'Unduh / Share Nota' : 'Unduh / Share Surat Jalan'}</span>
+                            </Button>
                         )}
                         {order.nota_pdf_url && (
                             <a
@@ -298,6 +429,122 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                     </div>
                 )}
             </form>
+
+            <Dialog open={shareOpen} onOpenChange={setShareOpen}>
+                <DialogContent aria-describedby="nota-share-desc">
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success-bg text-success-text">
+                                <Icon name="check" className="h-5 w-5" />
+                            </span>
+                            <div>
+                                <DialogTitle className="text-lg">
+                                    {canViewFinancials
+                                        ? 'Pengiriman Tercatat — Nota PDF Siap Dibagikan'
+                                        : 'Pengiriman Tercatat — Surat Jalan Siap Dibagikan'}
+                                </DialogTitle>
+                                <DialogDescription id="nota-share-desc" className="mt-1">
+                                    {`Pesanan ${order.order_number} untuk ${order.customer_name} sudah berstatus Terkirim. Pilih unduh PDF atau kirim langsung ke WhatsApp.`}
+                                </DialogDescription>
+                            </div>
+                        </div>
+                        <DialogClose
+                            aria-label="Tutup dialog"
+                            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-[#F5F7FA] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            <Icon name="close" className="h-4 w-4" />
+                        </DialogClose>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs">
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <p className="text-muted">Nomor Nota</p>
+                                <p className="mt-0.5 font-semibold text-ink tabular-nums">
+                                    {order.nota_number || order.order_number}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-muted">Tanggal Realisasi</p>
+                                <p className="mt-0.5 font-semibold text-ink tabular-nums">
+                                    {formatCompactDate(order.realization_date || order.delivery_date)}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-muted">Jumlah Baris</p>
+                                <p className="mt-0.5 font-semibold text-ink tabular-nums">
+                                    {`${order.items.length} item terkirim`}
+                                </p>
+                            </div>
+                            {canViewFinancials && order.total_sell_amount !== undefined && (
+                                <div>
+                                    <p className="text-muted">Total Nota</p>
+                                    <p className="mt-0.5 font-bold text-primary tabular-nums">
+                                        {formatRupiah(order.total_sell_amount)}
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {shareNotice && (
+                        <div className="mt-3 flex items-start gap-2 rounded-lg border border-info-border bg-info-bg px-3 py-2 text-xs text-info-text">
+                            <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0" />
+                            <span>{shareNotice}</span>
+                        </div>
+                    )}
+
+                    <div className="mt-5 flex flex-col gap-2.5">
+                        <Button
+                            variant="primary"
+                            onClick={handleShareWhatsApp}
+                            loading={sharingWa}
+                            loadingText="Menyiapkan berkas PDF..."
+                            className="w-full"
+                        >
+                            <Icon name="send" className="h-4 w-4" />
+                            <span>Bagikan ke WhatsApp (+ Unduh PDF)</span>
+                        </Button>
+
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {notaDownloadUrl && (
+                                <a
+                                    href={notaDownloadUrl}
+                                    download={`${order.nota_number || order.order_number}.pdf`}
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                >
+                                    <Icon name="file" className="h-4 w-4 text-primary" />
+                                    <span>{canViewFinancials ? 'Unduh Nota PDF' : 'Unduh Surat Jalan PDF'}</span>
+                                </a>
+                            )}
+
+                            {order.nota_pdf_url && (
+                                <a
+                                    href={order.nota_pdf_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                >
+                                    <Icon name="printer" className="h-4 w-4 text-muted" />
+                                    <span>Pratinjau / Cetak PDF</span>
+                                </a>
+                            )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                            <Button variant="outline" size="sm" onClick={handleCopyWhatsAppText}>
+                                <Icon name="clipboard" className="h-3.5 w-3.5" />
+                                <span>{copiedWa ? 'Teks WA Tersalin' : 'Salin Teks Ringkasan WA'}</span>
+                            </Button>
+                            <DialogClose asChild>
+                                <Button variant="outline" size="sm">
+                                    Tutup
+                                </Button>
+                            </DialogClose>
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </ErpLayout>
     );
 }
