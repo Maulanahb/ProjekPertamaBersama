@@ -1,0 +1,145 @@
+name: Deploy AWS
+
+on:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: Environment tujuan deploy (develop harus dari branch develop, production dari main)
+        type: choice
+        required: true
+        default: develop
+        options:
+          - develop
+          - production
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI Gate
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to ${{ (github.event_name == 'workflow_dispatch' && inputs.target_env) || (github.ref == 'refs/heads/main' && 'production' || 'develop') }}
+    needs: ci
+    if: needs.ci.result == 'success' && github.repository == 'Maulanahb/ProjekPertamaBersama'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-${{ (github.event_name == 'workflow_dispatch' && inputs.target_env) || (github.ref == 'refs/heads/main' && 'production' || 'develop') }}
+      cancel-in-progress: false
+    environment:
+      name: ${{ (github.event_name == 'workflow_dispatch' && inputs.target_env) || (github.ref == 'refs/heads/main' && 'production' || 'develop') }}
+      url: ${{ vars.APP_URL }}
+    env:
+      TARGET_ENV: ${{ (github.event_name == 'workflow_dispatch' && inputs.target_env) || (github.ref == 'refs/heads/main' && 'production' || 'develop') }}
+      EXPECTED_REF: ${{ github.ref }}
+      EXPECTED_SHA: ${{ github.sha }}
+      SERVER_IP: ${{ secrets.SERVER_IP }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+      APP_PATH: ${{ vars.APP_PATH }}
+      PHP_BIN: ${{ vars.PHP_BIN || 'php8.4' }}
+      PHP_FPM_SERVICE: ${{ vars.PHP_FPM_SERVICE || 'php8.4-fpm' }}
+      HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL || '' }}
+    steps:
+      - name: Validasi target branch dan konfigurasi Environment
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET_ENV" == "production" ]]; then
+            BRANCH="main"
+            DEFAULT_PATH="/var/www/ptmas-production"
+          else
+            BRANCH="develop"
+            DEFAULT_PATH="/var/www/ptmas-develop"
+          fi
+
+          if [[ "$EXPECTED_REF" != "refs/heads/$BRANCH" ]]; then
+            echo "ERROR: Target '$TARGET_ENV' hanya boleh di-deploy dari branch '$BRANCH' (ref aktif: '$EXPECTED_REF')." >&2
+            exit 1
+          fi
+
+          MISSING=()
+          [[ -z "$SERVER_IP" ]] && MISSING+=("SERVER_IP")
+          [[ -z "$SERVER_USER" ]] && MISSING+=("SERVER_USER")
+          [[ -z "$SSH_PRIVATE_KEY" ]] && MISSING+=("SSH_PRIVATE_KEY")
+          [[ -z "$SSH_KNOWN_HOSTS" ]] && MISSING+=("SSH_KNOWN_HOSTS")
+          if (( ${#MISSING[@]} > 0 )); then
+            echo "ERROR: Secret Environment '$TARGET_ENV' belum diisi: ${MISSING[*]}" >&2
+            echo "Atur di GitHub > Settings > Environments > $TARGET_ENV." >&2
+            exit 1
+          fi
+
+          RESOLVED_PATH="${APP_PATH:-$DEFAULT_PATH}"
+          [[ "$SERVER_IP" =~ ^[a-zA-Z0-9._:-]+$ ]] || { echo "ERROR: Format SERVER_IP tidak valid." >&2; exit 1; }
+          [[ "$SERVER_USER" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo "ERROR: Format SERVER_USER tidak valid." >&2; exit 1; }
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || { echo "ERROR: SSH_PORT tidak valid." >&2; exit 1; }
+          [[ "$RESOLVED_PATH" =~ ^/[a-zA-Z0-9._/-]+$ ]] || { echo "ERROR: APP_PATH tidak valid." >&2; exit 1; }
+          [[ "$PHP_BIN" =~ ^[a-zA-Z0-9._/-]+$ ]] || { echo "ERROR: PHP_BIN tidak valid." >&2; exit 1; }
+          [[ "$PHP_FPM_SERVICE" =~ ^[a-zA-Z0-9._@-]+$ ]] || { echo "ERROR: PHP_FPM_SERVICE tidak valid." >&2; exit 1; }
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: EXPECTED_SHA tidak valid." >&2; exit 1; }
+          if [[ -n "$HEALTHCHECK_URL" && ! "$HEALTHCHECK_URL" =~ ^https?://[a-zA-Z0-9._:/-]+$ ]]; then
+            echo "ERROR: HEALTHCHECK_URL tidak valid." >&2
+            exit 1
+          fi
+
+          {
+            echo "BRANCH=$BRANCH"
+            echo "RESOLVED_PATH=$RESOLVED_PATH"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/scripts
+
+      - name: Download Vite build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vite-build
+          path: public/build
+
+      - name: Kemas arsip aset Vite
+        run: |
+          set -euo pipefail
+          test -f public/build/manifest.json
+          tar -C public/build -czf "${RUNNER_TEMP}/ptmas-build.tar.gz" .
+
+      - name: Kirim artefak & jalankan deploy di server AWS
+        run: |
+          set -euo pipefail
+          install -m 700 -d "${HOME}/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "${HOME}/.ssh/deploy_key"
+          chmod 600 "${HOME}/.ssh/deploy_key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "${HOME}/.ssh/known_hosts"
+          chmod 644 "${HOME}/.ssh/known_hosts"
+
+          REMOTE_SCRIPT="/tmp/ptmas-deploy-${GITHUB_RUN_ID}.sh"
+          REMOTE_ARCHIVE="/tmp/ptmas-build-${GITHUB_RUN_ID}.tar.gz"
+          SSH_OPTS=(
+            -i "${HOME}/.ssh/deploy_key"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="${HOME}/.ssh/known_hosts"
+            -o ConnectTimeout=15
+          )
+
+          scp "${SSH_OPTS[@]}" -P "$SSH_PORT" \
+            deploy/scripts/deploy.sh \
+            "${SERVER_USER}@${SERVER_IP}:${REMOTE_SCRIPT}"
+
+          scp "${SSH_OPTS[@]}" -P "$SSH_PORT" \
+            "${RUNNER_TEMP}/ptmas-build.tar.gz" \
+            "${SERVER_USER}@${SERVER_IP}:${REMOTE_ARCHIVE}"
+
+          ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" "${SERVER_USER}@${SERVER_IP}" \
+            "env APP_PATH='$RESOLVED_PATH' PHP_BIN='$PHP_BIN' PHP_FPM_SERVICE='$PHP_FPM_SERVICE' HEALTHCHECK_URL='$HEALTHCHECK_URL' \
+             bash -c 'trap \"rm -f $REMOTE_SCRIPT $REMOTE_ARCHIVE\" EXIT; bash $REMOTE_SCRIPT $BRANCH $EXPECTED_SHA $REMOTE_ARCHIVE'"
+
+      - name: Bersihkan kredensial SSH & artefak sementara
+        if: always()
+        run: |
+          rm -f "${HOME}/.ssh/deploy_key" "${HOME}/.ssh/known_hosts" "${RUNNER_TEMP}/ptmas-build.tar.gz"

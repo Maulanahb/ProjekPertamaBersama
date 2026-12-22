@@ -42,6 +42,14 @@ cp .env.example .env
 php artisan key:generate
 ```
 
+### Template Environment (Local vs Develop vs Production)
+
+| Lingkungan | Template | Tujuan |
+| --- | --- | --- |
+| Local | [`.env.example`](../../.env.example) | Pengembangan harian di laptop (SQLite, HTTP) |
+| Develop / Demo AWS | [`deploy/env/develop.env.example`](../../deploy/env/develop.env.example) | Server demo/staging AWS (`APP_ENV=staging`, `APP_DEBUG=false`, PostgreSQL 16, HTTPS) |
+| Production AWS | [`deploy/env/production.env.example`](../../deploy/env/production.env.example) | Server resmi PT MAS Supply (`APP_ENV=production`, `DB_SSLMODE=require`, HSTS aktif) |
+
 ### Konfigurasi Database Lokal
 
 Secara default [`.env.example`](../../.env.example) menggunakan **SQLite** agar langsung jalan tanpa server DB tambahan:
