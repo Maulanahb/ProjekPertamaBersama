@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>End-to-End Pipeline PT MAS Supply (FoodFlow Vol 2)</title>
+<title>Alur Kerja &amp; Solusi Aplikasi — PT MAS Supply</title>
 <style>
   :root {
     --canvas: #f8fafc;
@@ -320,23 +320,45 @@
     margin-block-start: 6px;
   }
 
-  .connector {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding-block: 2px;
-    color: var(--ink-soft);
-    font-size: 0.76rem;
-    font-weight: 500;
+  .step-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-block-start: 10px;
   }
 
-  .connector svg {
-    display: block;
-    inline-size: 18px;
-    block-size: 18px;
-    flex-shrink: 0;
-    stroke: var(--cobalt);
+  .step-grid-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-block-start: 10px;
+  }
+
+  @container stage-card (inline-size < 640px) {
+    .step-grid, .step-grid-bottom { grid-template-columns: 1fr; }
+  }
+
+  .step-num {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--sapphire);
+    background: var(--accent-bg);
+    border: 1px solid #bfdbfe;
+    border-radius: 999px;
+    padding: 1px 7px;
+    margin-block-end: 5px;
+  }
+
+  .example-strip {
+    margin-block-start: 10px;
+    padding: 8px 10px;
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--accent-bg);
+    border: 1px solid #bfdbfe;
+    font-size: 0.77rem;
+    color: var(--ink);
   }
 
   .rule-bar {
@@ -384,6 +406,409 @@
   .role-gudang { color: var(--emerald); }
   .role-rs { color: var(--cyan); }
 
+  .diagram-figure {
+    margin-block-start: 8px;
+  }
+
+  .diagram-figure img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border-radius: calc(var(--radius) - 4px);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .diagram-figure figcaption {
+    margin-block-start: 6px;
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+  }
+
+  .budget-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-start: 10px;
+    padding-block-start: 10px;
+    border-block-start: 1px dashed var(--border-strong);
+  }
+
+  .btn-notion {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 8px;
+    background: var(--sapphire);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-decoration: none;
+    border: 1px solid var(--sapphire);
+  }
+
+  .btn-notion:hover, .btn-notion:focus-visible {
+    background: var(--cobalt);
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  .budget-details {
+    margin-block-start: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--surface);
+    padding: 8px 12px;
+  }
+
+  .budget-details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  .budget-details:not([open])::details-content {
+    block-size: 0;
+  }
+
+  .budget-details summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--sapphire);
+    padding-block: 3px;
+    user-select: none;
+  }
+
+  .budget-details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .budget-details summary::before {
+    content: "";
+    inline-size: 0.65em;
+    block-size: 0.65em;
+    flex-shrink: 0;
+    border-inline-end: 2px solid currentColor;
+    border-block-end: 2px solid currentColor;
+    transform: rotate(-45deg);
+  }
+
+  .budget-details[open] > summary::before {
+    transform: rotate(45deg);
+  }
+
+  .budget-details[open] summary {
+    margin-block-end: 10px;
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .diagram-trigger {
+    display: block;
+    inline-size: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: zoom-in;
+    border-radius: calc(var(--radius) - 4px);
+    position: relative;
+    text-align: start;
+  }
+
+  .diagram-trigger:focus-visible {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 3px;
+  }
+
+  .diagram-zoom-hint {
+    position: absolute;
+    inset-inline-end: 10px;
+    inset-block-end: 10px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.8);
+    color: #ffffff;
+    font-size: 0.7rem;
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  .interactive-card {
+    appearance: none;
+    inline-size: 100%;
+    text-align: start;
+    font-family: inherit;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .interactive-card::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    block-size: 3px;
+    background: linear-gradient(90deg, var(--card-accent, var(--sapphire)), var(--card-accent-end, var(--cyan)));
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+
+  .interactive-card[aria-pressed="true"] {
+    background: var(--surface);
+    border: 1.5px solid var(--card-accent, var(--cobalt));
+    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.14);
+  }
+
+  .interactive-card[aria-pressed="true"]::after {
+    transform: scaleX(1);
+  }
+
+  .step-card[aria-pressed="true"] .step-num {
+    background: var(--sapphire);
+    color: #ffffff;
+    border-color: var(--sapphire);
+  }
+
+  .role-card-admin { --card-accent: var(--sapphire); --card-accent-end: var(--cobalt); }
+  .role-card-gudang { --card-accent: var(--emerald); --card-accent-end: #22c55e; }
+  .role-card-rs { --card-accent: var(--cyan); --card-accent-end: #38bdf8; }
+
+  .interactive-card:focus-visible {
+    outline: 2px solid var(--card-accent, var(--cobalt));
+    outline-offset: 2px;
+  }
+
+  .spotlight-box {
+    margin-block-start: 10px;
+    padding: 10px 12px;
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--surface);
+    border: 1.5px solid var(--cobalt);
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.08);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .spotlight-text {
+    font-size: 0.79rem;
+    color: var(--ink);
+  }
+
+  .spotlight-text strong {
+    color: var(--sapphire);
+  }
+
+  .spotlight-tag {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--emerald-bg);
+    color: var(--emerald);
+    border: 1px solid #86efac;
+  }
+
+  .diagram-dialog {
+    margin: auto;
+    max-inline-size: min(94vw, 1180px);
+    max-block-size: 760px;
+    padding: 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  .diagram-dialog[open] {
+    opacity: 1;
+  }
+
+  .diagram-dialog::backdrop {
+    background: rgba(15, 23, 42, 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  .diagram-dialog[open]::backdrop {
+    background: rgba(15, 23, 42, 0.65);
+  }
+
+  .dialog-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 10px;
+  }
+
+  .dialog-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .btn-close-dialog {
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-subtle);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .btn-close-dialog:hover, .btn-close-dialog:focus-visible {
+    background: var(--border);
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  .diagram-dialog img {
+    display: block;
+    inline-size: 100%;
+    max-block-size: 660px;
+    object-fit: contain;
+    border-radius: calc(var(--radius) - 4px);
+    border: 1px solid var(--border);
+  }
+
+  @keyframes spotlight-pop {
+    from { opacity: 0.2; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .budget-details::details-content {
+      transition: block-size, content-visibility, display;
+      transition-duration: 0.28s;
+      transition-timing-function: ease-in-out;
+      transition-behavior: allow-discrete;
+    }
+
+    .budget-details summary::before {
+      transition: transform 0.2s ease;
+    }
+
+    .ps-card, .interactive-card, .btn-notion, .diagram-trigger img {
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .interactive-card::after {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ps-card:hover, .interactive-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+    }
+
+    .interactive-card:active, .btn-notion:active {
+      transform: scale(0.985);
+    }
+
+    .diagram-trigger:hover img {
+      transform: scale(1.006);
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
+    }
+
+    .spotlight-box.is-animating {
+      animation: spotlight-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .diagram-dialog {
+      transform: scale(0.95);
+    }
+
+    .diagram-dialog[open] {
+      transform: scale(1);
+    }
+
+    @starting-style {
+      .diagram-dialog[open] {
+        opacity: 0;
+        transform: scale(0.95);
+      }
+
+      .diagram-dialog[open]::backdrop {
+        background: rgba(15, 23, 42, 0);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .diagram-dialog, .diagram-dialog::backdrop {
+      transition-duration: 0.1s;
+    }
+  }
+
+  .budget-subhead {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-block: 10px 6px;
+  }
+
+  .budget-note {
+    font-size: 0.75rem;
+    color: var(--ink-muted);
+    margin-block: 4px 8px;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin-block-end: 8px;
+  }
+
+  .budget-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+  }
+
+  .budget-table th, .budget-table td {
+    text-align: start;
+    padding: 6px 8px;
+    border-block-end: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .budget-table th {
+    background: var(--surface-subtle);
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .budget-table .num {
+    text-align: end;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-weight: 600;
+  }
+
   .footnote {
     margin-block-start: 16px;
     font-size: 0.75rem;
@@ -397,7 +822,8 @@
   @media print {
     html, body { background: #ffffff; font-size: 12px; }
     .page { inline-size: 100%; padding: 8px; }
-    .stage { box-shadow: none; break-inside: avoid; }
+    .stage, .problem-solution, .cost-summary { box-shadow: none; break-inside: avoid; }
+    .diagram-zoom-hint, .spotlight-box { display: none; }
   }
 </style>
 </head>
@@ -405,242 +831,139 @@
 <main class="page">
   <header class="hero">
     <div>
-      <div class="hero-kicker">PT MAS Supply · FoodFlow Vol 2</div>
-      <h1>Dari pesanan rumah sakit hingga laporan pemilik</h1>
-      <p class="hero-sub">Simulasi biaya untuk diskusi. Tarif penyedia dan manfaat operasional perlu divalidasi sebelum penawaran.</p>
+      <div class="hero-kicker">PT MAS Supply · Gambaran Alur Sistem</div>
+      <h1>Dari pesanan rumah sakit hingga laporan untung pemilik</h1>
+      <p class="hero-sub">Penjelasan sederhana alur kerja aplikasi beserta perkiraan biaya untuk bahan diskusi bersama mitra.</p>
     </div>
     <div class="hero-meta">
-      <span class="chip">Laravel 13 · PHP 8.4</span>
-      <span class="chip">Inertia v3 · React 19</span>
-      <span class="chip">PostgreSQL (usulan pilot)</span>
+      <span class="chip">Aplikasi Web (HP &amp; Laptop)</span>
+      <span class="chip">Bantuan AI Baca Dokumen</span>
+      <span class="chip">3 Akses Terpisah</span>
     </div>
   </header>
 
   <section class="problem-solution" aria-label="Masalah Mitra dan Solusi yang Diterapkan">
     <div class="stage-header">
       <div class="stage-title-group">
-        <span class="badge badge-primary">Konteks Bisnis</span>
-        <h2 class="stage-title">Masalah Mitra PT MAS &amp; Solusi yang Diterapkan</h2>
+        <span class="badge badge-primary">Masalah &amp; Solusi</span>
+        <h2 class="stage-title">Masalah Sehari-hari Mitra &amp; Cara Aplikasi Membantu</h2>
       </div>
-      <span class="stage-ref">300-500 SKU · Multi-RS (Malang, Kepanjen, Pasuruan, Bali) · Made-to-Order</span>
+      <span class="stage-ref">300–500 jenis barang · Banyak RS (Malang, Kepanjen, Pasuruan, Bali) · Belanja sesuai pesanan</span>
     </div>
     <div class="ps-grid">
       <div class="ps-card">
-        <div class="ps-problem">Masalah 1: PO tiap RS beda format (PDF, Excel, foto, WA) &amp; SOP berbeda -> input manual rawan salah.</div>
-        <div class="ps-solution"><strong>Solusi (FR-02, FR-03):</strong> Hybrid AI Vision + Parser Lokal Excel/CSV + Portal RS opsional &amp; revisi WA berversi, tanpa memaksa RS ubah SOP.</div>
+        <div class="ps-problem">Masalah 1: Tiap RS kirim pesanan beda bentuk (foto, PDF, Excel, atau chat WA). Mengetik ulang capek dan rawan salah angka.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Foto, PDF, dan chat WA dibantu <strong>AI untuk dibaca dan diubah jadi tabel pesanan rapi</strong> (file Excel langsung dibaca otomatis tanpa biaya AI). Rumah sakit tidak perlu mengubah cara memesan; Admin tinggal cek lalu setujui.</div>
       </div>
       <div class="ps-card">
-        <div class="ps-problem">Masalah 2: Rekap belanja harian ratusan item &amp; perubahan mendadak sering tumpang tindih / beli ganda.</div>
-        <div class="ps-solution"><strong>Solusi (FR-04, FR-05):</strong> Daftar Belanja otomatis Gabungan &amp; Per PO, cadangan stok layak, AI Nota pasar, serta alokasi pembelian per PO RS.</div>
+        <div class="ps-problem">Masalah 2: Rekap belanja harian ratusan barang dan perubahan mendadak dari RS sering bikin tumpang tindih atau beli dua kali.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Daftar belanja terbentuk otomatis (bisa dilihat gabungan semua RS atau per pesanan), ada pengingat sisa stok layak di gudang, dan revisi WA tercatat rapi dengan riwayat perubahannya.</div>
       </div>
       <div class="ps-card">
-        <div class="ps-problem">Masalah 3: Nota pengiriman harian &amp; invoice bulanan dibuat terpisah -> selisih data &amp; duplikasi rekonsiliasi.</div>
-        <div class="ps-solution"><strong>Solusi (FR-06, FR-07)</strong> PO disetujui → draf nota berversi → realisasi pengiriman → nota final → invoice per RS dan bulan realisasi.</div>
+        <div class="ps-problem">Masalah 3: Nota kirim harian dan invoice akhir bulan dibuat terpisah sehingga sering beda angka saat rekonsiliasi.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Satu sumber data dari awal sampai akhir. Pesanan disetujui -&gt; RS dapat draf nota -&gt; barang dikirim jadi nota resmi -&gt; akhir bulan direkap otomatis jadi invoice per RS tanpa dobel.</div>
       </div>
       <div class="ps-card">
-        <div class="ps-problem">Masalah 4: Harga beli pasar fluktuatif harian vs harga jual kontrak periode -> HPP &amp; laba sulit dipantau.</div>
-        <div class="ps-solution"><strong>Solusi (FR-01, FR-08):</strong> Kunci harga jual periode tanggal PO, riwayat harga beli terpisah (hanya Admin dapat melihat harga beli), HPP rata-rata bergerak (pilot) &amp; Dashboard BI Margin.</div>
+        <div class="ps-problem">Masalah 4: Harga beli di pasar naik-turun setiap hari, sedangkan harga jual ke RS tetap per periode. Modal dan untung sulit dipantau.</div>
+        <div class="ps-solution"><strong>Solusi:</strong> Harga jual otomatis ikut tanggal pesanan, harga beli dicatat dari nota belanja asli (hanya Pemilik/Admin yang bisa melihat), lalu aplikasi menampilkan perkiraan modal, untung, dan peringatan bila harga pasar naik terlalu dekat dengan harga jual.</div>
       </div>
     </div>
   </section>
 
-  <section class="problem-solution" aria-label="Alur operasional">
-    <h2 class="stage-title">Alur kerja mitra</h2>
-    <div class="grid-3">
-      <div class="node"><div class="node-title">01 · Pesanan → kebutuhan</div><p class="node-desc">Admin memeriksa PO dan perubahan yang diminta RS. Harga mengikuti tanggal PO. Tim menyusun daftar belanja berdasarkan jadwal kirim.</p></div>
-      <div class="node"><div class="node-title">02 · Belanja → nota final</div><p class="node-desc">Gudang mengonfirmasi barang layak. Admin membagi pembelian per PO. Jumlah di atas PO memerlukan revisi yang disetujui. Koreksi setelah realisasi tercatat atas nama Admin.</p></div>
-      <div class="node"><div class="node-title">03 · Nota → penagihan</div><p class="node-desc">Nota final masuk omzet dan invoice sesuai bulan realisasi. Pembayaran masuk kas sesuai tanggal pelunasan. Pemilik memeriksa HPP dan margin.</p></div>
-    </div>
-    <p class="node-desc">Contoh · PO 31 Januari, dikirim 1 Februari, dibayar 5 Maret. Harga Januari, omzet dan invoice Februari, kas masuk Maret.</p>
-  </section>
-  <h2 class="stage-title">Alur data dan teknologi</h2>
-  <div class="pipeline" role="region" aria-label="Diagram Pipeline Data PT MAS Supply">
+  <div class="pipeline" role="region" aria-label="Peta Alur dan Penjelasan Singkat PT MAS Supply">
 
-    <!-- TAHAP 1 -->
-    <section class="stage">
+    <!-- PETA ALUR UTAMA + PENJELASAN SINGKAT -->
+    <section class="stage stage-focus" aria-label="Peta Visual Alur Kerja PT MAS Supply">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-cyan">1. Input</span>
-          <h2 class="stage-title">Sumber Dokumen &amp; Kanal Masuk (Multi-Format)</h2>
+          <span class="badge badge-cyan">Alur Utama</span>
+          <h2 class="stage-title">Gambaran Singkat Alur Masuk Data hingga Nota &amp; Laporan</h2>
         </div>
         <div class="stage-ref">
-          <span>FR-02 · FR-03 · FR-05</span>
-          <span class="cost-badge">Storage + Backup: ~Rp25rb-65rb/bln</span>
+          <span>Klik gambar untuk perbesar · Klik kartu langkah 1–5</span>
         </div>
+      </div>
+      <figure class="diagram-figure">
+        <button type="button" class="diagram-trigger" id="btn-zoom-diagram" aria-label="Perbesar gambar alur masuk data PT MAS Supply">
+          <img
+            src="data-ingestion-ptmas.png"
+            alt="Diagram alur masuk data PT MAS Supply: sumber data dari Customer (chat WhatsApp RS, PDF dan foto PO, Excel/CSV, Portal RS opsional), nota belanja pasar, dan ketik manual diperiksa Admin, masuk proses pengecekan ganda dan pembacaan AI atau sistem, disimpan ke database dan arsip, digunakan Gudang untuk belanja dan kirim barang beserta nota ke RS, serta menghasilkan daftar belanja, nota kirim PDF, invoice bulanan, laporan untung, dan peringatan harga."
+            width="1600"
+            height="976"
+            loading="lazy"
+          >
+          <span class="diagram-zoom-hint">Klik untuk perbesar</span>
+        </button>
+        <figcaption>Cukup ikuti alur gambar dari kiri ke kanan: pesanan masuk -&gt; dibaca &amp; dicek Admin -&gt; tersimpan di database -&gt; dibelanjakan &amp; dikirim Gudang -&gt; otomatis jadi nota, invoice, dan laporan.</figcaption>
+      </figure>
+
+      <div class="step-grid">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 1 · Sumber Data" aria-pressed="true" data-summary="RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali." data-tag="Akses: RS &amp; Admin · Anti-Dobel">
+          <span class="step-num">1 · SUMBER DATA</span>
+          <div class="node-title">Pesanan RS &amp; Nota Masuk</div>
+          <p class="node-desc">RS tetap kirim pesanan lewat chat WA, PDF, foto, Excel/CSV, atau Portal RS (opsional). Admin juga bisa unggah foto nota belanja pasar atau ketik manual. Berkas yang sama otomatis ditolak agar tidak dobel.</p>
+        </button>
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 2 · Baca &amp; Cek Admin" aria-pressed="false" data-summary="Excel/CSV dibaca langsung sistem (Rp0). Foto, PDF, dan chat WA dibantu DeepSeek Flash atau Google Gemini Flash-Lite jadi tabel rapi. Keputusan tetap di Admin; ketik manual selalu siap jika AI gangguan." data-tag="Biaya AI: Rp15rb–50rb/bln · Excel Rp0">
+          <span class="step-num">2 · BACA &amp; CEK ADMIN</span>
+          <div class="node-title">Ubah Jadi Tabel (Bantuan AI)</div>
+          <p class="node-desc">Excel/CSV dibaca langsung sistem (<strong>Rp0</strong>). Foto, PDF &amp; chat WA dibantu <strong>DeepSeek Flash</strong> atau <strong>Google Gemini Flash-Lite</strong> (Rp15rb–50rb/bln) untuk diubah jadi tabel rapi. Admin selalu cek &amp; setujui; kalau AI gangguan tinggal ketik manual.</p>
+        </button>
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 3 · Database &amp; Arsip" aria-pressed="false" data-summary="Satu sumber data rapi di PostgreSQL (ikut server utama, Rp0 lisensi) dilengkapi backup rutin ke gudang file terpisah (Object Storage). Harga jual otomatis terkunci sesuai tanggal pesanan." data-tag="Server + DB: mulai Rp220rb/bln">
+          <span class="step-num">3 · DATABASE &amp; ARSIP</span>
+          <div class="node-title">Satu Sumber Data Aman</div>
+          <p class="node-desc">Semua pesanan, revisi berversi, harga jual sesuai tanggal pesan, nota, dan arsip berkas disimpan aman di database PostgreSQL (ikut server utama) + cadangan rutin ke gudang file terpisah.</p>
+        </button>
+      </div>
+
+      <div class="step-grid-bottom">
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 4 · Kerja Gudang" aria-pressed="false" data-summary="Tim Gudang memakai daftar belanja (gabungan atau per pesanan + pengingat stok sisa), memeriksa fisik barang layak/rusak, lalu mengirim barang beserta Nota Resmi PDF tanpa melihat harga beli pasar." data-tag="Gudang bebas harga beli · Stok potong 1x">
+          <span class="step-num">4 · KERJA GUDANG</span>
+          <div class="node-title">Belanja, Cek Fisik &amp; Kirim ke RS</div>
+          <p class="node-desc">Gudang melihat daftar belanja (gabungan atau per pesanan + pengingat sisa stok), memeriksa barang layak/rusak, lalu mengirim barang beserta <strong>Nota Resmi PDF</strong>. Sebelum kirim, RS hanya menerima <em>draf nota</em> (belum jadi tagihan).</p>
+        </button>
+        <button type="button" class="node interactive-card step-card" data-group="steps" data-title="Langkah 5 · Hasil Data" aria-pressed="false" data-summary="Nota terkirim direkap otomatis jadi invoice bulanan sesuai bulan kirim tanpa duplikasi. Pemilik langsung melihat omzet, estimasi HPP rata-rata, untung per RS/barang, 5 grafik, dan peringatan harga pasar." data-tag="Rekap otomatis · 5 grafik pemilik">
+          <span class="step-num">5 · HASIL DATA</span>
+          <div class="node-title">Invoice Bulanan, Untung &amp; Peringatan Harga</div>
+          <p class="node-desc">Nota terkirim direkap otomatis jadi <strong>invoice bulanan</strong> sesuai bulan kirim (anti-dobel). Pemilik langsung melihat omzet, perkiraan modal barang (HPP rata-rata), untung per RS/barang, 5 grafik, dan peringatan bila harga beli di pasar menipiskan untung.</p>
+        </button>
+      </div>
+
+      <div class="spotlight-box" id="spotlight-steps" aria-live="polite">
+        <div class="spotlight-text"><strong>Langkah 1 · Sumber Data:</strong> RS tidak perlu mengubah SOP: pesanan WA, PDF, foto, Excel/CSV, atau Portal RS langsung diterima. Sistem mengecek berkas identik otomatis agar tidak tercatat dua kali.</div>
+        <span class="spotlight-tag">Akses: RS &amp; Admin · Anti-Dobel</span>
+      </div>
+
+      <div class="example-strip">
+        <strong>Contoh nyata:</strong> Pesanan tanggal 31 Januari, dikirim 1 Februari, dibayar 5 Maret -&gt; harga jual ikut daftar Januari, masuk invoice bulan Februari (jatuh tempo sementara: tanggal terbit + masa bayar RS), dan uang masuk tercatat di bulan Maret.
+      </div>
+    </section>
+
+    <!-- BATAS AKSES 3 PERAN -->
+    <section class="stage" aria-label="Pembagian 3 Akses Pengguna">
+      <div class="stage-header">
+        <div class="stage-title-group">
+          <span class="badge">3 Akses Terpisah</span>
+          <h2 class="stage-title">Siapa Bisa Melihat Apa di HP &amp; Laptop</h2>
+        </div>
+        <span class="stage-ref">Klik tiap peran untuk lihat batas aksesnya</span>
       </div>
       <div class="grid-3">
-        <div class="node">
-          <div class="node-title">WhatsApp RS -&gt; Admin</div>
-          <p class="node-desc">PDF, Excel/CSV, foto PO, teks WA, dan revisi mendadak. RS tetap memakai SOP masing-masing; Admin unggah ke sistem.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Portal RS (Self-Service)</div>
-          <p class="node-desc">RS mengunggah file/teks PO, meninjau hasil baca sendiri (2-step crosscheck), lalu mengirim ke antrean review Admin.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Nota Belanja Pasar</div>
-          <p class="node-desc">Foto/PDF struk pedagang pasar atau input manual harga beli aktual harian (tanpa wajib daftar master vendor).</p>
-        </div>
-      </div>
-    </section>
-
-    <div class="connector">
-      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Ekstraksi</title>
-        <desc>Berkas asli disimpan privat dengan SHA hash dan cek duplikasi</desc>
-        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
-      </svg>
-      <span>Private Storage (arsip asli ~1-2,4 GB/bln) + SHA hash + deteksi duplikasi PO</span>
-    </div>
-
-    <!-- TAHAP 2 -->
-    <section class="stage stage-focus">
-      <div class="stage-header">
-        <div class="stage-title-group">
-          <span class="badge badge-primary">2. AI &amp; Parser</span>
-          <h2 class="stage-title">Pemilihan parser dan pemeriksaan hasil AI</h2>
-        </div>
-        <div class="stage-ref">
-          <span class="cost-badge">Ops AI: Rp15rb-85rb/bln</span>
-          <span class="cost-badge cost-badge-blue">FR-02 + FR-05 · Rp6–10,5 jt</span>
-        </div>
-      </div>
-      <div class="grid-3">
-        <div class="node">
-          <div class="node-title">Jalur Lokal (Excel/CSV)</div>
-          <p class="node-desc">XLSX dan CSV diproses lokal. CSV dapat memakai Rust bila diaktifkan, dengan PHP sebagai cadangan. Periksa kolom, angka dan satuan.</p>
-          <span class="cost-inline">Ops: Rp0 / bulan</span>
-        </div>
-        <div class="node node-focus">
-          <div class="node-title">Jalur AI Multimodal (~1.050 dok/bln)</div>
-          <p class="node-desc">PDF scan, foto PO, teks WA, revisi WA &amp; nota pasar -&gt; JSON. Gemini sudah terintegrasi. Qwen dan GPT adalah pembanding yang belum diuji.</p>
-          <span class="cost-inline">Ops: Rp15rb - Rp85rb / bln</span>
-        </div>
-        <div class="node">
-          <div class="node-title">Jalur Manual (Anti-Macet)</div>
-          <p class="node-desc">Saat API timeout, kuota habis, atau tulisan tangan buram, formulir manual langsung terbuka tanpa membuang draf.</p>
-          <span class="cost-inline">Ops: Rp0 (NFR-01 Fallback)</span>
-        </div>
-      </div>
-      <div class="rule-bar">
-        <span class="pill"><span class="dot dot-blue"></span>PDF / Foto / WA Acak -&gt; Vision LLM</span>
-        <span class="pill"><span class="dot dot-cyan"></span>XLSX / CSV -&gt; Parser Lokal (tanpa biaya token)</span>
-        <span class="pill"><span class="dot dot-amber"></span>AI hanya mengusulkan draf; tidak pernah menulis transaksi langsung</span>
-      </div>
-    </section>
-
-    <div class="connector">
-      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Validasi</title>
-        <desc>Staging draft dipetakan ke master SKU dan harga periode</desc>
-        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
-      </svg>
-      <span>Staging Draft + SKU/Alias Matcher + Penguncian Harga Periode Tanggal PO (FR-01)</span>
-    </div>
-
-    <!-- TAHAP 3 -->
-    <section class="stage">
-      <div class="stage-header">
-        <div class="stage-title-group">
-          <span class="badge badge-amber">3. Validasi &amp; Operasi</span>
-          <h2 class="stage-title">Pemeriksaan Admin dan realisasi pengiriman</h2>
-        </div>
-        <div class="stage-ref">
-          <span>FR-01 · FR-03 · FR-04 · FR-06</span>
-          <span class="cost-badge">Ops: Rp0 (di server inti)</span>
-          <span class="cost-badge cost-badge-blue">FR-01/03/04/06 · Rp6–10 jt</span>
-        </div>
-      </div>
-      <div class="grid-4">
-        <div class="node">
-          <div class="node-title">Review PO &amp; Revisi</div>
-          <p class="node-desc">Admin cek mapping SKU, satuan, harga periode, pratinjau revisi, lalu Approve.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Daftar Belanja</div>
-          <p class="node-desc">Rekap otomatis Gabungan &amp; Per PO per jadwal kirim + cadangan stok layak.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Belanja &amp; Alokasi</div>
-          <p class="node-desc">Cek fisik Gudang (layak/rusak/kurang) + alokasi nota beli ke PO RS tujuan.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Realisasi &amp; Nota</div>
-          <p class="node-desc">Konfirmasi jumlah aktual → Delivered → nota PDF dan stok keluar satu kali. Koreksi Admin wajib beralasan.</p>
-        </div>
-      </div>
-    </section>
-
-    <div class="connector">
-      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Database dan BI</title>
-        <desc>Transaksi atomik tersimpan di database inti dan dibaca mesin BI</desc>
-        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
-      </svg>
-      <span>Transaksi ACID (DB::transaction + lockForUpdate) -&gt; Single Source of Truth</span>
-    </div>
-
-    <!-- TAHAP 4 -->
-    <section class="stage">
-      <div class="stage-header">
-        <div class="stage-title-group">
-          <span class="badge badge-emerald">4. Data, Hosting &amp; BI</span>
-          <h2 class="stage-title">Server, Database Transaksional &amp; Mesin Analitik Margin</h2>
-        </div>
-        <div class="stage-ref">
-          <span>FR-07 &amp; FR-08</span>
-          <span class="cost-badge">Server: Rp87rb-750rb/bln</span>
-          <span class="cost-badge cost-badge-blue">FR-07 + FR-08 · Rp4,5–8 jt</span>
-        </div>
-      </div>
-      <div class="grid-2">
-        <div class="node">
-          <div class="node-title">Hosting Server &amp; Database Inti (PostgreSQL)</div>
-          <p class="node-desc">Menyimpan periode harga, PO berversi, alokasi beli, nota kirim, invoice bulanan (anti-duplikat), biaya operasional, &amp; audit trail. VPS Lokal (Biznet GIO/IDCloudHost/Hostinger JKT) Rp87rb-245rb/bln · SGP (Lightsail/DO) Rp165rb-390rb/bln · Laravel Cloud Rp550rb-750rb/bln.</p>
-          <span class="cost-inline">Hemat biaya: tanpa Data Warehouse terpisah saat pilot</span>
-        </div>
-        <div class="node">
-          <div class="node-title">Mesin BI (MarginAnalyticsService)</div>
-          <p class="node-desc">Menghitung Omzet Delivered terkoreksi, estimasi HPP Moving Average, Laba Kotor/Operasional 3 tingkat (Usaha, RS, Barang), Piutang vs Kas Masuk, dan Peringatan Risiko Harga 7 tingkat (&ge;15% Aman hingga &lt;0% Merugi).</p>
-          <span class="cost-inline">Ops BI: Rp0 tambahan (query terindeks real-time)</span>
-        </div>
-      </div>
-    </section>
-
-    <div class="connector">
-      <svg role="img" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <title>Alur ke Frontend</title>
-        <desc>Inertia mengirim props terfilter peran dan dokumen PDF</desc>
-        <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
-      </svg>
-      <span>Inertia.js v3 Props Terfilter Role + DomPDF + Ekspor CSV/Excel Anti-Formula Injection</span>
-    </div>
-
-    <!-- TAHAP 5 -->
-    <section class="stage">
-      <div class="stage-header">
-        <div class="stage-title-group">
-          <span class="badge">5. Frontend &amp; QA</span>
-          <h2 class="stage-title">Antarmuka Web React 19 + Tailwind v3 (Isolasi 3 Peran)</h2>
-        </div>
-        <div class="stage-ref">
-          <span class="cost-badge">Domain/SSL: ~Rp20rb/bln</span>
-          <span class="cost-badge cost-badge-blue">Setup, portal dan QA · Rp5,5–9,5 jt</span>
-        </div>
-      </div>
-      <div class="grid-3">
-        <div class="node">
+        <button type="button" class="node interactive-card role-card-admin" data-group="roles" data-title="Admin &amp; Pemilik" aria-pressed="true" data-summary="Akses penuh: kelola periode harga jual &amp; surat penawaran PDF, cek &amp; setujui PO/revisi/nota AI, catat belanja &amp; pembagian ke RS, terbitkan invoice bulanan, catat ongkir, dan pantau 5 grafik untung-rugi." data-tag="Akses Penuh · Satu-satunya yang lihat HPP">
           <div class="role-label role-admin">Admin &amp; Pemilik</div>
-          <p class="node-desc">Periode harga &amp; surat penawaran PDF, review AI PO/revisi/nota, belanja &amp; alokasi, invoice bulanan, biaya operasional, dan 5 grafik BI Margin.</p>
-        </div>
-        <div class="node">
-          <div class="role-label role-gudang">Gudang / Operasional</div>
-          <p class="node-desc">Daftar belanja gabungan &amp; per PO, konfirmasi fisik penerimaan, persiapan &amp; timbang kirim. <strong>Bebas harga beli &amp; margin</strong> di UI, PDF, dan ekspor.</p>
-        </div>
-        <div class="node">
+          <p class="node-desc">Atur harga periode &amp; penawaran PDF, cek hasil AI, catat belanja &amp; pembagian ke RS, terbitkan invoice, catat ongkir, dan pantau 5 grafik untung-rugi.</p>
+        </button>
+        <button type="button" class="node interactive-card role-card-gudang" data-group="roles" data-title="Tim Gudang / Operasional" aria-pressed="false" data-summary="Fokus operasional stok: melihat daftar belanja gabungan/per PO, cek barang datang (layak/rusak/kurang), dan catat pengiriman. Harga beli pasar dan untung otomatis disembunyikan di layar, PDF, maupun file ekspor." data-tag="Bebas Harga Beli &amp; Margin">
+          <div class="role-label role-gudang">Tim Gudang / Operasional</div>
+          <p class="node-desc">Lihat daftar belanja, cek barang datang, siapkan &amp; kirim barang. <strong>Tidak bisa melihat harga beli pasar maupun keuntungan</strong> di layar, cetakan, atau file unduhan.</p>
+        </button>
+        <button type="button" class="node interactive-card role-card-rs" data-group="roles" data-title="Portal Rumah Sakit" aria-pressed="false" data-summary="Terkunci per akun rumah sakit: lihat daftar harga jual (hanya lihat, bukan belanja bebas), unggah &amp; cek PO, ajukan revisi, unduh draf nota sebelum kirim lalu nota resmi &amp; invoice final. Data RS lain tidak dapat dibuka." data-tag="Terkunci Ketat per RS">
           <div class="role-label role-rs">Portal Rumah Sakit</div>
-          <p class="node-desc">RS mengunduh draf nota setelah PO disetujui dan mengunduh ulang setelah revisi. Setelah pengiriman, nota final menggantikan draf. <strong>Hanya dokumen RS sendiri</strong> yang dapat diakses.</p>
-        </div>
+          <p class="node-desc">Lihat daftar harga jual (hanya lihat), kirim pesanan &amp; revisi, unduh draf nota lalu nota resmi &amp; invoice. <strong>Hanya bisa membuka data RS sendiri.</strong></p>
+        </button>
+      </div>
+      <div class="spotlight-box" id="spotlight-roles" aria-live="polite">
+        <div class="spotlight-text"><strong>Admin &amp; Pemilik:</strong> Akses penuh: kelola periode harga jual &amp; surat penawaran PDF, cek &amp; setujui PO/revisi/nota AI, catat belanja &amp; pembagian ke RS, terbitkan invoice bulanan, catat ongkir, dan pantau 5 grafik untung-rugi.</div>
+        <span class="spotlight-tag">Akses Penuh · Satu-satunya yang lihat HPP</span>
       </div>
     </section>
 
@@ -648,36 +971,176 @@
     <section class="cost-summary" aria-label="Ringkasan Biaya Pengembangan dan Operasional">
       <div class="stage-header">
         <div class="stage-title-group">
-          <span class="badge badge-primary">Ringkasan Biaya &amp; RAB</span>
-          <h2 class="stage-title">Total Estimasi Biaya Pengembangan, Operasional Bulanan dan Balik Modal</h2>
+          <span class="badge badge-primary">Perkiraan Biaya</span>
+          <h2 class="stage-title">Ringkasan Biaya Bulanan, Biaya Pembuatan &amp; Perkiraan Balik Modal</h2>
         </div>
-        <span class="stage-ref">Asumsi beban: ~1.500 dok/bln (~1.050 AI + ~450 Excel lokal)</span>
+        <span class="stage-ref">Klik kartu biaya untuk lihat ringkasannya · Asumsi ~1.500 dok/bln</span>
       </div>
       <div class="grid-3">
-        <div class="node">
-          <div class="node-title">Operasional Cloud + AI / Bulan</div>
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Biaya Jalan Server + AI / Bulan" aria-pressed="true" data-summary="Pakai VPS Cloud (Biznet GIO 4 GB Rp220rb): database PostgreSQL Rp0 (ikut 1 server) + Coolify Rp0 + Domain Rp20rb + Storage Rp0–65rb + AI Rp15rb–50rb = ~Rp255rb–355rb/bln. Pakai Managed Cloud (Laravel Cloud): database terkelola berbayar sesuai pakai (sudah masuk estimasi total Rp550rb–900rb/bln)." data-tag="VPS: DB Rp0 · Cloud Managed: DB berbayar">
+          <div class="node-title">Biaya Jalan Server + AI / Bulan</div>
           <div class="cost-kpi">Rp182–910 ribu</div>
-          <p class="node-desc">Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Managed Rp710–910 ribu. Simulasi sebelum pemeliharaan.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Harga Jual Pengembangan (1x)</div>
+          <p class="node-desc">Paket Hemat Rp182–204 ribu · Standar Rp405–550 ribu · Terima Beres Rp710–910 ribu (sebelum biaya perawatan bulanan jika ada).</p>
+        </button>
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Biaya Pembuatan Aplikasi (1x Bayar)" aria-pressed="false" data-summary="Mencakup 8 modul inti, Portal RS, isolasi 3 akses, dan 350 pengujian otomatis. Pilot Rp22 jt, Standar Rp38 jt, pembanding agency Rp60 jt. Tambahan fitur baru di luar paket awal Rp1,5–5 jt/fitur." data-tag="Patokan Tengah: Rp38 jt · 1x Bayar">
+          <div class="node-title">Biaya Pembuatan Aplikasi (1x Bayar)</div>
           <div class="cost-kpi">Rp22–60 juta</div>
-          <p class="node-desc">Pilot terbatas Rp22 juta · Standar Rp38 juta · Komersial Rp60 juta. Pada simulasi 489 jam × Rp60 ribu, biaya tenaga kerja Rp29,34 juta. Pilot perlu pengurangan cakupan atau subsidi.</p>
-        </div>
-        <div class="node">
-          <div class="node-title">Waktu balik modal standar</div>
-          <div class="cost-kpi">12,9 bulan</div>
-          <p class="node-desc">Simulasi Rp38 juta ÷ (Rp3,5 juta penghematan − Rp550 ribu operasional) per bulan. Penghematan perlu diuji. Dengan pemeliharaan Rp1 juta per bulan, hasilnya 19,5 bulan.</p>
-        </div>
+          <p class="node-desc">Uji coba terbatas Rp22 juta · Standar Rp38 juta · Paket lengkap Rp60 juta. Simulasi ini masih bahan diskusi sesuai cakupan fitur yang dipilih.</p>
+        </button>
+        <button type="button" class="node interactive-card" data-group="costs" data-title="Perkiraan Balik Modal" aria-pressed="false" data-summary="Simulasi omzet Rp350 jt/bln: bila 1% selisih nota/salah hitung dicegah (= Rp3,5 jt/bln), dikurangi biaya jalan Rp550rb/bln -> balik modal paket Standar Rp38 jt sekitar 12,9 bulan (19,5 bulan bila tambah perawatan Rp1 jt/bln)." data-tag="Simulasi: ~13 bln (Pilot ~7 bln)">
+          <div class="node-title">Perkiraan Balik Modal (Paket Standar)</div>
+          <div class="cost-kpi">~13 bulan</div>
+          <p class="node-desc">Simulasi bila selisih nota/salah hitung yang bisa dicegah Rp3,5 juta/bln dikurangi biaya jalan Rp550 ribu/bln. Jika ditambah perawatan Rp1 juta/bln, sekitar 19,5 bulan.</p>
+        </button>
       </div>
+      <div class="spotlight-box" id="spotlight-costs" aria-live="polite">
+        <div class="spotlight-text"><strong>Biaya Jalan Server + AI / Bulan:</strong> Pakai VPS Cloud (Biznet GIO 4 GB Rp220rb): database PostgreSQL Rp0 (ikut 1 server) + Coolify Rp0 + Domain Rp20rb + Storage Rp0–65rb + AI Rp15rb–50rb = ~Rp255rb–355rb/bln. Pakai Managed Cloud (Laravel Cloud): database terkelola berbayar sesuai pakai (sudah masuk estimasi total Rp550rb–900rb/bln).</div>
+        <span class="spotlight-tag">VPS: DB Rp0 · Cloud Managed: DB berbayar</span>
+      </div>
+
+      <div class="budget-actions">
+        <span class="node-desc">Ingin melihat rincian pilihan server, server kantor sendiri, pilihan AI, dan kisaran harga tiap fitur?</span>
+        <a class="btn-notion" href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer">Baca Selengkapnya di Notion Budget Plan -&gt;</a>
+      </div>
+
+      <details class="budget-details">
+        <summary>Baca selengkapnya: Ringkasan Rincian Budget Plan (AI, Hosting, Server Kantor &amp; Fitur)</summary>
+
+        <p class="budget-note"><strong>Catatan penting:</strong> Hosting &amp; Object Storage (gudang file terpisah untuk arsip foto/PDF dan backup) termasuk <strong>Infrastruktur</strong> sekaligus <strong>Biaya Operasional Bulanan</strong> karena dibayar rutin tiap bulan. Server sendiri di kantor dibeli 1x di awal, lalu bulanannya hanya listrik + domain + AI.</p>
+
+        <h3 class="budget-subhead">A. Pilihan AI Pembaca Dokumen (~1.050 dok/bln · Biaya Operasional Bulanan)</h3>
+        <div class="table-wrap">
+          <table class="budget-table">
+            <thead>
+              <tr><th>Opsi AI</th><th class="num">Estimasi / Bln</th><th>Penjelasan &amp; Kelebihan</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Parser Lokal Excel &amp; CSV (Wajib Aktif)</td><td class="num">Rp0</td><td>File Excel &amp; CSV (~450 dok/bln) langsung dibaca sistem tanpa memakan kuota AI.</td></tr>
+              <tr><td><strong>1) DeepSeek Flash</strong> (Pilihan Hemat)</td><td class="num">Rp15rb–45rb</td><td>Membaca foto nota &amp; chat WA langsung dengan tarif hemat (diskon 50% di luar jam sibuk); file PDF diubah dulu ke teks/gambar di server sebelum dibaca.</td></tr>
+              <tr><td><strong>2) Google Gemini Flash-Lite</strong> (Serba Bisa 1 Langkah)</td><td class="num">Rp15rb–50rb</td><td>Layanan AI milik Google yang bisa langsung membaca foto, file PDF, dan chat WA sekaligus dalam 1 langkah tanpa konversi tambahan; akun berbayar menjamin data tidak dipakai melatih AI.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="budget-subhead">B. Pilihan Hosting Cloud, Database &amp; Alternatif Server Kantor (Infrastruktur)</h3>
+        <div class="table-wrap">
+          <table class="budget-table">
+            <thead>
+              <tr><th>Opsi Server / Infrastruktur</th><th class="num">Estimasi Biaya</th><th>Spek &amp; Keterangan</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Kelas ~100rb · Biznet GIO NEO Lite 2 GB</td><td class="num">Rp109rb/bln</td><td>1–2 vCPU, 2 GB RAM, SSD Jakarta, bayar Rupiah + faktur PPN; pakai panel gratis ringan.</td></tr>
+              <tr><td><strong>Kelas ~200–250rb #1 · Biznet GIO NEO Lite 4 GB</strong></td><td class="num">Rp220rb/bln</td><td>2 vCPU, 4 GB RAM, SSD Jakarta, faktur PPN; kuat aplikasi + database PostgreSQL + panel gratis Coolify.</td></tr>
+              <tr><td>Kelas ~200–250rb #2 · Hostinger VPS KVM 2 Jakarta</td><td class="num">Rp245rb/bln</td><td>2 vCPU, 4 GB RAM, 50 GB NVMe Jakarta; promo Rp145rb/bln jika bayar 12 bln di muka.</td></tr>
+              <tr><td>Kelas ~300–400rb · AWS Lightsail 4 GB Singapore</td><td class="num">Rp330rb/bln</td><td>2 vCPU, 4 GB RAM, 80 GB SSD, transfer besar ($20 flat), sangat stabil.</td></tr>
+              <tr><td>Terima Beres · Laravel Cloud</td><td class="num">Rp550rb–900rb/bln</td><td>Nol repot urus server; <strong>sudah termasuk estimasi biaya database PostgreSQL terkelola</strong> (~Rp100rb–250rb/bln sesuai pemakaian) + antrean &amp; SSL otomatis.</td></tr>
+              <tr><td><strong>Database PostgreSQL 16+ (di VPS / Server Kantor)</strong></td><td class="num">Rp0</td><td>Lisensi gratis &amp; dipasang di VPS Cloud / server kantor yang sama + backup harian otomatis ke Object Storage.</td></tr>
+              <tr><td>Database Terkelola Terpisah (Managed DB Cloud)</td><td class="num">Rp100rb–410rb/bln</td><td>Hanya bayar jika pakai Managed Cloud (seperti Laravel Cloud Postgres ~Rp100rb–250rb/bln) atau sengaja pisah server DB (Neon / Supabase / DO ~Rp250rb–410rb/bln).</td></tr>
+              <tr><td>Server Kantor Hemat · Mini PC + UPS + HDD</td><td class="num">~Rp5,15 jt (1x)</td><td>Intel N100 16 GB RAM, 512 GB SSD + UPS + HDD backup; bulanan ~Rp70rb–165rb (listrik, domain, AI). Risiko: tanpa RAID/internet ganda.</td></tr>
+              <tr><td><strong>Server Kantor UMKM Aman · Tower Xeon + RAID 1</strong></td><td class="num">Rp16–24 jt (1x)</td><td>Tower Xeon (Dell T150/HPE ML30), RAM ECC, 2x SSD RAID 1 (1 SSD mati tetap jalan), UPS auto-shutdown, internet cadangan 4G + backup cloud; bulanan ~Rp160rb–355rb.</td></tr>
+              <tr><td>Server Enterprise · Rack Server + Ruang Server</td><td class="num">Rp50–80 jt+ (1x)</td><td>Standar korporasi/kampus (power ganda, NAS, AC 24 jam); pembanding agar terlihat hematnya sewa VPS/Tower UMKM.</td></tr>
+              <tr><td>Pendukung Rutin · Domain + Object Storage Arsip</td><td class="num">Rp20rb–85rb/bln</td><td>Domain .id/.com (~Rp20rb/bln, SSL gratis) + gudang arsip/backup terpisah (Rp0 s.d. 10 GB pertama di Cloudflare R2, atau Rp25rb–65rb/bln).</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="budget-subhead">C. Kisaran Biaya Pembuatan per Fitur (1x Proyek · Total Rp22–60 Juta)</h3>
+        <div class="table-wrap">
+          <table class="budget-table">
+            <thead>
+              <tr><th>Fitur / Komponen</th><th class="num">Range (Pilot – Komersial)</th><th>Cakupan Utama</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Setup, Login Aman &amp; Kunci 3 Akses</td><td class="num">Rp2 jt – Rp5,5 jt</td><td>Login 2FA, cabut akses otomatis, pisah Admin/Gudang/RS, master 300–500 barang &amp; RS.</td></tr>
+              <tr><td>Daftar Harga Periode &amp; Surat Penawaran PDF</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Salin periode lama, cegah tanggal bentrok, kunci harga tgl PO, cetak penawaran PDF.</td></tr>
+              <tr><td>Baca PO Multi-Format + AI &amp; Layar Cek Admin</td><td class="num">Rp3,5 jt – Rp9,5 jt</td><td>Excel/CSV lokal + AI foto/PDF/WA, cegah PO ganda, cocokkan nama barang RS, cadangan manual.</td></tr>
+              <tr><td>Revisi Pesanan Mendadak &amp; Riwayat Versi</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Bedakan tambah vs ubah jadi, pratinjau selisih, simpan bukti WA/portal, harga ikut PO awal.</td></tr>
+              <tr><td>Daftar Belanja Otomatis (Gabungan / Per PO)</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Rekap lintas RS, pengingat sisa stok layak, cetak/unduh daftar bebas harga beli.</td></tr>
+              <tr><td>Realisasi Belanja, AI Nota Pasar &amp; Pembagian PO</td><td class="num">Rp2,5 jt – Rp7 jt</td><td>AI nota pasar (dicek Admin dulu), blokir nota ganda, cek layak/rusak/kurang, bagi ke banyak PO.</td></tr>
+              <tr><td>Pengiriman, Draf Nota &amp; Nota Resmi PDF</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Draf nota berversi sebelum kirim, catat kirim aktual, potong stok 1x, Nota Resmi PDF.</td></tr>
+              <tr><td>Rekap Invoice Bulanan Anti-Dobel &amp; Pelunasan</td><td class="num">Rp2 jt – Rp5,5 jt</td><td>Rekap sesuai bulan kirim asli, jatuh tempo, koreksi tercatat, bukti transfer, pantau telat bayar.</td></tr>
+              <tr><td>Laporan Untung, Modal Barang (HPP) &amp; Risiko Harga</td><td class="num">Rp2,5 jt – Rp7,5 jt</td><td>Modal rata-rata historis, laporan 3 tingkat (Usaha/RS/Barang), 5 grafik, peringatan untung tipis.</td></tr>
+              <tr><td>Portal Rumah Sakit (HP &amp; Laptop)</td><td class="num">Rp1,5 jt – Rp4 jt</td><td>Lihat daftar harga, unggah &amp; cek PO, ajukan revisi, unduh draf/nota/invoice RS sendiri.</td></tr>
+              <tr><td>Pengujian Otomatis, Pemasangan &amp; Pelatihan</td><td class="num">Rp2 jt – Rp5 jt</td><td>350 tes otomatis, cek HP/laptop, alat backup/restore, panduan 24 UAT, pasang server &amp; training.</td></tr>
+              <tr><td><strong>Tambahan Fitur Baru (Di Luar Paket Awal)</strong></td><td class="num"><strong>Rp1,5–5 jt / fitur</strong></td><td>Menyesuaikan bila nanti ada permintaan fitur baru setelah diskusi mitra (mis. cicilan, nota kredit terpisah, integrasi WA API/bank).</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="budget-note">Untuk tabel interaktif, perbandingan lengkap, dan pencatatan biaya aktual proyek, buka langsung di <a href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer"><strong>Notion Budget Plan PT MAS Supply</strong></a>.</p>
+      </details>
     </section>
 
   </div>
 
   <footer class="footnote">
     <span>Tim FoodFlow Vol 2: Maulana, Rachmad Zaki Setyawan, Syafrida Ade, Mutiara Inayah Maylafaiza, Yola Aida</span>
-    <span>Dokumen pendamping: docs/product/paket-presentasi-teknologi-rab.md</span>
+    <span>Budget Plan Notion: <a href="https://app.notion.com/p/Budget-Plan-43a6127f2bdf80c38af2c049fd08f5ac" target="_blank" rel="noopener noreferrer">Budget Plan PT MAS</a> · Panduan uji coba: docs/quality/testing.md</span>
   </footer>
 </main>
+
+<dialog class="diagram-dialog" id="diagram-modal" closedby="any" aria-labelledby="diagram-modal-title">
+  <div class="dialog-bar">
+    <span class="dialog-title" id="diagram-modal-title">Peta Alur Masuk Data — PT MAS Supply</span>
+    <form method="dialog">
+      <button type="submit" class="btn-close-dialog">Tutup (Esc)</button>
+    </form>
+  </div>
+  <img
+    src="data-ingestion-ptmas.png"
+    alt="Versi besar diagram alur masuk data PT MAS Supply"
+    width="1600"
+    height="976"
+  >
+</dialog>
+
+<script>
+  (() => {
+    function bindCardGroup(groupName, spotlightId) {
+      const cards = Array.from(document.querySelectorAll(`.interactive-card[data-group="${groupName}"]`));
+      const spotlight = document.getElementById(spotlightId);
+      const spotlightText = spotlight?.querySelector('.spotlight-text');
+      const spotlightTag = spotlight?.querySelector('.spotlight-tag');
+
+      cards.forEach((card) => {
+        card.addEventListener('click', () => {
+          cards.forEach((item) => item.setAttribute('aria-pressed', item === card ? 'true' : 'false'));
+          if (!spotlight || !spotlightText || !spotlightTag) return;
+
+          const title = card.dataset.title || '';
+          const summary = card.dataset.summary || '';
+          const tag = card.dataset.tag || '';
+
+          spotlightText.innerHTML = '';
+          const strong = document.createElement('strong');
+          strong.textContent = `${title}: `;
+          spotlightText.appendChild(strong);
+          spotlightText.appendChild(document.createTextNode(summary));
+          spotlightTag.textContent = tag;
+
+          spotlight.classList.remove('is-animating');
+          void spotlight.offsetWidth;
+          spotlight.classList.add('is-animating');
+        });
+      });
+    }
+
+    bindCardGroup('steps', 'spotlight-steps');
+    bindCardGroup('roles', 'spotlight-roles');
+    bindCardGroup('costs', 'spotlight-costs');
+
+    const zoomBtn = document.getElementById('btn-zoom-diagram');
+    const modal = document.getElementById('diagram-modal');
+
+    if (zoomBtn && modal && typeof modal.showModal === 'function') {
+      zoomBtn.addEventListener('click', () => modal.showModal());
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) {
+          modal.close();
+        }
+      });
+    }
+  })();
+</script>
 </body>
 </html>
