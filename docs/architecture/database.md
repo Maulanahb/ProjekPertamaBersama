@@ -1,5 +1,7 @@
 # Kamus data PT MAS Supply (FoodFlow Vol 2)
 
+`customers.nota_code` dapat kosong. Kode yang diisi harus unik, termasuk untuk pelanggan yang diarsipkan. Pengubahan profil tidak menulis ulang nomor PO atau nota yang sudah diterbitkan.
+
 `customer_po_sequences` menyimpan penghitung `last_number` per `suffix` bulan dan kode RS, misalnya `1226-HTKP`. `OrderIntake::poNumber()` memakai bulan saat nomor dipesan dan menaikkan penghitung dalam transaksi. Draf menyimpan nomor seperti `PO-011226-HTKP` di `parsed_payload.po_number`. Untuk RS berkode, persetujuan menyalinnya ke `supply_orders.order_number`. API langsung memesan nomor saat membuat pesanan. Tanpa kode RS, nomor intake memakai tanggal dan 12 karakter acak, sedangkan persetujuan intake memakai `SupplyOrder::generateOrderNumber()`.
 
 `SupplyOrder::generateNotaNumber()` memakai bulan `order_date` dan kode RS untuk urutan nota tersendiri, misalnya `011226-HTKP`. Pencarian memperhitungkan nomor pada pesanan yang dihapus secara lunak. Tanpa kode RS, formatnya `NT-YYYYMMDD-XXXX`. Kolom `nota_category` pada `order_intakes` dan `supply_orders` menyimpan satu peruntukan opsional di luar nomor nota.

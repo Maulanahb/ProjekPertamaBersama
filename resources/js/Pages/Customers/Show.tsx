@@ -20,6 +20,18 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
           )
         : contractPrices;
 
+    const now = new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yy = String(now.getFullYear()).slice(-2);
+    const dd = String(now.getDate()).padStart(2, '0');
+    const yyyy = String(now.getFullYear());
+    const poPreview = customer.nota_code
+        ? `PO-01${mm}${yy}-${customer.nota_code}`
+        : `PO-${yyyy}${mm}${dd}-XXXXXXXXXXXX`;
+    const notaPreview = customer.nota_code
+        ? `01${mm}${yy}-${customer.nota_code}`
+        : `NT-${yyyy}${mm}${dd}-0001`;
+
     return (
         <ErpLayout title={`Detail Rumah Sakit: ${customer.name}`}>
             <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -114,7 +126,18 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                             </dt>
                             <dd className="mt-1.5 flex flex-wrap items-center gap-2 text-body font-medium text-ink">
                                 <span>{customer.city || '-'}</span>
-                                {customer.nota_code && <Badge variant="info">{customer.nota_code}</Badge>}
+                                {customer.nota_code ? (
+                                    <Badge variant="info" className="font-mono">
+                                        {customer.nota_code}
+                                    </Badge>
+                                ) : (
+                                    <span className="text-xs font-normal text-muted">
+                                        Belum ada kode nota
+                                    </span>
+                                )}
+                            </dd>
+                            <dd className="mt-1.5 font-mono text-xs tabular-nums text-muted">
+                                {`PO: ${poPreview} · Nota: ${notaPreview}`}
                             </dd>
                         </div>
 
@@ -207,7 +230,9 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                             <Button
                                 variant="outline"
                                 size="sm"
-                                href="/admin/price-periods"
+                                href={route('admin.price-periods.index', {
+                                    customer_id: customer.id,
+                                })}
                                 routeName="admin.price-periods.index"
                             >
                                 <Icon name="pencil" className="h-3.5 w-3.5" />

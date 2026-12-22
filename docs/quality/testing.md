@@ -68,6 +68,13 @@ Catat versi aplikasi, lingkungan, pelaksana, tanggal, hasil aktual, bukti yang s
 
 Gunakan [UAT-25 sampai UAT-28 dalam PRD](../product/prd.md). Angka berikut adalah hasil yang diharapkan. Catat hasil pelaksanaan terpisah.
 
+### TASK-16 dan TASK-21
+
+1. Tambahkan dua pelanggan uji. Pastikan kode duplikat ditolak dan nomor transaksi yang sudah terbit tidak berubah setelah profil diedit.
+2. Dari detail masing-masing pelanggan, buka kontrak. Pilih periode yang sama dan impor harga tomat berbeda dari XLSX dan CSV. Periksa bahwa lembar, harga dan pelanggan tujuan sesuai.
+3. Uji satuan berbeda, nama ambigu, harga kosong dan dua baris yang mengarah ke SKU sama. Koreksi atau keluarkan baris bermasalah. Batalkan pratinjau dan pastikan belum ada perubahan di database.
+4. Terapkan hasil dan simpan draf. Pastikan harga di portal tetap sampai Admin menerbitkan draf. Periksa tiap portal setelah terbit dan pastikan Gudang serta pelanggan tidak dapat memakai endpoint impor.
+
 ### TASK-18 · UAT-26
 
 Siapkan tiga PO terpisah untuk satu RS, satu SKU dan satu bulan realisasi. Masing-masing memesan 1 kg pada harga kontrak Rp40.000/kg. Mulai dengan stok bebas 5 kg tanpa alokasi lain. Jangan sertakan transaksi lain, diskon atau koreksi dalam invoice pertama.

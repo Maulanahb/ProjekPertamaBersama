@@ -73,7 +73,7 @@ Owner membuat periode mingguan, bulanan, atau rentang khusus di web. Owner dapat
 
 Sistem mencegah periode terbit tumpang tindih dalam cakupan yang sama. Jika tanggal pemesanan atau harga barang belum tersedia, Admin harus melengkapinya sebelum menyetujui PO. Simpan periode, satuan, dan harga satuan pada setiap baris transaksi. Pergantian periode tidak mengubah transaksi lama.
 
-**Target R4 · TASK-16.** Admin memilih RS dan periode lalu mengimpor daftar harga Excel ke draf. Cocokkan nama, alias dan satuan dengan master. Tandai duplikat, barang ambigu dan harga tidak valid sebelum penerbitan. Saat ini tersedia input draf dan ekspor daftar harga.
+**R4 · TASK-16 dan TASK-21.** Admin dapat memberi pelanggan kode unik untuk penomoran PO dan nota. Nomor lama tetap tersimpan. Untuk impor, pilih pelanggan dan periode, lalu unggah XLSX atau CSV. Periksa lembar, nama barang, alias pelanggan, satuan, duplikat dan harga. Koreksi atau keluarkan baris bermasalah. Menerapkan pratinjau hanya mengisi formulir. Admin harus menyimpan draf dan menerbitkannya secara terpisah.
 
 ### FR-02 · Penerimaan dan pemeriksaan PO
 
