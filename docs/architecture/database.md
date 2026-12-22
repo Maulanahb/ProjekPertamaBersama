@@ -1,5 +1,7 @@
 # Kamus data PT MAS Supply (FoodFlow Vol 2)
 
+Tabel `customer_po_sequences` menyimpan nomor PO terakhir (`last_number`) per kunci bulan, tahun dan kode RS (`suffix`). Penghitung bertambah saat nomor dipesan. Nomor PO disimpan di `parsed_payload.po_number` dan peruntukan di `nota_category`.
+
 Instalasi PostgreSQL baru menjalankan migrasi dari awal. Relasi `catering_orders.customer_id` dan `catering_order_details.product_id` dibuat setelah tabel `customers` dan `products` tersedia. Keduanya tetap memakai `ON DELETE CASCADE`. SQLite mendefinisikan relasi langsung saat membuat tabel detail.
 
 ## FR-01 — Periode harga jual

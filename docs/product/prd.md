@@ -24,7 +24,7 @@ Tiga tanggal menentukan hasil transaksi.
 
 | Acuan | Penggunaan |
 |---|---|
-| Tanggal pemesanan asli | Menentukan harga jual yang berlaku untuk semua RS, termasuk saat Admin menginput PO terlambat |
+| Tanggal pemesanan | Tanggal pembuatan draf menentukan periode harga jual sesuai RS. Tanggal kirim diisi manual |
 | Tanggal pembelian aktual | Mencatat biaya dan riwayat harga beli |
 | Tanggal pengiriman | Mengelompokkan kebutuhan belanja berdasarkan jadwal dan nota berdasarkan realisasi pengiriman untuk invoice bulanan |
 
@@ -56,7 +56,7 @@ Setiap kode turunan menjelaskan satu perilaku yang dapat diuji. Rincian operasio
 
 ### FR-01 · Daftar harga dan penawaran
 
-Admin mengelola harga jual seluruh RS melalui menu **Harga Jual**. Form bahan baku tidak memiliki harga jual terpisah. Nilai lama hanya boleh menjadi usulan draf pertama. Harga beli aktual tetap dicatat terpisah. Customer hanya menerima daftar yang diterbitkan.
+Admin mengelola harga jual per RS melalui menu **Harga Jual**. Form bahan baku tidak memiliki harga jual terpisah. Nilai lama hanya boleh menjadi usulan draf pertama. Harga beli aktual tetap dicatat terpisah. Customer hanya menerima daftar yang diterbitkan.
 
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
@@ -78,7 +78,7 @@ Mengubah dokumen menjadi draf yang dapat diperiksa. Customer memeriksa unggahann
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
 | FR-02.01 | Identitas dan sumber | Portal mengambil RS dari akun. Untuk WA, Admin memilih RS dan menyimpan pesan atau berkas asal. Nama dalam dokumen yang berbeda dari RS terpilih harus ditandai untuk diperiksa. AI tidak boleh memindahkan pesanan antar-RS. |
-| FR-02.02 | Data kepala PO | Tampilkan RS, nomor PO sistem yang dibuat otomatis sejak awal pengajuan portal, nomor eksternal hasil ekstraksi jika ada (khusus review Admin), tanggal pesan dan tanggal kirim secara terpisah. Customer hanya memilih tanggal kirim. Sistem mencatat tanggal PO saat customer mengonfirmasi pengajuan. Untuk PO manual dan simulasi, sistem memakai tanggal pembuatan. Untuk dokumen atau WA yang dimasukkan Admin, gunakan tanggal pada sumber. Jika tidak terbaca, gunakan tanggal penerimaan yang tercatat saat draf dibuat. Admin dapat mengoreksi tanggal PO saat review. Tanggal persetujuan dicatat terpisah. Jangan mengarang nomor eksternal. Tanggal kirim tetap wajib sebelum persetujuan. |
+| FR-02.02 | Data kepala PO | Nomor PO otomatis per bulan dan kode RS (contoh PO-011226-HTKP) ditetapkan saat draf dibuat. Nomor eksternal hasil ekstraksi tetap terpisah. Tanggal pesan otomatis hari pembuatan draf, tetap saat dikonfirmasi atau disetujui. Tanggal kirim diisi manual dan wajib sebelum persetujuan. Admin dapat mengetik peruntukan opsional hingga 40 karakter. Tampilkan total di atas dan harga kontrak di samping nama bahan. |
 | FR-02.03 | Rincian barang | Pertahankan teks asli, usulan barang master, jumlah, satuan, harga pada dokumen bila tercantum, dan catatan. Tampilkan satu baris per rincian. Jangan menggabungkan baris bernama mirip sebelum validasi. Harga dokumen hanya pembanding terhadap FR-01. |
 | FR-02.04 | Koreksi dan input manual | Pengguna dapat menambah baris terlewat, memperbaiki nilai atau menghapus hasil baca ganda dari draf. Pertahankan sumber asli. Jika AI hanya membaca sebagian, jangan membuang koreksi yang sudah dilakukan. Admin dapat mulai manual tanpa menunggu AI. |
 | FR-02.05 | Pemeriksaan akhir | Tandai sumber identik atau nomor PO yang pernah digunakan oleh RS yang sama. Tawarkan pemeriksaan terhadap PO terdahulu. Jangan otomatis menghapus pengajuan karena kemungkinan revisi. Tahan persetujuan bila tidak ada baris valid, jumlah tidak positif, barang ambigu, satuan tidak sesuai atau harga belum tersedia. |
@@ -177,7 +177,7 @@ Admin dan Gudang mencatat pemenuhan internal. Akun RS aktif hanya dapat mengundu
 |---|---|---|
 | FR-06.01 | Pending dan Confirmed | Pending menunggu keputusan dan belum menjadi kebutuhan belanja. Setelah Admin menyetujui, versi aktif menjadi Confirmed, masuk rekap dan memiliki draf nota. Draf bukan dasar penagihan akhir bulan. |
 | FR-06.02 | Preparing | Tampilkan jumlah PO, barang tersedia untuk PO itu dan kekurangan. Jika sesuai, petugas dapat mengonfirmasi seluruh baris sekaligus. Jangan mewajibkan input timbang ulang. Jika kurang, tampilkan opsi melengkapi pembelian atau meminta keputusan Admin atas koreksi. |
-| FR-06.03 | Draf dan nota final | Saat Confirmed atau Preparing, tampilkan watermark “DRAF – BELUM MENJADI TAGIHAN”, versi PO, jadwal dan estimasi dari jumlah yang disetujui × harga jual awal. Hasil timbang sementara tidak mengubah draf. Setelah Delivered, tutup akses draf dan sediakan nota final dengan tanggal realisasi, jumlah aktual, subtotal dan total. Pertahankan nomor nota, referensi PO, RS, barang, satuan dan harga jual. PDF RS tidak memuat harga beli, pemasok atau catatan internal. |
+| FR-06.03 | Draf dan nota final | Saat Confirmed atau Preparing, tampilkan watermark “DRAF – BELUM MENJADI TAGIHAN”, versi PO, jadwal dan estimasi dari jumlah yang disetujui × harga jual awal. Hasil timbang sementara tidak mengubah draf. Setelah Delivered, tutup akses draf dan sediakan nota final dengan tanggal realisasi, jumlah aktual, subtotal dan total. Pertahankan nomor nota, referensi PO, RS, barang, satuan dan harga jual. Nomor nota memiliki urutan tersendiri per bulan dan RS (contoh 011226-HTKP). Cetak peruntukan secara terpisah pada nota dan laporan pesanan. PDF RS tidak memuat harga beli, pemasok atau catatan internal. |
 | FR-06.04 | Delivered | Konfirmasi internal mencatat tanggal realisasi, petugas dan jumlah akhir. Ubah cadangan yang dipakai menjadi stok keluar satu kali dan masukkan transaksi ke omzet serta daftar nota siap rekap. Pengunduhan PDF atau pembukaan WhatsApp tidak menjalankan langkah ini. |
 | FR-06.05 | Pembatalan dan pengecualian | Pada pembatalan sebelum realisasi, keluarkan kebutuhan dari daftar aktif dan lepaskan cadangan yang belum dipakai. Pertahankan pembelian dan riwayatnya. Setelah realisasi, jangan menghapus transaksi atau mengembalikannya diam-diam ke Preparing. Tandai untuk koreksi Admin. |
 
@@ -244,7 +244,7 @@ Owner dapat melihat omzet, estimasi HPP, laba kotor dan margin per periode untuk
 
 ### Usulan aturan finansial yang perlu divalidasi
 
-- Tagihan memakai jumlah realisasi yang dikonfirmasi internal dikali harga jual periode PO awal, dikurangi koreksi yang disetujui. Jumlah melebihi PO memerlukan bukti persetujuan tambahan melalui revisi yang disetujui sebelum realisasi. Setelah realisasi, catat tambahan melalui PO baru. Invoice menjumlahkan nota final yang belum ditagih. Ongkir keluar tetap biaya operasional.
+- Tagihan memakai jumlah realisasi yang dikonfirmasi internal dikali harga jual periode PO awal, dikurangi koreksi yang disetujui. Hasil timbang dapat kurang atau lebih dari PO sesuai stok. Gunakan kuantitas aktual termasuk pecahan. Setelah realisasi, catat tambahan melalui PO baru. Invoice menjumlahkan nota final yang belum ditagih. Ongkir keluar tetap biaya operasional.
 - Termin adalah batas waktu pelunasan per RS. Usulan awal memakai hari kalender sejak penerbitan invoice. Konfirmasi jika RS menghitung sejak dokumen lengkap diterima.
 - Telusuri modal setiap RS dari baris nota beli melalui alokasi, PO, jumlah yang keluar dan nota jual. Pisahkan biaya yang dicadangkan dari HPP barang yang sudah diserahkan. Tandai biaya belum lengkap. Sisa bebas belum dibebankan ke RS.
 - Acuan biaya persediaan adalah [IAS 2 Inventories](https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/). Gunakan rincian berikut untuk pilot.
@@ -281,7 +281,7 @@ Margin kotor = 240.000 ÷ 1.275.000 × 100% ≈ 18,82%. Jika ongkir Rp40.000 mer
 
 | ID | Kondisi uji | Hasil yang diharapkan |
 |---|---|---|
-| UAT-01 | PO 7 Januari sebanyak 20 kg dengan harga Rp42.500/kg baru diinput tanggal 8 dan dikirim tanggal 9 saat harga Rp44.000 | Nota Rp850.000. Invoice Januari mempertahankan nilai tersebut |
+| UAT-01 | PO 7 Januari sebanyak 20 kg dengan harga Rp42.500/kg dibuat sebagai draf tanggal 7, disetujui tanggal 8 dan dikirim tanggal 9 saat harga Rp44.000 | Nota Rp850.000. Invoice Januari mempertahankan nilai tersebut |
 | UAT-02 | PO 31 Januari dikirim 1 Februari | Harga mengikuti 31 Januari. Nota masuk invoice Februari satu kali |
 | UAT-03 | Dokumen yang sama diterima dari portal dan WA | Admin mendapat peringatan sebelum pesanan kedua menambah kebutuhan |
 | UAT-04 | Dua RS memesan 20 kg dan 25 kg ayam untuk tanggal yang sama. Tim sudah membeli dan mengalokasikan 40 kg | Satu baris menunjukkan kebutuhan 45 kg dan kekurangan 5 kg tanpa membuka detail |

@@ -115,11 +115,6 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                             <dd className="mt-1.5 flex flex-wrap items-center gap-2 text-body font-medium text-ink">
                                 <span>{customer.city || '-'}</span>
                                 {customer.nota_code && <Badge variant="info">{customer.nota_code}</Badge>}
-                                {(customer.nota_categories?.length ?? 0) > 0 && (
-                                    <span className="text-xs text-muted">
-                                        {`(${customer.nota_categories?.join(' / ')})`}
-                                    </span>
-                                )}
                             </dd>
                         </div>
 

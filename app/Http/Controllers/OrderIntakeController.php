@@ -57,6 +57,7 @@ class OrderIntakeController extends Controller
                 'customer_city' => $intake->customer?->city,
                 'source_type' => $intake->source_type,
                 'parser_engine' => $intake->parser_engine,
+                'po_number' => $intake->parsed_payload['po_number'] ?? $intake->supplyOrder?->order_number,
                 'external_po_number' => $intake->external_po_number,
                 'delivery_date' => $intake->delivery_date?->toDateString(),
                 'original_filename' => $intake->original_filename,
@@ -77,6 +78,7 @@ class OrderIntakeController extends Controller
             ->get(['id', 'name', 'city', 'nota_code', 'nota_categories', 'preferred_intake_channel']);
 
         return Inertia::render('OrderIntakes/Index', [
+            'today' => today()->toDateString(),
             'intakes' => $intakes,
             'customers' => $customers,
             'geminiEnabled' => GeminiOrderParser::isConfigured(),
@@ -140,6 +142,9 @@ class OrderIntakeController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
+        $parsed['document_order_date'] = $parsed['order_date'] ?? null;
+        $parsed['order_date'] = today()->toDateString();
+        $parsed['po_number'] = OrderIntake::poNumber(Customer::findOrFail($validated['customer_id']), true);
         $intake = OrderIntake::create([
             'customer_id' => (int) $validated['customer_id'],
             'uploaded_by' => $actor->id,
@@ -149,7 +154,7 @@ class OrderIntakeController extends Controller
             'nota_category' => isset($validated['nota_category']) && trim((string) $validated['nota_category']) !== ''
                 ? trim((string) $validated['nota_category'])
                 : null,
-            'delivery_date' => ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?? null),
+            'delivery_date' => $validated['delivery_date'] ?? null,
             'original_filename' => $originalFilename,
             'mime_type' => $mimeType,
             'file_path' => $storedPath,
@@ -268,6 +273,7 @@ class OrderIntakeController extends Controller
             'raw_text' => $cfg['raw_text'],
             'parsed_payload' => [
                 'external_po_number' => $cfg['po'],
+                'po_number' => OrderIntake::poNumber($customer, true),
                 'order_date' => today()->toDateString(),
                 'delivery_date' => now()->addDay()->toDateString(),
                 'items' => $cfg['items'],
@@ -303,6 +309,9 @@ class OrderIntakeController extends Controller
 
     public function addIngredient(Request $request, OrderIntake $orderIntake): RedirectResponse
     {
+        if (isset($orderIntake->parsed_payload['po_number'])) {
+            $request->merge(['order_date' => $this->orderDate($orderIntake)]);
+        }
         $rules = (new StoreIngredientRequest)->rules();
         $data = $request->validate([
             'name' => $rules['name'], 'unit' => $rules['unit'], 'category' => $rules['category'],
@@ -348,8 +357,12 @@ class OrderIntakeController extends Controller
 
             $draft->update([
                 'source_type' => 'text', 'raw_text' => $text, 'file_hash' => $hash,
-                'parser_engine' => $parsed['parser_engine'], 'parsed_payload' => $parsed,
-                'external_po_number' => $number ?: null, 'delivery_date' => $draft->delivery_date ?? $parsed['delivery_date'],
+                'parser_engine' => $parsed['parser_engine'], 'parsed_payload' => array_replace($parsed, [
+                    'po_number' => $draft->parsed_payload['po_number'] ?? null,
+                    'order_date' => $draft->created_at->toDateString(),
+                    'document_order_date' => $parsed['order_date'] ?? null,
+                ]),
+                'external_po_number' => $number ?: null, 'delivery_date' => $draft->delivery_date,
                 'is_duplicate' => $this->isDuplicate($draft->customer_id, $hash, $number, $draft->id),
             ]);
         });
@@ -457,7 +470,7 @@ class OrderIntakeController extends Controller
                 'nota_category' => $orderIntake->nota_category,
                 'source_type' => $orderIntake->source_type,
                 'parser_engine' => $orderIntake->parser_engine,
-                'po_number' => $orderIntake->external_po_number
+                'po_number' => ($orderIntake->parsed_payload['po_number'] ?? null) ?: $orderIntake->external_po_number
                     ?: ($orderIntake->parsed_payload['external_po_number'] ?? $orderIntake->parsed_payload['po_number'] ?? sprintf('PO-%06d', $orderIntake->id)),
                 'external_po_number' => $orderIntake->external_po_number,
                 'delivery_date' => $orderIntake->delivery_date?->toDateString() ?? '',
@@ -498,6 +511,9 @@ class OrderIntakeController extends Controller
             return back()->withErrors(['status' => 'Hanya PO yang menunggu verifikasi Admin yang dapat disetujui.']);
         }
 
+        if (isset($orderIntake->parsed_payload['po_number'])) {
+            $request->merge(['order_date' => $this->orderDate($orderIntake)]);
+        }
         $request->mergeIfMissing(['order_date' => $this->orderDate($orderIntake)]);
         $validated = $request->validate([
             'external_po_number' => ['nullable', 'string', 'max:120'],

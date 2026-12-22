@@ -75,13 +75,7 @@ class SupplyOrder extends Model
         $notaCode = $customer instanceof Customer ? strtoupper(trim((string) ($customer->nota_code ?? ''))) : '';
         if ($notaCode !== '') {
             $mmyy = ($date ?? now())->format('my');
-            $cleanCategory = trim((string) ($notaCategory ?? ''));
-            if ($cleanCategory === '' && is_array($customer?->nota_categories) && $customer->nota_categories !== []) {
-                $cleanCategory = trim((string) $customer->nota_categories[0]);
-            }
-
             $baseSuffix = "{$mmyy}-{$notaCode}";
-            $fullSuffix = $cleanCategory !== '' ? "{$baseSuffix}-{$cleanCategory}" : $baseSuffix;
 
             $existing = self::withTrashed()
                 ->where('nota_number', 'like', "%{$baseSuffix}%")
@@ -96,10 +90,10 @@ class SupplyOrder extends Model
             }
 
             $next = $maxSeq + 1;
-            $candidate = sprintf('%02d%s', $next, $fullSuffix);
+            $candidate = sprintf('%02d%s', $next, $baseSuffix);
             while (self::withTrashed()->where('nota_number', $candidate)->exists()) {
                 $next++;
-                $candidate = sprintf('%02d%s', $next, $fullSuffix);
+                $candidate = sprintf('%02d%s', $next, $baseSuffix);
             }
 
             return $candidate;

@@ -42,6 +42,7 @@ class HospitalSupplyCycleTest extends TestCase
 
         $orders = [];
         foreach ([['A', '07', 20, 42500], ['B', '08', 12, 44000]] as [$code, $day, $qty, $price]) {
+            $this->travelTo('2027-01-'.$day.' 08:00:00');
             $hospital = Customer::factory()->create(['name' => 'RS '.$code, 'is_active' => true]);
             $csv = "Nama Barang,Qty,Satuan,Harga PO\nAyam,{$qty},kg,{$price}\n";
             $this->post(route('order-intakes.store'), [
@@ -49,13 +50,14 @@ class HospitalSupplyCycleTest extends TestCase
                 'external_po_number' => 'PO-'.$code, 'file' => UploadedFile::fake()->createWithContent("po-{$code}.csv", $csv),
             ])->assertSessionHasNoErrors();
             $intake = OrderIntake::where('customer_id', $hospital->id)->sole();
+            $this->travelTo('2027-01-08 09:00:00');
             $this->assertSame($csv, Storage::disk('local')->get($intake->file_path));
             $parsed = $intake->parsed_payload['items'][0];
             $this->assertSame('Ayam', $parsed['raw_name']);
             $this->assertEquals($qty, $parsed['quantity']);
             $this->assertEquals($price, $parsed['po_unit_price']);
             $this->post(route('order-intakes.approve', $intake), [
-                'order_date' => '2027-01-'.$day, 'delivery_date' => '2027-01-09', 'external_po_number' => 'PO-'.$code,
+                'order_date' => '2027-01-08', 'delivery_date' => '2027-01-09', 'external_po_number' => 'PO-'.$code,
                 'items' => [['ingredient_id' => $chicken->id] + $parsed],
             ])->assertSessionHasNoErrors();
             $orders[$code] = SupplyOrder::where('intake_id', $intake->id)->sole();
@@ -163,7 +165,7 @@ class HospitalSupplyCycleTest extends TestCase
             ->where('catalog', fn ($catalog) => ! collect($catalog)->contains('id', $chicken->id)));
     }
 
-    public function test_admin_sidebar_is_focused_to_seven_menus_and_nota_pdf_supports_download_mode(): void
+    public function test_admin_sidebar_includes_core_warehouse_menus_and_nota_pdf_supports_download_mode(): void
     {
         $admin = User::factory()->admin()->create();
         $gudang = User::factory()->gudang()->create();
@@ -208,6 +210,9 @@ class HospitalSupplyCycleTest extends TestCase
                         'Intake PO Masuk',
                         'Pesanan & Nota Kirim',
                         'Harga Jual / Kontrak',
+                        'Daftar Belanja',
+                        'Penerimaan Bahan',
+                        'Kartu Stok',
                         'Katalog Bahan (SKU)',
                         'Rumah Sakit (Klien)',
                         'Kelola Akun',

@@ -18,6 +18,7 @@ interface Props {
     order: {
         id: number;
         order_number: string;
+        nota_category?: string | null;
         nota_number: string | null;
         customer_name: string;
         customer_phone?: string | null;
@@ -221,6 +222,7 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
 
     return (
         <ErpLayout title={`Pesanan ${order.order_number}`}>
+            {order.nota_category && <p className="mb-2 text-sm font-semibold text-ink">Peruntukan · {order.nota_category}</p>}
             <PageHeader
                 eyebrow={`Pesanan ${order.order_number} · Sumber: ${formatSourceType(order.source_type)}`}
                 title={`${order.customer_name} ${order.customer_city ? `(${order.customer_city})` : ''}`}
@@ -360,10 +362,10 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                         <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
                                 <th className="px-4 py-3">Barang</th>
+                                {canViewFinancials && <th className="px-4 py-3 text-right">Harga Kontrak</th>}
                                 <th className="px-4 py-3 text-right">Jumlah Dipesan</th>
                                 <th className="px-4 py-3 text-right w-36">Jumlah Ditimbang</th>
                                 <th className="px-4 py-3">Satuan</th>
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Harga Kontrak</th>}
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Est. Biaya Satuan</th>}
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Subtotal Jual</th>}
                             </tr>
@@ -397,6 +399,11 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                             </div>
                                         )}
                                     </td>
+                                    {canViewFinancials && (
+                                        <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
+                                            {formatRupiah(item.unit_sell_price ?? 0)}
+                                        </td>
+                                    )}
                                     <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatDecimal(item.quantity, 3)}</td>
                                     <td className="px-4 py-2.5 text-right">
                                         {canFulfill ? (
@@ -423,11 +430,6 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                                         )}
                                     </td>
                                     <td className="px-4 py-2.5 font-mono text-xs">{item.unit}</td>
-                                    {canViewFinancials && (
-                                        <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums">
-                                            {formatRupiah(item.unit_sell_price ?? 0)}
-                                        </td>
-                                    )}
                                     {canViewFinancials && (
                                         <td className="px-4 py-2.5 text-right font-mono text-xs text-muted tabular-nums">
                                             {item.is_cost_complete === false || item.unit_cost_price === null || item.unit_cost_price === undefined

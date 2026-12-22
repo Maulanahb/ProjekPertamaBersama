@@ -67,8 +67,7 @@ interface EditableRow {
 }
 
 export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled }: Props) {
-    const [editingDate, setEditingDate] = useState(false);
-    const [orderDate, setOrderDate] = useState(intake.order_date);
+    const orderDate = intake.order_date;
     const [priceList, setPriceList] = useState<Record<number, {price:number;unit:string}>>({});
 
     const [fallback, setFallback] = useState<{source:string; label:string} | null>(null);
@@ -83,7 +82,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const status = getOrderIntakeStatus(intake.status);
     const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
     const [notaCategory, setNotaCategory] = useState(
-        intake.nota_category ?? intake.customer_nota_categories?.[0] ?? '',
+        intake.nota_category ?? '',
     );
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
@@ -146,8 +145,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 const result = props as unknown as Props;
                 setRows(previous => [...previous, ...result.matchedItems.map(toRow)]);
                 setExternalPo(current => current || result.intake.external_po_number || '');
-                if (!editingDate) setOrderDate(result.intake.order_date);
-                setDeliveryDate(current => current || result.intake.delivery_date);
             },
         });
     };
@@ -337,6 +334,12 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 }
             />
 
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900">
+                <div><p className="text-xs font-semibold">{hasApprovedOrder ? 'Nilai pesanan' : 'Estimasi total kontrak'}</p>
+                    <p className="text-2xl font-bold tabular-nums" aria-live="polite">{rows.length && rows.every(row => Number(row.unit_sell_price) > 0) ? formatRupiah(totalEstimate) : 'Harga belum lengkap'}</p>
+                </div>
+                <span className="text-sm font-medium">{intake.po_number} · {formatCompactDate(orderDate)}</span>
+            </div>
             {/* Alert Peringatan Duplikat & Selisih Harga */}
             <div className="mb-5 space-y-2.5">
                 <ErrorSummary errors={errors} />
@@ -355,7 +358,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                         <Icon name="alert-circle" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                         <div>
                             <p className="font-semibold">Terdeteksi {discrepancyCount} Baris Selisih Harga PO RS vs Kontrak Aktif PT MAS</p>
-                            <p className="text-xs">Sistem otomatis mengunci Harga Kontrak aktif bulan ini agar PT MAS tidak mengalami selisih rugi dari PO harga lama.</p>
+                            <p className="text-xs">Sistem otomatis mengunci Harga Kontrak pada tanggal pesanan agar PT MAS tidak mengalami selisih rugi dari PO harga lama.</p>
                         </div>
                     </div>
                 )}
@@ -434,24 +437,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 {/* Sisi Kanan: Form Verifikasi & Mapping */}
                 <form onSubmit={handleApprove} className="min-w-0 rounded-xl border border-line bg-white p-5 xl:col-span-8">
                     {!isLocked && <div className="mb-4">
-                        {orderDate && !editingDate ? (
-                            <div className="flex items-center gap-3 text-sm">
-                                <span>Tanggal PO <strong>{formatCompactDate(orderDate)}</strong></span>
-                                <button type="button" className="min-h-8 font-semibold text-primary underline focus-visible:ring-2 focus-visible:ring-primary" onClick={() => setEditingDate(true)}>Koreksi Tanggal</button>
-                            </div>
-                        ) : (
-                            <div className="flex flex-wrap items-center gap-3 text-sm font-semibold">
-                                <label htmlFor="review-order-date">{intake.order_date ? 'Tanggal PO' : 'Tanggal PO tidak terbaca. Isi sesuai pesanan.'}</label>
-                                <DateInput id="review-order-date" required max={deliveryDate} value={orderDate} onChange={(iso) => {
-                                    setEditingDate(true);
-                                    setOrderDate(iso);
-                                    setFallback(null);
-                                    setPriceList({});
-                                    setPriceError('');
-                                    if (periodPricing) setRows(previous => previous.map(row => ({ ...row, unit_sell_price: '' })));
-                                }} className="rounded-lg text-sm" />
-                            </div>
-                        )}
+                        <p className="text-sm">Tanggal pesanan <strong>{formatCompactDate(orderDate)}</strong></p>
                         {fallback && <p role="status" className="mt-2 text-sm text-amber-800">
                             Menggunakan {fallback.label}. Menyetujui PO juga menyetujui harga tersebut.
                         </p>}
@@ -469,7 +455,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                         </div>
                         <div>
                             <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
-                            <DateInput id="review-delivery" readOnly={isLocked}
+                            <DateInput id="review-delivery" min={orderDate} readOnly={isLocked}
                                 value={deliveryDate}
                                 onChange={setDeliveryDate}
                                 required
@@ -486,31 +472,11 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
                             />
                         </div>
-                        {(intake.customer_nota_categories?.length ?? 0) > 0 && (
-                            <div className="sm:col-span-3 flex flex-wrap items-center gap-3 rounded-lg border border-info-border bg-info-bg/40 px-3 py-2 text-xs">
-                                <label htmlFor="review-nota-category" className="font-semibold text-ink">
-                                    {`Kategori Nota (${intake.customer_nota_code ?? 'RS'}):`}
-                                </label>
-                                <select
-                                    id="review-nota-category"
-                                    disabled={isLocked}
-                                    value={notaCategory}
-                                    onChange={(e) => setNotaCategory(e.target.value)}
-                                    className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                >
-                                    {intake.customer_nota_categories?.map((cat) => (
-                                        <option key={cat} value={cat}>
-                                            {cat}
-                                        </option>
-                                    ))}
-                                </select>
-                                {intake.customer_nota_code && (
-                                    <span className="text-muted tabular-nums">
-                                        {`Contoh no. nota: 01${(orderDate || '2026-12-01').slice(5, 7)}${(orderDate || '2026-12-01').slice(2, 4)}-${intake.customer_nota_code}-${notaCategory || intake.customer_nota_categories?.[0]}`}
-                                    </span>
-                                )}
-                            </div>
-                        )}
+                        <label className="sm:col-span-3 text-xs font-semibold text-ink">
+                            Peruntukan (opsional)
+                            <input readOnly={isLocked} maxLength={40} value={notaCategory} onChange={e => setNotaCategory(e.target.value)}
+                                placeholder="Contoh: Pasien, Karyawan, Dapur lantai 2" className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" />
+                        </label>
                     </div>
 
                     <div className="mb-3 flex items-center justify-between">
@@ -538,10 +504,10 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             <thead className="border-b border-line bg-slate-50 font-semibold uppercase tracking-wider text-muted">
                                 <tr>
                                     <th scope="col" className="px-2.5 py-2">Nama di PO RS</th>
+                                    <th scope="col" className="px-2.5 py-2 w-32">Harga Kontrak</th>
                                     <th scope="col" className="px-2.5 py-2">Barang katalog</th>
                                     <th scope="col" className="px-2.5 py-2 w-24">Jumlah</th>
                                     <th scope="col" className="px-2.5 py-2 w-20">Satuan</th>
-                                    <th scope="col" className="px-2.5 py-2 w-32">Harga Kontrak</th>
                                     <th scope="col" className="relative px-2.5 py-2 w-8"><span className="sr-only">Aksi</span></th>
                                 </tr>
                             </thead>
@@ -572,6 +538,22 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                         </span>
                                                     )}
                                                 </div>
+                                            </td>
+                                            <td className="px-2.5 py-2.5 align-top">
+                                                <input aria-label={`Harga jual baris ${idx + 1}`}
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0"
+                                                    value={row.unit_sell_price}
+                                                    readOnly
+                                                    title="Harga jual mengikuti barang dan periode PO"
+                                                    className={`w-full focus-visible:ring-2 focus-visible:ring-primary rounded border px-2 py-1 text-right font-mono text-xs tabular-nums ${
+                                                        row.ingredient_id !== null
+                                                            ? 'border-blue-200 bg-blue-50/70 font-semibold text-blue-800 cursor-not-allowed'
+                                                            : 'border-line bg-white text-ink'
+                                                    }`}
+                                                    required
+                                                />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 {isLocked ? (
@@ -621,22 +603,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input aria-label={`Harga jual baris ${idx + 1}`}
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="0"
-                                                    value={row.unit_sell_price}
-                                                    readOnly
-                                                    title="Harga jual mengikuti barang dan periode PO"
-                                                    className={`w-full focus-visible:ring-2 focus-visible:ring-primary rounded border px-2 py-1 text-right font-mono text-xs tabular-nums ${
-                                                        row.ingredient_id !== null
-                                                            ? 'border-blue-200 bg-blue-50/70 font-semibold text-blue-800 cursor-not-allowed'
-                                                            : 'border-line bg-white text-ink'
-                                                    }`}
-                                                    required
-                                                />
-                                            </td>
-                                            <td className="px-2.5 py-2.5 align-top">
                                                 {!isLocked && (
                                                     <button type="button" onClick={() => removeRow(idx)}
                                                         className="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-muted hover:bg-danger-bg hover:text-danger-text focus-visible:ring-2 focus-visible:ring-primary"
@@ -663,12 +629,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     </div>
 
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
-                        <div>
-                            <p className="text-xs font-medium text-muted">
-                                {hasApprovedOrder ? 'Nilai pesanan sesuai harga kontrak' : 'Estimasi Total Nota (Harga Kontrak PT MAS)'}
-                            </p>
-                            <p className="text-xl font-bold text-blue-700 tabular-nums">{formatRupiah(totalEstimate)}</p>
-                        </div>
                         <div className="flex flex-wrap items-center gap-2.5">
                             {isLocked ? (
                                 <Badge variant={status.variant}>
@@ -698,7 +658,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 <DialogContent>
                     <DialogTitle>Tambah bahan baku</DialogTitle>
                     <DialogDescription className="mt-2">
-                        Harga akan ditambahkan ke periode tanggal PO {formatCompactDate(orderDate)} untuk semua RS.
+                        Harga akan ditambahkan ke periode tanggal PO {formatCompactDate(orderDate)} sesuai cakupan periode.
                         {' '}Periksa harga usulan dari PO. Barang tetap tersimpan meski PO ditolak.
                     </DialogDescription>
                     <form className="mt-4 space-y-3" onSubmit={saveIngredient}>

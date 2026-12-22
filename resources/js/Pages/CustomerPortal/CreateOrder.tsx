@@ -1,6 +1,6 @@
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { useForm, usePage } from '@inertiajs/react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
@@ -28,11 +28,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
     const defaultTab: OrderTab =
         customer.preferred_intake_channel === 'text' ? 'text' : 'file';
     const [tab, setTab] = useState<OrderTab>(defaultTab);
-    const defaultDeliveryDate = useMemo(() => {
-        const base = new Date(`${todayIso}T00:00:00Z`);
-        base.setUTCDate(base.getUTCDate() + 1);
-        return base.toISOString().slice(0, 10);
-    }, [todayIso]);
+    const defaultDeliveryDate = '';
     const [deliveryDate, setDeliveryDate] = useState(defaultDeliveryDate);
     const intakeForm = useForm<{
         source_type: string;
@@ -100,6 +96,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
             </div>
 
             {/* 4 Mode Tabs */}
+            <p className="mb-3 text-sm font-semibold">Tanggal pesanan · {formatCompactDate(todayIso)}</p>
             <div className="mb-5 grid gap-2 sm:grid-cols-3">
                 {[
                     { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'PDF · Foto · Excel · CSV', icon: 'inbox' },

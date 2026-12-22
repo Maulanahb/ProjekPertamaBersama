@@ -269,6 +269,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 <ErrorSummary errors={errors} />
             </div>
 
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900">
+                <div><p className="text-xs font-semibold">Estimasi total harga kontrak</p>
+                    <p className="text-2xl font-bold tabular-nums" aria-live="polite">{!rows.length || linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
+                </div>
+                <span className="text-sm font-medium">Tanggal pesanan · {formatCompactDate(orderDate)}</span>
+            </div>
             {/* Stepper status */}
             <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
@@ -455,10 +461,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 <thead className="border-b border-line bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th className="px-3 py-2.5">Nama di PO</th>
+                                        <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
                                         <th className="px-3 py-2.5">SKU Katalog Kontrak RS</th>
                                         <th className="w-24 px-3 py-2.5 text-right">Jumlah</th>
                                         <th className="w-24 px-3 py-2.5">Satuan *</th>
-                                        <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
                                         {isEditable && <th className="w-10 px-2 py-2.5" />}
                                     </tr>
@@ -489,6 +495,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                             {row.ingredient_id ? 'Terpetakan' : 'Belum terpetakan'}
                                                         </Badge>
                                                     </div>
+                                                </td>
+                                                <td className="px-3 py-2 text-right align-top font-mono tabular-nums font-semibold text-blue-800">
+                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : prices[row.ingredient_id] ? 'Cek satuan' : 'Belum tersedia'}
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <Combobox
@@ -534,9 +543,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         </button>
                                                     )}
                                                 </td>
-                                                <td className="px-3 py-2 text-right align-top font-mono tabular-nums text-ink">
-                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : prices[row.ingredient_id] ? 'Cek satuan' : 'Belum tersedia'}
-                                                </td>
                                                 <td className="px-3 py-2 text-right align-top font-mono font-semibold tabular-nums text-ink">
                                                     {price !== null && qtyNum > 0 ? formatRupiah(subtotal) : '—'}
                                                 </td>
@@ -573,10 +579,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-slate-50/70 px-5 py-4">
-                            <div>
-                                <p className="text-xs text-muted">Estimasi Total Harga Kontrak</p>
-                                <p className="text-xl font-bold text-blue-700 tabular-nums">{linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
-                            </div>
 
                             {isEditable ? (
                                 <div className="flex flex-wrap items-center gap-2.5">
