@@ -103,11 +103,11 @@ export default function Login({
             title="Masuk ke Sistem PT MAS"
             intro={
                 <>
-                    <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-                        Masuk ke Sistem PT MAS
+                    <h1 className="font-sans text-3xl font-bold tracking-tight text-[#3E68A8]">
+                        Masuk
                     </h1>
-                    <p className="mt-1 text-sm text-muted">
-                        Portal manajemen pasokan bahan pangan, penerimaan PO, nota, dan invoice rumah sakit.
+                    <p className="mt-1.5 text-xs text-muted">
+                        Portal manajemen pasokan pangan &amp; invoice rumah sakit PT MAS Supply.
                     </p>
                 </>
             }
@@ -268,7 +268,7 @@ export default function Login({
                             autoFocus
                             autoComplete="email"
                             placeholder="nama@email.com"
-                            className={`h-11 w-full pl-10 pr-4 text-body ${
+                            className={`h-11 w-full rounded-full border border-line bg-white pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 ${
                                 clientEmailError || showEmailFieldError
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
                                     : ''
@@ -317,7 +317,7 @@ export default function Login({
                             required
                             autoComplete="current-password"
                             placeholder="••••••••"
-                            className={`h-11 w-full pl-10 pr-11 text-body ${
+                            className={`h-11 w-full rounded-full border border-line bg-white pl-10 pr-11 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 ${
                                 clientPasswordError || form.errors.password
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
                                     : ''
@@ -373,7 +373,7 @@ export default function Login({
                 <button
                     type="submit"
                     disabled={form.processing}
-                    className={`flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark active:scale-[0.99] ${
+                    className={`flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#3E68A8] text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#24457A] active:scale-[0.99] ${
                         form.processing
                             ? 'pointer-events-none cursor-wait opacity-75'
                             : ''
@@ -405,7 +405,7 @@ export default function Login({
                 {/* Tombol Google Socialite SSO: wajib full browser navigation (<a>) */}
                 <a
                     href={route('auth.google')}
-                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-white text-sm font-medium text-ink shadow-sm transition hover:bg-slate-50 active:scale-[0.99]"
+                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-line bg-white text-sm font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] active:scale-[0.99]"
                 >
                     <svg
                         aria-hidden="true"
