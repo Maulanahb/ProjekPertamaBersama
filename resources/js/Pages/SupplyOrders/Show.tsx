@@ -1,7 +1,7 @@
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
@@ -56,6 +56,17 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
     const [saving, setSaving] = useState(false);
     const [reason,setReason]=useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
+    const initialSnapshot = useRef(
+        JSON.stringify({
+            qtyMap,
+            reason: '',
+            realization: order.realization_date ?? order.today,
+        }),
+    );
+    const isDirty =
+        canFulfill &&
+        JSON.stringify({ qtyMap, reason, realization }) !==
+            initialSnapshot.current;
 
     const handleConfirm = () => {
         router.post(`/supply-orders/${order.id}/confirm`);
@@ -116,6 +127,26 @@ export default function SupplyOrderShow({ order, corrections, canViewFinancials,
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali
                         </AppLink>
+                        {canViewFinancials && (
+                            <AppLink
+                                href={order.status === 'delivered' ? '/monthly-invoices' : '/supply-orders?tab=nota'}
+                                routeName={order.status === 'delivered' ? 'monthly-invoices.index' : 'supply-orders.index'}
+                                onClick={(e) => {
+                                    if (
+                                        isDirty &&
+                                        !window.confirm(
+                                            'Perubahan timbang belum disimpan. Tetap lanjut ke langkah berikutnya?',
+                                        )
+                                    ) {
+                                        e.preventDefault();
+                                    }
+                                }}
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            >
+                                <span>{order.status === 'delivered' ? 'Lanjut ke Invoice' : 'Lanjut ke Nota'}</span>
+                                <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                            </AppLink>
+                        )}
                     </div>
                 }
             />
