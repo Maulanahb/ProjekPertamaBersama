@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import LogoutDialog from '@/Components/Feedback/LogoutDialog';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import CommandPalette from '@/Components/Navigation/CommandPalette';
 import Icon from '@/Components/Ui/Icon';
@@ -50,8 +51,9 @@ function SidebarGroup({
     const renderItems = () => (
         <ul className={group.isDropdown ? 'mt-1 space-y-0.5' : 'space-y-0.5'}>
             {group.items.map((item) => {
-                const badgeCount = item.routeName
-                    ? (badges[item.routeName] ?? 0)
+                const badgeLookup = item.badgeKey === undefined ? item.routeName : item.badgeKey;
+                const badgeCount = badgeLookup
+                    ? (badges[badgeLookup] ?? 0)
                     : 0;
                 const isItemLoading =
                     Boolean(pendingUrl) &&
@@ -452,6 +454,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     </header>
 
                     <main className="min-w-0 flex-1 p-4 sm:p-6">
+                        <AdminFlowTabs />
                         {children}
                     </main>
                 </div>
