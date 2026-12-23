@@ -15,7 +15,7 @@ interface Props {
     orders: SupplyOrderSummaryRow[];
     canViewFinancials: boolean;
     today?: string;
-    filters: { status: string; search?: string };
+    filters: { status: string; search?: string; tab?: string };
     stats: {
         pending: number;
         confirmed: number;
@@ -55,14 +55,34 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                 <Icon name="inbox" className="h-4 w-4" />
                                 Buka Intake PO
                             </AppLink>
-                            <AppLink
-                                href="/monthly-invoices"
-                                routeName="monthly-invoices.index"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
-                            >
-                                <Icon name="file" className="h-4 w-4" />
-                                <span>{`Rekap Invoice (${stats.unbilled_nota} siap ditagih bulan ini)`}</span>
-                            </AppLink>
+                            {filters.tab === 'timbang' ? (
+                                <AppLink
+                                    href="/supply-orders?tab=nota"
+                                    routeName="supply-orders.index"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                                >
+                                    <span>Lanjut ke Nota</span>
+                                    <Icon name="arrow-right" className="h-4 w-4" />
+                                </AppLink>
+                            ) : filters.tab === 'nota' ? (
+                                <AppLink
+                                    href="/monthly-invoices"
+                                    routeName="monthly-invoices.index"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                                >
+                                    <span>Lanjut ke Invoice</span>
+                                    <Icon name="arrow-right" className="h-4 w-4" />
+                                </AppLink>
+                            ) : (
+                                <AppLink
+                                    href="/monthly-invoices"
+                                    routeName="monthly-invoices.index"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                                >
+                                    <Icon name="file" className="h-4 w-4" />
+                                    <span>{`Rekap Invoice (${stats.unbilled_nota} siap ditagih bulan ini)`}</span>
+                                </AppLink>
+                            )}
                         </div>
                     ) : null
                 }
@@ -88,6 +108,34 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                     </div>
                 )}
             </div>
+
+            {canViewFinancials && stats.pending > 0 && filters.status !== 'pending' && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                    <span className="font-medium">
+                        {`Ada ${stats.pending} pesanan API menunggu konfirmasi Admin sebelum masuk antrean gudang.`}
+                    </span>
+                    <AppLink
+                        href="/supply-orders?status=pending"
+                        routeName="supply-orders.index"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                        Lihat Menunggu Konfirmasi
+                    </AppLink>
+                </div>
+            )}
+
+            {canViewFinancials && filters.tab === 'nota' && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-xs text-muted">
+                    <span>Menampilkan nota terkirim dengan tanggal realisasi hari ini.</span>
+                    <AppLink
+                        href="/supply-orders?status=delivered"
+                        routeName="supply-orders.index"
+                        className="inline-flex min-h-8 items-center rounded-full border border-line bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200"
+                    >
+                        Lihat semua nota lama
+                    </AppLink>
+                </div>
+            )}
 
             <div className="rounded-[20px] border border-line bg-white overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
