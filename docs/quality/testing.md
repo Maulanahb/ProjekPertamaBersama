@@ -29,6 +29,8 @@ git diff --check
 
 Pint memformat PHP yang berubah. Pemeriksaan TypeScript dan kompilasi Vite harus sama-sama berhasil. Tinjau perubahan format dan catat kasus yang dilewati beserta alasannya.
 
+Jika lingkungan lokal memakai `AI_PROVIDER=orcarouter`, jalankan rangkaian tes di PowerShell dengan `cmd.exe /d /c "set AI_PROVIDER=gemini&& php artisan test --compact"`. Tes draf manual di `OrderIntakeFlowTest` memakai respons tiruan Gemini dan mengikuti pilihan penyedia dari lingkungan. Perintah ini hanya mengatur penyedia selama pengujian dan tidak mengubah `.env`.
+
 ## Playwright dengan pytest
 
 Gunakan Python dengan `pytest`, `pytest-playwright` dan Chromium. Konfigurasi `pytest.ini` mencari `tests/e2e/test_*.py` dan menggunakan aplikasi lokal pada port 8000. Pastikan aplikasi uji berjalan, bahasa aplikasi Indonesia, aset tersedia, dan akun uji aktif tanpa tantangan 2FA. Siapkan katalog dengan harga beli positif serta setidaknya satu penerimaan dengan rincian berharga untuk menguji penyamaran data.
@@ -56,8 +58,49 @@ Siapkan dua RS dengan harga kontrak berbeda untuk SKU yang sama. Catat saldo awa
 - [ ] **Gudang** mengonfirmasi sekali, memeriksa kartu stok, lalu mencoba mengonfirmasi ulang. Hanya jumlah baik yang masuk satu kali. Periksa halaman, ekspor, dan cetakan tanpa harga beli.
 - [ ] **RS pertama** mengunggah PO, mengoreksi satuan dan mengirim draf. **RS kedua** ditolak saat membuka draf, berkas, pesanan, nota atau tagihan milik RS pertama.
 - [ ] **Admin** memeriksa harga PO yang berbeda dari kontrak, menyetujui pemetaan dan memeriksa nilai jual. Ulangi lewat API dengan kunci yang sama dan pastikan pengulangan permintaan API hanya menghasilkan satu pesanan API.
-- [ ] **Gudang** menimbang, mengirim, lalu menyimpan ulang jumlah yang sama. Saldo akhir sesuai jumlah terkirim dan tidak berkurang dua kali.
+- [ ] **Gudang** menyimpan draf timbang lalu menandai terkirim. Draf tidak memotong stok. Gudang tidak dapat mengoreksi nota final. **Admin** memeriksa saldo dan riwayat koreksi.
 - [ ] **Admin** menerbitkan tagihan bulanan dan mengulang proses tanpa nota baru. Tidak muncul tagihan ganda. Periksa jatuh tempo, status lunas, pembatasan koreksi setelah penagihan dan margin setelah biaya operasional.
 - [ ] **Penguji** menonaktifkan akun uji yang masih memiliki sesi, token dan pekerjaan antrean. Pastikan akses berikutnya ditolak dan pekerjaan tidak menghasilkan data terlarang.
 
 Catat versi aplikasi, lingkungan, pelaksana, tanggal, hasil aktual, bukti yang sudah disamarkan dan keputusan lulus atau gagal untuk tiap skenario. Tunda rilis jika ada kebocoran data, duplikasi transaksi, atau selisih stok yang belum dijelaskan.
+
+## R4 · Rekonsiliasi nota harian dan invoice
+
+Gunakan [UAT-25 sampai UAT-28 dalam PRD](../product/prd.md). Angka berikut adalah hasil yang diharapkan. Catat hasil pelaksanaan terpisah.
+
+### TASK-16 dan TASK-21
+
+1. Tambahkan dua pelanggan uji. Pastikan kode duplikat ditolak dan nomor transaksi yang sudah terbit tidak berubah setelah profil diedit.
+2. Dari detail masing-masing pelanggan, buka kontrak. Pilih periode yang sama dan impor harga tomat berbeda dari XLSX dan CSV. Periksa bahwa lembar, harga dan pelanggan tujuan sesuai.
+3. Uji satuan berbeda, nama ambigu, harga kosong dan dua baris yang mengarah ke SKU sama. Koreksi atau keluarkan baris bermasalah. Batalkan pratinjau dan pastikan belum ada perubahan di database.
+4. Terapkan hasil dan simpan draf. Pastikan harga di portal tetap sampai Admin menerbitkan draf. Periksa tiap portal setelah terbit dan pastikan Gudang serta pelanggan tidak dapat memakai endpoint impor.
+
+### TASK-18 · UAT-26
+
+- [ ] Simpan 1,035 kg sebagai draf. Finalisasi harus tertahan tanpa pembulatan. Setelah timbang ulang, masukkan hasil dengan maksimal dua desimal.
+- [ ] Buka PO di dua sesi. Setujui revisi jumlah di sesi pertama. Pastikan sesi kedua tidak bisa menyimpan draf atau mengirim versi lama meski ID barang tetap sama.
+- [ ] Pada data sintetis, hilangkan bukti stok keluar satu SKU dan sisakan transaksi masuk. Koreksi harus ditolak tanpa perubahan saldo atau nota.
+
+Siapkan tiga PO terpisah untuk satu RS, satu SKU dan satu bulan realisasi. Masing-masing memesan 1 kg pada harga kontrak Rp40.000/kg. Mulai dengan stok bebas 5 kg tanpa alokasi lain. Jangan sertakan transaksi lain, diskon atau koreksi dalam invoice pertama.
+
+| PO | Timbang aktual | Nota final | Sisa stok berurutan |
+|---|---:|---:|---:|
+| A | 1,03 kg | Rp41.200 | 3,97 kg |
+| B | 1,20 kg | Rp48.000 | 2,77 kg |
+| C | 1,40 kg | Rp56.000 | 1,37 kg |
+
+- [ ] Kosongkan jumlah dan pastikan tinjauan tertahan. Isi kembali, buka tinjauan, centang, kembali lalu ubah jumlah. Pastikan konfirmasi harus diulang. Periksa juga pengiriman yang sama persis dengan PO.
+- [ ] Simpan draf timbang. PDF draf tetap menunjukkan estimasi Rp40.000 per PO, stok tetap dan invoice belum memuat nota tersebut. Di pesanan terpisah, cocokkan PO 1 kg dan realisasi 1,5 kg dengan estimasi Rp40.000 serta tagihan final Rp60.000.
+- [ ] Setelah setiap realisasi, cocokkan PDF Admin dan RS pemilik dengan kartu stok serta laporan pengiriman. Surat jalan Gudang harus bebas harga. Cetak ulang tidak mengubah saldo.
+- [ ] Rekap tiga nota sekali saja. Total 3,63 kg dan Rp145.200. Ulangi rekap dan pastikan tidak ada duplikasi. Setelah masuk invoice, koreksi timbang ditolak.
+- [ ] Pada data uji terpisah, kirim 1,03 kg lalu koreksi menjadi 1 kg sebelum penagihan. Hanya Admin dengan alasan yang dapat mengoreksi. Saldo bertambah 0,03 kg dan nota menjadi Rp40.000.
+- [ ] Ulangi pengiriman 1,03 kg dengan stok bebas 1 kg. Sistem menahan realisasi tanpa mengubah stok atau menerbitkan nota final.
+
+### Pemeriksaan lintas modul
+
+- [ ] **UAT-25 dan TASK-20.** Terbitkan kontrak berbeda untuk dua RS pada tanggal sama. Tolak periode bertumpuk untuk RS yang sama. Setelah berganti bulan, revisi jumlah dan tambahkan barang sesuai kontrak asal. Cocokkan Portal, API dan nota masing-masing.
+- [ ] **UAT-27.** Masukkan tiga PO terpisah untuk tiga peruntukan. Cocokkan kode RS, nomor eksternal, nomor PO, peruntukan dan nomor nota. Periksa hasil saat urutan berganti bulan. Catat PO campuran sebagai keputusan terbuka.
+- [ ] **UAT-28.** Bandingkan tanggal dokumen, input, jadwal dan realisasi. Periksa tanggal acuan harga pada intake serta API dengan dan tanpa `order_date`. Invoice mengikuti bulan realisasi.
+- [ ] **TASK-28.** Uji teks WA, foto, PDF, XLSX dan CSV sintetis. Untuk dua kandidat sawi, periksa pemilihan SKU dan satuan sebelum persetujuan. Simulasikan kegagalan Gemini yang dapat dicoba ulang. Jika OrcaRouter dikonfigurasi, hanya teks dan gambar yang boleh diteruskan.
+
+Rujukan regresi di `tests/Feature` meliputi `PrdAlignmentTest.php`, `PricePeriodTest.php`, `OrderRevisionTest.php`, `SupplyOrderNotaAndInvoiceTest.php` dan `MonthlyInvoiceFr07Test.php`. Uji parser ada di `tests/Unit/PtMasOrderParserAndMatcherTest.php`. Tes otomatis tersebut belum membuktikan ketiga nominal di atas dari layar sampai PDF.

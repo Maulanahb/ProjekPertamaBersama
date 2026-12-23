@@ -21,7 +21,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -92,7 +91,7 @@ class PortalController extends Controller
                 'id' => $it->id,
                 'source_type' => $it->source_type,
                 'parser_engine' => $it->parser_engine,
-                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
+                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
                 'original_filename' => $it->original_filename,
                 'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
@@ -110,7 +109,7 @@ class PortalController extends Controller
             ->map(static fn (OrderIntake $it): array => [
                 'id' => $it->id,
                 'source_type' => $it->source_type,
-                'external_po_number' => $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
+                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
                 'original_filename' => $it->original_filename,
                 'created_at' => $it->created_at?->toIso8601String(),
@@ -144,7 +143,7 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
         $period = now()->format('Y-m');
-        $prices = PricePeriodService::pricesOn(today()->toDateString());
+        $prices = PricePeriodService::pricesOn(today()->toDateString(), (int) $customer->id);
         $search = strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
 
@@ -234,7 +233,7 @@ class PortalController extends Controller
     public function createOrder(Request $request): InertiaResponse
     {
         $customer = $this->requireCustomer($request);
-        $poNumber = $request->session()->remember('portal_po_'.$customer->id, fn (): string => $this->newPoNumber());
+        $poNumber = OrderIntake::poNumber($customer);
 
         return Inertia::render('CustomerPortal/CreateOrder', [
             'poNumber' => $poNumber,
@@ -249,17 +248,12 @@ class PortalController extends Controller
         ]);
     }
 
-    private function newPoNumber(): string
-    {
-        return 'PO-'.now()->format('Ymd').'-'.Str::upper(Str::random(12));
-    }
-
     public function intakePrices(Request $request): JsonResponse
     {
-        $this->requireCustomer($request);
+        $customer = $this->requireCustomer($request);
         $date = $request->validate(['date' => 'required|date_format:Y-m-d'])['date'];
 
-        $quote = PricePeriodService::quote($date);
+        $quote = PricePeriodService::quote($date, (int) $customer->id);
 
         return response()->json($quote->prices)->header('X-Price-Source', $quote->fallback ?? 'active')
             ->header('X-Price-Period', $quote->startsOn.' - '.$quote->endsOn);
@@ -320,11 +314,11 @@ class PortalController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        $parsed['po_number'] = $request->session()->pull('portal_po_'.$customer->id) ?? $this->newPoNumber();
+        $parsed['po_number'] = OrderIntake::poNumber($customer, true);
         if (isset($parsed['order_date'])) {
             $parsed['document_order_date'] = $parsed['order_date'];
         }
-        unset($parsed['order_date']);
+        $parsed['order_date'] = today()->toDateString();
         $deliveryDate = ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?? null);
 
         $intake = OrderIntake::create([
@@ -365,11 +359,11 @@ class PortalController extends Controller
             abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
         }
 
-        $orderDate = $orderIntake->status === 'customer_draft' ? today()->toDateString() : ($orderIntake->parsed_payload['order_date'] ?? $orderIntake->created_at->toDateString());
+        $orderDate = ($orderIntake->parsed_payload['order_date'] ?? $orderIntake->created_at->toDateString());
         $period = substr($orderDate, 0, 7);
         $rawItems = (array) ($orderIntake->parsed_payload['items'] ?? []);
 
-        $contractPrices = PricePeriodService::pricesOn($orderDate);
+        $contractPrices = PricePeriodService::pricesOn($orderDate, (int) $customer->id);
 
         $ingredients = Ingredient::query()
             ->where('is_active', true)
@@ -488,7 +482,7 @@ class PortalController extends Controller
             'items.min' => 'Minimal satu baris barang wajib ada sebelum mengirim PO ke PT MAS.',
         ]);
 
-        $contractPrices = PricePeriodService::pricesOn(today()->toDateString());
+        $contractPrices = PricePeriodService::pricesOn($orderIntake->parsed_payload['order_date'] ?? $orderIntake->created_at->toDateString(), (int) $customer->id);
         $ids = collect($validated['items'])->pluck('ingredient_id')->filter()->unique()->all();
         $ingredients = $ids !== []
             ? Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id')
@@ -559,7 +553,7 @@ class PortalController extends Controller
         $parsedPayload['external_po_number'] = $externalPo;
         $parsedPayload['delivery_date'] = Carbon::parse($validated['delivery_date'])->toDateString();
         $parsedPayload['original_items'] ??= $parsedPayload['items'] ?? [];
-        $parsedPayload['order_date'] = today()->toDateString();
+        $parsedPayload['order_date'] ??= $orderIntake->created_at->toDateString();
         $parsedPayload['items'] = $verifiedParsedItems;
         $parsedPayload['verified_items'] = $verifiedMatchedItems;
 

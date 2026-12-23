@@ -55,7 +55,7 @@ class NavigationMenuService
         $totalMenuItems = collect($rawGroups)->sum(
             static fn (array $group): int => count($group['items'] ?? [])
         );
-        $isDropdownRole = $totalMenuItems > 6;
+        $isDropdownRole = $role !== 'admin' && $totalMenuItems > 8;
 
         /** @var list<string> $migratedRoutes */
         $migratedRoutes = config('inertia_migration.migrated_routes', []);

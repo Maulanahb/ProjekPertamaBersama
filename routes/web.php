@@ -70,9 +70,11 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
 
     Route::get('/price-periods', [PricePeriodController::class, 'index'])->name('price-periods.index');
     Route::get('/price-periods/lookup', [PricePeriodController::class, 'lookup'])->name('price-periods.lookup');
+    Route::post('/price-periods/import-preview', [PricePeriodController::class, 'importPreview'])->middleware('throttle:30,1')->name('price-periods.import-preview');
     Route::post('/price-periods', [PricePeriodController::class, 'save'])->name('price-periods.save');
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
     Route::get('/price-periods/{id}/pdf', [PricePeriodController::class, 'pdf'])->whereNumber('id')->name('price-periods.pdf');
+    Route::get('/price-periods/{id}/export', [PricePeriodController::class, 'export'])->whereNumber('id')->name('price-periods.export');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');
@@ -93,6 +95,7 @@ Route::middleware(['auth', 'role:admin,gudang', 'throttle:60,1'])->prefix('looku
 // Pusat Cetak Laporan (Admin & Gudang)
 Route::middleware(['auth', 'role:admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [ReportController::class, 'index'])->name('index');
+    Route::get('/supply-orders', [ReportController::class, 'supplyOrders'])->name('supply-orders');
     Route::get('/inventory', [ReportController::class, 'inventory'])->name('inventory');
     Route::get('/stock-cards', [ReportController::class, 'stockCards'])->name('stock-cards');
     Route::get('/material-receipts', [ReportController::class, 'materialReceipts'])->name('material-receipts');

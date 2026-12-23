@@ -1,22 +1,24 @@
 # Alur Operasional & Use Cases — PT MAS Supply
 
+Panduan ini menjelaskan alur yang tersedia. Lihat [revisi R4](revisi.md) untuk kebutuhan yang belum diterapkan dan [panduan uji](../quality/testing.md) untuk contoh nominal.
+
 ## FR-02 · Pemeriksaan PO
 
 Saat Admin membuka kembali PO yang telah disetujui, halaman tinjauan menampilkan baris pesanan terkini beserta revisi yang disetujui dan harga kontrak yang tersimpan. Berkas asli tetap tersedia untuk membandingkan perubahan. Nilai pesanan dapat berbeda dari nota jika jumlah yang dikirim berbeda. Nama bahan nonaktif tetap terlihat di PO yang disetujui. Katalog pilihan hanya memuat bahan aktif.
 
-Dari portal, sistem menampilkan nomor PO otomatis sebelum unggahan atau input pesan. Nomor RS yang terbaca dari dokumen atau pesan disimpan untuk Admin tanpa perlu diisi customer. Tanggal kirim wajib diisi sebelum ekstraksi. Portal menampilkan estimasi harga hari ini. Sistem menetapkan tanggal PO saat customer mengonfirmasi pengajuan, termasuk bila draf dibuat pada hari sebelumnya. Admin dapat mengoreksi tanggal saat review. Jika tanggal di luar periode terbit, portal menampilkan estimasi periode terakhir sebelum tanggal PO, atau menunda estimasi bila belum ada periode yang dapat dipakai.
+Dari portal, sistem menampilkan nomor PO otomatis sebelum unggahan atau input pesan. Nomor RS yang terbaca dari dokumen atau pesan disimpan untuk Admin tanpa perlu diisi customer. Tanggal kirim wajib diisi sebelum ekstraksi. Harga mengacu pada tanggal pembuatan draf. Jika tanggal di luar periode terbit, portal menampilkan estimasi periode terakhir sebelum tanggal PO, atau menunda estimasi bila belum ada periode yang dapat dipakai.
 
 Admin memilih RS dan mengunggah sumber, menempel pesan, atau memilih Input manual. Di portal, akun menentukan RS dan konfirmasi customer hanya mengirim draf untuk ditinjau Admin. Perbedaan nama RS yang terbaca dan kemungkinan duplikasi menjadi peringatan untuk Admin. Periksa PO terdahulu sebelum memutuskan apakah dokumen merupakan revisi.
 
-Pada draf manual, Admin dapat menempel satu pesan WhatsApp dan memilih **Baca dengan Gemini**. Pesan dikirim ke Gemini. Hasil baca ditambahkan ke tabel tanpa mengganti baris yang sudah diketik. Periksa kemungkinan baris ganda. Pesan dan hasil ekstraksi tersimpan pada draf. Koreksi manual di layar baru tersimpan saat persetujuan. Jika pembacaan gagal, coba lagi atau lanjutkan secara manual.
+Pada draf manual, Admin dapat menempel satu pesan WhatsApp dan memilih **Baca dengan Gemini**. Jika Gemini mengalami gangguan sementara, teks atau foto PO dapat dialihkan ke OrcaRouter bila dikonfigurasi. PDF biner tidak dialihkan. Hasil baca ditambahkan ke tabel tanpa mengganti baris yang sudah diketik. Periksa kemungkinan baris ganda. Pesan dan hasil ekstraksi tersimpan pada draf. Koreksi manual di layar baru tersimpan saat persetujuan. Jika pembacaan gagal, coba lagi atau lanjutkan secara manual.
 
 Customer wajib mengisi satuan yang tidak tercantum pada sumber. Pemilihan barang hanya menyarankan satuan dan tidak mengubah isian. Barang belum terpetakan tetap dapat dikirim kepada Admin. Ringkasan di atas tabel dapat menyaring baris yang perlu diperiksa.
 
 Pada kolom SKU Katalog, ketik potongan nama barang atau kategori lalu pilih barang sesuai satuan. Pencarian mengabaikan huruf besar dan kecil. Jika tidak ada teks yang cocok, daftar hasil kosong. Customer dapat menyerahkan item yang belum cocok kepada Admin.
 
-Gunakan **Tampilkan yang bermasalah** untuk meninjau padanan, satuan, jumlah dan harga. Untuk barang belum terpetakan, buka pencarian katalog. Kandidat terdekat muncul di bagian atas daftar. Admin memeriksa harga usulan dan memilih **Simpan dan gunakan**. Barang langsung masuk master dan harga ditambahkan hanya ke periode tanggal PO untuk semua RS, termasuk pada cetak ulang penawaran. Penambahan ini memerlukan periode yang mencakup tanggal PO. Penolakan PO tidak membatalkan penambahan ini. Pemetaan dari layar review hanya berlaku untuk PO ini. Alias lama tetap dipakai untuk mencocokkan barang.
+Gunakan **Tampilkan yang bermasalah** untuk memeriksa padanan, satuan, jumlah dan harga. Jika ada beberapa jenis sawi, pastikan jenisnya sebelum memilih SKU. Untuk bahan baru, periksa harga dan cakupan periode sebelum memilih **Simpan dan gunakan**. Admin dapat menambahkan harga pertama ke periode terbit yang mencakup tanggal PO. Sistem memeriksa periode RS lalu periode umum. Penambahan pada daftar umum juga dapat terlihat oleh RS yang menggunakannya. Harga lama tidak berubah.
 
-PO manual dan simulasi memakai tanggal pembuatan. PO dari dokumen atau WA memakai tanggal yang terbaca atau tanggal penerimaan draf jika kosong. Gunakan **Koreksi** bila tanggal keliru. Persetujuan dicatat terpisah. Tanggal PO menentukan periode harga. Pilih barang master aktif untuk setiap baris, lengkapi jumlah positif dan cocokkan satuan. Harga dokumen hanya pembanding. Persetujuan menghasilkan satu pesanan terkonfirmasi dan nomor nota. Penolakan tidak membuat pesanan.
+Intake Admin dan Portal memakai hari pembuatan draf sebagai tanggal PO. Tanggal dokumen yang terbaca disimpan terpisah. Isi jadwal kirim secara manual. Admin dapat mencatat satu peruntukan untuk nota dan laporan. Gunakan PO terpisah bila setiap tujuan memerlukan nota sendiri. Persetujuan dicatat terpisah. Tanggal PO menentukan periode harga. Pilih barang master aktif untuk setiap baris, lengkapi jumlah positif dan cocokkan satuan. Harga dokumen hanya pembanding. Persetujuan menghasilkan satu pesanan terkonfirmasi dan nomor nota. Penolakan tidak membuat pesanan.
 
 Dokumen ini memetakan alur kerja bisnis utama, pengelolaan master data, serta transisi status pada sistem **PT MAS Supply (FoodFlow Vol 2)**. Kebutuhan bisnis tingkat tinggi / PRD dikelola terpisah oleh PM.
 
@@ -48,7 +50,17 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 Di portal RS, buka **Riwayat & Nota → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota Final PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
 
-Jumlah di atas PO ditolak. Sebelum realisasi, ajukan revisi dan tunggu persetujuan. Untuk tambahan setelah realisasi, buat PO tambahan. Koreksi jumlah dalam batas PO hanya dapat dilakukan Admin dengan alasan, sebelum penagihan. Riwayat koreksi tersedia pada detail pesanan.
+Angka awal mengikuti jumlah PO jika belum ada hasil timbang tersimpan. Isi setiap baris, termasuk angka nol untuk barang yang tidak dikirim. **Simpan Draf Timbang** menyimpan hingga tiga angka desimal tanpa memotong stok atau mengubah estimasi PO. Untuk pengiriman final dan koreksi, periksa ulang angka yang melebihi dua desimal sesuai presisi stok. Sistem tidak membulatkannya otomatis.
+
+Jika versi PO berubah saat formulir terbuka, penyimpanan draf maupun finalisasi ditolak. Buka kembali versi terbaru dan cocokkan semua hasil timbang. Untuk koreksi nota lama, periksa kartu stok jika riwayat stok keluar salah satu bahan yang pernah dikirim tidak ditemukan.
+
+Pilih **Tinjau Hasil Timbang**. Cocokkan RS, peruntukan, tanggal realisasi, jumlah aktual dan selisih dari PO. Centang konfirmasi seluruh barang lalu pilih **Konfirmasi & Tandai Terkirim**. Jika angka berubah, periksa ulang sebelum mengonfirmasi. Barang yang belum dipetakan ke katalog harus diselesaikan oleh Admin terlebih dahulu.
+
+Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang memeriksa jumlah tanpa melihat harga.
+
+Jumlah aktual boleh lebih kecil atau lebih besar dari PO selama stok bebas mencukupi. Untuk PO 1 kg seharga Rp40.000/kg, pengiriman 1,03 kg mengurangi stok 1,03 kg dan menghasilkan nota Rp41.200. Jika stok kurang, lengkapi penerimaan atau sesuaikan jumlah yang benar-benar dikirim. Jangan mengubah harga kontrak.
+
+Setelah realisasi, buat PO baru untuk tambahan pesanan. Hanya Admin dapat mengoreksi salah timbang dengan alasan selama nota belum masuk invoice, termasuk draf invoice. Koreksi menyesuaikan stok sebesar selisihnya dan tercatat pada detail pesanan.
 
 Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi jumlah. Tanggal realisasi diisi hari ini dan bisa disesuaikan sebelum konfirmasi pertama. Nota draf menunjukkan jadwal. Nota final dan invoice menggunakan realisasi. Admin dapat membatalkan sebelum realisasi dengan alasan setelah menyelesaikan revisi tertunda. Pembatalan melepas cadangan tanpa menghapus pembelian. Koreksi turun membatasi alokasi penerimaan sesuai jumlah terkirim per baris. Laporan menandai alokasi lama yang berlebih untuk diperiksa.
 
@@ -59,13 +71,13 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 | Dashboard Margin & Analitik BI (`/admin/margin`) | Penuh | Tidak | Tidak |
 | Manajemen Pengguna, Reset Password & Pengajuan Akun | Penuh | Tidak | Tidak |
 | Master Rumah Sakit & Harga Kontrak (`/customers`) | Penuh | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
-| Master Bahan Baku / SKU (`/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat/edit operasional + stok (**tanpa harga beli & tanpa impor CSV**) | Tidak |
+| Master Bahan Baku / SKU (`/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat katalog dan stok (**tanpa harga beli & tanpa impor CSV**) | Tidak |
 | Master Vendor / Pasar (`/suppliers`) | Penuh | Lihat daftar & detail | Tidak |
 | Purchase Order Vendor (`/purchase-orders`) | Penuh | Tidak | Tidak |
 | Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal draft + lihat | Konfirmasi / Tolak penerimaan fisik (**tanpa harga beli**) | Tidak |
 | Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
 | Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
-| Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat, tandai kirim/fulfill, unduh Nota PDF | Lihat pesanan sendiri + unduh Nota PDF sendiri |
+| Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat, tandai kirim, unduh surat jalan tanpa harga | Lihat pesanan sendiri + unduh Nota PDF sendiri |
 | Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Seleksi nota, siapkan/rekap ulang draf, terbitkan, tandai terkirim, koreksi audit, verifikasi pelunasan & bukti privat, tandai nota berselisih | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
 | Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
 
@@ -74,15 +86,17 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 ## 2. Pengelolaan Master Data
 
 ### A. Master Bahan Baku / SKU (`ingredients`)
-- Menyimpan nama bahan, kategori, satuan baku, `current_stock`, `minimum_stock`, `selling_price` (harga jual standar), `standard_price` (harga beli pasar — khusus Admin), catatan, dan status aktif.
+- Menyimpan nama bahan, kategori, satuan baku, `current_stock`, `minimum_stock`, `selling_price` (referensi lama untuk draf awal), `standard_price` (harga beli pasar — khusus Admin), catatan, dan status aktif.
 - Status stok dihitung konsisten: **Habis** (`<= 0`), **Kritis/Menipis** (`<= minimum_stock`), dan **Aman** (`> minimum_stock`).
 - Perubahan saldo stok tidak dilakukan lewat edit bebas angka stok, melainkan melalui mutasi teraudit (`IN` penerimaan, `OUT` pengiriman suplai, `ADJUSTMENT` opname).
 - Perubahan harga beli pasar oleh Admin dicatat ke `ingredient_price_logs` untuk analitik tren harga BI.
 - Impor massal CSV (`POST /ingredients/import`) khusus Admin, dibaca streaming (`fgetcsv`) dengan batas maksimal 1.000 baris per unggahan, serta mendukung eksekusi sinkron atau background queue (`ProcessIngredientImport`).
 
-### B. Master Rumah Sakit, Harga Kontrak & Alias (`customers`, `customer_item_prices`, `customer_item_aliases`)
+### B. Master Rumah Sakit, Harga Kontrak & Alias (`customers`, `price_periods`, `customer_item_aliases`)
 - Setiap RS klien memiliki profil kontak, kota, kanal PO utama (`image`, `pdf`, `excel`, `text`, `manual`), termin pembayaran (`payment_term_days`), dan status aktif.
-- Di **Harga Jual**, buat draf, periksa harga dan terbitkan. Nilai lama hanya membantu pengisian draf pertama. Ubah harga berikutnya melalui periode baru. Semua RS memakai daftar yang sama.
+- Isi kode pelanggan yang unik sebelum membuat PO pertama. Dari detail pelanggan, buka harga kontrak dan pastikan pelanggan yang dipilih sudah benar.
+- Pilih tanggal awal dan akhir, lalu unggah XLSX atau CSV. Simpan ulang berkas XLS lama sebagai XLSX terlebih dahulu. Periksa lembar dan jumlah baris. Cocokkan barang yang ambigu, periksa satuan, perbaiki harga, dan hapus baris ganda. Terapkan hasil ke formulir, tinjau kembali lalu simpan draf. Penerbitan tetap memerlukan tindakan Admin.
+- Di **Harga Jual**, pilih RS atau daftar umum. Buat draf, periksa harga lalu terbitkan. Periode untuk RS berbeda boleh bertepatan. Saat memeriksa PO, sistem mendahulukan periode terbit RS yang sudah mulai pada tanggal PO. Jika tidak ada, sistem mencari periode umum. Barang tanpa harga pada daftar terpilih harus diperiksa Admin.
 - Saat ada jeda, tampilkan harga periode terbit sebelumnya dan setujui bersama PO. Jika tidak ada periode sebelumnya, dokumen dan pesan tetap bisa diajukan, tetapi persetujuan dan order API harus menunggu harga terbit. Barang tanpa harga atau satuan berbeda tetap memblokir persetujuan. Pesanan API mempertahankan harga saat pengajuan.
 - Penamaan barang berbeda antar-RS (mis. *"Ikan Dori Fil"*, *"Ayam Potong 10"*) dipetakan melalui `customer_item_aliases` agar ekstraksi PO otomatis langsung mengenali SKU katalog internal.
 
@@ -94,14 +108,14 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 ## 3. Alur Inti 1: Pemesanan RS & AI PO Multi-Format (2-Step Crosscheck)
 
 ```text
-RS Unggah PO (Foto/PDF/Excel/CSV/Teks WA) atau Pilih Katalog
+RS mengunggah PO (foto, PDF, XLSX atau CSV) atau menempel teks WA
         │
         ▼
 Ekstraksi & Pencocokan Otomatis
 (GeminiOrderParser / SpreadsheetOrderParser / LocalTextOrderParser -> OrderItemMatcherService)
         │
         ▼
-[Status: draft] Layar Crosscheck Split-Screen RS (/portal/intakes/{id}/review)
+[Status: customer_draft] Layar Crosscheck Split-Screen RS (/portal/intakes/{id}/review)
  - RS melihat preview dokumen asli vs tabel item hasil baca
  - RS bebas ubah qty, satuan, pilih SKU kontrak, tambah/hapus baris, & tambah catatan
  - Harga `po_unit_price` dari PO tetap dipertahankan jika ada
@@ -109,7 +123,7 @@ Ekstraksi & Pencocokan Otomatis
         ├── RS klik "Batalkan Draft" -> DELETE /portal/intakes/{id}
         │
         ▼ RS klik "Konfirmasi & Kirim ke PT MAS" (POST /portal/intakes/{id}/submit)
-[Status: pending_review] Antrean Review Admin PT MAS (/order-intakes/{id}/review)
+[Status: needs_review] Antrean Review Admin PT MAS (/order-intakes/{id}/review)
         │
         ├── Admin Tolak (POST /order-intakes/{id}/reject) -> [Status: rejected]
         │
@@ -117,7 +131,7 @@ Ekstraksi & Pencocokan Otomatis
 [Status: approved] -> Terbit SupplyOrder baru (transaksional via OrderIntakeApprovalService)
 ```
 
-Daftar harga RS hanya untuk dilihat. Portal menerima unggahan PO atau teks. Sistem SIMRS eksternal mengirim pesanan melalui REST API `POST /api/v1/supply-orders` dengan `Idempotency-Key`.
+Daftar harga di Portal hanya untuk dilihat. Pesanan langsung melalui `POST /api/v1/supply-orders` memakai `Idempotency-Key`. API mengambil harga berdasarkan RS dan `order_date` atau tanggal penerimaan bila kosong. Pesanan masuk sebagai `pending` untuk dikonfirmasi Admin.
 
 ---
 
@@ -125,11 +139,11 @@ Daftar harga RS hanya untuk dilihat. Portal menerima unggahan PO atau teks. Sist
 
 Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpdate()`:
 
-1. **Draft / Pending** -> Admin melakukan konfirmasi pesanan (`POST /supply-orders/{id}/confirm`) menjadi **Confirmed**.
-2. **Confirmed** -> Admin atau Gudang memproses pengiriman (`POST /supply-orders/{id}/fulfill`) dengan mengisi kuantitas terkirim riil, kondisi/selisih jika ada, serta catatan pengiriman -> status menjadi **Delivered**.
-3. Saat `fulfill` berhasil:
+1. Pesanan API berstatus **Pending** menunggu konfirmasi Admin. Persetujuan intake langsung menghasilkan **Confirmed**.
+2. Pada **Confirmed** atau **Preparing**, Admin atau Gudang dapat menyimpan draf timbang di **Preparing**. Sertakan `version` dari PO yang ditinjau pada setiap `POST /supply-orders/{id}/fulfill`. Setelah memeriksa berat, kirim jumlah aktual dan tanggal realisasi dengan status `delivered` dan `weight_confirmed=true`. Koreksi Admin juga memerlukan konfirmasi dan alasan.
+3. Saat realisasi pertama berhasil, sistem mencatat pengeluaran stok. Menyimpan draf tidak mengurangi stok.
    - Mutasi stok keluar (`OUT`) tercatat pada `ingredient_stock_transactions` dan mengurangi `ingredients.current_stock`.
-   - **Nota Kirim PDF** (`/supply-orders/{id}/nota-pdf`) tersedia untuk Admin dan Gudang setelah nota terbit, serta untuk RS pemilik pesanan hanya setelah status menjadi **Delivered**.
+- RS pemilik dapat mengunduh draf saat **Confirmed** atau **Preparing** dan nota final setelah **Delivered**. Gudang mendapat surat jalan tanpa harga.
 
 ---
 

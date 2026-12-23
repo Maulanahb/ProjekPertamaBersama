@@ -22,20 +22,29 @@ PT MAS Supply menghubungkan pengadaan bahan dari vendor, persediaan gudang, peme
 
 1. **Penerimaan dokumen.** Admin atau RS memasukkan dokumen atau teks. Sistem menyimpan sumber, hash, nomor PO eksternal jika ada, dan penanda potensi duplikasi. Pemeriksaan ini berbeda dari jaminan idempotensi API.
 2. **Ekstraksi.** `OrderIntakeParserService` memilih parser berdasarkan jenis sumber. Hasil seragam memuat nomor PO, tanggal kirim, daftar barang, mesin parser, dan peringatan. Setiap baris mempertahankan nama asli, kuantitas, satuan, harga pada PO, serta catatan.
-3. **Pemetaan.** `OrderItemMatcherService` membandingkan nama dan alias khusus RS dengan katalog aktif. Satuan membantu membedakan SKU. Pencocokan berdasarkan kemiripan mempertimbangkan hingga tiga kandidat. Baris ambigu perlu diperiksa.
+3. **Pemetaan.** `OrderItemMatcherService` mencocokkan nama, alias RS dan satuan dengan katalog aktif. Tampilkan hingga tiga kandidat untuk diperiksa. Layar pemeriksaan memakai harga periode dari `PricePeriodService::pricesOn()`.
 4. **Pemeriksaan RS.** Unggahan portal masuk sebagai `customer_draft`. RS memeriksa pemetaan dan kuantitas, lalu mengirimnya menjadi `needs_review`. Unggahan Admin langsung memasuki tahap ini.
-5. **Keputusan Admin.** `OrderIntakeApprovalService` mengunci dokumen dalam transaksi dan memeriksa ulang `needs_review`. Persetujuan menghasilkan `supply_orders` berstatus `confirmed` dan memperbarui dokumen menjadi `approved`. Penolakan menghasilkan `rejected`.
+5. **Keputusan Admin.** `OrderIntakeApprovalService` mengunci intake dan RS dalam transaksi. Setelah memeriksa `needs_review`, harga dan konfirmasi sumber periode lama, layanan menyimpan `price_period_id` serta harga per baris. Persetujuan mengubah intake menjadi `approved` dan membuat pesanan `confirmed`. Penolakan menghasilkan `rejected`. [Kamus data](database.md) menjelaskan nomor PO, nomor nota dan peruntukan.
 
 | Sumber | Jalur ekstraksi | Jika tidak ada hasil |
 | --- | --- | --- |
 | CSV, Excel XLSX | `SpreadsheetOrderParser` membaca berkas secara lokal. Pembaca XLSX menggunakan ZipArchive dan SimpleXML. | Periksa struktur kolom dan lembar pertama. |
 | Teks | `GeminiOrderParser` bila kunci tersedia | `LocalTextOrderParser` memproses teks secara lokal. |
 | PDF | Gemini | Sistem mencoba membaca potongan teks PDF menggunakan parser lokal, kemudian menawarkan pemeriksaan manual. |
-| Foto atau gambar | Gemini | Dokumen dapat diperiksa secara manual jika ekstraksi tidak menghasilkan baris. |
+| Foto atau gambar | Gemini atau OrcaRouter sesuai konfigurasi | Periksa dokumen secara manual jika ekstraksi tidak menghasilkan baris. |
 
-Gemini mencoba `GEMINI_MODEL` terlebih dahulu, kemudian daftar cadangan tanpa duplikasi, yaitu `gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite` dan `gemini-flash-latest`. Pengecualian koneksi atau respons 404, 429, 500, 502, 503, dan 504 dapat memicu percobaan model berikutnya. Dengan `AI_PROVIDER=orcarouter`, `GeminiOrderParser` mengalihkan ekstraksi PO (input teks dan gambar saja, wajib HTTPS `ORCAROUTER_BASE_URL`) ke endpoint OpenAI-compatible OrcaRouter (`parser_engine`: `orcarouter_deepseek`) dan menolak nilai `AI_PROVIDER` tidak dikenal secara fail-closed. Tanpa API key provider aktif, jalur lokal dan pemeriksaan manual tetap tersedia.
+Gemini mencoba `GEMINI_MODEL` terlebih dahulu, kemudian daftar cadangan tanpa duplikasi, yaitu `gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite` dan `gemini-flash-latest`. Pengecualian koneksi atau respons 404, 429, 500, 502, 503, dan 504 dapat memicu percobaan model berikutnya.
 
-**Pesanan langsung.** Keranjang katalog portal dan `POST /api/v1/supply-orders` membuat pesanan `pending` tanpa tahap ekstraksi. Admin mengonfirmasi pesanan sebelum pemenuhan. Untuk SKU yang dipetakan, `Ingredient::resolveContractPriceFor()` memilih kontrak aktif terbaru yang berlaku pada periode pengiriman, lalu `selling_price` jika kontrak tidak tersedia. Harga pada PO (`po_unit_price`) dipertahankan untuk rekonsiliasi. Biaya internal memakai `standard_price`.
+Dengan `AI_PROVIDER=gemini`, `GeminiOrderParser` dapat mengalihkan ekstraksi ke OrcaRouter (`parser_engine` bernilai `orcarouter_deepseek`) jika semua syarat berikut terpenuhi.
+- `GEMINI_API_KEY` kosong, atau Gemini berakhir dengan kegagalan yang dapat dicoba ulang (pengecualian koneksi atau status HTTP 404, 429, 500, 502, 503, 504). Error non-retryable lain (mis. 400, 401, 403) dan JSON respons yang tidak valid tidak memicu fallback.
+- `ORCAROUTER_API_KEY` terisi dan `ORCAROUTER_BASE_URL` berupa URL HTTPS valid (tanpa userinfo, query, atau fragment).
+- Jenis input berupa **teks atau gambar** (`image/*`); PDF biner tidak dialihkan ke OrcaRouter dan kembali ke fallback teks PDF lokal atau pemeriksaan manual.
+
+Dengan `AI_PROVIDER=orcarouter`, permintaan langsung dikirim ke endpoint OpenAI-compatible OrcaRouter (khusus teks dan gambar, wajib HTTPS `ORCAROUTER_BASE_URL`). Nilai `AI_PROVIDER` tidak dikenal ditolak secara fail-closed. Tanpa API key provider aktif, jalur lokal dan pemeriksaan manual tetap tersedia.
+
+**Katalog dan pesanan.** `/portal/catalog` hanya menampilkan harga RS dari `PricePeriodService::pricesOn()` untuk hari ini. RS mengirim PO melalui intake. `POST /api/v1/supply-orders` membuat pesanan langsung berstatus `pending` dengan nomor dari `OrderIntake::poNumber()`. Admin mengonfirmasi pesanan sebelum pemenuhan.
+
+**Harga dan biaya.** Persetujuan intake dan pesanan API memakai `PricePeriodService::quote()` berdasarkan `order_date` dan `customer_id`. Periode khusus RS didahulukan, disusul daftar umum bila tidak ada periode RS yang sudah dimulai. Harga dokumen (`po_unit_price`) hanya untuk pembanding. `Ingredient::resolvePilotUnitCost()` memberi estimasi biaya internal dan dapat mengembalikan `null` saat biaya belum lengkap.
 
 ## Pengadaan, pemenuhan, dan penagihan
 

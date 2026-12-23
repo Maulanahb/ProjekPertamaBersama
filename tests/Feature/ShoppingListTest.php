@@ -38,7 +38,7 @@ class ShoppingListTest extends TestCase
         $revisionId = DB::table('order_revisions')->where('supply_order_id', $first->id)->sole()->id;
         $this->post("$url/$revisionId/approve")->assertRedirect()->assertSessionHasNoErrors();
         $this->get('/shopping-list?all=1')->assertInertia(fn ($p) => $p->has('rows', 2)->where('rows.0.lines.0.reserved', 2)->where('rows.1.lines.0.free', 3)->where('rows.0.changes.0.delta', -18));
-        $payload = ['status' => 'delivered', 'realization_date' => today()->toDateString(), 'items' => [['id' => $second->items->first()->id, 'delivered_quantity' => 4]]];
+        $payload = ['version' => 1, 'status' => 'delivered', 'weight_confirmed' => true, 'realization_date' => today()->toDateString(), 'items' => [['id' => $second->items->first()->id, 'delivered_quantity' => 4]]];
         $this->post("/supply-orders/{$second->id}/fulfill", $payload)->assertSessionHas('error');
         $this->assertEquals(5, $rice->refresh()->current_stock);
         $payload['items'][0]['delivered_quantity'] = 3;

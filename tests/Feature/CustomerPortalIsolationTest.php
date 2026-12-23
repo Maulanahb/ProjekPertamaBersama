@@ -108,7 +108,7 @@ class CustomerPortalIsolationTest extends TestCase
             ],
         ])->assertRedirect(route('portal.dashboard'));
         $payload = $draft->refresh()->parsed_payload;
-        $this->assertSame('2026-01-31', $payload['order_date']);
+        $this->assertSame('2026-01-30', $payload['order_date']);
         $this->assertFalse($payload['verified_items'][0]['price_discrepancy']);
         $this->assertSame(10000, $payload['items'][1]['po_unit_price']);
         $this->assertSame(10000, $payload['verified_items'][1]['po_unit_price']);

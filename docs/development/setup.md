@@ -2,6 +2,8 @@
 
 Panduan ini menyiapkan lingkungan lokal yang seragam bagi seluruh pengembang **PT MAS Supply (FoodFlow Vol 2)** pada Windows (Laragon/PowerShell), macOS, maupun Linux.
 
+Lihat [fitur aplikasi](../../README.md) dan [riwayat rilis](../../CHANGELOG.md) sebelum menyiapkan lingkungan lokal.
+
 ---
 
 ## 1. Prasyarat Sistem
@@ -41,6 +43,14 @@ npm install
 cp .env.example .env
 php artisan key:generate
 ```
+
+### Template Environment (Local vs Develop vs Production)
+
+| Lingkungan | Template | Tujuan |
+| --- | --- | --- |
+| Local | [`.env.example`](../../.env.example) | Pengembangan harian di laptop (SQLite, HTTP) |
+| Develop / Demo AWS | [`deploy/env/develop.env.example`](../../deploy/env/develop.env.example) | Server demo/staging AWS (`APP_ENV=staging`, `APP_DEBUG=false`, PostgreSQL 16, HTTPS) |
+| Production AWS | [`deploy/env/production.env.example`](../../deploy/env/production.env.example) | Server resmi PT MAS Supply (`APP_ENV=production`, `DB_SSLMODE=require`, HSTS aktif) |
 
 ### Konfigurasi Database Lokal
 
@@ -93,6 +103,8 @@ ORCAROUTER_BASE_URL=https://api.orcarouter.ai/v1
 ORCAROUTER_MODEL=deepseek/deepseek-v4.1-flash-1214-free
 ```
 
+**OrcaRouter sebagai cadangan.** Pertahankan `AI_PROVIDER=gemini` dan isi `ORCAROUTER_API_KEY` serta `ORCAROUTER_BASE_URL` HTTPS. Teks dan gambar PO dapat dialihkan jika kunci Gemini kosong, koneksi gagal atau model yang dicoba berakhir dengan HTTP 404, 429, 500, 502, 503 atau 504. Respons 400, 401, 403 atau hasil JSON yang tidak valid tidak memicu perpindahan. PDF biner tetap menggunakan Gemini, pembacaan teks lokal atau pemeriksaan manual.
+
 ### Konfigurasi Google OAuth (Opsional)
 
 ```env
@@ -119,6 +131,10 @@ php artisan migrate --seed --seeder=PtMasDemoSeeder --no-interaction
 | Gudang | `gudang@ptmas.test` | Stok, penerimaan fisik, pemenuhan kirim (bebas harga beli) |
 | Customer (RS) | `customer@rsmalang.test` | Portal RSUD Dr. Saiful Anwar Malang |
 | Customer (RS) | `customer@rspasuruan.test` | Portal RSUD Bangil Pasuruan |
+
+Untuk database lokal yang sudah memiliki Admin aktif, jalankan `php artisan migrate` lalu `php artisan db:seed --class=HerminaPilotSeeder`. Jangan jalankan ulang seeder umum pada database bersama karena sandi dan stok demo lama bisa berubah.
+
+Deploy cabang `develop` menjalankan `HerminaPilotSeeder` sekali setelah tahap pemeriksaan kesehatan (penanda `storage/app/hermina-pilot-v1.seeded`). Seeder ini menolak berjalan di luar `local`, `testing`, atau `staging` (tidak dijalankan di `main`/produksi). Empat pesanan selesai memakai kontrak RS masing-masing. Jika RS belum punya periode, seeder menambahkan satu bahan contoh per RS untuk Desember 2026. Stok berkurang sesuai realisasi. Pesanan yang sudah ada dilewati berdasarkan referensi DEMO-HERMINA. Admin dapat mengatur sandi akun baru di Kelola Akun.
 
 > Catatan keamanan: `PtMasDemoSeeder` otomatis menolak berjalan saat `APP_ENV=production` kecuali `PTMAS_ALLOW_DEMO_SEED=true` ditetapkan secara eksplisit.
 
@@ -170,3 +186,8 @@ php artisan test --compact
 - **"Unable to locate file in Vite manifest"**: jalankan `npm run build` atau nyalakan `npm run dev`.
 - **Session / CSRF 419 di lokal HTTP**: pastikan `SESSION_SECURE_COOKIE=false` dan `APP_URL=http://localhost:8000` (sesuai URL yang dibuka di browser), lalu jalankan `php artisan optimize:clear`.
 - **Ekstraksi Foto/PDF menampilkan info manual fallback**: periksa apakah `GEMINI_API_KEY` terisi valid di `.env` lokal dan jalankan `php artisan config:clear`.
+- **Login & navigasi lokal terasa lambat (Windows/Laragon)**:
+  - Aktifkan ekstensi PHP **OPcache** di `php.ini` (`zend_extension=opcache`, `opcache.enable=1`, `opcache.enable_cli=0`, `opcache.validate_timestamps=1`), lalu restart server lokal.
+  - Buka `http://127.0.0.1:8000` (bukan `http://localhost:8000`) untuk menghindari jeda fallback IPv6 `::1` Windows (~300 ms per request).
+  - Saat demo/testing tanpa edit React, matikan `npm run dev` (pastikan berkas `public/hot` terhapus) dan pakai hasil `npm run build`.
+  - Biarkan `INERTIA_DEVTOOLS_ENABLED=false` (default); aktifkan hanya saat perlu debugging props Inertia.

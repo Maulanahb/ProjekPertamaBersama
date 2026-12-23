@@ -159,7 +159,9 @@ class PtMasReviewHardeningTest extends TestCase
 
         // Kirim pertama -> stok berkurang 10 (100 -> 90), 1 transaksi stok keluar
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+            'version' => 1,
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [['id' => $item->id, 'delivered_quantity' => 10]],
         ])->assertRedirect();
 
@@ -168,6 +170,7 @@ class PtMasReviewHardeningTest extends TestCase
 
         // Tidak boleh balik dari delivered -> preparing
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+            'version' => 1,
             'status' => 'preparing',
             'items' => [['id' => $item->id, 'delivered_quantity' => 10]],
         ])->assertForbidden();
@@ -178,7 +181,9 @@ class PtMasReviewHardeningTest extends TestCase
         $this->assertNotNull($invoice);
 
         $this->actingAs($gudang)->post(route('supply-orders.fulfill', $order), [
+            'version' => 1,
             'status' => 'delivered',
+            'weight_confirmed' => true,
             'items' => [['id' => $item->id, 'delivered_quantity' => 25]],
         ])->assertSessionHas('error');
 

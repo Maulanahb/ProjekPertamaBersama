@@ -25,6 +25,7 @@ class CustomerController extends Controller
             $search = strtolower($request->string('search')->trim());
             $query->where(function ($q) use ($search): void {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(nota_code) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(city) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(phone) LIKE ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(email) LIKE ?', ["%{$search}%"])
@@ -94,8 +95,35 @@ class CustomerController extends Controller
      */
     public function show(Customer $customer): InertiaResponse
     {
+        $activePeriod = DB::table('price_periods')
+            ->whereNotNull('published_at')
+            ->where('customer_id', $customer->id)
+            ->orderByDesc('starts_on')
+            ->first();
+
+        $contractPrices = [];
+        if ($activePeriod) {
+            $decoded = json_decode((string) $activePeriod->prices, true) ?: [];
+            foreach ($decoded as $ingredientId => $entry) {
+                $contractPrices[] = [
+                    'ingredient_id' => (int) $ingredientId,
+                    'name' => (string) ($entry['name'] ?? ''),
+                    'unit' => (string) ($entry['unit'] ?? ''),
+                    'price' => (float) ($entry['price'] ?? 0),
+                ];
+            }
+            usort($contractPrices, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+        }
+
         return Inertia::render('Customers/Show', [
             'customer' => $this->serializeCustomer($customer),
+            'activePricePeriod' => $activePeriod ? [
+                'id' => (int) $activePeriod->id,
+                'starts_on' => (string) $activePeriod->starts_on,
+                'ends_on' => (string) $activePeriod->ends_on,
+                'items_count' => count($contractPrices),
+            ] : null,
+            'contractPrices' => $contractPrices,
         ]);
     }
 
@@ -176,6 +204,11 @@ class CustomerController extends Controller
      * @return array{
      *     id: int,
      *     name: string,
+     *     city: string|null,
+     *     nota_code: string|null,
+     *     nota_categories: array<int, string>,
+     *     preferred_intake_channel: string,
+     *     payment_term_days: int,
      *     phone: string|null,
      *     email: string|null,
      *     address: string|null,
@@ -190,6 +223,8 @@ class CustomerController extends Controller
             'id' => (int) $customer->getKey(),
             'name' => $customer->name,
             'city' => $customer->city,
+            'nota_code' => $customer->nota_code,
+            'nota_categories' => $customer->nota_categories ?? [],
             'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'manual',
             'payment_term_days' => (int) ($customer->payment_term_days ?? 30),
             'phone' => $customer->phone,

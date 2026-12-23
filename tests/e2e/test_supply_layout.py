@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -13,6 +14,48 @@ def check_layout(page: Page) -> None:
             "document.documentElement.scrollWidth <= window.innerWidth",
             timeout=3000,
         )
+
+
+@pytest.mark.parametrize("role", ["admin", "gudang"])
+def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, login_as, role):
+    login_as(role)
+    page.goto("/supply-orders?status=confirmed")
+    page.locator('a[href^="/supply-orders/"]').first.click()
+    amount = page.get_by_role("spinbutton", name=re.compile("^Jumlah timbang")).first
+    review = page.get_by_role("button", name="Tinjau Hasil Timbang")
+    amount.fill("")
+    review.click()
+    expect(amount).to_be_focused()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    amount.fill("1.035")
+    assert amount.evaluate("input => input.checkValidity()")
+    review.click()
+    expect(amount).to_be_focused()
+    expect(amount).to_have_value("1.035")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    amount.fill("1.0351")
+    assert not amount.evaluate("input => input.checkValidity()")
+    amount.fill("1.5")
+    check_layout(page)
+    amount.press("Enter")
+    dialog = page.get_by_role("dialog", name="Konfirmasi hasil timbang")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text(re.compile(r" v[1-9]\d*"))
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    if role == "admin":
+        expect(dialog).to_contain_text("Estimasi PO")
+        expect(dialog).to_contain_text("Estimasi timbang")
+    else:
+        expect(dialog).not_to_contain_text("Rp")
+    checkbox = dialog.get_by_role("checkbox")
+    dialog.get_by_role("button", name="Konfirmasi & Tandai Terkirim").click()
+    expect(checkbox).to_be_focused()
+    checkbox.check()
+    page.keyboard.press("Escape")
+    expect(review).to_be_focused()
+    amount.fill("1.2")
+    review.click()
+    expect(checkbox).not_to_be_checked()
 
 
 def test_admin_can_scroll_po_lines_without_moving_the_page(page: Page, login_as):
@@ -57,6 +100,9 @@ def test_upload_and_correct_csv(page: Page, login_as, width, height):
     page.set_viewport_size({"width": width, "height": height})
     login_as("customer")
     page.goto("/portal/orders/create")
+    date_field = page.locator("#file-date")
+    expect(date_field).to_have_value("")
+    date_field.fill((date.today() + timedelta(days=1)).strftime("%d/%m/%Y"))
     page.locator("#po-file").set_input_files({
         "name": f"uji-{width}.csv",
         "mimeType": "text/csv",
