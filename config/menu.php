@@ -2,8 +2,8 @@
 
 $dashboard = ['label' => 'Beranda', 'route' => 'dashboard', 'icon' => 'grid'];
 $kartuStok = ['label' => 'Kartu Stok', 'route' => ['stock-cards.index'], 'icon' => 'bar'];
-$purchaseOrder = ['label' => 'PO Vendor', 'route' => ['purchase-orders.index', 'purchase-orders.create'], 'icon' => 'file'];
-$penerimaan = ['label' => 'Penerimaan Bahan', 'route' => ['material-receipts.index'], 'icon' => 'inbox'];
+$purchaseOrder = ['label' => 'Pembelian Vendor', 'route' => ['purchase-orders.index', 'purchase-orders.create'], 'icon' => 'file'];
+$penerimaan = ['label' => 'Pembelian & Penerimaan', 'route' => ['material-receipts.index'], 'icon' => 'inbox'];
 $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 'printer'];
 
 return [
@@ -14,13 +14,14 @@ return [
             ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Pesanan & Penagihan RS', 'items' => [
-            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
-            ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
-            ['label' => 'Daftar Belanja', 'route' => ['shopping-list.index'], 'icon' => 'cart'],
-            ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
-            ['label' => 'Invoice Bulanan', 'route' => ['monthly-invoices.index'], 'icon' => 'file'],
+            ['label' => 'PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
+            ['label' => 'Belanja', 'route' => ['shopping-list.index'], 'icon' => 'cart'],
+            ['label' => 'Timbang', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'timbang'], 'badgeKey' => 'supply-orders.index', 'icon' => 'package'],
+            ['label' => 'Nota', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => null, 'icon' => 'file'],
+            ['label' => 'Invoice', 'route' => ['monthly-invoices.index'], 'icon' => 'clipboard'],
         ]],
         ['title' => 'Master Data', 'items' => [
+            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
             ['label' => 'Rumah Sakit (Klien)', 'route' => ['customers.index'], 'icon' => 'user'],
             ['label' => 'Vendor / Pasar', 'route' => ['suppliers.index'], 'icon' => 'truck'],
