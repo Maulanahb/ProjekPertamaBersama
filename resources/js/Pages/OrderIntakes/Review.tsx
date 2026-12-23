@@ -1,6 +1,6 @@
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
@@ -312,6 +312,14 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         });
     };
 
+    const initialSnapshot = useRef(
+        JSON.stringify({ externalPo, orderDate, deliveryDate, notes, rows }),
+    );
+    const isDirty =
+        !isLocked &&
+        JSON.stringify({ externalPo, orderDate, deliveryDate, notes, rows }) !==
+            initialSnapshot.current;
+
     return (
         <ErpLayout title={`Tinjau PO #${intake.id}`}>
             <PageHeader
@@ -319,14 +327,34 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 title={`Tinjau PO — ${intake.customer_name}`}
                 subtitle="Periksa barang, jumlah, satuan, dan harga. Untuk barang yang belum terpetakan, cari di katalog atau tambahkan bahan baku baru."
                 actions={
-                    <AppLink
-                        href="/order-intakes"
-                        routeName="order-intakes.index"
-                        className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
-                    >
-                        <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                        Kembali ke Antrean PO
-                    </AppLink>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <AppLink
+                            href="/order-intakes"
+                            routeName="order-intakes.index"
+                            className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="arrow-left" className="h-3.5 w-3.5" />
+                            Kembali ke Antrean PO
+                        </AppLink>
+                        <AppLink
+                            href="/shopping-list"
+                            routeName="shopping-list.index"
+                            onClick={(e) => {
+                                if (
+                                    isDirty &&
+                                    !window.confirm(
+                                        'Perubahan pada tinjauan PO belum disimpan. Tetap lanjut ke Belanja?',
+                                    )
+                                ) {
+                                    e.preventDefault();
+                                }
+                            }}
+                            className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <span>Lanjut ke Belanja</span>
+                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                        </AppLink>
+                    </div>
                 }
             />
 
