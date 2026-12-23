@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -70,6 +71,7 @@ export default function OrderIntakesIndex({
     stats,
 }: Props) {
     const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
+    const [createOpen, setCreateOpen] = useState(false);
 
     const form = useForm<{
         customer_id: string;
@@ -126,74 +128,213 @@ export default function OrderIntakesIndex({
     };
 
     return (
-        <ErpLayout title="Intake PO Masuk">
-            <PageHeader
-                eyebrow="Smart Multi-Format Intake · PT MAS"
-                title="Intake PO Masuk Rumah Sakit"
-                subtitle="Unggah PO dari rumah sakit atau tempel pesan WhatsApp, lalu periksa hasilnya sebelum membuat order."
-                actions={
-                    <Badge variant={geminiEnabled ? 'success' : 'info'}>
-                        <Icon name="activity" className="h-3.5 w-3.5" />
-                        {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
-                    </Badge>
-                }
-            />
+        <ErpLayout title="Antrean Pesanan Masuk">
+            {/* Header + 3 Kartu Ringkas di Pojok Kanan Atas */}
+            <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                        Pesanan Masuk Rumah Sakit · PT MAS
+                    </p>
+                    <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">
+                        Antrean Pesanan Masuk
+                    </h1>
+                    <p className="mt-1 text-sm text-muted">
+                        Tinjau antrean pesanan dari rumah sakit sebelum diproses, atau tambahkan pesanan baru.
+                    </p>
+                </div>
 
-            {/* KPI Ringkas */}
-            <div className="mb-6 grid gap-4 sm:grid-cols-3">
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Ditinjau</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.needs_review}</p>
-                    <p className="mt-0.5 text-xs text-muted">Draf siap diverifikasi &amp; dicocokkan</p>
-                </div>
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Sudah Masuk Pesanan</p>
-                    <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.approved}</p>
-                    <p className="mt-0.5 text-xs text-muted">Pesanan dan nota sudah dibuat</p>
-                </div>
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Ditolak / Duplikat</p>
-                    <p className="mt-1 text-2xl font-bold text-slate-600 tabular-nums">{stats.rejected}</p>
-                    <p className="mt-0.5 text-xs text-muted">Diarsipkan dengan bukti file asli</p>
+                <div className="flex flex-wrap items-stretch gap-3 lg:shrink-0 lg:justify-end">
+                    <div className="grid grid-cols-3 gap-2.5">
+                        <div className="min-w-[104px] rounded-xl border border-line bg-white px-3.5 py-2.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Ditinjau</p>
+                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                                <span className="text-xl font-bold text-amber-600 tabular-nums">{stats.needs_review}</span>
+                                <span className="text-[11px] text-muted">siap proses</span>
+                            </div>
+                        </div>
+                        <div className="min-w-[104px] rounded-xl border border-line bg-white px-3.5 py-2.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Pesanan</p>
+                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                                <span className="text-xl font-bold text-emerald-600 tabular-nums">{stats.approved}</span>
+                                <span className="text-[11px] text-muted">nota dibuat</span>
+                            </div>
+                        </div>
+                        <div className="min-w-[104px] rounded-xl border border-line bg-white px-3.5 py-2.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Ditolak</p>
+                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                                <span className="text-xl font-bold text-slate-600 tabular-nums">{stats.rejected}</span>
+                                <span className="text-[11px] text-muted">arsip duplikat</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            {/* Panel Aksi Cepat Demo 4 RS + Form Upload / Paste */}
-            <div className="mb-6 grid gap-6 lg:grid-cols-12">
-                {/* Form Upload / Paste WA */}
-                <div className={`min-w-0 rounded-[20px] border border-line bg-white p-6 ${demoPresetsEnabled ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
-                    <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h2 className="text-base font-bold text-ink">Masukkan PO Baru</h2>
-                            <p className="text-xs text-muted">Unggah berkas dari RS atau tempel langsung isi pesan WhatsApp.</p>
-                        </div>
-                        <div className="inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
-                            <button
-                                type="button" aria-pressed={mode === 'file'}
-                                onClick={() => {
-                                    if (form.data.source_type === 'text') form.setData('source_type', 'excel');
-                                }}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                                    mode === 'file' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Unggah PDF / Foto / Excel
-                            </button>
-                            <button
-                                type="button" aria-pressed={mode === 'text'}
-                                onClick={() => {
-                                    form.setData({ ...form.data, source_type: 'text', file: null });
-                                }}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                                    mode === 'text' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Tempel Teks WA
-                            </button>
-                        </div>
+            {/* Daftar Antrean Pesanan (Prioritas Utama) */}
+            <div className="rounded-[20px] border border-line bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="text-base font-bold text-ink">Antrean Pesanan</h2>
+                        <Badge variant={geminiEnabled ? 'success' : 'info'}>
+                            <Icon name="activity" className="h-3.5 w-3.5" />
+                            {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
+                        </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {[
+                            { value: 'all', label: 'Semua' },
+                            { value: 'needs_review', label: 'Perlu Ditinjau' },
+                            { value: 'approved', label: 'Masuk Pesanan' },
+                            { value: 'rejected', label: 'Ditolak' },
+                        ].map((item) => {
+                            const active = filters.status === item.value;
+                            return (
+                                <button
+                                    key={item.value}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                        router.get('/order-intakes', { status: item.value }, { preserveState: true })
+                                    }
+                                    className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                                        active
+                                            ? 'bg-[#E4EDF9] text-[#24457A]'
+                                            : 'border border-line bg-white text-muted hover:bg-[#F5F7FA] hover:text-ink'
+                                    }`}
+                                >
+                                    {item.label}
+                                </button>
+                            );
+                        })}
+                        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                            <Icon name="plus" className="h-3.5 w-3.5" />
+                            <span>Tambah Pesanan</span>
+                        </Button>
+                        <AppLink
+                            href="/shopping-list"
+                            routeName="shopping-list.index"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            <span>Lanjut ke Belanja</span>
+                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                        </AppLink>
+                    </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[780px] text-left text-sm">
+                        <thead>
+                            <tr>
+                                <th className="px-4 py-3">Rumah Sakit</th>
+                                <th className="px-4 py-3">Format &amp; Sumber</th>
+                                <th className="px-4 py-3">No. PO RS</th>
+                                <th className="px-4 py-3">Tgl Kirim</th>
+                                <th className="px-4 py-3 text-right">Baris</th>
+                                <th className="px-4 py-3">Status</th>
+                                <th className="px-4 py-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                            {intakes.length === 0 ? (
+                                <tr>
+                                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted">
+                                        Belum ada PO di antrean ini. Unggah berkas PO atau tempel pesan WhatsApp.
+                                    </td>
+                                </tr>
+                            ) : (
+                                intakes.map((row) => {
+                                    const meta = getOrderIntakeStatus(row.status);
+                                    return (
+                                        <tr key={row.id} className="hover:bg-slate-50/70">
+                                            <td className="px-4 py-3">
+                                                <div className="font-semibold text-ink">{row.customer_name}</div>
+                                                <div className="text-xs text-muted">{formatCompactDateTime(row.created_at)} · oleh {row.uploader_name}</div>
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <Badge variant="info">{SOURCE_LABELS[row.source_type] ?? row.source_type}</Badge>
+                                                {row.original_filename && (
+                                                    <div className="mt-1 max-w-[180px] truncate font-mono text-[11px] text-muted">
+                                                        {row.original_filename}
+                                                    </div>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3 font-mono text-xs text-ink">
+                                                {row.external_po_number || '-'}
+                                                {row.is_duplicate && (
+                                                    <div className="mt-1">
+                                                        <Badge variant="danger">Indikasi Duplikat</Badge>
+                                                    </div>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3 text-xs text-ink tabular-nums">{formatCompactDate(row.delivery_date)}</td>
+                                            <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.items_count}</td>
+                                            <td className="px-4 py-3">
+                                                <Badge variant={meta.variant}>{meta.label}</Badge>
+                                                {row.order_number && (
+                                                    <div className="mt-1 font-mono text-[11px] text-blue-700">{row.order_number}</div>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3 text-right">
+                                                {row.status === 'approved' && row.supply_order_id ? (
+                                                    <AppLink
+                                                        href={`/supply-orders/${row.supply_order_id}`}
+                                                        routeName="supply-orders.show"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                                    >
+                                                        Lihat Pesanan &amp; Nota
+                                                    </AppLink>
+                                                ) : (
+                                                    <AppLink
+                                                        href={`/order-intakes/${row.id}/review`}
+                                                        routeName="order-intakes.review"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                                    >
+                                                        Tinjau Pesanan
+                                                    </AppLink>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <Dialog open={createOpen} onOpenChange={(open) => { if (!form.processing) setCreateOpen(open); }}>
+                <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+                    <DialogTitle>Tambah Pesanan Baru</DialogTitle>
+                    <DialogDescription className="mt-1">
+                        Unggah berkas pesanan dari rumah sakit atau tempel langsung isi pesan WhatsApp.
+                    </DialogDescription>
+
+                    <div className="mt-4 inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
+                        <button
+                            type="button" aria-pressed={mode === 'file'}
+                            onClick={() => {
+                                if (form.data.source_type === 'text') form.setData('source_type', 'excel');
+                            }}
+                            className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                                mode === 'file' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
+                            }`}
+                        >
+                            Unggah PDF / Foto / Excel
+                        </button>
+                        <button
+                            type="button" aria-pressed={mode === 'text'}
+                            onClick={() => {
+                                form.setData({ ...form.data, source_type: 'text', file: null });
+                            }}
+                            className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                                mode === 'text' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
+                            }`}
+                        >
+                            Tempel Teks WA
+                        </button>
                     </div>
 
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
                                 <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">Rumah Sakit Pengirim</label>
@@ -292,8 +433,11 @@ export default function OrderIntakesIndex({
                             </div>
                         )}
 
-                        <div className="flex flex-wrap justify-end gap-3">
-                            <Button variant="outline" disabled={!!manualReason} aria-describedby={manualReason ? 'po-reason' : undefined}
+                        <div className="flex flex-wrap justify-end gap-3 pt-2">
+                            <Button type="button" variant="outline" disabled={form.processing} onClick={() => setCreateOpen(false)}>
+                                Batal
+                            </Button>
+                            <Button type="button" variant="outline" disabled={!!manualReason} aria-describedby={manualReason ? 'po-reason' : undefined}
                                 onClick={(event) => event.currentTarget.form?.reportValidity() && router.post('/order-intakes', {
                                     customer_id: form.data.customer_id, source_type: 'manual',
                                     delivery_date: form.data.delivery_date || null,
@@ -309,147 +453,41 @@ export default function OrderIntakesIndex({
                         </div>
                         {processReason && <p id="po-reason" role="status" className="text-sm text-muted sm:text-right">{processReason}</p>}
                     </form>
-                </div>
 
-                {demoPresetsEnabled && (
-                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-5 lg:col-span-5">
-                        <div className="mb-3 flex items-center gap-2">
-                            <Icon name="clipboard" className="h-4 w-4 text-blue-700" />
-                            <h2 className="text-sm font-bold text-ink">Simulasi Cepat 4 Format RS (Siap Demo)</h2>
-                        </div>
-                        <p className="mb-4 text-xs text-muted">
-                            Klik salah satu contoh PO nyata di bawah untuk langsung menguji pencocokan 294 SKU, kamus alias RS, dan deteksi selisih harga.
-                        </p>
-                        <div className="space-y-2.5">
-                            {loadingPreset && <p id="preset-reason" role="status" className="text-sm text-muted">Tunggu hingga simulasi PO selesai diproses.</p>}
-                            {DEMO_PRESETS.map((preset) => (
-                                <button
-                                    key={preset.key}
-                                    type="button"
-                                    disabled={loadingPreset !== null}
-                                    aria-describedby={loadingPreset ? 'preset-reason' : undefined}
-                                    onClick={() => runDemoPreset(preset.key)}
-                                    className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg border border-line bg-white p-3 focus-visible:ring-2 focus-visible:ring-primary text-left transition hover:border-blue-400 hover:bg-blue-50/50 disabled:opacity-60"
-                                >
-                                    <div className="min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
-                                                {preset.badge}
-                                            </span>
-                                            <span className="truncate text-sm font-semibold text-ink">{preset.title}</span>
+                    {demoPresetsEnabled && (
+                        <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+                            <div className="mb-2 flex items-center gap-2">
+                                <Icon name="clipboard" className="h-4 w-4 text-blue-700" />
+                                <h3 className="text-xs font-bold text-ink">Simulasi Cepat 4 Format RS (Siap Demo)</h3>
+                            </div>
+                            <div className="space-y-2">
+                                {loadingPreset && <p id="preset-reason" role="status" className="text-xs text-muted">Tunggu hingga simulasi PO selesai diproses.</p>}
+                                {DEMO_PRESETS.map((preset) => (
+                                    <button
+                                        key={preset.key}
+                                        type="button"
+                                        disabled={loadingPreset !== null}
+                                        aria-describedby={loadingPreset ? 'preset-reason' : undefined}
+                                        onClick={() => runDemoPreset(preset.key)}
+                                        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg border border-line bg-white p-2.5 focus-visible:ring-2 focus-visible:ring-primary text-left transition hover:border-blue-400 hover:bg-blue-50/50 disabled:opacity-60"
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
+                                                    {preset.badge}
+                                                </span>
+                                                <span className="truncate text-xs font-semibold text-ink">{preset.title}</span>
+                                            </div>
+                                            <p className="mt-0.5 text-[11px] text-muted">{preset.desc}</p>
                                         </div>
-                                        <p className="mt-0.5 text-xs text-muted">{preset.desc}</p>
-                                    </div>
-                                    <Icon name="arrow" className="h-4 w-4 shrink-0 text-blue-600" />
-                                </button>
-                            ))}
+                                        <Icon name="arrow" className="h-4 w-4 shrink-0 text-blue-600" />
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
-                )}
-            </div>
-
-            {/* Daftar Inbox Staging */}
-            <div className="rounded-[20px] border border-line bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
-                    <h2 className="text-base font-bold text-ink">Antrean Intake PO</h2>
-                    <div className="flex flex-wrap items-center gap-2">
-                        {['', 'needs_review', 'approved', 'rejected'].map((status) => (
-                            <button
-                                key={status}
-                                type="button" aria-pressed={filters.status === status}
-                                onClick={() => router.get('/order-intakes', status ? { status } : {}, { preserveState: true })}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                                    filters.status === status
-                                        ? 'bg-[#E4EDF9] text-[#24457A]'
-                                        : 'border border-line bg-white text-muted hover:bg-[#F5F7FA] hover:text-ink'
-                                }`}
-                            >
-                                {status ? getOrderIntakeStatus(status).label : 'Semua'}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                    <table className="w-full min-w-[780px] text-left text-sm">
-                        <thead>
-                            <tr>
-                                <th className="px-4 py-3">Rumah Sakit</th>
-                                <th className="px-4 py-3">Format &amp; Sumber</th>
-                                <th className="px-4 py-3">No. PO RS</th>
-                                <th className="px-4 py-3">Tgl Kirim</th>
-                                <th className="px-4 py-3 text-right">Baris</th>
-                                <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3 text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                            {intakes.length === 0 ? (
-                                <tr>
-                                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted">
-                                        Belum ada PO di antrean ini. Unggah berkas PO atau tempel pesan WhatsApp.
-                                    </td>
-                                </tr>
-                            ) : (
-                                intakes.map((row) => {
-                                    const meta = getOrderIntakeStatus(row.status);
-                                    return (
-                                        <tr key={row.id} className="hover:bg-slate-50/70">
-                                            <td className="px-4 py-3">
-                                                <div className="font-semibold text-ink">{row.customer_name}</div>
-                                                <div className="text-xs text-muted">{formatCompactDateTime(row.created_at)} · oleh {row.uploader_name}</div>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <Badge variant="info">{SOURCE_LABELS[row.source_type] ?? row.source_type}</Badge>
-                                                {row.original_filename && (
-                                                    <div className="mt-1 max-w-[180px] truncate font-mono text-[11px] text-muted">
-                                                        {row.original_filename}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3 font-mono text-xs text-ink">
-                                                {row.external_po_number || '-'}
-                                                {row.is_duplicate && (
-                                                    <div className="mt-1">
-                                                        <Badge variant="danger">Indikasi Duplikat</Badge>
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3 text-xs text-ink tabular-nums">{formatCompactDate(row.delivery_date)}</td>
-                                            <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.items_count}</td>
-                                            <td className="px-4 py-3">
-                                                <Badge variant={meta.variant}>{meta.label}</Badge>
-                                                {row.order_number && (
-                                                    <div className="mt-1 font-mono text-[11px] text-blue-700">{row.order_number}</div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
-                                                {row.status === 'approved' && row.supply_order_id ? (
-                                                    <AppLink
-                                                        href={`/supply-orders/${row.supply_order_id}`}
-                                                        routeName="supply-orders.show"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
-                                                    >
-                                                        Lihat Pesanan &amp; Nota
-                                                    </AppLink>
-                                                ) : (
-                                                    <AppLink
-                                                        href={`/order-intakes/${row.id}/review`}
-                                                        routeName="order-intakes.review"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
-                                                    >
-                                                        Tinjau PO
-                                                    </AppLink>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+                    )}
+                </DialogContent>
+            </Dialog>
         </ErpLayout>
     );
 }
