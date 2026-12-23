@@ -229,7 +229,7 @@ class ShoppingListTest extends TestCase
         // Measure SQL query count outside the timed loop to avoid query-log overhead.
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $lastResponse = $this->get('/shopping-list')->assertOk();
+        $lastResponse = $this->get("/shopping-list?from={$today}&to={$today}")->assertOk();
         $queryCount = count(DB::getQueryLog());
         DB::disableQueryLog();
 
