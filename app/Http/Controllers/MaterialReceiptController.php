@@ -181,8 +181,49 @@ class MaterialReceiptController extends Controller
             ->filter()
             ->values();
 
+        $canReusePagePending = $currentStatus === 'all'
+            && $sort === ''
+            && $receipts->currentPage() === 1
+            && ! $request->filled('search')
+            && ! $request->filled('date')
+            && $statusCounts['pending_confirmation'] <= $receipts->perPage();
+
+        if ($statusCounts['pending_confirmation'] === 0) {
+            $pendingReceipts = [];
+        } elseif ($canReusePagePending) {
+            $pendingReceipts = collect($receipts->items())
+                ->where('status', MaterialReceiptStatus::PendingConfirmation->value)
+                ->values()
+                ->all();
+        } else {
+            $pendingReceipts = MaterialReceipt::query()
+                ->with([
+                    'purchaseOrder:id,order_number,vendor_id',
+                    'purchaseOrder.vendor:id,name',
+                    'supplier:id,name',
+                    'creator:id,name',
+                    'confirmer:id,name',
+                    'receiver:id,name',
+                    'details.ingredient:id,name,unit',
+                ])
+                ->pendingConfirmation()
+                ->orderByDesc('receipt_date')
+                ->orderByDesc('id')
+                ->limit(15)
+                ->get()
+                ->map(fn (MaterialReceipt $receipt): array => [
+                    ...$this->receiptHeader($receipt),
+                    'ingredient_names' => $receipt->details->map(fn (MaterialReceiptDetail $detail): string => $detail->resolvedIngredientName())->all(),
+                    'good_quantity' => round($receipt->details->filter(fn (MaterialReceiptDetail $detail): bool => $detail->condition->isAccepted())->sum('quantity'), 3),
+                    'damaged_quantity' => round($receipt->details->reject(fn (MaterialReceiptDetail $detail): bool => $detail->condition->isAccepted())->sum('quantity'), 3),
+                ])
+                ->values()
+                ->all();
+        }
+
         return Inertia::render('MaterialReceipts/Index', [
             'receipts' => $receipts,
+            'pendingReceipts' => $pendingReceipts,
             'pendingPurchaseOrders' => $pendingPurchaseOrders,
             'filters' => [
                 'search' => $request->string('search')->trim()->toString(),
