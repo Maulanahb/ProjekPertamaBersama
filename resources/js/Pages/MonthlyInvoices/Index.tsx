@@ -6,6 +6,7 @@ import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getMonthlyInvoiceStatus } from '@/lib/statuses';
@@ -270,6 +271,12 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
             <PageHeader
                 title="Invoice dan Pembayaran"
                 subtitle="Periksa nota pengiriman sebelum menyiapkan draf. Pantau piutang dan pelunasan melalui daftar invoice."
+                actions={
+                    <Button href="/admin/dashboard" routeName="admin.dashboard">
+                        <span>Kembali ke Beranda</span>
+                        <Icon name="arrow-right" className="h-4 w-4" />
+                    </Button>
+                }
             />
             <div className="space-y-5">
                 <ErrorSummary errors={errors} />
