@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\AccountRequestStatus;
 use App\Enums\MaterialReceiptStatus;
 use App\Enums\PasswordResetStatus;
+use App\Models\SupplyOrder;
 use App\Models\User;
 use BackedEnum;
 use Illuminate\Http\Request;
@@ -69,17 +70,23 @@ class NavigationMenuService
 
             foreach (($group['items'] ?? []) as $rawItem) {
                 $resolvedRoute = $this->resolveFirstRoute($rawItem['route'] ?? []);
-                $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $request);
+                $query = is_array($rawItem['query'] ?? null) ? $rawItem['query'] : [];
+                $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $request, $query);
 
                 if ($active) {
                     $groupActive = true;
                 }
 
+                $badgeKey = array_key_exists('badgeKey', $rawItem)
+                    ? $rawItem['badgeKey']
+                    : $resolvedRoute;
+
                 $items[] = [
                     'label' => (string) ($rawItem['label'] ?? ''),
                     'icon' => (string) ($rawItem['icon'] ?? 'grid'),
                     'routeName' => $resolvedRoute,
-                    'href' => $resolvedRoute !== null ? route($resolvedRoute) : null,
+                    'badgeKey' => is_string($badgeKey) ? $badgeKey : null,
+                    'href' => $resolvedRoute !== null ? route($resolvedRoute, $query) : null,
                     'active' => $active,
                     'available' => $resolvedRoute !== null,
                     'isInertia' => $resolvedRoute !== null && in_array($resolvedRoute, $migratedRoutes, true),
@@ -184,10 +191,28 @@ class NavigationMenuService
 
     /**
      * Tentukan status aktif item menu.
+     *
+     * @param  array<string, string>  $query
      */
-    private function isRouteActive(?string $routeName, string $dashboardRoute, Request $request): bool
+    private function isRouteActive(?string $routeName, string $dashboardRoute, Request $request, array $query = []): bool
     {
         if ($routeName === null) {
+            return false;
+        }
+
+        if ($routeName === 'supply-orders.index' && isset($query['tab'])) {
+            if ($request->routeIs('supply-orders.index')) {
+                return $request->query('tab') === $query['tab'];
+            }
+            if ($request->routeIs('supply-orders.show')) {
+                $order = $request->route('supplyOrder');
+                if ($order instanceof SupplyOrder) {
+                    return $query['tab'] === 'nota'
+                        ? $order->status === 'delivered'
+                        : in_array($order->status, ['confirmed', 'preparing'], true);
+                }
+            }
+
             return false;
         }
 
