@@ -388,3 +388,16 @@ Dalam 12 bulan, arsip contoh mencapai 28,8 GB sebelum backup. Jika foto sudah di
 ### Dasar RAB
 
 Biaya operasi = server + pemrosesan AI + penyimpanan aktual + backup + transfer + domain + pemeliharaan + pajak. Hitung biaya pengembangan per fitur dari jam masing-masing anggota di Notion dikali tarif yang disepakati ditambah biaya langsung. Hindari menghitung pekerjaan bersama dua kali.
+
+---
+
+## 9. Draf Pembaruan Requirement 4 (24 Desember 2026)
+
+Status keputusan client dan ruang lingkup per tahap:
+
+| Topik | Sudah Diputuskan | Masih Usulan | Belum Dikonfirmasi / Ditunda |
+|---|---|---|---|
+| **PO Campuran & Nota (Tahap 2)** | Pesanan campuran dipecah otomatis menjadi beberapa PO terpisah (1 PO = 1 peruntukan, ID & nota sendiri). Tiap PO & pesanan susulan mendapat ID baru tanpa akhiran. Nomor urut diulang tiap hari dan memuat identitas RS. Kategori baku: `pasien`, `dokter`, `karyawan`. Invoice bulanan dibuat per RS dari seluruh nota harian memenuhi syarat. | Pemisahan atau penggabungan nota di invoice bulanan per peruntukan. | Kategori tambahan seperti `Umum`; pemisahan invoice bulanan per peruntukan. |
+| **Impor Excel Harga Kontrak (Tahap 3)** | Tiap RS memiliki daftar barang dan harga sendiri dengan periode bulanan atau tahunan. Hasil impor berupa draf; barang yang tidak cocok ditandai, bukan ditebak. | Admin memilih padanan manual atau membuat bahan baru langsung dari layar pratinjau draf. | Contoh file Excel asli dari mitra; aturan final penanganan barang tidak cocok. |
+| **Tanggal (Tahap 4)** | Tanggal pesan asli tidak boleh diubah dan dibedakan dari tanggal kirim (serta tanggal input). | Acuan harga kontrak memakai tanggal dokumen PO; acuan bulan omzet & invoice memakai tanggal realisasi kirim. | Penetapan final acuan tanggal harga kontrak dan bulan omzet/invoice. |
+| **Daftar Belanja & Dashboard (Tahap 1 & 5)** | Daftar belanja tampil per RS lalu rincian pesanannya. Dashboard Admin berurutan dari atas: prioritas PO/pesanan perlu ditinjau, ringkasan RS & omzet, omzet/HPP/margin (Estimasi), lalu omzet per RS yang dapat diklik hingga sumber pembelian. | Mode Gabungan pada Daftar Belanja. | Finalisasi mode Gabungan; akses harga Admin/Gudang; rumus omzet, HPP, margin, dan pajak. |
