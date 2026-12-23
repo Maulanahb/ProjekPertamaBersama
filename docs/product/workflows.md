@@ -181,3 +181,21 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 - NFR-04. Uji daftar belanja 500 SKU, 4 PO, 2 RS, satu Admin, SQLite lokal pada Core i3-1220P. Setelah 3 pemanasan, 25 permintaan Laravel menghasilkan p95 141,10 ms dengan 11 kueri. Batas otomatis 3 detik berlaku untuk respons aplikasi, tanpa latensi jaringan, render browser atau AI.
 - NFR-05. Jalankan `python -m pytest tests/e2e/test_supply_layout.py --base-url URL_DEMO` hanya pada lingkungan demo dengan penyimpanan privat terpisah. Uji membuat draf CSV. Delapan kasus Chromium lulus pada ukuran 390 ? 844 dan 1440 ? 900, termasuk koreksi jumlah dan perpindahan Gabungan/Per PO. UAT perangkat fisik masih diperlukan.
 - NFR-07. Pada data demo dengan CSV sintetis yang ditautkan khusus untuk pengujian, hasil restore mempertahankan INV-202612-0001 senilai Rp3.147.500, NT-20261211-0003, SO-20261211-0003 dan checksum sumber. Berkas berubah dan tujuan yang sudah ada ditolak. Ikuti [prosedur pemulihan](../architecture/database.md#pemulihan-sqlite-untuk-pilot).
+
+---
+
+## 8. Draf Alur Tambahan Requirement 4 (Validasi Mitra)
+
+1. **Pemecahan PO Campuran & Peruntukan (Tahap 2 — Belum Diimplementasikan)**:
+   - **Sudah Diputuskan**: Satu PO hanya memiliki satu peruntukan (`pasien`, `dokter`, atau `karyawan`). Jika sumber PO berisi campuran peruntukan, saat persetujuan sistem memecah otomatis menjadi beberapa `SupplyOrder` terpisah, masing-masing dengan ID PO baru (reset nomor urut harian + identitas RS, tanpa akhiran) dan Nota tersendiri. Pesanan susulan juga mendapat ID baru.
+   - **Belum Dikonfirmasi**: Apakah kategori `Umum` diperlukan dan apakah `MonthlyInvoice` tetap satu per RS atau dipisah per peruntukan.
+2. **Impor Excel Harga Kontrak per RS (Tahap 3 — Menunggu Contoh File)**:
+   - **Sudah Diputuskan**: Tiap RS memiliki daftar barang & harga kontrak sendiri (periode bulanan atau tahunan). Impor menghasilkan draf untuk diperiksa; barang yang tidak cocok ditandai eksplisit (bukan ditebak).
+   - **Masih Usulan**: Admin memetakan padanan manual atau menambah bahan baru dari layar pratinjau draf.
+3. **Pemisahan Tiga Tanggal (Tahap 4 — Sebagian)**:
+   - **Sudah Diputuskan**: Tanggal dokumen PO asli tidak boleh tertimpa dan dibedakan dari tanggal input sistem serta tanggal kirim.
+   - **Masih Usulan**: Harga kontrak mengacu ke tanggal dokumen PO; bulan omzet & invoice mengacu ke tanggal realisasi kirim.
+4. **Daftar Belanja & Dashboard Admin (Tahap 1 & 5 — Terimplementasi di `design`)**:
+   - **Sudah Diputuskan**: Daftar Belanja default per RS dengan rincian PO langsung terbuka; Dashboard Admin menampilkan prioritas PO masuk, ringkasan RS & omzet, kartu terpisah Omzet / Estimasi HPP / Estimasi Margin, serta Omzet per RS yang dapat diklik hingga nota & sumber pembelian.
+   - **Masih Usulan**: Pertahankan atau sederhanakan mode Gabungan pada Daftar Belanja.
+   - **Ditunda**: Penyesuaian akses harga Admin/Gudang serta rumus final omzet, HPP, margin, dan pajak.
