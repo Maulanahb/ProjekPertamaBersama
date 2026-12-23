@@ -19,7 +19,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
     const receipt = 'receipt' in props ? props.receipt : null;
     const poId = 'selectedPoId' in props ? props.selectedPoId : props.receipt.purchase_order_id;
     const selectedPo = purchaseOrders.find((po) => po.id === poId);
-    const title = receipt ? `Ubah Draf ${receipt.receipt_number}` : 'Catat Penerimaan Bahan Baku';
+    const title = receipt ? `Ubah Draf ${receipt.receipt_number}` : 'Catat Pembelian';
     const blankRow = (): ReceiptItem => ({
         ingredient_id: '',
         good_quantity: 1,
@@ -56,6 +56,20 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         || (data.invoice_total!=='' && Math.abs(Number(data.invoice_total)-calculated)>=0.005);
     const pendingRead = useRef<AbortController | null>(null);
     const [suggestion, setSuggestion] = useState<Pick<typeof data, 'items' | 'shop' | 'invoice_total' | 'purchase_date'> | null>(null);
+    const [detailOpen, setDetailOpen] = useState(Boolean(selectedPo));
+    const detailNeedsAttention = Boolean(
+        errors.purchase_order_id ||
+            errors.supplier_id ||
+            errors.purchase_date ||
+            errors.receipt_date ||
+            errors.notes ||
+            errors.shop ||
+            errors.invoice_total ||
+            errors.separate_purchase ||
+            errors.checked_difference ||
+            discrepancy ||
+            !data.receipt_date,
+    );
 
     function keepManual() {
         pendingRead.current?.abort();
@@ -134,14 +148,14 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
             >
-                <span>Pengadaan &amp; Penerimaan</span>
+                <span>Pengadaan &amp; Stok</span>
                 <Icon name="chevron-right" className="h-3 w-3" />
                 <AppLink
                     routeName="material-receipts.index"
                     href={route('material-receipts.index')}
                     className="hover:text-primary"
                 >
-                    Penerimaan Bahan
+                    Pembelian &amp; Penerimaan
                 </AppLink>
                 {receipt && (
                     <>
@@ -157,149 +171,206 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 )}
                 <Icon name="chevron-right" className="h-3 w-3" />
                 <span className="font-medium text-ink">
-                    {receipt ? 'Ubah Draf' : 'Catat Penerimaan Baru'}
+                    {receipt ? 'Ubah Draf' : 'Catat Pembelian'}
                 </span>
             </nav>
             <PageHeader
                 title={title}
                 subtitle={
                     receipt
-                        ? 'Perbarui rincian bahan selama draf masih menunggu konfirmasi Gudang.'
-                        : 'Catat penerimaan dari PO atau pembelian langsung untuk diperiksa oleh Gudang.'
+                        ? 'Perbarui rincian pembelian selama draf masih menunggu konfirmasi Gudang.'
+                        : '1. Foto/unggah nota atau isi manual · 2. Periksa baris bahan · 3. Kirim ke Gudang.'
                 }
             />
             <form onSubmit={submit} className="space-y-5">
-                {!data.purchase_order_id && <Card className="space-y-3 text-sm">
-                    <h2 className="font-semibold">Nota belanja pasar</h2>
-                    {!receipt && <label className="block">Baca foto atau PDF dengan Gemini (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
-                        <input className="mt-2 block max-w-full" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading || processing} onChange={e=>{const file=e.target.files?.[0];if(file) void readReceipt(file);e.target.value='';}}/>
-                    </label>}
-                    {!receipt && <label className="block">Lampirkan bukti tanpa AI (opsional)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading || !!suggestion || processing} onChange={e=>setData('evidence',e.target.files?.[0]??null)}/></label>}
-                    {data.evidence && <p>Bukti yang akan disimpan · {data.evidence.name} <button type="button" onClick={()=>{keepManual();setData('evidence',null);}}>Lepas</button></p>}
-                    {reading && <Button type="button" variant="outline" onClick={keepManual}>Hentikan AI dan lanjut manual</Button>}
-                    {suggestion && <div className="space-y-2 rounded-lg border border-line p-3">
-                        <p>{suggestion.items.length} baris dari nota. Jika diterapkan, daftar barang, toko, tanggal beli dan total akan diganti.</p>
-                        <ul className="max-h-40 overflow-auto">{suggestion.items.map((row, index) => <li key={index}>{row.original} ? {row.bought} ? Rp {row.unit_price}</li>)}</ul>
-                        <Button type="button" variant="outline" onClick={keepManual}>Pertahankan isian manual</Button>
-                        <Button type="button" onClick={() => {
-                            setData({...data, ...suggestion, source: 'document', checked_difference: false});
-                            setSuggestion(null);
-                            setNotice('Periksa hasil baca dan isi jumlah fisik sebelum menyimpan.');
-                        }}>Terapkan hasil AI</Button>
-                    </div>}
-                    {errors.separate_purchase && <label className="block"><input type="checkbox" name="separate_purchase" key={JSON.stringify([data.items, data.shop, data.supplier_id, data.purchase_date, data.receipt_date])} /> Saya sudah memeriksa nota dan ini pembelian berbeda.</label>}
-                    <p role="status">{reading?'Membaca nota…':notice}</p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        {!data.supplier_id && <label>Nama toko (opsional)<input className={FORM_INPUT_CLASS} value={data.shop} maxLength={150} onChange={e=>setData('shop',e.target.value)}/></label>}
-                        <label>Total tertulis (opsional)<input type="number" min="0" step="0.01" className={FORM_INPUT_CLASS} value={data.invoice_total} onChange={e=>setData('invoice_total',e.target.value)}/></label>
-                    </div>
-                    <p>Hasil hitung Rp {calculated.toLocaleString('id-ID')}</p>
-                    {discrepancy && <label className="block text-amber-900"><input name="checked_difference" required type="checkbox" key={calculated+':'+data.invoice_total+':'+data.items.map(i=>i.written).join(',')}/> Saya sudah memeriksa selisih nota. Selisih tidak dibagikan ke harga barang.</label>}
-                </Card>}
                 <FlashAlert />
                 <ErrorSummary errors={errors} />
-                <div className="flex items-start gap-3 rounded-input border border-warning-text/20 bg-warning-bg p-4 text-small">
-                    <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-warning-text" />
-                    <p>
-                        Draf akan berstatus <strong>Menunggu Konfirmasi Gudang</strong>. Hanya bahan dalam
-                        kondisi baik yang menambah stok setelah Gudang mengonfirmasi penerimaan.
-                    </p>
-                </div>
-                <Card>
-                    <h2 className="mb-4 font-display text-h3 text-ink">Informasi Penerimaan</h2>
-                    <div className="grid gap-5 lg:grid-cols-2">
-                        <FormField
-                            htmlFor="purchase_order_id"
-                            label="Referensi PO Vendor (Opsional)"
-                            error={errors.purchase_order_id}
-                        >
-                            <Combobox
-                                id="purchase_order_id"
-                                value={data.purchase_order_id}
-                                onValueChange={selectOrder}
-                                placeholder="Pilih PO Vendor"
-                                searchPlaceholder="Cari nomor PO atau supplier..."
-                                options={[
-                                    { value: '', label: 'Penerimaan Langsung (Tanpa PO)' },
-                                    ...purchaseOrders.map((po) => ({
-                                        value: String(po.id),
-                                        label: `${po.order_number} — ${po.vendor_name ?? 'Vendor'}`,
-                                        description: po.status_label,
-                                    })),
-                                ]}
-                            />
-                        </FormField>
-                        <FormField
-                            htmlFor="supplier_id"
-                            label="Vendor (Opsional untuk Langsung)"
-                            error={errors.supplier_id}
-                        >
-                            <Combobox
-                                id="supplier_id"
-                                value={data.supplier_id}
-                                onValueChange={(value) => setData('supplier_id', value)}
-                                searchPlaceholder="Cari supplier..."
-                                options={[
-                                    { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
-                                    ...suppliers.map((supplier) => ({
-                                        value: String(supplier.id),
-                                        label: supplier.name,
-                                    })),
-                                ]}
-                            />
-                            {data.purchase_order_id && (
-                                <p className="mt-1 text-xs text-muted">
-                                    Vendor diisi otomatis dari PO terpilih.
+
+                {/* Langkah 1: Foto / Unggah Nota atau Isi Manual */}
+                {!data.purchase_order_id && (
+                    <Card className="space-y-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 className="font-display text-h3 text-ink">1. Foto / Unggah Nota atau Isi Manual</h2>
+                                <p className="text-xs text-muted">
+                                    Unggah foto atau PDF nota belanja untuk dibaca otomatis, atau langsung isi baris bahan di bawah.
                                 </p>
-                            )}
-                        </FormField>
-                        <FormField
-                            htmlFor="purchase_date"
-                            label="Tanggal Pembelian (Opsional)"
-                            error={errors.purchase_date}
-                        >
-                            <DateInput
-                                id="purchase_date"
-                                value={data.purchase_date}
-                                onChange={(iso) => setData('purchase_date', iso)}
-                            />
-                        </FormField>
-                        <FormField
-                            htmlFor="receipt_date"
-                            label="Tanggal Penerimaan"
-                            required
-                            error={errors.receipt_date}
-                        >
-                            <DateInput
-                                id="receipt_date"
-                                required
-                                value={data.receipt_date}
-                                onChange={(iso) => setData('receipt_date', iso)}
-                            />
-                        </FormField>
-                        <div className="lg:col-span-2">
+                            </div>
+                            <span className="text-xs font-semibold text-ink tabular-nums">
+                                {`Total hitung: Rp ${calculated.toLocaleString('id-ID')}`}
+                            </span>
+                        </div>
+                        {!receipt && (
+                            <label className="block">
+                                Baca foto atau PDF dengan Gemini (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
+                                <input className="mt-2 block max-w-full" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading || processing} onChange={e => { const file = e.target.files?.[0]; if (file) void readReceipt(file); e.target.value = ''; }} />
+                            </label>
+                        )}
+                        {!receipt && (
+                            <label className="block text-xs text-muted">
+                                Lampirkan bukti tanpa AI (opsional)
+                                <input className="mt-1 block max-w-full" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading || !!suggestion || processing} onChange={e => setData('evidence', e.target.files?.[0] ?? null)} />
+                            </label>
+                        )}
+                        {data.evidence && (
+                            <p className="text-xs">
+                                Bukti yang akan disimpan · {data.evidence.name}{' '}
+                                <button type="button" className="font-semibold text-primary hover:underline" onClick={() => { keepManual(); setData('evidence', null); }}>
+                                    Lepas
+                                </button>
+                            </p>
+                        )}
+                        {reading && <Button type="button" variant="outline" onClick={keepManual}>Hentikan AI dan lanjut manual</Button>}
+                        {suggestion && (
+                            <div className="space-y-2 rounded-lg border border-line p-3">
+                                <p>{suggestion.items.length} baris dari nota. Jika diterapkan, daftar barang, toko, tanggal beli dan total akan diganti.</p>
+                                <ul className="max-h-40 overflow-auto">{suggestion.items.map((row, index) => <li key={index}>{row.original} → {row.bought} · Rp {row.unit_price}</li>)}</ul>
+                                <div className="flex flex-wrap gap-2">
+                                    <Button type="button" variant="outline" onClick={keepManual}>Pertahankan isian manual</Button>
+                                    <Button type="button" onClick={() => {
+                                        setData({ ...data, ...suggestion, source: 'document', checked_difference: false });
+                                        setSuggestion(null);
+                                        setNotice('Periksa hasil baca dan isi jumlah fisik sebelum mengirim ke Gudang.');
+                                    }}>Terapkan hasil AI</Button>
+                                </div>
+                            </div>
+                        )}
+                        {(reading || notice) && <p role="status" className="text-xs text-muted">{reading ? 'Membaca nota…' : notice}</p>}
+                    </Card>
+                )}
+
+                {/* Detail Tambahan (Dilipat, Buka Otomatis Jika Ada Isian Wajib/Error) */}
+                <details
+                    open={detailOpen || detailNeedsAttention}
+                    onToggle={(e) => setDetailOpen(e.currentTarget.open)}
+                    className="rounded-[20px] border border-line bg-white p-5"
+                >
+                    <summary className="cursor-pointer font-display text-h3 text-ink">
+                        Detail tambahan (Referensi Pembelian Vendor, tanggal, toko &amp; catatan)
+                    </summary>
+                    <div className="mt-4 space-y-4 border-t border-line pt-4">
+                        {!data.purchase_order_id && (
+                            <div className="grid gap-3 text-sm sm:grid-cols-2">
+                                {!data.supplier_id && (
+                                    <label className="block text-xs font-semibold text-ink">
+                                        Nama toko (opsional)
+                                        <input className={`${FORM_INPUT_CLASS} mt-1`} value={data.shop} maxLength={150} onChange={e => setData('shop', e.target.value)} />
+                                    </label>
+                                )}
+                                <label className="block text-xs font-semibold text-ink">
+                                    Total tertulis di nota (opsional)
+                                    <input type="number" min="0" step="0.01" className={`${FORM_INPUT_CLASS} mt-1`} value={data.invoice_total} onChange={e => setData('invoice_total', e.target.value)} />
+                                </label>
+                            </div>
+                        )}
+                        {errors.separate_purchase && (
+                            <label className="block text-xs font-medium text-red-700">
+                                <input type="checkbox" name="separate_purchase" className="mr-2" key={JSON.stringify([data.items, data.shop, data.supplier_id, data.purchase_date, data.receipt_date])} />
+                                Saya sudah memeriksa nota dan ini pembelian berbeda.
+                            </label>
+                        )}
+                        {discrepancy && (
+                            <label className="block text-xs font-medium text-amber-900">
+                                <input name="checked_difference" required type="checkbox" className="mr-2" key={calculated + ':' + data.invoice_total + ':' + data.items.map(i => i.written).join(',')} />
+                                Saya sudah memeriksa selisih nota. Selisih tidak dibagikan ke harga barang.
+                            </label>
+                        )}
+                        <div className="grid gap-5 lg:grid-cols-2">
                             <FormField
-                                htmlFor="notes"
-                                label="Catatan Umum / Surat Jalan / Alasan Kelebihan PO (Opsional)"
-                                error={errors.notes}
+                                htmlFor="purchase_order_id"
+                                label="Referensi Pembelian Vendor (Opsional)"
+                                error={errors.purchase_order_id}
                             >
-                                <TextareaInput
-                                    id="notes"
-                                    rows={2}
-                                    value={data.notes}
-                                    maxLength={1000}
-                                    onChange={(event) => setData('notes', event.target.value)}
+                                <Combobox
+                                    id="purchase_order_id"
+                                    value={data.purchase_order_id}
+                                    onValueChange={selectOrder}
+                                    placeholder="Pilih Pembelian Vendor"
+                                    searchPlaceholder="Cari nomor Pembelian Vendor atau vendor..."
+                                    options={[
+                                        { value: '', label: 'Pembelian Langsung (Tanpa Pembelian Vendor)' },
+                                        ...purchaseOrders.map((po) => ({
+                                            value: String(po.id),
+                                            label: `${po.order_number} — ${po.vendor_name ?? 'Vendor'}`,
+                                            description: po.status_label,
+                                        })),
+                                    ]}
                                 />
                             </FormField>
+                            <FormField
+                                htmlFor="supplier_id"
+                                label="Vendor (Opsional untuk Langsung)"
+                                error={errors.supplier_id}
+                            >
+                                <Combobox
+                                    id="supplier_id"
+                                    value={data.supplier_id}
+                                    onValueChange={(value) => setData('supplier_id', value)}
+                                    searchPlaceholder="Cari vendor..."
+                                    options={[
+                                        { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
+                                        ...suppliers.map((supplier) => ({
+                                            value: String(supplier.id),
+                                            label: supplier.name,
+                                        })),
+                                    ]}
+                                />
+                                {data.purchase_order_id && (
+                                    <p className="mt-1 text-xs text-muted">
+                                        Vendor diisi otomatis dari Pembelian Vendor terpilih.
+                                    </p>
+                                )}
+                            </FormField>
+                            <FormField
+                                htmlFor="purchase_date"
+                                label="Tanggal Pembelian (Opsional)"
+                                error={errors.purchase_date}
+                            >
+                                <DateInput
+                                    id="purchase_date"
+                                    value={data.purchase_date}
+                                    onChange={(iso) => setData('purchase_date', iso)}
+                                />
+                            </FormField>
+                            <FormField
+                                htmlFor="receipt_date"
+                                label="Tanggal Penerimaan"
+                                required
+                                error={errors.receipt_date}
+                            >
+                                <DateInput
+                                    id="receipt_date"
+                                    required
+                                    value={data.receipt_date}
+                                    onChange={(iso) => setData('receipt_date', iso)}
+                                />
+                            </FormField>
+                            <div className="lg:col-span-2">
+                                <FormField
+                                    htmlFor="notes"
+                                    label="Catatan Umum / Surat Jalan / Alasan Kelebihan Pembelian Vendor (Opsional)"
+                                    error={errors.notes}
+                                >
+                                    <TextareaInput
+                                        id="notes"
+                                        rows={2}
+                                        value={data.notes}
+                                        maxLength={1000}
+                                        onChange={(event) => setData('notes', event.target.value)}
+                                    />
+                                </FormField>
+                            </div>
                         </div>
                     </div>
-                </Card>
+                </details>
+
+                {/* Langkah 2: Periksa Baris Bahan */}
                 <Card className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <h2 className="font-display text-h3 text-ink">Rincian Bahan Diterima</h2>
+                            <h2 className="font-display text-h3 text-ink">2. Periksa Baris Bahan</h2>
                             <p className="text-small text-muted">
-                                Pisahkan jumlah bahan baik dan bahan rusak atau ditolak.
+                                Periksa barang, jumlah, satuan, dan harga beli sebelum dikirim ke Gudang.
                             </p>
                         </div>
                         <Button
@@ -514,7 +585,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             Batal
                         </Button>
                         <Button type="submit" disabled={!!suggestion} loading={processing || reading}>
-                            {receipt ? 'Simpan Perubahan Draf' : 'Simpan & Ajukan Konfirmasi Gudang'}
+                            {receipt ? 'Simpan Perubahan Draf' : '3. Kirim ke Gudang'}
                         </Button>
                     </div>
                 </Card>
