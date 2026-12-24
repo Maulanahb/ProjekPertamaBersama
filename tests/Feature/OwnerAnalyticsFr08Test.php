@@ -2120,4 +2120,636 @@ class OwnerAnalyticsFr08Test extends TestCase
         $props = $this->actingAs($admin)->get('/admin/margin?period=2026-12')->viewData('page')['props'];
         $this->assertSame('excess', collect($props['ownerReport']['by_item'])->firstWhere('ingredient_id', $ayam->id)['physical_allocation_status']);
     }
+
+    public function test_task24_two_rs_reconciliation_benchmark_matches_summary_report_and_hospital_chart(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rsA = Customer::factory()->create(['name' => 'RS A Sintetis', 'city' => 'Malang', 'is_active' => true]);
+        $rsB = Customer::factory()->create(['name' => 'RS B Sintetis', 'city' => 'Surabaya', 'is_active' => true]);
+
+        $ayam = Ingredient::query()->create([
+            'name' => 'Ayam Rekonsiliasi', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 300000, 'is_active' => true,
+        ]);
+
+        // RS A: nota 1 (1,03 kg x 40.000 = 41.200, HPP 30.900) dan nota 2 (1,20 kg x 40.000 = 48.000, HPP 36.000)
+        $orderA1 = SupplyOrder::query()->create([
+            'order_number' => 'SO-T24-A1', 'nota_number' => 'NT-T24-A1', 'customer_id' => $rsA->id,
+            'order_date' => '2026-12-09', 'delivery_date' => '2026-12-10', 'delivered_at' => '2026-12-10 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 41200, 'total_cost_amount' => 30900, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderA1->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1.03, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 41200, 'subtotal_cost' => 30900, 'is_cost_complete' => true,
+        ]);
+
+        $orderA2 = SupplyOrder::query()->create([
+            'order_number' => 'SO-T24-A2', 'nota_number' => 'NT-T24-A2', 'customer_id' => $rsA->id,
+            'order_date' => '2026-12-14', 'delivery_date' => '2026-12-15', 'delivered_at' => '2026-12-15 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 48000, 'total_cost_amount' => 36000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderA2->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1.20, 'delivered_quantity' => 1.20, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 48000, 'subtotal_cost' => 36000, 'is_cost_complete' => true,
+        ]);
+
+        $invA = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202612-T24A', 'customer_id' => $rsA->id, 'billing_period' => '2026-12',
+            'issue_date' => '2026-12-28', 'due_date' => '2027-01-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -1200, 'total_amount' => 88000, 'nota_count' => 2,
+            'issued_at' => '2026-12-28 10:00:00',
+        ]);
+        $orderA1->update(['monthly_invoice_id' => $invA->id]);
+        $orderA2->update(['monthly_invoice_id' => $invA->id]);
+
+        // RS B: 1 kg x 45.000 = 45.000, HPP 30.000, tanpa koreksi
+        $orderB = SupplyOrder::query()->create([
+            'order_number' => 'SO-T24-B1', 'nota_number' => 'NT-T24-B1', 'customer_id' => $rsB->id,
+            'order_date' => '2026-12-17', 'delivery_date' => '2026-12-18', 'delivered_at' => '2026-12-18 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 45000, 'total_cost_amount' => 30000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderB->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 45000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 45000, 'subtotal_cost' => 30000, 'is_cost_complete' => true,
+        ]);
+
+        OperationalExpense::query()->create([
+            'expense_date' => '2026-12-20', 'category' => 'shipping', 'description' => 'Ongkir keluar RS A & RS B',
+            'amount' => 6100, 'created_by' => $admin->id,
+        ]);
+
+        foreach ([route('admin.margin.index', ['period' => '2026-12']), route('admin.dashboard', ['period' => '2026-12'])] as $url) {
+            $res = $this->actingAs($admin)->get($url)->assertOk();
+            $res->assertInertia(fn (Assert $page) => $page
+                ->where('summary.gross_revenue', 134200)
+                ->where('summary.invoice_adjustment', -1200)
+                ->where('summary.total_revenue', 133000)
+                ->where('summary.total_cogs', 96900)
+                ->where('summary.gross_profit', 36100)
+                ->where('summary.gross_margin_pct', 27.14)
+                ->where('summary.total_expenses', 6100)
+                ->where('summary.operating_profit', 30000)
+                ->where('summary.operating_margin_pct', 22.56)
+                ->where('summary.is_cost_complete', true)
+                ->where('ownerReport.business.gross_revenue', 134200)
+                ->where('ownerReport.business.invoice_adjustment', -1200)
+                ->where('ownerReport.business.total_revenue', 133000)
+                ->where('ownerReport.business.estimated_cogs', 96900)
+                ->where('ownerReport.business.estimated_gross_profit', 36100)
+                ->where('ownerReport.business.estimated_gross_margin_pct', 27.14)
+                ->where('ownerReport.business.operational_expenses', 6100)
+                ->where('ownerReport.business.estimated_operating_profit', 30000)
+                ->where('ownerReport.business.estimated_operating_margin_pct', 22.56)
+                ->where('ownerReport.unallocated_invoice_adjustment', -1200)
+                ->where('ownerReport.by_hospital.0.customer_id', $rsA->id)
+                ->where('ownerReport.by_hospital.0.gross_revenue', 89200)
+                ->where('ownerReport.by_hospital.0.invoice_adjustment', -1200)
+                ->where('ownerReport.by_hospital.0.revenue', 88000)
+                ->where('ownerReport.by_hospital.0.estimated_cogs', 66900)
+                ->where('ownerReport.by_hospital.0.estimated_gross_profit', 21100)
+                ->where('ownerReport.by_hospital.0.estimated_gross_margin_pct', 23.98)
+                ->where('ownerReport.by_hospital.0.notas.0.revenue', 41200)
+                ->where('ownerReport.by_hospital.0.notas.1.revenue', 48000)
+                ->where('ownerReport.by_hospital.1.customer_id', $rsB->id)
+                ->where('ownerReport.by_hospital.1.gross_revenue', 45000)
+                ->where('ownerReport.by_hospital.1.invoice_adjustment', 0)
+                ->where('ownerReport.by_hospital.1.revenue', 45000)
+                ->where('ownerReport.by_hospital.1.estimated_cogs', 30000)
+                ->where('ownerReport.by_hospital.1.estimated_gross_profit', 15000)
+                ->where('ownerReport.by_hospital.1.estimated_gross_margin_pct', 33.33)
+                ->where('revenueByHospital.0.customer_id', $rsA->id)
+                ->where('revenueByHospital.0.gross_revenue', 89200)
+                ->where('revenueByHospital.0.invoice_adjustment', -1200)
+                ->where('revenueByHospital.0.revenue', 88000)
+                ->where('revenueByHospital.0.cogs', 66900)
+                ->where('revenueByHospital.0.margin', 21100)
+                ->where('revenueByHospital.0.margin_pct', 23.98)
+                ->where('revenueByHospital.1.customer_id', $rsB->id)
+                ->where('revenueByHospital.1.gross_revenue', 45000)
+                ->where('revenueByHospital.1.invoice_adjustment', 0)
+                ->where('revenueByHospital.1.revenue', 45000)
+                ->where('revenueByHospital.1.cogs', 30000)
+                ->where('revenueByHospital.1.margin', 15000)
+                ->where('revenueByHospital.1.margin_pct', 33.33)
+                ->where('ownerReport.by_item.0.revenue', 134200)
+                ->where('ownerReport.by_item.0.estimated_cogs', 96900)
+                ->where('ownerReport.by_item.0.estimated_gross_profit', 37300)
+            );
+        }
+    }
+
+    public function test_task24_itemless_nota_mismatched_invoices_cross_month_incomplete_cost_and_zero_revenue(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rsA = Customer::factory()->create(['name' => 'RS A Edge', 'is_active' => true]);
+        $rsB = Customer::factory()->create(['name' => 'RS B Edge', 'is_active' => true]);
+        $rsC = Customer::factory()->create(['name' => 'RS C Lintas Bulan', 'is_active' => true]);
+
+        $ayam = Ingredient::query()->create([
+            'name' => 'Ayam Edge', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 20,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 600000, 'is_active' => true,
+        ]);
+
+        // --- Skenario A (2026-12): nota berbaris vs nota tanpa baris, invoice draf/periode beda/RS beda, dan pesanan batal ---
+        $lined = SupplyOrder::query()->create([
+            'order_number' => 'SO-EDGE-LINED', 'nota_number' => 'NT-EDGE-LINED', 'customer_id' => $rsA->id,
+            'order_date' => '2026-12-05', 'delivery_date' => '2026-12-06', 'delivered_at' => '2026-12-06 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 40000, 'total_cost_amount' => 30000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $lined->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 40000, 'subtotal_cost' => 30000, 'is_cost_complete' => true,
+        ]);
+
+        // Nota tanpa baris (total 10.000, HPP 6.000) -> masuk bruto RS & usaha, terpisah dari bruto by_item
+        $itemless = SupplyOrder::query()->create([
+            'order_number' => 'SO-EDGE-NOITEM', 'nota_number' => 'NT-EDGE-NOITEM', 'customer_id' => $rsA->id,
+            'order_date' => '2026-12-07', 'delivery_date' => '2026-12-08', 'delivered_at' => '2026-12-08 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 10000, 'total_cost_amount' => 6000, 'created_by' => $admin->id,
+        ]);
+
+        // Invoice draf (diabaikan)
+        $draftInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-DRAFT-EDGE', 'customer_id' => $rsA->id, 'billing_period' => '2026-12',
+            'issue_date' => '2026-12-28', 'due_date' => '2027-01-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_DRAFT, 'adjustment_amount' => -5000, 'total_amount' => 35000, 'nota_count' => 1,
+        ]);
+        $lined->update(['monthly_invoice_id' => $draftInv->id]);
+
+        // Invoice final periode berbeda (diabaikan di 2026-12)
+        $wrongPeriodInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-WRONGPER-EDGE', 'customer_id' => $rsA->id, 'billing_period' => '2026-11',
+            'issue_date' => '2026-11-28', 'due_date' => '2026-12-28', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -7000, 'total_amount' => 3000, 'nota_count' => 1,
+            'issued_at' => '2026-11-28 08:00:00',
+        ]);
+        $itemless->update(['monthly_invoice_id' => $wrongPeriodInv->id]);
+
+        // Nota ketiga terhubung ke invoice milik RS lain (diabaikan koreksinya karena customer_id tidak cocok)
+        $wrongCustOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-EDGE-WRONGRS', 'nota_number' => 'NT-EDGE-WRONGRS', 'customer_id' => $rsA->id,
+            'order_date' => '2026-12-09', 'delivery_date' => '2026-12-10', 'delivered_at' => '2026-12-10 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 20000, 'total_cost_amount' => 15000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $wrongCustOrder->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 0.5, 'delivered_quantity' => 0.5, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 20000, 'subtotal_cost' => 15000, 'is_cost_complete' => true,
+        ]);
+        $wrongCustInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-WRONGCUST-EDGE', 'customer_id' => $rsB->id, 'billing_period' => '2026-12',
+            'issue_date' => '2026-12-28', 'due_date' => '2027-01-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -9000, 'total_amount' => 11000, 'nota_count' => 1,
+            'issued_at' => '2026-12-28 08:00:00',
+        ]);
+        $wrongCustOrder->update(['monthly_invoice_id' => $wrongCustInv->id]);
+
+        // Pesanan batal wajib diabaikan
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-EDGE-CANCEL', 'nota_number' => 'NT-EDGE-CANCEL', 'customer_id' => $rsA->id,
+            'order_date' => '2026-12-10', 'delivery_date' => '2026-12-11',
+            'status' => 'cancelled', 'total_sell_amount' => 50000, 'total_cost_amount' => 30000, 'created_by' => $admin->id,
+        ]);
+
+        // --- Skenario B (lintas bulan): PO Des, realisasi Jan + kontrak baru Jan, koreksi & lunas Feb ---
+        DB::table('price_periods')->insert([
+            [
+                'customer_id' => $rsC->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+                'prices' => json_encode([$ayam->id => ['name' => $ayam->name, 'unit' => 'kg', 'price' => 40000]], JSON_THROW_ON_ERROR),
+                'published_at' => '2026-12-01 00:00:00', 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+            ],
+            [
+                'customer_id' => $rsC->id, 'starts_on' => '2027-01-01', 'ends_on' => '2027-01-31',
+                'prices' => json_encode([$ayam->id => ['name' => $ayam->name, 'unit' => 'kg', 'price' => 55000]], JSON_THROW_ON_ERROR),
+                'published_at' => '2027-01-01 00:00:00', 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+            ],
+        ]);
+        $crossOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-EDGE-CROSS', 'nota_number' => 'NT-EDGE-CROSS', 'customer_id' => $rsC->id,
+            'order_date' => '2026-12-28', 'delivery_date' => '2027-01-05', 'delivered_at' => '2027-01-05 09:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 40000, 'total_cost_amount' => 30000, 'created_by' => $admin->id,
+        ]);
+        $crossItem = SupplyOrderItem::query()->create([
+            'supply_order_id' => $crossOrder->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 40000, 'subtotal_cost' => 30000, 'is_cost_complete' => true,
+        ]);
+        $crossInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202701-CROSS', 'customer_id' => $rsC->id, 'billing_period' => '2027-01',
+            'issue_date' => '2027-01-28', 'due_date' => '2027-02-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_PAID, 'adjustment_amount' => -2000, 'total_amount' => 38000, 'nota_count' => 1,
+            'issued_at' => '2027-01-28 08:00:00', 'paid_date' => '2027-02-10', 'paid_amount' => 38000, 'paid_at' => '2027-02-10 10:00:00',
+            'audit_trail' => [[
+                'type' => 'correction', 'at' => '2027-02-05T10:00:00+07:00',
+                'actor_id' => $admin->id, 'actor_name' => $admin->name,
+                'delta_amount' => -2000, 'previous_total' => 40000, 'new_total' => 38000,
+                'detail' => 'Koreksi susulan Februari',
+            ]],
+        ]);
+        $crossOrder->update(['monthly_invoice_id' => $crossInv->id]);
+
+        // --- Verifikasi 2026-12 ---
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.gross_revenue', 70000)
+                ->where('summary.invoice_adjustment', 0)
+                ->where('summary.total_revenue', 70000)
+                ->where('summary.total_cogs', 51000)
+                ->where('ownerReport.by_item.0.revenue', 60000)
+                ->where('ownerReport.by_hospital.0.customer_id', $rsA->id)
+                ->where('ownerReport.by_hospital.0.revenue', 70000)
+                ->has('ownerReport.invoice_discrepancies', 2)
+                ->where('ownerReport.invoice_discrepancies.0.invoice_id', $wrongPeriodInv->id)
+                ->where('ownerReport.invoice_discrepancies.0.invoice_number', 'INV-WRONGPER-EDGE')
+                ->where('ownerReport.invoice_discrepancies.0.reason_code', 'period_mismatch')
+                ->where('ownerReport.invoice_discrepancies.0.adjustment_amount', -7000)
+                ->where('ownerReport.invoice_discrepancies.0.invoice_url', route('monthly-invoices.show', $wrongPeriodInv->id))
+                ->has('ownerReport.invoice_discrepancies.0.orders', 1)
+                ->where('ownerReport.invoice_discrepancies.0.orders.0.nota_number', 'NT-EDGE-NOITEM')
+                ->where('ownerReport.invoice_discrepancies.0.orders.0.order_url', route('supply-orders.show', $itemless))
+                ->where('ownerReport.invoice_discrepancies.1.invoice_id', $wrongCustInv->id)
+                ->where('ownerReport.invoice_discrepancies.1.invoice_number', 'INV-WRONGCUST-EDGE')
+                ->where('ownerReport.invoice_discrepancies.1.reason_code', 'customer_mismatch')
+                ->where('ownerReport.invoice_discrepancies.1.adjustment_amount', -9000)
+                ->where('ownerReport.invoice_discrepancies.1.invoice_url', route('monthly-invoices.show', $wrongCustInv->id))
+                ->has('ownerReport.invoice_discrepancies.1.orders', 1)
+                ->where('ownerReport.invoice_discrepancies.1.orders.0.nota_number', 'NT-EDGE-WRONGRS')
+                ->where('ownerReport.invoice_discrepancies.1.orders.0.order_url', route('supply-orders.show', $wrongCustOrder))
+                ->has('ownerReport.header_only_orders', 1)
+                ->where('ownerReport.header_only_orders.0.order_id', $itemless->id)
+                ->where('ownerReport.header_only_orders.0.nota_number', 'NT-EDGE-NOITEM')
+                ->where('ownerReport.header_only_orders.0.revenue', 10000)
+                ->where('ownerReport.header_only_orders.0.estimated_cogs', 6000)
+                ->where('ownerReport.header_only_orders.0.is_cost_complete', true)
+                ->where('ownerReport.header_only_orders.0.order_url', route('supply-orders.show', $itemless))
+                ->where('timeReconciliation.realized_revenue', 70000)
+                ->where('timeReconciliation.cash_in_total', 0)
+                // Hanya wrongPeriodInv (3.000) + wrongCustInv (11.000) yang final & terbit <= 2026-12-31; draftInv diabaikan
+                ->where('timeReconciliation.period_end_receivables_total', 14000)
+            );
+
+        // --- Verifikasi 2027-01: kontrak baru 55.000 tidak mengubah harga tersimpan (40.000) & HPP historis (30.000) ---
+        $this->assertEquals(40000.0, (float) $crossItem->fresh()->unit_sell_price);
+        $this->assertEquals(30000.0, (float) $crossItem->fresh()->unit_cost_snapshot);
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-01']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.gross_revenue', 40000)
+                ->where('summary.invoice_adjustment', -2000)
+                ->where('summary.total_revenue', 38000)
+                ->where('summary.total_cogs', 30000)
+                ->where('summary.gross_profit', 8000)
+                ->where('ownerReport.invoice_discrepancies', [])
+                ->where('ownerReport.header_only_orders', [])
+                ->where('timeReconciliation.realized_revenue', 38000)
+                ->where('timeReconciliation.cash_in_total', 0)
+                // Piutang akhir Januari = 3.000 + 11.000 + 40.000 (sebelum koreksi susulan Feb -2.000)
+                ->where('timeReconciliation.period_end_receivables_total', 54000)
+            );
+
+        // --- Verifikasi 2027-02: kas masuk 38.000, piutang akhir Feb = 14.000 (invoice Des & Nov belum lunas) ---
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-02']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('timeReconciliation.realized_revenue', 0)
+                ->where('timeReconciliation.cash_in_total', 38000)
+                ->where('timeReconciliation.period_end_receivables_total', 14000)
+            );
+
+        // --- Skenario C (2027-03): satu baris biaya hilang di RS A, RS B tetap lengkap ---
+        $incOrderA = SupplyOrder::query()->create([
+            'order_number' => 'SO-INC-A', 'nota_number' => 'NT-INC-A', 'customer_id' => $rsA->id,
+            'order_date' => '2027-03-04', 'delivery_date' => '2027-03-05', 'delivered_at' => '2027-03-05 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 89200, 'total_cost_amount' => 30900, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $incOrderA->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1.03, 'delivered_quantity' => 1.03, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 41200, 'subtotal_cost' => 30900, 'is_cost_complete' => true,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $incOrderA->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1.20, 'delivered_quantity' => 1.20, 'unit_sell_price' => 40000,
+            'unit_cost_price' => 0, 'unit_cost_snapshot' => null, 'subtotal_sell' => 48000, 'subtotal_cost' => 0, 'is_cost_complete' => false,
+        ]);
+        $incInvA = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202703-INCA', 'customer_id' => $rsA->id, 'billing_period' => '2027-03',
+            'issue_date' => '2027-03-28', 'due_date' => '2027-04-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -1200, 'total_amount' => 88000, 'nota_count' => 1,
+            'issued_at' => '2027-03-28 08:00:00',
+        ]);
+        $incOrderA->update(['monthly_invoice_id' => $incInvA->id]);
+
+        $compOrderB = SupplyOrder::query()->create([
+            'order_number' => 'SO-COMP-B', 'nota_number' => 'NT-COMP-B', 'customer_id' => $rsB->id,
+            'order_date' => '2027-03-04', 'delivery_date' => '2027-03-05', 'delivered_at' => '2027-03-05 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 45000, 'total_cost_amount' => 30000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $compOrderB->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 45000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 45000, 'subtotal_cost' => 30000, 'is_cost_complete' => true,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-03']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total_revenue', 133000)
+                ->where('summary.is_cost_complete', false)
+                ->where('summary.total_cogs', null)
+                ->where('summary.gross_profit', null)
+                ->where('summary.gross_margin_pct', null)
+                ->where('summary.operating_profit', null)
+                ->where('summary.operating_margin_pct', null)
+                ->where('ownerReport.by_hospital.0.customer_id', $rsA->id)
+                ->where('ownerReport.by_hospital.0.revenue', 88000)
+                ->where('ownerReport.by_hospital.0.is_cost_complete', false)
+                ->where('ownerReport.by_hospital.0.estimated_cogs', null)
+                ->where('ownerReport.by_hospital.0.estimated_gross_profit', null)
+                ->where('ownerReport.by_hospital.0.estimated_gross_margin_pct', null)
+                ->where('ownerReport.by_hospital.1.customer_id', $rsB->id)
+                ->where('ownerReport.by_hospital.1.revenue', 45000)
+                ->where('ownerReport.by_hospital.1.is_cost_complete', true)
+                ->where('ownerReport.by_hospital.1.estimated_cogs', 30000)
+                ->where('ownerReport.by_hospital.1.estimated_gross_profit', 15000)
+                ->where('ownerReport.by_hospital.1.estimated_gross_margin_pct', 33.33)
+                ->where('revenueByHospital.0.cogs', null)
+                ->where('revenueByHospital.0.margin', null)
+                ->where('revenueByHospital.0.margin_pct', null)
+                ->where('revenueByHospital.1.cogs', 30000)
+                ->where('revenueByHospital.1.margin', 15000)
+                ->where('revenueByHospital.1.margin_pct', 33.33)
+            );
+
+        // --- Skenario D (2027-04 kosong & 2027-05 omzet nol): margin % wajib null ---
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-04']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total_revenue', 0)
+                ->where('summary.gross_margin_pct', null)
+                ->where('summary.operating_margin_pct', null)
+            );
+
+        SupplyOrder::query()->create([
+            'order_number' => 'SO-ZERO-REV', 'nota_number' => 'NT-ZERO-REV', 'customer_id' => $rsA->id,
+            'order_date' => '2027-05-05', 'delivery_date' => '2027-05-06', 'delivered_at' => '2027-05-06 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 0, 'total_cost_amount' => 0, 'created_by' => $admin->id,
+        ]);
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-05']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total_revenue', 0)
+                ->where('summary.is_cost_complete', true)
+                ->where('summary.gross_margin_pct', null)
+                ->where('summary.operating_margin_pct', null)
+                ->where('ownerReport.by_hospital.0.estimated_gross_margin_pct', null)
+                ->where('revenueByHospital.0.margin_pct', null)
+            );
+    }
+
+    public function test_m1_unlinked_period_invoice_and_clean_period_discrepancies(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Unlinked M1', 'is_active' => true]);
+        $item = Ingredient::query()->create([
+            'name' => 'Beras M1', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 20,
+            'standard_price' => 10000, 'average_unit_cost' => 10000, 'inventory_value' => 200000, 'is_active' => true,
+        ]);
+
+        // Invoice final periode 2026-12 dengan koreksi -5.000 tanpa order terkirim terhubung di periode itu
+        $unlinked = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-UNLINKED-M1', 'customer_id' => $rs->id, 'billing_period' => '2026-12',
+            'issue_date' => '2026-12-28', 'due_date' => '2027-01-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -5000, 'total_amount' => 45000, 'nota_count' => 1,
+            'issued_at' => '2026-12-28 08:00:00',
+        ]);
+
+        // Invoice draf periode 2026-12 dengan koreksi tetap diabaikan
+        MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-DRAFT-UNLINKED-M1', 'customer_id' => $rs->id, 'billing_period' => '2026-12',
+            'issue_date' => '2026-12-29', 'due_date' => '2027-01-28', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_DRAFT, 'adjustment_amount' => -3000, 'total_amount' => 12000, 'nota_count' => 1,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total_revenue', 0)
+                ->where('summary.invoice_adjustment', 0)
+                ->has('ownerReport.invoice_discrepancies', 1)
+                ->where('ownerReport.invoice_discrepancies.0.invoice_id', $unlinked->id)
+                ->where('ownerReport.invoice_discrepancies.0.invoice_number', 'INV-UNLINKED-M1')
+                ->where('ownerReport.invoice_discrepancies.0.reason_code', 'unlinked_period_invoice')
+                ->where('ownerReport.invoice_discrepancies.0.adjustment_amount', -5000)
+                ->where('ownerReport.invoice_discrepancies.0.orders', [])
+                ->where('ownerReport.header_only_orders', [])
+            );
+
+        // Periode normal 2027-01 dengan invoice cocok menghasilkan discrepancy & header_only_orders kosong
+        $cleanOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-CLEAN-M1', 'nota_number' => 'NT-CLEAN-M1', 'customer_id' => $rs->id,
+            'order_date' => '2027-01-10', 'delivery_date' => '2027-01-11', 'delivered_at' => '2027-01-11 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 30000, 'total_cost_amount' => 20000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $cleanOrder->id, 'ingredient_id' => $item->id, 'raw_item_name' => $item->name,
+            'unit' => 'kg', 'quantity' => 2, 'delivered_quantity' => 2, 'unit_sell_price' => 15000,
+            'unit_cost_price' => 10000, 'unit_cost_snapshot' => 10000, 'subtotal_sell' => 30000, 'subtotal_cost' => 20000, 'is_cost_complete' => true,
+        ]);
+        $cleanInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-CLEAN-M1', 'customer_id' => $rs->id, 'billing_period' => '2027-01',
+            'issue_date' => '2027-01-28', 'due_date' => '2027-02-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -2000, 'total_amount' => 28000, 'nota_count' => 1,
+            'issued_at' => '2027-01-28 08:00:00',
+        ]);
+        $cleanOrder->update(['monthly_invoice_id' => $cleanInv->id]);
+
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-01']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total_revenue', 28000)
+                ->where('summary.invoice_adjustment', -2000)
+                ->where('ownerReport.invoice_discrepancies', [])
+                ->where('ownerReport.header_only_orders', [])
+            );
+
+        // Skenario lanjutan: period_and_customer_mismatch & mixed-order invoice (1 cocok, 1 RS beda -> is_adjustment_applied = true)
+        $rsOther = Customer::factory()->create(['name' => 'RS Lain M1', 'is_active' => true]);
+
+        $bothMismatchOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-BOTHMIS-M1', 'nota_number' => 'NT-BOTHMIS-M1', 'customer_id' => $rs->id,
+            'order_date' => '2027-06-05', 'delivery_date' => '2027-06-06', 'delivered_at' => '2027-06-06 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 15000, 'total_cost_amount' => 10000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $bothMismatchOrder->id, 'ingredient_id' => $item->id, 'raw_item_name' => $item->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 15000,
+            'unit_cost_price' => 10000, 'unit_cost_snapshot' => 10000, 'subtotal_sell' => 15000, 'subtotal_cost' => 10000, 'is_cost_complete' => true,
+        ]);
+        $bothMismatchInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-BOTHMIS-M1', 'customer_id' => $rsOther->id, 'billing_period' => '2027-05',
+            'issue_date' => '2027-05-28', 'due_date' => '2027-06-27', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -1000, 'total_amount' => 14000, 'nota_count' => 1,
+            'issued_at' => '2027-05-28 08:00:00',
+        ]);
+        $bothMismatchOrder->update(['monthly_invoice_id' => $bothMismatchInv->id]);
+
+        $mixedMatchOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-MIX-OK', 'nota_number' => 'NT-MIX-OK', 'customer_id' => $rs->id,
+            'order_date' => '2027-06-10', 'delivery_date' => '2027-06-11', 'delivered_at' => '2027-06-11 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 30000, 'total_cost_amount' => 20000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $mixedMatchOrder->id, 'ingredient_id' => $item->id, 'raw_item_name' => $item->name,
+            'unit' => 'kg', 'quantity' => 2, 'delivered_quantity' => 2, 'unit_sell_price' => 15000,
+            'unit_cost_price' => 10000, 'unit_cost_snapshot' => 10000, 'subtotal_sell' => 30000, 'subtotal_cost' => 20000, 'is_cost_complete' => true,
+        ]);
+        $mixedBadOrder = SupplyOrder::query()->create([
+            'order_number' => 'SO-MIX-BAD', 'nota_number' => 'NT-MIX-BAD', 'customer_id' => $rsOther->id,
+            'order_date' => '2027-06-12', 'delivery_date' => '2027-06-13', 'delivered_at' => '2027-06-13 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 15000, 'total_cost_amount' => 10000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $mixedBadOrder->id, 'ingredient_id' => $item->id, 'raw_item_name' => $item->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 15000,
+            'unit_cost_price' => 10000, 'unit_cost_snapshot' => 10000, 'subtotal_sell' => 15000, 'subtotal_cost' => 10000, 'is_cost_complete' => true,
+        ]);
+        $mixedInv = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-MIX-M1', 'customer_id' => $rs->id, 'billing_period' => '2027-06',
+            'issue_date' => '2027-06-28', 'due_date' => '2027-07-28', 'payment_term_days' => 30,
+            'status' => MonthlyInvoice::STATUS_ISSUED, 'adjustment_amount' => -4000, 'total_amount' => 26000, 'nota_count' => 2,
+            'issued_at' => '2027-06-28 08:00:00',
+        ]);
+        $mixedMatchOrder->update(['monthly_invoice_id' => $mixedInv->id]);
+        $mixedBadOrder->update(['monthly_invoice_id' => $mixedInv->id]);
+
+        $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2027-06']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.gross_revenue', 60000)
+                ->where('summary.invoice_adjustment', -4000)
+                ->where('summary.total_revenue', 56000)
+                ->has('ownerReport.invoice_discrepancies', 2)
+                ->where('ownerReport.invoice_discrepancies.0.invoice_number', 'INV-BOTHMIS-M1')
+                ->where('ownerReport.invoice_discrepancies.0.reason_code', 'period_and_customer_mismatch')
+                ->where('ownerReport.invoice_discrepancies.0.is_adjustment_applied', false)
+                ->where('ownerReport.invoice_discrepancies.1.invoice_number', 'INV-MIX-M1')
+                ->where('ownerReport.invoice_discrepancies.1.reason_code', 'customer_mismatch')
+                ->where('ownerReport.invoice_discrepancies.1.is_adjustment_applied', true)
+                ->has('ownerReport.invoice_discrepancies.1.orders', 1)
+                ->where('ownerReport.invoice_discrepancies.1.orders.0.nota_number', 'NT-MIX-BAD')
+            );
+    }
+
+    public function test_m2_hospital_purchase_sources_fallback_filters_by_item_condition_and_date(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rsEarly = Customer::factory()->create(['name' => 'RS Awal M2', 'is_active' => true]);
+        $rsLate = Customer::factory()->create(['name' => 'RS Akhir M2', 'is_active' => true]);
+        $customerUser = User::factory()->customer($rsEarly->id)->create();
+        $vendor = Supplier::query()->create(['name' => 'Vendor Fallback M2', 'is_active' => true]);
+
+        $ayam = Ingredient::query()->create([
+            'name' => 'Ayam M2', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 20,
+            'standard_price' => 30000, 'average_unit_cost' => 30000, 'inventory_value' => 600000, 'is_active' => true,
+        ]);
+        $wortel = Ingredient::query()->create([
+            'name' => 'Wortel M2', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 20,
+            'standard_price' => 12000, 'average_unit_cost' => 12000, 'inventory_value' => 240000, 'is_active' => true,
+        ]);
+
+        // Penerimaan 8 Des: Ayam Baik (masuk RS Awal & RS Akhir)
+        $rcEarlyGood = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-M2-08-GOOD', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-12-08',
+            'receipt_date' => '2026-12-08', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-08 08:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcEarlyGood->id, 'ingredient_id' => $ayam->id,
+            'quantity' => 5, 'unit' => 'kg', 'unit_price' => 30000, 'condition' => MaterialCondition::Baik,
+        ]);
+
+        // Penerimaan 9 Des: Ayam Rusak (wajib dikecualikan) & Wortel Baik (hanya milik RS Akhir)
+        $rcMixed = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-M2-09-MIX', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-12-09',
+            'receipt_date' => '2026-12-09', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-09 08:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcMixed->id, 'ingredient_id' => $ayam->id,
+            'quantity' => 2, 'unit' => 'kg', 'unit_price' => 28000, 'condition' => MaterialCondition::Rusak,
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcMixed->id, 'ingredient_id' => $wortel->id,
+            'quantity' => 3, 'unit' => 'kg', 'unit_price' => 12000, 'condition' => MaterialCondition::Baik,
+        ]);
+
+        // Penerimaan 15 Des: Ayam Baik setelah pengiriman RS Awal (10 Des), tetapi sebelum pengiriman RS Akhir (20 Des)
+        $rcLateGood = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-M2-15-LATE', 'supplier_id' => $vendor->id, 'purchase_date' => '2026-12-15',
+            'receipt_date' => '2026-12-15', 'status' => MaterialReceiptStatus::Confirmed,
+            'created_by' => $admin->id, 'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-15 08:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create([
+            'material_receipt_id' => $rcLateGood->id, 'ingredient_id' => $ayam->id,
+            'quantity' => 4, 'unit' => 'kg', 'unit_price' => 35000, 'condition' => MaterialCondition::Baik,
+        ]);
+
+        // RS Awal: kirim 10 Des, hanya pesan Ayam (tanpa alokasi fisik)
+        $orderEarly = SupplyOrder::query()->create([
+            'order_number' => 'SO-M2-EARLY', 'nota_number' => 'NT-M2-EARLY', 'customer_id' => $rsEarly->id,
+            'order_date' => '2026-12-09', 'delivery_date' => '2026-12-10', 'delivered_at' => '2026-12-10 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 45000, 'total_cost_amount' => 30000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderEarly->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 45000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 45000, 'subtotal_cost' => 30000, 'is_cost_complete' => true,
+        ]);
+
+        // RS Akhir: kirim 20 Des, pesan Ayam & Wortel (tanpa alokasi fisik)
+        $orderLate = SupplyOrder::query()->create([
+            'order_number' => 'SO-M2-LATE', 'nota_number' => 'NT-M2-LATE', 'customer_id' => $rsLate->id,
+            'order_date' => '2026-12-19', 'delivery_date' => '2026-12-20', 'delivered_at' => '2026-12-20 08:00:00',
+            'status' => 'delivered', 'total_sell_amount' => 65000, 'total_cost_amount' => 42000, 'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderLate->id, 'ingredient_id' => $ayam->id, 'raw_item_name' => $ayam->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 45000,
+            'unit_cost_price' => 30000, 'unit_cost_snapshot' => 30000, 'subtotal_sell' => 45000, 'subtotal_cost' => 30000, 'is_cost_complete' => true,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $orderLate->id, 'ingredient_id' => $wortel->id, 'raw_item_name' => $wortel->name,
+            'unit' => 'kg', 'quantity' => 1, 'delivered_quantity' => 1, 'unit_sell_price' => 20000,
+            'unit_cost_price' => 12000, 'unit_cost_snapshot' => 12000, 'subtotal_sell' => 20000, 'subtotal_cost' => 12000, 'is_cost_complete' => true,
+        ]);
+
+        $res = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
+        $hospitals = collect($res->viewData('page')['props']['ownerReport']['by_hospital'])->keyBy('customer_id');
+
+        $earlySources = $hospitals[$rsEarly->id]['purchase_sources'];
+        $this->assertCount(1, $earlySources);
+        $this->assertSame($rcEarlyGood->id, $earlySources[0]['receipt_id']);
+        $this->assertSame($ayam->id, $earlySources[0]['ingredient_id']);
+        $this->assertSame('Ayam M2', $earlySources[0]['item_name']);
+        $this->assertSame(route('material-receipts.show', $rcEarlyGood->id), $earlySources[0]['receipt_url']);
+
+        $lateSources = $hospitals[$rsLate->id]['purchase_sources'];
+        $this->assertCount(3, $lateSources);
+        $this->assertSame(
+            ['RC-M2-15-LATE', 'RC-M2-09-MIX', 'RC-M2-08-GOOD'],
+            array_column($lateSources, 'receipt_number'),
+        );
+        $this->assertSame(['Ayam M2', 'Wortel M2', 'Ayam M2'], array_column($lateSources, 'item_name'));
+
+        // Pastikan Gudang & Customer tetap 403 pada rute analitik margin Admin
+        $this->actingAs($gudang)->get(route('admin.margin.index', ['period' => '2026-12']))->assertForbidden();
+        $this->actingAs($customerUser)->get(route('admin.margin.index', ['period' => '2026-12']))->assertForbidden();
+    }
 }

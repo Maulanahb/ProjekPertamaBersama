@@ -294,7 +294,78 @@ class MarginAnalyticsService
             ->get(['id', 'name', 'unit', 'standard_price', 'is_active']);
         $ingredientsById = $allIngredients->keyBy('id');
 
-        $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails, $ingredientsById);
+        $linkedInvoiceIds = $orders
+            ->pluck('monthly_invoice_id')
+            ->filter()
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $finalInvoices = MonthlyInvoice::query()
+            ->leftJoin('customers as inv_c', 'inv_c.id', '=', 'monthly_invoices.customer_id')
+            ->select([
+                'monthly_invoices.id',
+                'monthly_invoices.invoice_number',
+                'monthly_invoices.status',
+                'monthly_invoices.billing_period',
+                'monthly_invoices.customer_id',
+                'monthly_invoices.adjustment_amount',
+                'monthly_invoices.issue_date',
+                'monthly_invoices.paid_date',
+                'monthly_invoices.paid_at',
+                'monthly_invoices.paid_amount',
+                'monthly_invoices.total_amount',
+                'monthly_invoices.issued_at',
+                'monthly_invoices.audit_trail',
+                'inv_c.name as customer_name',
+            ])
+            ->whereIn('monthly_invoices.status', MonthlyInvoice::FINAL_STATUSES)
+            ->where(static function (Builder $query) use ($start, $endExclusive, $resolvedPeriod, $linkedInvoiceIds): void {
+                $query->where(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
+                    $paidInPeriod->where('monthly_invoices.status', MonthlyInvoice::STATUS_PAID)
+                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
+                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
+                                $byPaidDate->whereNotNull('monthly_invoices.paid_date')
+                                    ->where('monthly_invoices.paid_date', '>=', $start)
+                                    ->where('monthly_invoices.paid_date', '<', $endExclusive);
+                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
+                                $fallback->whereNull('monthly_invoices.paid_date')
+                                    ->where('monthly_invoices.paid_at', '>=', $start)
+                                    ->where('monthly_invoices.paid_at', '<', $endExclusive);
+                            });
+                        });
+                })->orWhere(static function (Builder $receivable) use ($endExclusive): void {
+                    $receivable->where('monthly_invoices.issue_date', '<', $endExclusive)
+                        ->where(static function (Builder $unpaidAtEnd) use ($endExclusive): void {
+                            $unpaidAtEnd->whereIn('monthly_invoices.status', MonthlyInvoice::RECEIVABLE_STATUSES)
+                                ->orWhere(static function (Builder $paidAfter) use ($endExclusive): void {
+                                    $paidAfter->where('monthly_invoices.status', MonthlyInvoice::STATUS_PAID)
+                                        ->where(static function (Builder $date) use ($endExclusive): void {
+                                            $date->where(static function (Builder $byPaidDate) use ($endExclusive): void {
+                                                $byPaidDate->whereNotNull('monthly_invoices.paid_date')
+                                                    ->where('monthly_invoices.paid_date', '>=', $endExclusive);
+                                            })->orWhere(static function (Builder $fallback) use ($endExclusive): void {
+                                                $fallback->whereNull('monthly_invoices.paid_date')
+                                                    ->where('monthly_invoices.paid_at', '>=', $endExclusive);
+                                            });
+                                        });
+                                });
+                        });
+                })->orWhere(static function (Builder $unlinkedPeriod) use ($resolvedPeriod): void {
+                    $unlinkedPeriod->where('monthly_invoices.billing_period', '=', $resolvedPeriod)
+                        ->whereRaw('ABS(COALESCE(monthly_invoices.adjustment_amount, 0)) >= 0.01');
+                });
+
+                if ($linkedInvoiceIds !== []) {
+                    $query->orWhereIntegerInRaw('monthly_invoices.id', $linkedInvoiceIds);
+                }
+            })
+            ->orderBy('monthly_invoices.id')
+            ->get()
+            ->keyBy('id');
+
+        $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails, $ingredientsById, $resolvedPeriod, $finalInvoices);
         $business = $ownerReport['business'];
         $timeReconciliation = $this->buildTimeReconciliation(
             $resolvedPeriod,
@@ -306,6 +377,7 @@ class MarginAnalyticsService
             $totalExpenses,
             $expenses->count(),
             $purchaseReceiptDetails,
+            $finalInvoices,
         );
         $purchasePriceAnalytics = $this->buildPurchasePriceAnalytics(
             $start,
@@ -474,13 +546,104 @@ class MarginAnalyticsService
     }
 
     /**
+     * Susun referensi harga beli terverifikasi (baca-saja) untuk bulan kalender sebelum tanggal mulai draf kontrak.
+     *
+     * @param  list<int>  $ingredientIds
+     * @return array<string, mixed>
+     */
+    public function purchasePriceReferenceForPreviousMonth(string $draftStartsOn, array $ingredientIds): array
+    {
+        $uniqueIds = array_values(array_unique(array_map('intval', $ingredientIds)));
+        $refMonth = Carbon::createFromFormat('!Y-m-d', $draftStartsOn)->startOfMonth()->subMonth();
+        $referencePeriod = $refMonth->format('Y-m');
+        $start = $refMonth->copy()->startOfMonth()->toDateString();
+        $end = $refMonth->copy()->endOfMonth()->toDateString();
+        $endExclusive = $refMonth->copy()->addMonth()->startOfMonth()->toDateString();
+
+        $ingredients = $uniqueIds === []
+            ? collect()
+            : Ingredient::query()
+                ->where('is_active', true)
+                ->whereIntegerInRaw('id', $uniqueIds)
+                ->orderBy('name')
+                ->get(['id', 'name', 'unit']);
+
+        $resolvedIds = $ingredients->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        $detailsByIngredient = [];
+
+        if ($resolvedIds !== []) {
+            $details = $this->loadConfirmedReceiptDetailsUpTo($endExclusive, $resolvedIds, $start);
+            foreach ($details as $detail) {
+                if ($detail->unit_price === null) {
+                    continue;
+                }
+                $purchaseDate = $this->detailEffectivePurchaseDate($detail);
+                if ($purchaseDate < $start || $purchaseDate > $end) {
+                    continue;
+                }
+                $detailsByIngredient[(int) $detail->ingredient_id][] = $detail;
+            }
+        }
+
+        $converter = app(UnitConverter::class);
+        $items = [];
+
+        foreach ($ingredients as $ingredient) {
+            $ingId = (int) $ingredient->id;
+            $targetUnit = (string) $ingredient->unit;
+            $history = $this->summarizeIngredientPurchaseHistory(
+                $detailsByIngredient[$ingId] ?? [],
+                $targetUnit,
+                $start,
+                $end,
+                $converter,
+            );
+
+            $items[] = [
+                'ingredient_id' => $ingId,
+                'name' => $ingredient->name,
+                'unit' => $targetUnit,
+                'min_buy_price' => $history['min_buy_price'],
+                'max_buy_price' => $history['max_buy_price'],
+                'weighted_avg_buy_price' => $history['weighted_avg_buy_price'],
+                'period_transaction_count' => $history['period_transaction_count'],
+                'comparable_lines_count' => $history['comparable_lines_count'],
+                'incompatible_lines_count' => $history['incompatible_lines_count'],
+                'same_day_order_ambiguous' => $history['same_day_order_ambiguous'],
+                'same_day_order_note' => $history['same_day_order_note'],
+                'multi_price_dates' => $history['multi_price_dates'],
+                'daily_trend' => $history['daily_trend'],
+                'transactions' => $history['transactions'],
+            ];
+        }
+
+        return [
+            'draft_starts_on' => $draftStartsOn,
+            'reference_period' => $referencePeriod,
+            'reference_start' => $start,
+            'reference_end' => $end,
+            'reference_period_label' => $refMonth->copy()->locale('id')->translatedFormat('F Y'),
+            'is_read_only' => true,
+            'items' => $items,
+        ];
+    }
+
+    /**
      * Muat rincian penerimaan terkonfirmasi sampai akhir periode dalam satu kueri gabungan.
      *
+     * @param  list<int>|null  $ingredientIds
      * @return Collection<int, MaterialReceiptDetail>
      */
-    private function loadConfirmedReceiptDetailsUpTo(string $endExclusive): Collection
-    {
-        return MaterialReceiptDetail::query()
+    private function loadConfirmedReceiptDetailsUpTo(
+        string $endExclusive,
+        ?array $ingredientIds = null,
+        ?string $start = null,
+    ): Collection {
+        if ($ingredientIds !== null && $ingredientIds === []) {
+            return collect();
+        }
+
+        $query = MaterialReceiptDetail::query()
             ->select([
                 'material_receipt_details.id',
                 'material_receipt_details.material_receipt_id',
@@ -515,7 +678,33 @@ class MarginAnalyticsService
                     ->whereNull('po_v.deleted_at');
             })
             ->whereIn('mr.status', MaterialReceiptStatus::confirmedValues())
-            ->where('material_receipt_details.quantity', '>', 0)
+            ->where('material_receipt_details.quantity', '>', 0);
+
+        if ($ingredientIds !== null) {
+            $query->whereIntegerInRaw('material_receipt_details.ingredient_id', $ingredientIds);
+        }
+
+        if ($start !== null) {
+            $query->where(static function (Builder $startScope) use ($start): void {
+                $startScope
+                    ->where(static function (Builder $byPurchase) use ($start): void {
+                        $byPurchase->whereNotNull('mr.purchase_date')
+                            ->where('mr.purchase_date', '>=', $start);
+                    })
+                    ->orWhere(static function (Builder $byPo) use ($start): void {
+                        $byPo->whereNull('mr.purchase_date')
+                            ->whereNotNull('po.order_date')
+                            ->where('po.order_date', '>=', $start);
+                    })
+                    ->orWhere(static function (Builder $byReceipt) use ($start): void {
+                        $byReceipt->whereNull('mr.purchase_date')
+                            ->whereNull('po.order_date')
+                            ->where('mr.receipt_date', '>=', $start);
+                    });
+            });
+        }
+
+        return $query
             ->where(static function (Builder $dateScope) use ($endExclusive): void {
                 $dateScope
                     ->where('mr.receipt_date', '<', $endExclusive)
@@ -720,6 +909,7 @@ class MarginAnalyticsService
      * @param  Collection<int, SupplyOrder>  $orders
      * @param  Collection<int, MaterialReceiptDetail>  $confirmedReceiptDetails
      * @param  Collection<int, Ingredient>  $ingredientsById
+     * @param  Collection<int, MonthlyInvoice>  $relevantFinalInvoices
      * @return array<string, mixed>
      */
     private function buildOwnerReport(
@@ -727,6 +917,8 @@ class MarginAnalyticsService
         float $totalExpenses,
         Collection $confirmedReceiptDetails,
         Collection $ingredientsById,
+        string $resolvedPeriod,
+        Collection $relevantFinalInvoices,
     ): array {
         $sortedDetails = $confirmedReceiptDetails
             ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->condition instanceof MaterialCondition && $detail->condition->isAccepted())
@@ -741,6 +933,8 @@ class MarginAnalyticsService
         $grossRevenue = 0.0;
         $totalInvoiceAdjustment = 0.0;
         $seenInvoiceIds = [];
+        $invoiceDiscrepancyMap = [];
+        $headerOnlyOrders = [];
         $knownCogs = 0.0;
         $incompleteLines = 0;
         $incompleteRevenue = 0.0;
@@ -748,6 +942,8 @@ class MarginAnalyticsService
         $hospitals = [];
         $items = [];
         $latestRealizationByIngredient = [];
+        $latestRealizationByHospitalIngredient = [];
+        $hospitalIngredientName = [];
         $orderLines = [];
 
         foreach ($orders as $order) {
@@ -774,6 +970,36 @@ class MarginAnalyticsService
                     'items' => [],
                     'notas' => [],
                 ];
+            }
+
+            if ($order->monthly_invoice_id !== null) {
+                $linkedInvoice = $relevantFinalInvoices->get((int) $order->monthly_invoice_id);
+                if ($linkedInvoice !== null) {
+                    $periodMismatch = $linkedInvoice->billing_period !== $resolvedPeriod;
+                    $customerMismatch = (int) $linkedInvoice->customer_id !== $customerId;
+                    if ($periodMismatch || $customerMismatch) {
+                        $discInvId = (int) $linkedInvoice->id;
+                        if (! isset($invoiceDiscrepancyMap[$discInvId])) {
+                            $invoiceDiscrepancyMap[$discInvId] = [
+                                'invoice' => $linkedInvoice,
+                                'period_mismatch' => false,
+                                'customer_mismatch' => false,
+                                'orders' => [],
+                            ];
+                        }
+                        $invoiceDiscrepancyMap[$discInvId]['period_mismatch'] = $invoiceDiscrepancyMap[$discInvId]['period_mismatch'] || $periodMismatch;
+                        $invoiceDiscrepancyMap[$discInvId]['customer_mismatch'] = $invoiceDiscrepancyMap[$discInvId]['customer_mismatch'] || $customerMismatch;
+                        $invoiceDiscrepancyMap[$discInvId]['orders'][] = [
+                            'order_id' => (int) $order->id,
+                            'order_number' => (string) $order->order_number,
+                            'nota_number' => $notaLabel,
+                            'order_customer_id' => $customerId,
+                            'order_customer_name' => $customerName,
+                            'realization_date' => $realizationDate,
+                            'order_url' => $orderUrl,
+                        ];
+                    }
+                }
             }
 
             $finalInvoiceId = $order->getAttribute('final_invoice_id');
@@ -809,6 +1035,19 @@ class MarginAnalyticsService
                     $incompleteRevenue += $orderRevenue;
                     $hospitals[$customerId]['incomplete_lines_count']++;
                 }
+
+                $headerOnlyOrders[] = [
+                    'order_id' => (int) $order->id,
+                    'order_number' => (string) $order->order_number,
+                    'nota_number' => $notaLabel,
+                    'customer_id' => $customerId,
+                    'customer_name' => $customerName,
+                    'realization_date' => $realizationDate,
+                    'revenue' => $orderRevenue,
+                    'estimated_cogs' => $orderComplete ? $orderKnownCogs : null,
+                    'is_cost_complete' => $orderComplete,
+                    'order_url' => $orderUrl,
+                ];
             } else {
                 foreach ($order->items as $item) {
                     /** @var SupplyOrderItem $item */
@@ -907,6 +1146,10 @@ class MarginAnalyticsService
                         if (! isset($latestRealizationByIngredient[$ingId]) || $realizationDate > $latestRealizationByIngredient[$ingId]) {
                             $latestRealizationByIngredient[$ingId] = $realizationDate;
                         }
+                        if (! isset($latestRealizationByHospitalIngredient[$customerId][$ingId]) || $realizationDate > $latestRealizationByHospitalIngredient[$customerId][$ingId]) {
+                            $latestRealizationByHospitalIngredient[$customerId][$ingId] = $realizationDate;
+                        }
+                        $hospitalIngredientName[$customerId][$ingId] ??= $itemName;
                     }
 
                     $orderLines[$item->id] = ['qty' => $effQty, 'key' => $itemKey, 'order' => $order, 'ingredient_id' => $item->ingredient_id];
@@ -965,6 +1208,58 @@ class MarginAnalyticsService
             ? round(($operatingProfit / $totalRevenue) * 100, 2)
             : null;
 
+        $purchaseSourcesByIngredient = [];
+        $hospitalIngSources = [];
+        $hospitalsByIngredient = [];
+        foreach ($latestRealizationByHospitalIngredient as $custId => $ingDates) {
+            foreach ($ingDates as $ingId => $latestDate) {
+                $hospitalsByIngredient[$ingId][$custId] = $latestDate;
+            }
+        }
+        foreach ($sortedDetails as $detail) {
+            $ingId = (int) $detail->ingredient_id;
+            if ($ingId <= 0) {
+                continue;
+            }
+            $receiptDate = $this->detailReceiptDate($detail);
+            if ($receiptDate === null) {
+                continue;
+            }
+
+            $latestDate = $latestRealizationByIngredient[$ingId] ?? null;
+            if ($latestDate !== null && $receiptDate <= $latestDate && (! isset($purchaseSourcesByIngredient[$ingId]) || count($purchaseSourcesByIngredient[$ingId]) < 8)) {
+                $purchaseSourcesByIngredient[$ingId][] = $this->receiptSource($detail, (float) $detail->quantity);
+            }
+
+            foreach ($hospitalsByIngredient[$ingId] ?? [] as $custId => $hospLatestDate) {
+                if ($receiptDate > $hospLatestDate || count($hospitalIngSources[$custId][$ingId] ?? []) >= 5) {
+                    continue;
+                }
+                $source = $this->receiptSource($detail, (float) $detail->quantity);
+                $source['ingredient_id'] = $ingId;
+                $source['item_name'] = $hospitalIngredientName[$custId][$ingId];
+                $hospitalIngSources[$custId][$ingId][] = $source;
+            }
+        }
+
+        $purchaseSourcesByHospital = [];
+        foreach ($hospitalIngSources as $custId => $sourcesByIng) {
+            $selected = [];
+            for ($slot = 0; $slot < 5 && count($selected) < 25; $slot++) {
+                foreach ($sourcesByIng as $ingSources) {
+                    if (! isset($ingSources[$slot])) {
+                        continue;
+                    }
+                    $selected[] = $ingSources[$slot];
+                    if (count($selected) >= 25) {
+                        break;
+                    }
+                }
+            }
+            usort($selected, static fn (array $a, array $b): int => [$b['receipt_date'], $b['receipt_id']] <=> [$a['receipt_date'], $a['receipt_id']]);
+            $purchaseSourcesByHospital[$custId] = $selected;
+        }
+
         $byHospital = [];
         foreach ($hospitals as $h) {
             $hGrossRev = round($h['revenue'], 2);
@@ -1013,23 +1308,78 @@ class MarginAnalyticsService
                 'incomplete_lines_count' => $h['incomplete_lines_count'],
                 'items' => $hospitalItems,
                 'notas' => $h['notas'],
+                'purchase_sources' => $purchaseSourcesByHospital[$h['customer_id']] ?? [],
             ];
         }
         usort($byHospital, static fn (array $a, array $b): int => $b['revenue'] <=> $a['revenue']);
 
-        $purchaseSourcesByIngredient = [];
-        foreach ($sortedDetails as $detail) {
-            $ingId = (int) $detail->ingredient_id;
-            $latestDate = $latestRealizationByIngredient[$ingId] ?? null;
-            if ($ingId <= 0 || $latestDate === null || (isset($purchaseSourcesByIngredient[$ingId]) && count($purchaseSourcesByIngredient[$ingId]) >= 8)) {
-                continue;
+        $invoiceDiscrepancies = [];
+        foreach ($invoiceDiscrepancyMap as $entry) {
+            /** @var MonthlyInvoice $inv */
+            $inv = $entry['invoice'];
+            $invId = (int) $inv->id;
+            $invCustomerName = (string) ($inv->getAttribute('customer_name') ?? '-');
+            $orderCustomers = implode(', ', array_values(array_unique(array_column($entry['orders'], 'order_customer_name'))));
+            $isAdjustmentApplied = isset($seenInvoiceIds[$invId]);
+
+            if ($entry['period_mismatch'] && $entry['customer_mismatch']) {
+                $reasonCode = 'period_and_customer_mismatch';
+                $reasonLabel = "Periode invoice ({$inv->billing_period}) berbeda dari periode laporan ({$resolvedPeriod}) dan RS invoice ({$invCustomerName}) berbeda dari RS nota ({$orderCustomers}). Koreksi tidak dimasukkan ke omzet periode ini.";
+            } elseif ($entry['period_mismatch']) {
+                $reasonCode = 'period_mismatch';
+                $reasonLabel = "Periode invoice ({$inv->billing_period}) berbeda dari periode laporan ({$resolvedPeriod}). Koreksi tidak dimasukkan ke omzet periode ini.";
+            } else {
+                $reasonCode = 'customer_mismatch';
+                $reasonLabel = $isAdjustmentApplied
+                    ? "RS invoice ({$invCustomerName}) berbeda dari RS nota ({$orderCustomers}), namun koreksi invoice sudah dihitung sekali pada omzet {$invCustomerName} melalui nota lain yang cocok. Periksa tautan nota yang tidak sesuai."
+                    : "RS invoice ({$invCustomerName}) berbeda dari RS nota ({$orderCustomers}). Koreksi tidak dimasukkan ke omzet periode ini.";
             }
-            $receiptDate = $this->detailReceiptDate($detail);
-            if ($receiptDate === null || $receiptDate > $latestDate) {
-                continue;
-            }
-            $purchaseSourcesByIngredient[$ingId][] = $this->receiptSource($detail, (float) $detail->quantity);
+
+            $invoiceDiscrepancies[] = [
+                'invoice_id' => $invId,
+                'invoice_number' => (string) $inv->invoice_number,
+                'invoice_status' => (string) $inv->status,
+                'invoice_billing_period' => (string) $inv->billing_period,
+                'invoice_customer_id' => (int) $inv->customer_id,
+                'invoice_customer_name' => $invCustomerName,
+                'adjustment_amount' => round((float) ($inv->adjustment_amount ?? 0), 2),
+                'total_amount' => round((float) ($inv->total_amount ?? 0), 2),
+                'is_adjustment_applied' => $isAdjustmentApplied,
+                'reason_code' => $reasonCode,
+                'reason_label' => $reasonLabel,
+                'invoice_url' => route('monthly-invoices.show', $invId),
+                'orders' => $entry['orders'],
+            ];
         }
+
+        foreach ($relevantFinalInvoices as $inv) {
+            $invId = (int) $inv->id;
+            if (
+                isset($seenInvoiceIds[$invId])
+                || isset($invoiceDiscrepancyMap[$invId])
+                || $inv->billing_period !== $resolvedPeriod
+                || abs((float) ($inv->adjustment_amount ?? 0)) < 0.01
+            ) {
+                continue;
+            }
+
+            $invoiceDiscrepancies[] = [
+                'invoice_id' => $invId,
+                'invoice_number' => (string) $inv->invoice_number,
+                'invoice_status' => (string) $inv->status,
+                'invoice_billing_period' => (string) $inv->billing_period,
+                'invoice_customer_id' => (int) $inv->customer_id,
+                'invoice_customer_name' => (string) ($inv->getAttribute('customer_name') ?? '-'),
+                'adjustment_amount' => round((float) ($inv->adjustment_amount ?? 0), 2),
+                'total_amount' => round((float) ($inv->total_amount ?? 0), 2),
+                'is_adjustment_applied' => false,
+                'reason_code' => 'unlinked_period_invoice',
+                'reason_label' => "Invoice final periode {$resolvedPeriod} memiliki koreksi tetapi tidak terhubung ke nota terkirim pada periode ini.",
+                'invoice_url' => route('monthly-invoices.show', $invId),
+                'orders' => [],
+            ];
+        }
+        usort($invoiceDiscrepancies, static fn (array $a, array $b): int => $a['invoice_id'] <=> $b['invoice_id']);
 
         $allocationsByItemKey = $this->loadPhysicalAllocationsByItemKey($orderLines, $sortedDetails);
         $converter = app(UnitConverter::class);
@@ -1153,6 +1503,8 @@ class MarginAnalyticsService
             ],
             'by_hospital' => $byHospital,
             'by_item' => $byItem,
+            'invoice_discrepancies' => $invoiceDiscrepancies,
+            'header_only_orders' => $headerOnlyOrders,
         ];
     }
 
@@ -1161,6 +1513,7 @@ class MarginAnalyticsService
      * kas masuk (tanggal bayar), piutang akhir periode (invoice final historis belum lunas), dan beban operasional.
      *
      * @param  Collection<int, MaterialReceiptDetail>  $purchaseReceiptDetails
+     * @param  Collection<int, MonthlyInvoice>  $invoices
      * @return array<string, mixed>
      */
     private function buildTimeReconciliation(
@@ -1173,44 +1526,8 @@ class MarginAnalyticsService
         float $expensesTotal,
         int $expensesCount,
         Collection $purchaseReceiptDetails,
+        Collection $invoices,
     ): array {
-        $invoices = MonthlyInvoice::query()
-            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
-            ->where(static function (Builder $query) use ($start, $endExclusive): void {
-                $query->where(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
-                    $paidInPeriod->where('status', MonthlyInvoice::STATUS_PAID)
-                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
-                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
-                                $byPaidDate->whereNotNull('paid_date')
-                                    ->where('paid_date', '>=', $start)
-                                    ->where('paid_date', '<', $endExclusive);
-                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
-                                $fallback->whereNull('paid_date')
-                                    ->where('paid_at', '>=', $start)
-                                    ->where('paid_at', '<', $endExclusive);
-                            });
-                        });
-                })->orWhere(static function (Builder $receivable) use ($endExclusive): void {
-                    $receivable->where('issue_date', '<', $endExclusive)
-                        ->where(static function (Builder $unpaidAtEnd) use ($endExclusive): void {
-                            $unpaidAtEnd->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
-                                ->orWhere(static function (Builder $paidAfter) use ($endExclusive): void {
-                                    $paidAfter->where('status', MonthlyInvoice::STATUS_PAID)
-                                        ->where(static function (Builder $date) use ($endExclusive): void {
-                                            $date->where(static function (Builder $byPaidDate) use ($endExclusive): void {
-                                                $byPaidDate->whereNotNull('paid_date')
-                                                    ->where('paid_date', '>=', $endExclusive);
-                                            })->orWhere(static function (Builder $fallback) use ($endExclusive): void {
-                                                $fallback->whereNull('paid_date')
-                                                    ->where('paid_at', '>=', $endExclusive);
-                                            });
-                                        });
-                                });
-                        });
-                });
-            })
-            ->get(['id', 'status', 'issue_date', 'paid_date', 'paid_at', 'paid_amount', 'total_amount', 'issued_at', 'audit_trail']);
-
         $cashInTotal = 0.0;
         $cashInCount = 0;
         $receivablesTotal = 0.0;
@@ -1382,103 +1699,11 @@ class MarginAnalyticsService
             $activeSellPrice = $this->extractSellPrice($sellRow);
             $activeSellUnit = $sellRow !== null && isset($sellRow['unit']) ? (string) $sellRow['unit'] : null;
             $targetUnit = $activeSellUnit ?: (string) $ingredient->unit;
-            $normalizedTargetUnit = UnitNormalizer::normalize($targetUnit);
 
             /** @var list<MaterialReceiptDetail> $rawDetails */
             $rawDetails = $pricedDetailsByIngredient[$ingId] ?? [];
-            usort($rawDetails, function (MaterialReceiptDetail $a, MaterialReceiptDetail $b): int {
-                $dateCmp = strcmp($this->detailEffectivePurchaseDate($b), $this->detailEffectivePurchaseDate($a));
-                if ($dateCmp !== 0) {
-                    return $dateCmp;
-                }
-                $confCmp = strcmp($this->detailConfirmedAtIso($b) ?? '', $this->detailConfirmedAtIso($a) ?? '');
-                if ($confCmp !== 0) {
-                    return $confCmp;
-                }
-
-                return $b->id <=> $a->id;
-            });
-
-            $transactions = [];
-            $periodComparable = [];
-            $periodReceiptIds = [];
-            $totalReceiptIds = [];
-
-            foreach ($rawDetails as $detail) {
-                $purchaseDate = $this->detailEffectivePurchaseDate($detail);
-                $rDate = $this->detailReceiptDate($detail) ?? '-';
-                $qty = (float) $detail->quantity;
-                $unitPrice = round((float) $detail->unit_price, 2);
-                $sameUnit = UnitNormalizer::normalize((string) $detail->unit) === $normalizedTargetUnit;
-                $factor = $sameUnit ? 1.0 : $converter->convert(1.0, (string) $detail->unit, $targetUnit);
-                $comparable = $factor !== null && $factor > 0;
-                $normalizedUnitPrice = $comparable ? ($unitPrice / $factor) : null;
-                $normalizedQty = $comparable ? ($qty * $factor) : null;
-                $receiptId = (int) $detail->material_receipt_id;
-
-                $tx = [
-                    'receipt_id' => $receiptId,
-                    'receipt_number' => (string) ($detail->getAttribute('receipt_number') ?? ''),
-                    'purchase_date' => $purchaseDate,
-                    'receipt_date' => $rDate,
-                    'confirmed_at' => $this->detailConfirmedAtIso($detail),
-                    'supplier_name' => $this->detailSupplierName($detail),
-                    'quantity' => round($qty, 3),
-                    'unit' => (string) $detail->unit,
-                    'unit_price' => $unitPrice,
-                    'comparable' => $comparable,
-                    'normalized_unit_price' => $normalizedUnitPrice !== null ? round($normalizedUnitPrice, 2) : null,
-                    'total_value' => round($qty * $unitPrice, 2),
-                    'receipt_url' => route('material-receipts.show', $receiptId),
-                    '_norm_qty' => $normalizedQty,
-                    '_norm_price' => $normalizedUnitPrice,
-                ];
-
-                $transactions[] = $tx;
-                $totalReceiptIds[$receiptId] = true;
-                if ($purchaseDate >= $start && $purchaseDate <= $end) {
-                    $periodReceiptIds[$receiptId] = true;
-                    if ($comparable) {
-                        $periodComparable[] = $tx;
-                    }
-                }
-            }
-
-            $periodTxCount = count($periodReceiptIds);
-            $latestTx = $transactions[0] ?? null;
-            $latestDate = $latestTx['purchase_date'] ?? null;
-            $sameDayTransactions = $latestDate !== null
-                ? array_values(array_filter($transactions, static fn (array $tx): bool => $tx['purchase_date'] === $latestDate))
-                : [];
-            $distinctSameDayPrices = array_unique(array_map(
-                static fn (array $tx): string => $tx['_norm_price'] !== null
-                    ? number_format((float) $tx['_norm_price'], 6, '.', '')
-                    : number_format((float) $tx['unit_price'], 4, '.', ''),
-                $sameDayTransactions,
-            ));
-            $sameDayAmbiguous = count($sameDayTransactions) > 1 && count($distinctSameDayPrices) > 1;
-            if ($sameDayAmbiguous) {
-                $latestTx = null;
-            }
-            $sameDayNote = $sameDayAmbiguous
-                ? 'Terdapat beberapa pembelian berbeda harga pada tanggal beli yang sama tanpa urutan waktu pembelian pasti; seluruh transaksi ditampilkan pada rincian.'
-                : null;
-
-            $minBuy = null;
-            $maxBuy = null;
-            $weightedAvgBuy = null;
-            if ($periodComparable !== []) {
-                $normPrices = array_column($periodComparable, '_norm_price');
-                $minBuy = round((float) min($normPrices), 2);
-                $maxBuy = round((float) max($normPrices), 2);
-                $sumQty = 0.0;
-                $sumValue = 0.0;
-                foreach ($periodComparable as $ptx) {
-                    $sumQty += (float) $ptx['_norm_qty'];
-                    $sumValue += (float) $ptx['_norm_qty'] * (float) $ptx['_norm_price'];
-                }
-                $weightedAvgBuy = $sumQty > 0 ? round($sumValue / $sumQty, 2) : null;
-            }
+            $history = $this->summarizeIngredientPurchaseHistory($rawDetails, $targetUnit, $start, $end, $converter);
+            $latestTx = $history['latest_tx'];
 
             $refBuy = ($latestTx !== null && $latestTx['comparable'])
                 ? (float) ($latestTx['_norm_price'] ?? $latestTx['unit_price'])
@@ -1486,16 +1711,10 @@ class MarginAnalyticsService
             $risk = $this->classifyPriceRisk(
                 $activeSellPrice,
                 $refBuy,
-                $transactions !== [],
+                $history['has_raw_transactions'],
                 $latestTx === null || (bool) $latestTx['comparable'],
-                $sameDayAmbiguous,
+                $history['same_day_order_ambiguous'],
             );
-
-            $cleanTransactions = array_map(static function (array $tx): array {
-                unset($tx['_norm_qty'], $tx['_norm_price']);
-
-                return $tx;
-            }, $transactions);
 
             $analyticsItems[] = [
                 'ingredient_id' => $ingId,
@@ -1505,24 +1724,24 @@ class MarginAnalyticsService
                 'active_sell_unit' => $activeSellUnit,
                 'active_price_period_label' => $activeSellPrice !== null ? $activePricePeriodLabel : null,
                 'latest_buy_price' => $latestTx !== null ? ($latestTx['comparable'] ? $latestTx['normalized_unit_price'] : $latestTx['unit_price']) : null,
-                'latest_buy_date' => $latestDate,
+                'latest_buy_date' => $history['latest_date'],
                 'latest_receipt_id' => $latestTx['receipt_id'] ?? null,
                 'latest_receipt_number' => $latestTx['receipt_number'] ?? null,
                 'latest_supplier_name' => $latestTx['supplier_name'] ?? null,
                 'latest_receipt_url' => $latestTx['receipt_url'] ?? null,
-                'min_buy_price' => $minBuy,
-                'max_buy_price' => $maxBuy,
-                'weighted_avg_buy_price' => $weightedAvgBuy,
-                'period_transaction_count' => $periodTxCount,
-                'total_transaction_count' => count($totalReceiptIds),
-                'same_day_order_ambiguous' => $sameDayAmbiguous,
-                'same_day_order_note' => $sameDayNote,
+                'min_buy_price' => $history['min_buy_price'],
+                'max_buy_price' => $history['max_buy_price'],
+                'weighted_avg_buy_price' => $history['weighted_avg_buy_price'],
+                'period_transaction_count' => $history['period_transaction_count'],
+                'total_transaction_count' => $history['total_transaction_count'],
+                'same_day_order_ambiguous' => $history['same_day_order_ambiguous'],
+                'same_day_order_note' => $history['same_day_order_note'],
                 'spread_rp' => $risk['spread_rp'],
                 'risk_margin_pct' => $risk['risk_margin_pct'],
                 'indicator_code' => $risk['code'],
                 'indicator_label' => $risk['label'],
                 'indicator_variant' => $risk['variant'],
-                'transactions' => $cleanTransactions,
+                'transactions' => $history['transactions'],
             ];
         }
 
@@ -1539,6 +1758,200 @@ class MarginAnalyticsService
             'active_price_as_of' => $activePriceAsOf,
             'active_price_period_label' => $activePricePeriodLabel,
             'items' => $analyticsItems,
+        ];
+    }
+
+    /**
+     * Normalisasi, urutkan, dan rangkum riwayat transaksi pembelian terverifikasi satu SKU.
+     *
+     * @param  list<MaterialReceiptDetail>  $rawDetails
+     * @return array{
+     *     transactions: list<array<string, mixed>>,
+     *     latest_tx: ?array<string, mixed>,
+     *     latest_date: ?string,
+     *     min_buy_price: ?float,
+     *     max_buy_price: ?float,
+     *     weighted_avg_buy_price: ?float,
+     *     period_transaction_count: int,
+     *     total_transaction_count: int,
+     *     comparable_lines_count: int,
+     *     incompatible_lines_count: int,
+     *     same_day_order_ambiguous: bool,
+     *     same_day_order_note: ?string,
+     *     multi_price_dates: list<string>,
+     *     daily_trend: list<array{
+     *         date: string,
+     *         min_buy_price: float,
+     *         max_buy_price: float,
+     *         weighted_avg_buy_price: ?float,
+     *         line_count: int,
+     *         is_multi_price: bool,
+     *     }>,
+     *     has_raw_transactions: bool,
+     * }
+     */
+    private function summarizeIngredientPurchaseHistory(
+        array $rawDetails,
+        string $targetUnit,
+        string $start,
+        string $end,
+        UnitConverter $converter,
+    ): array {
+        $normalizedTargetUnit = UnitNormalizer::normalize($targetUnit);
+
+        usort($rawDetails, function (MaterialReceiptDetail $a, MaterialReceiptDetail $b): int {
+            $dateCmp = strcmp($this->detailEffectivePurchaseDate($b), $this->detailEffectivePurchaseDate($a));
+            if ($dateCmp !== 0) {
+                return $dateCmp;
+            }
+            $confCmp = strcmp($this->detailConfirmedAtIso($b) ?? '', $this->detailConfirmedAtIso($a) ?? '');
+            if ($confCmp !== 0) {
+                return $confCmp;
+            }
+
+            return $b->id <=> $a->id;
+        });
+
+        $transactions = [];
+        $periodComparable = [];
+        $periodComparableByDate = [];
+        $periodIncompatibleCount = 0;
+        $periodReceiptIds = [];
+        $totalReceiptIds = [];
+
+        foreach ($rawDetails as $detail) {
+            $purchaseDate = $this->detailEffectivePurchaseDate($detail);
+            $rDate = $this->detailReceiptDate($detail) ?? '-';
+            $qty = (float) $detail->quantity;
+            $unitPrice = round((float) $detail->unit_price, 2);
+            $sameUnit = UnitNormalizer::normalize((string) $detail->unit) === $normalizedTargetUnit;
+            $factor = $sameUnit ? 1.0 : $converter->convert(1.0, (string) $detail->unit, $targetUnit);
+            $comparable = $factor !== null && $factor > 0;
+            $normalizedUnitPrice = $comparable ? ($unitPrice / $factor) : null;
+            $normalizedQty = $comparable ? ($qty * $factor) : null;
+            $receiptId = (int) $detail->material_receipt_id;
+
+            $tx = [
+                'receipt_id' => $receiptId,
+                'receipt_number' => (string) ($detail->getAttribute('receipt_number') ?? ''),
+                'purchase_date' => $purchaseDate,
+                'receipt_date' => $rDate,
+                'confirmed_at' => $this->detailConfirmedAtIso($detail),
+                'supplier_name' => $this->detailSupplierName($detail),
+                'quantity' => round($qty, 3),
+                'unit' => (string) $detail->unit,
+                'unit_price' => $unitPrice,
+                'comparable' => $comparable,
+                'normalized_unit_price' => $normalizedUnitPrice !== null ? round($normalizedUnitPrice, 2) : null,
+                'total_value' => round($qty * $unitPrice, 2),
+                'receipt_url' => route('material-receipts.show', $receiptId),
+                '_norm_qty' => $normalizedQty,
+                '_norm_price' => $normalizedUnitPrice,
+            ];
+
+            $transactions[] = $tx;
+            $totalReceiptIds[$receiptId] = true;
+            if ($purchaseDate >= $start && $purchaseDate <= $end) {
+                $periodReceiptIds[$receiptId] = true;
+                if ($comparable) {
+                    $periodComparable[] = $tx;
+                    $periodComparableByDate[$purchaseDate][] = $tx;
+                } else {
+                    $periodIncompatibleCount++;
+                }
+            }
+        }
+
+        $multiPriceDates = [];
+        $dailyTrend = [];
+        if ($periodComparableByDate !== []) {
+            ksort($periodComparableByDate);
+            foreach ($periodComparableByDate as $date => $dayTxs) {
+                $distinctPrices = array_unique(array_map(
+                    static fn (array $tx): string => number_format((float) $tx['_norm_price'], 6, '.', ''),
+                    $dayTxs,
+                ));
+                $isMultiPrice = count($distinctPrices) > 1;
+                if ($isMultiPrice) {
+                    $multiPriceDates[] = $date;
+                }
+
+                $dayNormPrices = array_column($dayTxs, '_norm_price');
+                $daySumQty = 0.0;
+                $daySumValue = 0.0;
+                foreach ($dayTxs as $dtx) {
+                    $daySumQty += (float) $dtx['_norm_qty'];
+                    $daySumValue += (float) $dtx['_norm_qty'] * (float) $dtx['_norm_price'];
+                }
+
+                $dailyTrend[] = [
+                    'date' => $date,
+                    'min_buy_price' => round((float) min($dayNormPrices), 2),
+                    'max_buy_price' => round((float) max($dayNormPrices), 2),
+                    'weighted_avg_buy_price' => $daySumQty > 0 ? round($daySumValue / $daySumQty, 2) : null,
+                    'line_count' => count($dayTxs),
+                    'is_multi_price' => $isMultiPrice,
+                ];
+            }
+        }
+
+        $latestTx = $transactions[0] ?? null;
+        $latestDate = $latestTx['purchase_date'] ?? null;
+        $sameDayTransactions = $latestDate !== null
+            ? array_values(array_filter($transactions, static fn (array $tx): bool => $tx['purchase_date'] === $latestDate))
+            : [];
+        $distinctSameDayPrices = array_unique(array_map(
+            static fn (array $tx): string => $tx['_norm_price'] !== null
+                ? number_format((float) $tx['_norm_price'], 6, '.', '')
+                : number_format((float) $tx['unit_price'], 4, '.', ''),
+            $sameDayTransactions,
+        ));
+        $sameDayAmbiguous = count($sameDayTransactions) > 1 && count($distinctSameDayPrices) > 1;
+        if ($sameDayAmbiguous) {
+            $latestTx = null;
+        }
+        $sameDayNote = $sameDayAmbiguous
+            ? 'Terdapat beberapa pembelian berbeda harga pada tanggal beli yang sama tanpa urutan waktu pembelian pasti; seluruh transaksi ditampilkan pada rincian.'
+            : null;
+
+        $minBuy = null;
+        $maxBuy = null;
+        $weightedAvgBuy = null;
+        if ($periodComparable !== []) {
+            $normPrices = array_column($periodComparable, '_norm_price');
+            $minBuy = round((float) min($normPrices), 2);
+            $maxBuy = round((float) max($normPrices), 2);
+            $sumQty = 0.0;
+            $sumValue = 0.0;
+            foreach ($periodComparable as $ptx) {
+                $sumQty += (float) $ptx['_norm_qty'];
+                $sumValue += (float) $ptx['_norm_qty'] * (float) $ptx['_norm_price'];
+            }
+            $weightedAvgBuy = $sumQty > 0 ? round($sumValue / $sumQty, 2) : null;
+        }
+
+        $cleanTransactions = array_map(static function (array $tx): array {
+            unset($tx['_norm_qty'], $tx['_norm_price']);
+
+            return $tx;
+        }, $transactions);
+
+        return [
+            'transactions' => $cleanTransactions,
+            'latest_tx' => $latestTx,
+            'latest_date' => $latestDate,
+            'min_buy_price' => $minBuy,
+            'max_buy_price' => $maxBuy,
+            'weighted_avg_buy_price' => $weightedAvgBuy,
+            'period_transaction_count' => count($periodReceiptIds),
+            'total_transaction_count' => count($totalReceiptIds),
+            'comparable_lines_count' => count($periodComparable),
+            'incompatible_lines_count' => $periodIncompatibleCount,
+            'same_day_order_ambiguous' => $sameDayAmbiguous,
+            'same_day_order_note' => $sameDayNote,
+            'multi_price_dates' => $multiPriceDates,
+            'daily_trend' => $dailyTrend,
+            'has_raw_transactions' => $transactions !== [],
         ];
     }
 

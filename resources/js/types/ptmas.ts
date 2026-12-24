@@ -249,6 +249,45 @@ export interface OwnerReportHospitalItemBreakdown {
     incomplete_lines_count: number;
 }
 
+export interface OwnerReportInvoiceDiscrepancyOrder {
+    order_id: number;
+    order_number: string;
+    nota_number: string;
+    order_customer_id: number;
+    order_customer_name: string;
+    realization_date: string;
+    order_url: string;
+}
+
+export interface OwnerReportInvoiceDiscrepancy {
+    invoice_id: number;
+    invoice_number: string;
+    invoice_status: string;
+    invoice_billing_period: string;
+    invoice_customer_id: number;
+    invoice_customer_name: string;
+    adjustment_amount: number;
+    total_amount: number;
+    is_adjustment_applied?: boolean;
+    reason_code: 'period_and_customer_mismatch' | 'period_mismatch' | 'customer_mismatch' | 'unlinked_period_invoice' | string;
+    reason_label: string;
+    invoice_url: string;
+    orders: OwnerReportInvoiceDiscrepancyOrder[];
+}
+
+export interface OwnerReportHeaderOnlyOrder {
+    order_id: number;
+    order_number: string;
+    nota_number: string;
+    customer_id: number;
+    customer_name: string;
+    realization_date: string;
+    revenue: number;
+    estimated_cogs: number | null;
+    is_cost_complete: boolean;
+    order_url: string;
+}
+
 export interface OwnerReportHospitalRow {
     customer_id: number;
     customer_name: string;
@@ -265,6 +304,7 @@ export interface OwnerReportHospitalRow {
     incomplete_lines_count: number;
     items: OwnerReportHospitalItemBreakdown[];
     notas: OwnerReportNotaTrace[];
+    purchase_sources?: OwnerReportPurchaseSource[];
 }
 
 export interface OwnerReportItemHospitalBreakdown {
@@ -291,6 +331,8 @@ export interface OwnerReportPurchaseSource {
     unit: string;
     unit_price: number | null;
     receipt_url: string;
+    ingredient_id?: number | null;
+    item_name?: string;
 }
 
 export interface OwnerReportPhysicalAllocation {
@@ -311,6 +353,7 @@ export interface OwnerReportPhysicalAllocation {
     unit_price: number | null;
     receipt_url: string;
     order_url: string;
+    item_name?: string;
 }
 
 export interface OwnerReportItemRow {
@@ -359,6 +402,8 @@ export interface OwnerFinancialReport {
     };
     by_hospital: OwnerReportHospitalRow[];
     by_item: OwnerReportItemRow[];
+    invoice_discrepancies?: OwnerReportInvoiceDiscrepancy[];
+    header_only_orders?: OwnerReportHeaderOnlyOrder[];
 }
 
 export type PurchasePriceRiskCode =
@@ -421,4 +466,40 @@ export interface PurchasePriceAnalytics {
     active_price_as_of: string;
     active_price_period_label: string | null;
     items: PurchasePriceRiskItem[];
+}
+
+export interface PurchaseReferenceDailyTrendPoint {
+    date: string;
+    min_buy_price: number;
+    max_buy_price: number;
+    weighted_avg_buy_price: number | null;
+    line_count: number;
+    is_multi_price: boolean;
+}
+
+export interface PreviousMonthPurchaseReferenceItem {
+    ingredient_id: number;
+    name: string;
+    unit: string;
+    min_buy_price: number | null;
+    max_buy_price: number | null;
+    weighted_avg_buy_price: number | null;
+    period_transaction_count: number;
+    comparable_lines_count: number;
+    incompatible_lines_count: number;
+    same_day_order_ambiguous: boolean;
+    same_day_order_note: string | null;
+    multi_price_dates: string[];
+    daily_trend: PurchaseReferenceDailyTrendPoint[];
+    transactions: PurchasePriceTransaction[];
+}
+
+export interface PreviousMonthPurchaseReferenceResponse {
+    draft_starts_on: string;
+    reference_period: string;
+    reference_start: string;
+    reference_end: string;
+    reference_period_label: string;
+    is_read_only: boolean;
+    items: PreviousMonthPurchaseReferenceItem[];
 }

@@ -2,15 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MaterialCondition;
+use App\Enums\MaterialReceiptStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialReceiptDetail;
 use App\Models\OrderIntake;
+use App\Models\Supplier;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\PricePeriodService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -193,5 +199,286 @@ class PricePeriodTest extends TestCase
         $this->assertStringContainsString('RS Hermina Badung Bali (HBBD)', $csvRes->streamedContent());
 
         $this->actingAs(User::factory()->gudang()->create())->get('/admin/price-periods/2/export')->assertForbidden();
+    }
+
+    public function test_purchase_reference_previous_month_handles_year_rollover_same_day_units_empty_seven_skus_and_read_only(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+        $customerUser = User::factory()->customer($rs->id)->create();
+        $vendor = Supplier::query()->create(['name' => 'Pasar Ref', 'is_active' => true]);
+
+        $sameDaySku = Ingredient::query()->create(['name' => '01 Ayam Same Day', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 31111, 'is_active' => true]);
+        $gramSku = Ingredient::query()->create(['name' => '02 Bawang Gram', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 32222, 'is_active' => true]);
+        $mixedUnitSku = Ingredient::query()->create(['name' => '03 Sayur Mixed', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 33333, 'is_active' => true]);
+        $onlyIncompatSku = Ingredient::query()->create(['name' => '04 Kemangi Ikat Only', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 34444, 'is_active' => true]);
+        $emptySku = Ingredient::query()->create(['name' => '05 Rempah Kosong', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 35555, 'is_active' => true]);
+        $sixthSku = Ingredient::query()->create(['name' => '06 Wortel Keenam', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 36666, 'is_active' => true]);
+        $seventhSku = Ingredient::query()->create(['name' => '07 Kentang Ketujuh', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 10, 'standard_price' => 37777, 'is_active' => true]);
+        $inactiveSku = Ingredient::query()->create(['name' => '99 Nonaktif', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0, 'standard_price' => 1000, 'is_active' => false]);
+        $deletedSku = Ingredient::query()->create(['name' => '98 Terhapus', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 0, 'standard_price' => 1000, 'is_active' => true]);
+        $deletedSku->delete();
+
+        $mkReceipt = function (string $num, string $purchaseDate, string $receiptDate, MaterialReceiptStatus $status = MaterialReceiptStatus::Confirmed, ?string $confirmedAt = null) use ($vendor, $admin, $gudang): MaterialReceipt {
+            return MaterialReceipt::query()->create([
+                'receipt_number' => $num, 'supplier_id' => $vendor->id,
+                'purchase_date' => $purchaseDate, 'receipt_date' => $receiptDate,
+                'status' => $status, 'created_by' => $admin->id,
+                'confirmed_by' => $status === MaterialReceiptStatus::Confirmed ? $gudang->id : null,
+                'confirmed_at' => $confirmedAt,
+            ]);
+        };
+
+        // Transaksi bulan sebelumnya (Nov 2026, meski diterima Des 2026) & bulan berikutnya (Jan 2027, meski diterima Des 2026) wajib dikecualikan
+        $rcPrev = $mkReceipt('RC-PREV-NOV', '2026-11-30', '2026-12-02', MaterialReceiptStatus::Confirmed, '2026-12-02 08:00:00');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcPrev->id, 'ingredient_id' => $emptySku->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 19000, 'condition' => MaterialCondition::Baik]);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcPrev->id, 'ingredient_id' => $sameDaySku->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 21000, 'condition' => MaterialCondition::Baik]);
+
+        $rcNext = $mkReceipt('RC-NEXT-JAN', '2027-01-01', '2026-12-31', MaterialReceiptStatus::Confirmed, '2026-12-31 08:00:00');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcNext->id, 'ingredient_id' => $emptySku->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 25000, 'condition' => MaterialCondition::Baik]);
+
+        // Draf di bulan Des wajib dikecualikan
+        $rcDraft = $mkReceipt('RC-DRAFT-DEC', '2026-12-10', '2026-12-10', MaterialReceiptStatus::PendingConfirmation);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcDraft->id, 'ingredient_id' => $emptySku->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 22000, 'condition' => MaterialCondition::Baik]);
+
+        // Dua harga pada hari sama (2026-12-15): 2 kg @ 30.000 & 3 kg @ 35.000 -> min 30k, max 35k, rerata tertimbang 33k
+        $rcSameA = $mkReceipt('RC-SD-1', '2026-12-15', '2026-12-15');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcSameA->id, 'ingredient_id' => $sameDaySku->id, 'quantity' => 2, 'unit' => 'kg', 'unit_price' => 30000, 'condition' => MaterialCondition::Baik]);
+        $rcSameB = $mkReceipt('RC-SD-2', '2026-12-15', '2026-12-15');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcSameB->id, 'ingredient_id' => $sameDaySku->id, 'quantity' => 3, 'unit' => 'kg', 'unit_price' => 35000, 'condition' => MaterialCondition::Baik]);
+
+        // Konversi gram -> kg: 500 gram @ Rp40/gram (= Rp40.000/kg, nilai 20.000) + 1,5 kg @ Rp32.000/kg (nilai 48.000) => avg 34.000/kg
+        $rcGram = $mkReceipt('RC-GRAM', '2026-12-12', '2026-12-12', MaterialReceiptStatus::Confirmed, '2026-12-12 08:00:00');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcGram->id, 'ingredient_id' => $gramSku->id, 'quantity' => 500, 'unit' => 'gram', 'unit_price' => 40, 'condition' => MaterialCondition::Baik]);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcGram->id, 'ingredient_id' => $gramSku->id, 'quantity' => 1.5, 'unit' => 'kg', 'unit_price' => 32000, 'condition' => MaterialCondition::Baik]);
+
+        // Campuran satuan kompatibel & tidak kompatibel (ikat vs kg) + khusus tidak kompatibel
+        $rcUnit = $mkReceipt('RC-UNIT', '2026-12-18', '2026-12-18', MaterialReceiptStatus::Confirmed, '2026-12-18 08:00:00');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcUnit->id, 'ingredient_id' => $mixedUnitSku->id, 'quantity' => 2, 'unit' => 'kg', 'unit_price' => 28000, 'condition' => MaterialCondition::Baik]);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcUnit->id, 'ingredient_id' => $mixedUnitSku->id, 'quantity' => 1, 'unit' => 'ikat', 'unit_price' => 9000, 'condition' => MaterialCondition::Baik]);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcUnit->id, 'ingredient_id' => $onlyIncompatSku->id, 'quantity' => 3, 'unit' => 'ikat', 'unit_price' => 7000, 'condition' => MaterialCondition::Baik]);
+
+        // SKU ke-6 dan SKU ke-7 (batas 6 grafik, SKU ke-7 wajib tetap bisa diperiksa)
+        $rcEndDec = $mkReceipt('RC-DEC-END', '2026-12-31', '2027-01-02', MaterialReceiptStatus::Confirmed, '2027-01-02 08:00:00');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcEndDec->id, 'ingredient_id' => $sixthSku->id, 'quantity' => 4, 'unit' => 'kg', 'unit_price' => 14000, 'condition' => MaterialCondition::Baik]);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $rcEndDec->id, 'ingredient_id' => $seventhSku->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 18500, 'condition' => MaterialCondition::Baik]);
+
+        // Satu kontrak terbit & draf yang tidak boleh berubah
+        DB::table('price_periods')->insert([
+            'customer_id' => $rs->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+            'prices' => json_encode([$sameDaySku->id => ['name' => $sameDaySku->name, 'unit' => 'kg', 'price' => 42000]], JSON_THROW_ON_ERROR),
+            'published_at' => '2026-12-01 00:00:00', 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $allSevenIds = [$sameDaySku->id, $gramSku->id, $mixedUnitSku->id, $onlyIncompatSku->id, $emptySku->id, $sixthSku->id, $seventhSku->id];
+        $endpoint = route('admin.price-periods.purchase-reference');
+        $query = ['starts_on' => '2027-01-01', 'ingredient_ids' => $allSevenIds];
+
+        // Isolasi 3 role + tamu
+        $this->getJson($endpoint.'?'.http_build_query($query))->assertUnauthorized();
+        $this->actingAs($gudang)->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
+        $this->actingAs($customerUser)->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
+
+        // Halaman indeks periode harga tidak boleh memuat harga beli
+        $indexJson = json_encode($this->actingAs($admin)->get(route('admin.price-periods.index'))->assertOk()->viewData('page')['props'], JSON_THROW_ON_ERROR);
+        $this->assertStringNotContainsString('standard_price', $indexJson);
+        $this->assertStringNotContainsString('31111', $indexJson);
+        $this->assertStringNotContainsString('weighted_avg_buy_price', $indexJson);
+
+        // Validasi input
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => 'bukan-tanggal', 'ingredient_ids' => [$sameDaySku->id]]))->assertUnprocessable();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => []]))->assertUnprocessable();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => [$sameDaySku->id, $sameDaySku->id]]))->assertUnprocessable();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => ['abc']]))->assertUnprocessable();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => range(1, 101)]))->assertUnprocessable();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => [$inactiveSku->id]]))->assertUnprocessable();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => [$deletedSku->id]]))->assertUnprocessable();
+
+        $beforePeriods = DB::table('price_periods')->get()->toJson();
+        $beforeReceipts = DB::table('material_receipts')->count();
+        $beforeOrders = DB::table('supply_orders')->count();
+
+        $countTableQueries = static function (array $queries, string $table): int {
+            return count(array_filter(
+                $queries,
+                static fn (array $q): bool => preg_match('/\bfrom\s+"?'.$table.'"?\b/i', (string) ($q['query'] ?? '')) === 1,
+            ));
+        };
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-01', 'ingredient_ids' => [$sameDaySku->id]]))->assertOk();
+        $singleQueries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $res = $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query($query))->assertOk();
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertStringContainsString('no-store', (string) $res->headers->get('Cache-Control'));
+        $this->assertSame(1, $countTableQueries($queries, 'material_receipt_details'));
+        $singleIngredientQueries = $countTableQueries($singleQueries, 'ingredients');
+        $sevenIngredientQueries = $countTableQueries($queries, 'ingredients');
+        $this->assertSame(2, $singleIngredientQueries);
+        $this->assertSame($singleIngredientQueries, $sevenIngredientQueries);
+
+        $res->assertJsonPath('reference_period', '2026-12')
+            ->assertJsonPath('reference_start', '2026-12-01')
+            ->assertJsonPath('reference_end', '2026-12-31')
+            ->assertJsonPath('is_read_only', true)
+            ->assertJsonMissingPath('note')
+            ->assertJsonCount(7, 'items');
+
+        $byId = collect($res->json('items'))->keyBy('ingredient_id');
+
+        // 1. Same day two prices
+        $sd = $byId[$sameDaySku->id];
+        $this->assertTrue($sd['same_day_order_ambiguous']);
+        $this->assertSame(['2026-12-15'], $sd['multi_price_dates']);
+        $this->assertCount(1, $sd['daily_trend']);
+        $this->assertSame('2026-12-15', $sd['daily_trend'][0]['date']);
+        $this->assertEquals(30000, $sd['daily_trend'][0]['min_buy_price']);
+        $this->assertEquals(35000, $sd['daily_trend'][0]['max_buy_price']);
+        $this->assertEquals(33000, $sd['daily_trend'][0]['weighted_avg_buy_price']);
+        $this->assertTrue($sd['daily_trend'][0]['is_multi_price']);
+        $this->assertCount(2, $sd['transactions']);
+        $this->assertEquals(30000, $sd['min_buy_price']);
+        $this->assertEquals(35000, $sd['max_buy_price']);
+        $this->assertEquals(33000, $sd['weighted_avg_buy_price']);
+        $this->assertStringNotContainsString('2026-11-30', json_encode($sd['transactions']));
+
+        // 2. Gram to kg conversion
+        $gr = $byId[$gramSku->id];
+        $this->assertEquals(32000, $gr['min_buy_price']);
+        $this->assertEquals(40000, $gr['max_buy_price']);
+        $this->assertEquals(34000, $gr['weighted_avg_buy_price']);
+        $this->assertSame(['2026-12-12'], $gr['multi_price_dates']);
+        $this->assertCount(2, $gr['transactions']);
+
+        // 3. Mixed compatible + incompatible unit
+        $mix = $byId[$mixedUnitSku->id];
+        $this->assertSame(1, $mix['comparable_lines_count']);
+        $this->assertSame(1, $mix['incompatible_lines_count']);
+        $this->assertSame([], $mix['multi_price_dates']);
+        $this->assertCount(1, $mix['daily_trend']);
+        $this->assertFalse($mix['daily_trend'][0]['is_multi_price']);
+        $this->assertEquals(28000, $mix['min_buy_price']);
+        $this->assertEquals(28000, $mix['max_buy_price']);
+        $this->assertEquals(28000, $mix['weighted_avg_buy_price']);
+        $this->assertCount(2, $mix['transactions']);
+
+        // 4. Only incompatible unit
+        $inc = $byId[$onlyIncompatSku->id];
+        $this->assertSame(0, $inc['comparable_lines_count']);
+        $this->assertSame(1, $inc['incompatible_lines_count']);
+        $this->assertSame([], $inc['multi_price_dates']);
+        $this->assertSame([], $inc['daily_trend']);
+        $this->assertNull($inc['min_buy_price']);
+        $this->assertNull($inc['max_buy_price']);
+        $this->assertNull($inc['weighted_avg_buy_price']);
+        $this->assertFalse($inc['transactions'][0]['comparable']);
+        $this->assertNull($inc['transactions'][0]['normalized_unit_price']);
+
+        // 5. Empty month (prior/next/draft excluded)
+        $emp = $byId[$emptySku->id];
+        $this->assertSame(0, $emp['period_transaction_count']);
+        $this->assertSame([], $emp['transactions']);
+        $this->assertSame([], $emp['multi_price_dates']);
+        $this->assertSame([], $emp['daily_trend']);
+        $this->assertNull($emp['min_buy_price']);
+        $this->assertNull($emp['max_buy_price']);
+        $this->assertNull($emp['weighted_avg_buy_price']);
+
+        // 7. Seventh SKU (31 Des diterima 2 Jan tetap masuk Des 2026)
+        $sev = $byId[$seventhSku->id];
+        $this->assertSame(1, $sev['period_transaction_count']);
+        $this->assertSame([], $sev['multi_price_dates']);
+        $this->assertCount(1, $sev['daily_trend']);
+        $this->assertSame('2026-12-31', $sev['daily_trend'][0]['date']);
+        $this->assertEquals(18500, $sev['daily_trend'][0]['weighted_avg_buy_price']);
+        $this->assertEquals(18500, $sev['min_buy_price']);
+        $this->assertEquals(18500, $sev['max_buy_price']);
+        $this->assertEquals(18500, $sev['weighted_avg_buy_price']);
+        $this->assertSame('2026-12-31', $sev['transactions'][0]['purchase_date']);
+
+        // Uji pergantian tanggal khusus: 2027-01-15 -> Des 2026, 2027-03-31 -> Feb 2027 (bukan Mar!)
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-01-15', 'ingredient_ids' => [$seventhSku->id]]))
+            ->assertOk()
+            ->assertJsonPath('reference_period', '2026-12')
+            ->assertJsonPath('reference_start', '2026-12-01')
+            ->assertJsonPath('reference_end', '2026-12-31');
+
+        $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query(['starts_on' => '2027-03-31', 'ingredient_ids' => [$seventhSku->id]]))
+            ->assertOk()
+            ->assertJsonPath('reference_period', '2027-02')
+            ->assertJsonPath('reference_start', '2027-02-01')
+            ->assertJsonPath('reference_end', '2027-02-28');
+
+        // Jaminan baca-saja: tidak ada perubahan kontrak, penerimaan, atau pesanan
+        $this->assertSame($beforePeriods, DB::table('price_periods')->get()->toJson());
+        $this->assertSame($beforeReceipts, DB::table('material_receipts')->count());
+        $this->assertSame($beforeOrders, DB::table('supply_orders')->count());
+    }
+
+    public function test_purchase_reference_marks_earlier_multi_price_dates_without_changing_main_analytics_latest(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $vendor = Supplier::query()->create(['name' => 'Pasar Tren', 'is_active' => true]);
+        $sku = Ingredient::query()->create([
+            'name' => 'Cabai Merah Tren', 'unit' => 'kg', 'minimum_stock' => 0,
+            'current_stock' => 10, 'standard_price' => 40000, 'is_active' => true,
+        ]);
+
+        $mkReceipt = static function (string $num, string $purchaseDate) use ($vendor, $admin, $gudang): MaterialReceipt {
+            return MaterialReceipt::query()->create([
+                'receipt_number' => $num, 'supplier_id' => $vendor->id,
+                'purchase_date' => $purchaseDate, 'receipt_date' => $purchaseDate,
+                'status' => MaterialReceiptStatus::Confirmed, 'created_by' => $admin->id,
+                'confirmed_by' => $gudang->id, 'confirmed_at' => $purchaseDate.' 08:00:00',
+            ]);
+        };
+
+        // Multi-harga pada tanggal lebih awal (5 Des 2026): 1 kg @ 40.000 & 3 kg @ 48.000 -> rerata 46.000
+        $earlyA = $mkReceipt('RC-EARLY-1', '2026-12-05');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $earlyA->id, 'ingredient_id' => $sku->id, 'quantity' => 1, 'unit' => 'kg', 'unit_price' => 40000, 'condition' => MaterialCondition::Baik]);
+        $earlyB = $mkReceipt('RC-EARLY-2', '2026-12-05');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $earlyB->id, 'ingredient_id' => $sku->id, 'quantity' => 3, 'unit' => 'kg', 'unit_price' => 48000, 'condition' => MaterialCondition::Baik]);
+
+        // Satu harga pada tanggal terakhir (20 Des 2026): 2 kg @ 50.000
+        $latest = $mkReceipt('RC-LATEST-1', '2026-12-20');
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $latest->id, 'ingredient_id' => $sku->id, 'quantity' => 2, 'unit' => 'kg', 'unit_price' => 50000, 'condition' => MaterialCondition::Baik]);
+
+        $res = $this->actingAs($admin)->getJson(route('admin.price-periods.purchase-reference').'?'.http_build_query([
+            'starts_on' => '2027-01-01',
+            'ingredient_ids' => [$sku->id],
+        ]))->assertOk();
+
+        $item = $res->json('items.0');
+        $this->assertFalse($item['same_day_order_ambiguous']);
+        $this->assertSame(['2026-12-05'], $item['multi_price_dates']);
+        $this->assertCount(2, $item['daily_trend']);
+        $this->assertSame('2026-12-05', $item['daily_trend'][0]['date']);
+        $this->assertEquals(40000, $item['daily_trend'][0]['min_buy_price']);
+        $this->assertEquals(48000, $item['daily_trend'][0]['max_buy_price']);
+        $this->assertEquals(46000, $item['daily_trend'][0]['weighted_avg_buy_price']);
+        $this->assertSame(2, $item['daily_trend'][0]['line_count']);
+        $this->assertTrue($item['daily_trend'][0]['is_multi_price']);
+        $this->assertSame('2026-12-20', $item['daily_trend'][1]['date']);
+        $this->assertEquals(50000, $item['daily_trend'][1]['weighted_avg_buy_price']);
+        $this->assertSame(1, $item['daily_trend'][1]['line_count']);
+        $this->assertFalse($item['daily_trend'][1]['is_multi_price']);
+        $this->assertCount(3, $item['transactions']);
+
+        // Definisi latest pada analitik utama tidak berubah (tetap 50.000, tidak ambigu)
+        $marginRes = $this->actingAs($admin)->get(route('admin.margin.index', ['period' => '2026-12']))->assertOk();
+        $riskItem = collect($marginRes->viewData('page')['props']['purchasePriceAnalytics']['items'])->firstWhere('ingredient_id', $sku->id);
+        $this->assertNotNull($riskItem);
+        $this->assertFalse($riskItem['same_day_order_ambiguous']);
+        $this->assertEquals(50000, $riskItem['latest_buy_price']);
+        $this->assertSame('2026-12-20', $riskItem['latest_buy_date']);
     }
 }

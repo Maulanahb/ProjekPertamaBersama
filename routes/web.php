@@ -70,6 +70,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
 
     Route::get('/price-periods', [PricePeriodController::class, 'index'])->name('price-periods.index');
     Route::get('/price-periods/lookup', [PricePeriodController::class, 'lookup'])->name('price-periods.lookup');
+    Route::get('/price-periods/purchase-reference', [PricePeriodController::class, 'purchaseReference'])->middleware('throttle:60,1')->name('price-periods.purchase-reference');
     Route::post('/price-periods/import-preview', [PricePeriodController::class, 'importPreview'])->middleware('throttle:30,1')->name('price-periods.import-preview');
     Route::post('/price-periods', [PricePeriodController::class, 'save'])->name('price-periods.save');
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');

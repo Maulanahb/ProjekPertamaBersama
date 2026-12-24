@@ -14,6 +14,7 @@ import type {
     OwnerReportItemRow,
     OwnerReportNotaTrace,
     OwnerReportPhysicalAllocation,
+    OwnerReportPurchaseSource,
     TimeReconciliationSummary,
 } from '@/types/ptmas';
 
@@ -34,6 +35,22 @@ export function formatInvoiceAdjustment(value = 0) {
     if (Math.abs(value) < 0.01) return null;
     return formatRupiah(value, { signed: true });
 }
+
+export function getHospitalAllocations(
+    hospital: OwnerReportHospitalRow,
+    byItem: OwnerReportItemRow[],
+): OwnerReportPhysicalAllocation[] {
+    const orderIds = new Set(hospital.notas.map((nota) => nota.order_id));
+    if (orderIds.size === 0) return [];
+    return byItem.flatMap((item) =>
+        (item.physical_allocations ?? [])
+            .filter((alloc) => orderIds.has(alloc.order_id))
+            .map((alloc) => ({ ...alloc, item_name: item.name })),
+    );
+}
+
+export const TAX_STATUS_NOTICE =
+    'Pajak belum diperhitungkan. Perlakuannya masih menunggu konfirmasi mitra.';
 
 function estimate(value: number | null, complete: boolean, percentage = false) {
     if (!complete) return 'Belum lengkap';
@@ -105,9 +122,9 @@ function BusinessSummary({ business }: { business: OwnerFinancialReport['busines
         ] : []),
         [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRupiah(business.total_revenue)],
         ['Estimasi HPP', estimate(business.estimated_cogs, complete)],
-        ['Estimasi Laba Kotor', estimate(business.estimated_gross_profit, complete), estimate(business.estimated_gross_margin_pct, complete, true)],
+        ['Estimasi Laba Kotor (Rp)', estimate(business.estimated_gross_profit, complete), `Margin kotor · ${estimate(business.estimated_gross_margin_pct, complete, true)}`],
         ['Biaya Operasional', formatRupiah(business.operational_expenses)],
-        ['Estimasi Laba Operasional', estimate(business.estimated_operating_profit, complete), estimate(business.estimated_operating_margin_pct, complete, true)],
+        ['Estimasi Laba Operasional (Rp)', estimate(business.estimated_operating_profit, complete), `Margin operasional · ${estimate(business.estimated_operating_margin_pct, complete, true)}`],
     ] as const;
 
     return (
@@ -117,7 +134,7 @@ function BusinessSummary({ business }: { business: OwnerFinancialReport['busines
                     <div key={label} className={`flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold ${operatingLoss ? 'last:text-danger-text' : ''}`}>
                         <dt>{label}</dt>
                         <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
-                            {margin && <span className="text-xs font-medium">Estimasi Margin · {margin}</span>}
+                            {margin && <span className="text-xs font-medium">{margin}</span>}
                             <span className="min-w-32 font-semibold">{value}</span>
                         </dd>
                     </div>
@@ -141,7 +158,7 @@ function ReportTable({ title, columns, actions, leftColumns = [], children }: {
 }) {
     const id = useId();
     return (
-        <div className="max-h-[60vh] overflow-x-auto rounded-lg border border-line" tabIndex={0} role="region" aria-labelledby={id}>
+        <div className="max-h-[60vh] overflow-x-auto rounded-lg border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" tabIndex={0} role="region" aria-labelledby={id}>
             <table className="w-full text-left text-sm tabular-nums text-ink">
                 <caption id={id} className="px-3 py-3 text-left font-bold">{title}</caption>
                 <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
@@ -182,6 +199,37 @@ function FinancialCells({ row }: { row: ReportRow | BreakdownRow | OwnerReportNo
     );
 }
 
+function HospitalPurchaseSourcesTable({ sources }: { sources: OwnerReportPurchaseSource[] }) {
+    return (
+        <ReportTable
+            title="Riwayat Penerimaan Umum (Referensi Barang RS Ini)"
+            columns={['Barang', 'Penerimaan & pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}
+            leftColumns={[1, 2]}
+        >
+            {sources.map((source, index) => {
+                const purchaseDate = source.purchase_date ?? source.receipt_date;
+                return (
+                    <tr key={`${source.receipt_id}-${source.ingredient_id ?? 'item'}-${index}`}>
+                        <th scope="row">{source.item_name ?? '-'}</th>
+                        <td className="text-left">
+                            <AppLink href={source.receipt_url} className={linkStyle}>{source.receipt_number}</AppLink>
+                            <div className="text-xs text-muted">{source.supplier_name}</div>
+                        </td>
+                        <td className="text-left">
+                            <div>{formatCompactDate(purchaseDate)}</div>
+                            {source.purchase_date && source.receipt_date && source.purchase_date !== source.receipt_date && (
+                                <div className="text-xs text-muted">Diterima {formatCompactDate(source.receipt_date)}</div>
+                            )}
+                        </td>
+                        <td>{formatDecimal(source.quantity, 3)} {source.unit}</td>
+                        <td>{source.unit_price === null ? 'Belum tersedia' : formatRupiah(source.unit_price)}</td>
+                    </tr>
+                );
+            })}
+        </ReportTable>
+    );
+}
+
 export function ReportDetails({
     row,
     hospitalAllocations,
@@ -191,6 +239,8 @@ export function ReportDetails({
 }) {
     const byItem = 'item_key' in row;
     const breakdown = byItem ? row.hospitals : row.items;
+    const allocations = hospitalAllocations ?? [];
+    const hospitalPurchaseSources = !byItem ? (row.purchase_sources ?? []) : [];
 
     return (
         <div className="mt-5 space-y-5">
@@ -241,44 +291,67 @@ export function ReportDetails({
             ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>}
 
             {byItem && <ItemReceipts row={row} />}
-            {!byItem && hospitalAllocations && (
-                hospitalAllocations.length > 0 ? (
-                    <ReportTable
-                        title="Sumber Pembelian (Alokasi Fisik)"
-                        columns={['Pesanan, nota & barang', 'Penerimaan & pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}
-                        leftColumns={[1, 2]}
-                    >
-                        {hospitalAllocations.map((alloc) => {
-                            const purchaseDate = alloc.purchase_date ?? alloc.receipt_date;
-                            return (
-                                <tr key={alloc.allocation_id}>
-                                    <th scope="row">
-                                        <AppLink href={alloc.order_url} className={linkStyle}>
-                                            {alloc.nota_number}
-                                        </AppLink>
-                                        <div className="text-xs font-normal text-muted">
-                                            {alloc.order_number}
-                                            {alloc.external_po_number && ` · PO ${alloc.external_po_number}`}
-                                        </div>
-                                    </th>
-                                    <td className="text-left">
-                                        <AppLink href={alloc.receipt_url} className={linkStyle}>{alloc.receipt_number}</AppLink>
-                                        <div className="text-xs text-muted">{alloc.supplier_name}</div>
-                                    </td>
-                                    <td className="text-left">
-                                        <div>{formatCompactDate(purchaseDate)}</div>
-                                        {alloc.purchase_date && alloc.receipt_date && alloc.purchase_date !== alloc.receipt_date && (
-                                            <div className="text-xs text-muted">Diterima {formatCompactDate(alloc.receipt_date)}</div>
-                                        )}
-                                    </td>
-                                    <td>{formatDecimal(alloc.quantity, 3)} {alloc.unit}</td>
-                                    <td>{alloc.unit_price === null ? 'Belum tersedia' : formatRupiah(alloc.unit_price)}</td>
-                                </tr>
-                            );
-                        })}
-                    </ReportTable>
+            {!byItem && (
+                allocations.length > 0 ? (
+                    <div className="flex flex-col gap-4">
+                        <ReportTable
+                            title="Sumber Pembelian (Alokasi Fisik)"
+                            columns={['Pesanan, nota & barang', 'Penerimaan & pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}
+                            leftColumns={[1, 2]}
+                        >
+                            {allocations.map((alloc) => {
+                                const purchaseDate = alloc.purchase_date ?? alloc.receipt_date;
+                                return (
+                                    <tr key={alloc.allocation_id}>
+                                        <th scope="row">
+                                            <AppLink href={alloc.order_url} className={linkStyle}>
+                                                {alloc.nota_number}
+                                            </AppLink>
+                                            <div className="text-xs font-normal text-muted">
+                                                {alloc.order_number}
+                                                {alloc.external_po_number && ` · PO ${alloc.external_po_number}`}
+                                                {alloc.item_name && <p className="text-ink">{alloc.item_name}</p>}
+                                            </div>
+                                        </th>
+                                        <td className="text-left">
+                                            <AppLink href={alloc.receipt_url} className={linkStyle}>{alloc.receipt_number}</AppLink>
+                                            <div className="text-xs text-muted">{alloc.supplier_name}</div>
+                                        </td>
+                                        <td className="text-left">
+                                            <div>{formatCompactDate(purchaseDate)}</div>
+                                            {alloc.purchase_date && alloc.receipt_date && alloc.purchase_date !== alloc.receipt_date && (
+                                                <div className="text-xs text-muted">Diterima {formatCompactDate(alloc.receipt_date)}</div>
+                                            )}
+                                        </td>
+                                        <td>{formatDecimal(alloc.quantity, 3)} {alloc.unit}</td>
+                                        <td>{alloc.unit_price === null ? 'Belum tersedia' : formatRupiah(alloc.unit_price)}</td>
+                                    </tr>
+                                );
+                            })}
+                        </ReportTable>
+                        {hospitalPurchaseSources.length > 0 && (
+                            <details className="rounded-lg border border-line bg-slate-50/50 p-3">
+                                <summary className="cursor-pointer select-none text-sm font-semibold text-primary hover:underline">
+                                    Lihat riwayat penerimaan umum (referensi barang RS ini)
+                                </summary>
+                                <div className="mt-3">
+                                    <HospitalPurchaseSourcesTable sources={hospitalPurchaseSources} />
+                                </div>
+                            </details>
+                        )}
+                    </div>
+                ) : hospitalPurchaseSources.length > 0 ? (
+                    <div className="flex flex-col gap-4">
+                        <Alert role="status" variant="warning">
+                            <AlertTitle>Belum ada alokasi fisik khusus</AlertTitle>
+                            <AlertDescription>
+                                Riwayat penerimaan di bawah hanya referensi pembelian umum untuk barang yang dipesan RS ini sampai tanggal realisasi, bukan alokasi fisik eksklusif ke nota RS ini.
+                            </AlertDescription>
+                        </Alert>
+                        <HospitalPurchaseSourcesTable sources={hospitalPurchaseSources} />
+                    </div>
                 ) : (
-                    <p className="text-sm text-muted">Belum ada alokasi pembelian fisik tercatat untuk nota RS ini pada periode ini.</p>
+                    <p className="text-sm text-muted">Belum ada alokasi fisik maupun penerimaan layak terkonfirmasi untuk barang RS ini sampai tanggal realisasi periode ini.</p>
                 )
             )}
         </div>
@@ -381,7 +454,7 @@ function ItemReceipts({ row }: { row: OwnerReportItemRow }) {
     );
 }
 
-function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boolean }) {
+function SalesReport({ rows, byItem = false, allItems = [] }: { rows: ReportRow[]; byItem?: boolean; allItems?: OwnerReportItemRow[] }) {
     if (!rows.length) return <p className="text-sm text-muted">Belum ada pengiriman pada periode ini.</p>;
 
     return (
@@ -392,6 +465,8 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
         >
             {rows.map((row) => {
                 const name = 'name' in row ? row.name : row.customer_name;
+                const hospitalRow = 'item_key' in row ? null : row;
+                const adjustment = hospitalRow ? formatInvoiceAdjustment(hospitalRow.invoice_adjustment) : null;
                 return (
                     <tr key={'item_key' in row ? row.item_key : row.customer_id}>
                         <th scope="row">
@@ -407,16 +482,22 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
                                 <DialogTrigger asChild>
                                     <Button type="button" variant="secondary" size="sm" aria-label={`Rincian ${name}`}>Rincian</Button>
                                 </DialogTrigger>
-                                <DialogContent className="max-w-6xl text-left">
+                                <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto text-left">
                                     <div className="flex items-start justify-between gap-3">
                                         <DialogTitle>{name} {'unit' in row && `(${row.unit})`}</DialogTitle>
                                         <DialogClose asChild><Button type="button" size="sm" variant="outline">Tutup</Button></DialogClose>
                                     </div>
                                     <DialogDescription>
-                                        {row.orders_count} pesanan dengan omzet {formatRupiah(row.revenue)}.
+                                        {row.orders_count} pesanan dengan {adjustment && hospitalRow
+                                            ? `omzet terkoreksi ${formatRupiah(hospitalRow.revenue)} (bruto ${formatRupiah(hospitalRow.gross_revenue ?? hospitalRow.revenue - (hospitalRow.invoice_adjustment ?? 0))}, koreksi ${adjustment})`
+                                            : `omzet ${formatRupiah(row.revenue)}`}.
                                         {!row.is_cost_complete && ` Biaya belum lengkap untuk ${row.incomplete_lines_count} baris.`}
+                                        {` ${TAX_STATUS_NOTICE}`}
                                     </DialogDescription>
-                                    <ReportDetails row={row} />
+                                    <ReportDetails
+                                        row={row}
+                                        hospitalAllocations={hospitalRow ? getHospitalAllocations(hospitalRow, allItems) : undefined}
+                                    />
                                 </DialogContent>
                             </Dialog>
                         </td>
@@ -430,6 +511,12 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
 export default function OwnerFinancialReportPanel({ period, report, reconciliation }: Props) {
     const { business } = report;
     const unallocated = formatInvoiceAdjustment(report.unallocated_invoice_adjustment);
+    const invoiceDiscrepancies = report.invoice_discrepancies ?? [];
+    const headerOnlyOrders = report.header_only_orders ?? [];
+    const hasDiscrepancies = invoiceDiscrepancies.length > 0 || headerOnlyOrders.length > 0;
+    const excludedInvoiceDiscrepancies = invoiceDiscrepancies.filter((item) => !item.is_adjustment_applied);
+    const discrepancyAdjustmentTotal = excludedInvoiceDiscrepancies.reduce((sum, item) => sum + item.adjustment_amount, 0);
+    const headerOnlyRevenueTotal = headerOnlyOrders.reduce((sum, item) => sum + item.revenue, 0);
     const [activeTab, setActiveTab] = useState(0);
     const id = useId();
 
@@ -453,6 +540,7 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
             <Card className="mb-6 min-w-0">
                 <h2 className="font-display text-h3 text-ink">Laporan Keuangan Periode {formatPeriodMonth(period)}</h2>
                 <p className="mt-1 text-sm text-muted">Metode HPP · {report.hpp_method_label}</p>
+                <p className="mt-1 text-xs font-medium text-muted">{TAX_STATUS_NOTICE}</p>
                 {!business.is_cost_complete && (
                     <div role="status" className="mt-4 rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-text">
                         <Badge variant="warning">Biaya belum lengkap</Badge>
@@ -462,6 +550,110 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                             Laba tidak ditampilkan secara parsial.
                         </p>
                     </div>
+                )}
+                {hasDiscrepancies && (
+                    <Alert role="status" variant="warning" className="mt-4">
+                        <AlertTitle>Selisih rekonsiliasi perlu diperiksa</AlertTitle>
+                        <AlertDescription>
+                            <div className="space-y-1">
+                                {invoiceDiscrepancies.length > 0 && (
+                                    <p>
+                                        {invoiceDiscrepancies.length} selisih invoice final perlu diperiksa
+                                        {excludedInvoiceDiscrepancies.length > 0 ? (
+                                            <>
+                                                {' '}(total koreksi tidak dimasukkan ke omzet periode ini:{' '}
+                                                <strong className="tabular-nums">{formatRupiah(discrepancyAdjustmentTotal, { signed: true })}</strong>).
+                                            </>
+                                        ) : (
+                                            ' (koreksi sudah dihitung sekali melalui nota yang cocok; periksa tautan nota tidak sesuai).'
+                                        )}
+                                    </p>
+                                )}
+                                {headerOnlyOrders.length > 0 && (
+                                    <p>
+                                        {headerOnlyOrders.length} nota tanpa rincian barang dengan total bruto{' '}
+                                        <strong className="tabular-nums">{formatRupiah(headerOnlyRevenueTotal)}</strong>{' '}
+                                        masuk ke omzet usaha dan RS, tetapi terpisah dari tab Per Barang.
+                                    </p>
+                                )}
+                            </div>
+                            <details className="mt-3 rounded-lg border border-warning-border bg-white p-3 text-ink">
+                                <summary className="cursor-pointer select-none text-sm font-semibold hover:underline">
+                                    Lihat rincian selisih rekonsiliasi
+                                </summary>
+                                <div className="mt-3 space-y-4">
+                                    {invoiceDiscrepancies.length > 0 && (
+                                        <ReportTable
+                                            title="Selisih Invoice Final"
+                                            columns={['Nomor invoice', 'RS & periode invoice', 'Koreksi', 'Penyebab', 'Nota terkait']}
+                                            leftColumns={[1, 3, 4]}
+                                        >
+                                            {invoiceDiscrepancies.map((disc) => (
+                                                <tr key={disc.invoice_id}>
+                                                    <th scope="row">
+                                                        <AppLink href={disc.invoice_url} className={linkStyle}>{disc.invoice_number}</AppLink>
+                                                        <div className="text-xs font-normal text-muted">{disc.invoice_status}</div>
+                                                    </th>
+                                                    <td className="text-left">
+                                                        <div>{disc.invoice_customer_name}</div>
+                                                        <div className="text-xs text-muted">Periode {disc.invoice_billing_period}</div>
+                                                    </td>
+                                                    <td>
+                                                        {formatRupiah(disc.adjustment_amount, { signed: true })}
+                                                        {disc.is_adjustment_applied && (
+                                                            <div className="text-xs text-muted">Sudah masuk omzet</div>
+                                                        )}
+                                                    </td>
+                                                    <td className="text-left">
+                                                        <div className="min-w-56 max-w-sm whitespace-normal text-xs leading-relaxed">
+                                                            {disc.reason_label}
+                                                        </div>
+                                                    </td>
+                                                    <td className="text-left">
+                                                        {disc.orders.length === 0 ? (
+                                                            <span className="text-xs text-muted">Tidak ada nota terkirim periode ini</span>
+                                                        ) : (
+                                                            <div className="flex flex-col items-start gap-2">
+                                                                {disc.orders.map((ord) => (
+                                                                    <div key={ord.order_id} className="text-xs">
+                                                                        <AppLink href={ord.order_url} className={linkStyle}>{ord.nota_number}</AppLink>
+                                                                        <div className="text-muted">
+                                                                            {ord.order_customer_name} · {formatCompactDate(ord.realization_date)}
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </ReportTable>
+                                    )}
+                                    {headerOnlyOrders.length > 0 && (
+                                        <ReportTable
+                                            title="Nota Tanpa Rincian Barang"
+                                            columns={['Nota dan pesanan', 'Rumah Sakit', 'Tanggal kirim', 'Bruto', 'Estimasi HPP']}
+                                            leftColumns={[1]}
+                                        >
+                                            {headerOnlyOrders.map((ord) => (
+                                                <tr key={ord.order_id}>
+                                                    <th scope="row">
+                                                        <AppLink href={ord.order_url} className={linkStyle}>{ord.nota_number}</AppLink>
+                                                        <div className="text-xs font-normal text-muted">{ord.order_number}</div>
+                                                        {!ord.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
+                                                    </th>
+                                                    <td className="text-left">{ord.customer_name}</td>
+                                                    <td>{formatCompactDate(ord.realization_date)}</td>
+                                                    <td>{formatRupiah(ord.revenue)}</td>
+                                                    <td>{estimate(ord.estimated_cogs, ord.is_cost_complete)}</td>
+                                                </tr>
+                                            ))}
+                                        </ReportTable>
+                                    )}
+                                </div>
+                            </details>
+                        </AlertDescription>
+                    </Alert>
                 )}
                 <div role="tablist" aria-label="Tingkat laporan keuangan" className="mt-4 flex flex-nowrap overflow-x-auto border-b border-line">
                     {tabs.map((label, index) => (
@@ -487,7 +679,7 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                     <div className="pt-4"><BusinessSummary business={business} /></div>
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-1`} hidden={activeTab !== 1} tabIndex={activeTab === 1 && !report.by_hospital.length ? 0 : undefined}>
-                    <div className="pt-4">{activeTab === 1 && <SalesReport rows={report.by_hospital} />}</div>
+                    <div className="pt-4">{activeTab === 1 && <SalesReport rows={report.by_hospital} allItems={report.by_item} />}</div>
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-2`} hidden={activeTab !== 2} tabIndex={activeTab === 2 && !report.by_item.length ? 0 : undefined}>
                     {activeTab === 2 && (
@@ -495,6 +687,11 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                             {unallocated && (
                                 <p className="rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
                                     Koreksi invoice final ({unallocated}) belum dialokasikan ke masing-masing barang. Omzet per barang menampilkan omzet bruto nota.
+                                </p>
+                            )}
+                            {headerOnlyOrders.length > 0 && (
+                                <p className="rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                                    Total bruto {formatRupiah(headerOnlyRevenueTotal)} dari {headerOnlyOrders.length} nota tanpa rincian barang tidak muncul di tabel per barang.
                                 </p>
                             )}
                             <SalesReport rows={report.by_item} byItem />
