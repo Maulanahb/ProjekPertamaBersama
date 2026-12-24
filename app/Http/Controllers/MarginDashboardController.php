@@ -21,9 +21,14 @@ class MarginDashboardController extends Controller
 
     public function index(Request $request): InertiaResponse
     {
-        $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $validated = $request->validate([
+            'period' => ['nullable', 'string'],
+            'comparison_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+        ]);
+        $period = is_string($validated['period'] ?? null) ? $validated['period'] : null;
+        $comparisonCustomerId = isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null;
 
-        return Inertia::render('Dashboards/PtMasAdmin', $this->analytics->summary($period));
+        return Inertia::render('Dashboards/PtMasAdmin', $this->analytics->summary($period, $comparisonCustomerId));
     }
 
     public function updateMarketPrice(Request $request): RedirectResponse

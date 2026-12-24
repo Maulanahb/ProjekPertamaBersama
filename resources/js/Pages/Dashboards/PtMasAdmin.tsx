@@ -7,6 +7,7 @@ import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, MonthInput } from '@/Components/Forms/FormInputs';
+import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
@@ -84,12 +85,38 @@ interface FulfillmentAnalytics {
     discrepancies: FulfillmentDiscrepancy[];
 }
 
+interface ContractComparisonMeta {
+    customer_id: number | null;
+    customer_name: string | null;
+    source: 'customer' | 'global' | 'unavailable';
+    period_id: number | null;
+    starts_on: string | null;
+    ends_on: string | null;
+    as_of: string;
+    is_fallback: boolean;
+}
+
+interface ReviewQueueItem {
+    id: number;
+    po_number: string;
+    external_po_number: string | null;
+    customer_name: string;
+    nota_category: string | null;
+    created_at: string | null;
+    delivery_date: string | null;
+    is_new: boolean;
+    review_url: string;
+}
+
 interface Props {
     period: string;
     today?: string;
     timeReconciliation?: TimeReconciliationSummary;
     ownerReport?: OwnerFinancialReport;
     purchasePriceAnalytics?: PurchasePriceAnalytics;
+    contractComparison?: ContractComparisonMeta;
+    comparisonCustomers?: Array<{ id: number; name: string }>;
+    reviewQueue?: ReviewQueueItem[];
     summary: {
         gross_revenue?: number;
         invoice_adjustment?: number;
@@ -104,6 +131,9 @@ interface Props {
         operating_margin_pct?: number | null;
         is_cost_complete?: boolean;
         order_count: number;
+        active_customers_count?: number;
+        transacting_customers_count?: number;
+        new_intakes_today?: number;
         pipeline_order_count?: number;
         pipeline_revenue?: number;
         pending_intakes: number;
@@ -254,6 +284,9 @@ export default function PtMasAdminDashboard({
     timeReconciliation,
     ownerReport,
     purchasePriceAnalytics,
+    contractComparison,
+    comparisonCustomers = [],
+    reviewQueue = [],
     revenueByHospital,
     priceComparisonChart,
     marketTrendAnalytics,
@@ -265,6 +298,61 @@ export default function PtMasAdminDashboard({
     volatileOptions,
 }: Props) {
     const { errors } = usePage().props;
+    const comparisonCustomerId = contractComparison?.customer_id ? String(contractComparison.customer_id) : '';
+    const applyDashboardFilters = (nextPeriod: string, nextComparisonCustomerId: string) => {
+        const params: Record<string, string> = { period: nextPeriod };
+        if (nextComparisonCustomerId) {
+            params.comparison_customer_id = nextComparisonCustomerId;
+        }
+        router.get('/admin/margin', params, { preserveScroll: true });
+    };
+    const comparisonBadge = (() => {
+        if (!contractComparison) return null;
+        if (contractComparison.source === 'customer') {
+            return { label: 'Kontrak RS', variant: 'success' as BadgeVariant };
+        }
+        if (contractComparison.source === 'global') {
+            return contractComparison.is_fallback
+                ? { label: 'Fallback Umum', variant: 'warning' as BadgeVariant }
+                : { label: 'Harga Umum', variant: 'info' as BadgeVariant };
+        }
+        return { label: 'Belum Ada Kontrak', variant: 'danger' as BadgeVariant };
+    })();
+    const renderContractComparisonBar = (selectId: string) => (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-line bg-white px-5 py-3.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-bold text-ink">Pembanding Harga Kontrak</span>
+                {comparisonBadge && <Badge variant={comparisonBadge.variant}>{comparisonBadge.label}</Badge>}
+                {contractComparison?.starts_on && contractComparison?.ends_on ? (
+                    <span className="text-xs text-muted tabular-nums">
+                        {`Periode ${formatCompactDate(contractComparison.starts_on)} s.d. ${formatCompactDate(contractComparison.ends_on)}`}
+                    </span>
+                ) : (
+                    <span className="text-xs text-muted">
+                        Belum ada periode harga kontrak terbit untuk pembanding ini.
+                    </span>
+                )}
+            </div>
+            <div className="flex items-center gap-2">
+                <label htmlFor={selectId} className="text-xs font-semibold text-muted">
+                    Pilih RS Pembanding
+                </label>
+                <select
+                    id={selectId}
+                    value={comparisonCustomerId}
+                    onChange={(e) => applyDashboardFilters(period, e.target.value)}
+                    className="h-9 rounded-full border border-line bg-white px-3.5 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                    <option value="">Harga Umum (Global)</option>
+                    {comparisonCustomers.map((rs) => (
+                        <option key={rs.id} value={String(rs.id)}>
+                            {rs.name}
+                        </option>
+                    ))}
+                </select>
+            </div>
+        </div>
+    );
     const [activeSection, setActiveSection] = useState<DashboardSection>('overview');
     const tabRefs = useRef<Partial<Record<DashboardSection, HTMLButtonElement | null>>>({});
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
@@ -538,8 +626,8 @@ export default function PtMasAdminDashboard({
                                 aria-labelledby="period-label"
                                 onSubmit={(event) => {
                                     event.preventDefault();
-                                    const period = String(new FormData(event.currentTarget).get('period'));
-                                    router.get('/admin/margin', { period });
+                                    const nextPeriod = String(new FormData(event.currentTarget).get('period'));
+                                    applyDashboardFilters(nextPeriod, comparisonCustomerId);
                                 }}
                                 className="flex flex-wrap items-center gap-2"
                             >
@@ -564,8 +652,43 @@ export default function PtMasAdminDashboard({
                 <ErrorSummary errors={{ ...errors, ...priceForm.errors, ...expenseForm.errors }} />
             </div>
 
+            {/* Strip Operasional Atas */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-blue-200 bg-blue-50/70 px-5 py-3.5">
+                <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex items-center gap-2">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-primary shadow-sm">
+                            <Icon name="inbox" className="h-4 w-4" />
+                        </span>
+                        <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">PO Baru Hari Ini</p>
+                            <p className="text-lg font-bold leading-tight text-ink tabular-nums">{summary.new_intakes_today ?? 0}</p>
+                        </div>
+                    </div>
+                    <div className="h-8 w-px bg-blue-200" aria-hidden="true" />
+                    <div className="flex items-center gap-2">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-amber-600 shadow-sm">
+                            <Icon name="clock" className="h-4 w-4" />
+                        </span>
+                        <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Perlu Ditinjau</p>
+                            <p className="text-lg font-bold leading-tight text-amber-700 tabular-nums">{summary.pending_intakes}</p>
+                        </div>
+                    </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" href="/supply-orders" routeName="supply-orders.index">
+                        <Icon name="clipboard" className="h-3.5 w-3.5" />
+                        <span>Daftar Pesanan</span>
+                    </Button>
+                    <Button variant="outline" size="sm" href="/supply-orders?status=delivered" routeName="supply-orders.index">
+                        <Icon name="truck" className="h-3.5 w-3.5" />
+                        <span>Nota Terkirim</span>
+                    </Button>
+                </div>
+            </div>
+
             {/* Baris 1: 4 KPI Finansial Utama */}
-            <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-[20px] border border-line bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi</p>
                     <p className="mt-1.5 text-xl font-bold text-[#3E68A8] tabular-nums">{formatRupiah(summary.total_revenue)}</p>
@@ -595,6 +718,114 @@ export default function PtMasAdminDashboard({
                     </p>
                 </div>
             </div>
+
+            {/* Baris KPI Mitra RS */}
+            <div className="mb-6 grid gap-4 sm:grid-cols-2">
+                <div className="flex items-center justify-between rounded-[20px] border border-line bg-white px-5 py-4">
+                    <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">RS Aktif</p>
+                        <p className="mt-1 text-xl font-bold text-ink tabular-nums">{summary.active_customers_count ?? 0}</p>
+                    </div>
+                    <p className="text-xs text-muted">Total rumah sakit mitra berstatus aktif</p>
+                </div>
+                <div className="flex items-center justify-between rounded-[20px] border border-line bg-white px-5 py-4">
+                    <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">RS Bertransaksi</p>
+                        <p className="mt-1 text-xl font-bold text-primary tabular-nums">{summary.transacting_customers_count ?? 0}</p>
+                    </div>
+                    <p className="text-xs text-muted">{`RS dengan pengiriman selesai periode ${formatPeriodMonth(period)}`}</p>
+                </div>
+            </div>
+
+            {/* Antrean PO Perlu Ditinjau */}
+            <section className="mb-6 overflow-hidden rounded-[20px] border border-line bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+                    <div>
+                        <h2 id="review-queue-heading" className="text-sm font-bold text-ink">
+                            {`Antrean PO Perlu Ditinjau (${summary.pending_intakes})`}
+                        </h2>
+                        <p className="text-xs text-muted">
+                            Menampilkan hingga 10 PO prioritas (terlewat, jadwal hari ini, PO baru hari ini, lalu jadwal terdekat).
+                        </p>
+                    </div>
+                    <Button variant="outline" size="sm" href="/order-intakes?status=needs_review" routeName="order-intakes.index">
+                        <span>Lihat Semua Antrean</span>
+                    </Button>
+                </div>
+                <div
+                    role="region"
+                    aria-labelledby="review-queue-heading"
+                    tabIndex={0}
+                    className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                    <table className="w-full min-w-[680px] text-left text-xs">
+                        <thead className="border-b border-line bg-[#F8FAFC] font-semibold uppercase tracking-wider text-muted">
+                            <tr>
+                                <th scope="col" className="px-4 py-2.5">RS</th>
+                                <th scope="col" className="px-4 py-2.5">Nomor PO</th>
+                                <th scope="col" className="px-4 py-2.5">Peruntukan</th>
+                                <th scope="col" className="px-4 py-2.5">Jadwal Kirim</th>
+                                <th scope="col" className="px-4 py-2.5 text-right">Aksi Tinjau</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                            {reviewQueue.length === 0 ? (
+                                <tr>
+                                    <td colSpan={5} className="px-4 py-6 text-center text-muted">
+                                        Tidak ada PO yang menunggu ditinjau saat ini.
+                                    </td>
+                                </tr>
+                            ) : (
+                                reviewQueue.map((item) => {
+                                    const isOverdue = Boolean(item.delivery_date && today && item.delivery_date < today);
+                                    const isToday = Boolean(item.delivery_date && today && item.delivery_date === today);
+                                    return (
+                                        <tr key={item.id} className="hover:bg-[#F8FAFC]">
+                                            <td className="px-4 py-2.5 font-semibold text-ink">{item.customer_name}</td>
+                                            <td className="px-4 py-2.5">
+                                                <div className="flex flex-wrap items-center gap-1.5 font-mono text-ink">
+                                                    <span>{item.po_number}</span>
+                                                    {item.is_new && <Badge variant="info">Baru Hari Ini</Badge>}
+                                                </div>
+                                                {item.external_po_number && item.external_po_number !== item.po_number && (
+                                                    <p className="text-[11px] text-muted">{`Ref: ${item.external_po_number}`}</p>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-2.5">
+                                                {item.nota_category ? (
+                                                    <Badge variant="neutral">{item.nota_category}</Badge>
+                                                ) : (
+                                                    <span className="text-muted">Umum</span>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                                                {item.delivery_date ? (
+                                                    <span className="inline-flex items-center gap-1.5">
+                                                        <span>{formatCompactDate(item.delivery_date)}</span>
+                                                        {isOverdue && <Badge variant="danger">Terlewat</Badge>}
+                                                        {isToday && <Badge variant="warning">Hari Ini</Badge>}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-muted">Belum dijadwalkan</span>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-2.5 text-right">
+                                                <AppLink
+                                                    href={item.review_url}
+                                                    routeName="order-intakes.review"
+                                                    className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1 font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                >
+                                                    Tinjau PO
+                                                </AppLink>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
 
             {/* Navigasi 3 Kelompok Tampilan Beranda + Pintasan Cepat */}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2">
@@ -660,6 +891,7 @@ export default function PtMasAdminDashboard({
                     role="tabpanel"
                     aria-labelledby="dashboard-tab-overview"
                 >
+            {renderContractComparisonBar('comparison-rs-overview')}
             {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
@@ -1116,6 +1348,7 @@ export default function PtMasAdminDashboard({
                     role="tabpanel"
                     aria-labelledby="dashboard-tab-operations"
                 >
+            {renderContractComparisonBar('comparison-rs-operations')}
             {purchasePriceAnalytics && <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />}
 
             {/* Baris 5: Panel Aksi Admin/Pemilik (Disclosure agar tab tetap ringkas) */}

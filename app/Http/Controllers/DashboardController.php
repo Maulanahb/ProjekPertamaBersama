@@ -28,9 +28,14 @@ class DashboardController extends Controller
 
     public function admin(Request $request, MarginAnalyticsService $analytics): InertiaResponse
     {
-        $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $validated = $request->validate([
+            'period' => ['nullable', 'string'],
+            'comparison_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+        ]);
+        $period = is_string($validated['period'] ?? null) ? $validated['period'] : null;
+        $comparisonCustomerId = isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null;
 
-        return Inertia::render('Dashboards/PtMasAdmin', $analytics->summary($period));
+        return Inertia::render('Dashboards/PtMasAdmin', $analytics->summary($period, $comparisonCustomerId));
     }
 
     public function gudang(): InertiaResponse
