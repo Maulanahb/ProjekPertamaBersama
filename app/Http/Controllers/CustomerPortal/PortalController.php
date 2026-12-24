@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\CustomerPortal;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MonthlyInvoiceController;
 use App\Models\Customer;
 use App\Models\Ingredient;
@@ -230,6 +231,22 @@ class PortalController extends Controller
         return Inertia::render('CustomerPortal/OrdersIndex', [
             'customerName' => $customer->name,
             'orders' => $orders,
+        ]);
+    }
+
+    public function lookupOrders(Request $request): JsonResponse
+    {
+        $customer = $this->requireCustomer($request);
+        $validated = $request->validate([
+            'q' => ['nullable', 'string'],
+        ]);
+
+        return response()->json([
+            'data' => LookupController::searchSupplyOrders(
+                rawQuery: (string) ($validated['q'] ?? ''),
+                limit: $request->integer('limit', 5),
+                customerId: (int) $customer->id,
+            ),
         ]);
     }
 
