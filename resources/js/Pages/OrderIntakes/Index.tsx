@@ -22,6 +22,8 @@ interface Props {
         needs_review: number;
         approved: number;
         rejected: number;
+        active_orders: number;
+        delivered_orders: number;
     };
 }
 
@@ -205,23 +207,78 @@ export default function OrderIntakesIndex({
                 }
             />
 
-            {/* KPI Ringkas */}
+            {/* KPI Ringkas & Navigasi Alur PO */}
             <div className="mb-6 grid gap-4 sm:grid-cols-3">
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Ditinjau</p>
+                <button
+                    type="button"
+                    aria-pressed={filters.status === 'needs_review'}
+                    onClick={() =>
+                        router.get(
+                            '/order-intakes',
+                            filters.status === 'needs_review' ? {} : { status: 'needs_review' },
+                            { preserveState: true },
+                        )
+                    }
+                    className={`group flex flex-col justify-between rounded-xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                        filters.status === 'needs_review'
+                            ? 'border-amber-400 bg-amber-50/40 ring-1 ring-amber-400'
+                            : 'border-line bg-white hover:border-amber-300 hover:bg-amber-50/20'
+                    }`}
+                >
+                    <div className="flex w-full items-start justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Ditinjau</p>
+                        <Icon name="chevron-right" aria-hidden="true" className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-amber-600" />
+                    </div>
                     <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.needs_review}</p>
-                    <p className="mt-0.5 text-xs text-muted">Draf siap diverifikasi &amp; dicocokkan</p>
-                </div>
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Sudah Masuk Pesanan</p>
-                    <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.approved}</p>
-                    <p className="mt-0.5 text-xs text-muted">Pesanan dan nota sudah dibuat</p>
-                </div>
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Ditolak / Duplikat</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                        {filters.status === 'needs_review'
+                            ? 'Sedang difilter · Klik untuk tampilkan semua'
+                            : 'Draf siap diverifikasi · Klik untuk filter'}
+                    </p>
+                </button>
+                <AppLink
+                    href="/supply-orders"
+                    routeName="supply-orders.index"
+                    className="group flex flex-col justify-between rounded-xl border border-line bg-white p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                    <div className="flex w-full items-start justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan &amp; Nota Kirim</p>
+                        <Icon name="chevron-right" aria-hidden="true" className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-emerald-600" />
+                    </div>
+                    <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">
+                        {stats.active_orders + stats.delivered_orders}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted">
+                        {`${stats.active_orders} diproses · ${stats.delivered_orders} terkirim · ${stats.approved} intake disetujui`}
+                    </p>
+                </AppLink>
+                <button
+                    type="button"
+                    aria-pressed={filters.status === 'rejected'}
+                    onClick={() =>
+                        router.get(
+                            '/order-intakes',
+                            filters.status === 'rejected' ? {} : { status: 'rejected' },
+                            { preserveState: true },
+                        )
+                    }
+                    className={`group flex flex-col justify-between rounded-xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                        filters.status === 'rejected'
+                            ? 'border-slate-400 bg-slate-50 ring-1 ring-slate-400'
+                            : 'border-line bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                    }`}
+                >
+                    <div className="flex w-full items-start justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Ditolak / Duplikat</p>
+                        <Icon name="chevron-right" aria-hidden="true" className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-slate-700" />
+                    </div>
                     <p className="mt-1 text-2xl font-bold text-slate-600 tabular-nums">{stats.rejected}</p>
-                    <p className="mt-0.5 text-xs text-muted">Diarsipkan dengan bukti file asli</p>
-                </div>
+                    <p className="mt-0.5 text-xs text-muted">
+                        {filters.status === 'rejected'
+                            ? 'Sedang difilter · Klik untuk tampilkan semua'
+                            : 'Diarsipkan dengan bukti file · Klik untuk filter'}
+                    </p>
+                </button>
             </div>
 
             {/* Panel Aksi Cepat Demo 4 RS + Form Upload / Paste */}

@@ -209,7 +209,6 @@ class HospitalSupplyCycleTest extends TestCase
                     return $labels === [
                         'Beranda & Margin',
                         'Intake PO Masuk',
-                        'Pesanan & Nota Kirim',
                         'Harga Jual / Kontrak',
                         'Daftar Belanja',
                         'Penerimaan Bahan',
@@ -218,7 +217,9 @@ class HospitalSupplyCycleTest extends TestCase
                         'Rumah Sakit (Klien)',
                         'Kelola Akun',
                         'Cetak Laporan',
-                    ];
+                    ] && collect($groups)
+                        ->flatMap(fn ($g) => $g['items'])
+                        ->firstWhere('label', 'Intake PO Masuk')['active'] === true;
                 })
                 ->where('order.customer_phone', '081234567890')
             );

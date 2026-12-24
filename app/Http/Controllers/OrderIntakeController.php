@@ -96,6 +96,8 @@ class OrderIntakeController extends Controller
                 'needs_review' => OrderIntake::query()->where('status', 'needs_review')->count(),
                 'approved' => OrderIntake::query()->where('status', 'approved')->count(),
                 'rejected' => OrderIntake::query()->where('status', 'rejected')->count(),
+                'active_orders' => SupplyOrder::query()->whereIn('status', ['pending', 'confirmed', 'preparing'])->count(),
+                'delivered_orders' => SupplyOrder::query()->where('status', 'delivered')->count(),
             ],
         ]);
     }
