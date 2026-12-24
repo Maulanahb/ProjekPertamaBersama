@@ -56,6 +56,8 @@ Jika versi PO berubah saat formulir terbuka, penyimpanan draf maupun finalisasi 
 
 Pilih **Tinjau Hasil Timbang**. Cocokkan RS, peruntukan, tanggal realisasi, jumlah aktual dan selisih dari PO. Centang konfirmasi seluruh barang lalu pilih **Konfirmasi & Tandai Terkirim**. Jika angka berubah, periksa ulang sebelum mengonfirmasi. Barang yang belum dipetakan ke katalog harus diselesaikan oleh Admin terlebih dahulu.
 
+Tombol **Lanjut ke Nota** dan **Lanjut ke Invoice** hanya memindahkan halaman. Jika masih ada perubahan timbang, Admin mendapat peringatan sebelum berpindah. Simpan draf atau konfirmasi pengiriman terlebih dahulu agar perubahan tersimpan.
+
 Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang dapat membaca harga jual satuan pada detail pesanan. Harga beli dan margin tetap tersembunyi.
 
 Jumlah aktual boleh lebih kecil atau lebih besar dari PO selama stok bebas mencukupi. Untuk PO 1 kg seharga Rp40.000/kg, pengiriman 1,03 kg mengurangi stok 1,03 kg dan menghasilkan nota Rp41.200. Jika stok kurang, lengkapi penerimaan atau sesuaikan jumlah yang benar-benar dikirim. Jangan mengubah harga kontrak.

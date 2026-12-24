@@ -123,8 +123,8 @@ class AdminFlowUxTest extends TestCase
                 ->where('navigation.groups.1.items.0.label', 'PO Masuk')
                 ->where('navigation.groups.1.items.1.label', 'Belanja')
                 ->where('navigation.groups.1.items.2.label', 'Timbang')
-                ->where('navigation.groups.1.items.3.label', 'Nota')
-                ->where('navigation.groups.1.items.4.label', 'Invoice')
+                ->has('navigation.groups.1.items', 4)
+                ->where('navigation.groups.1.items.3.label', 'Invoice')
                 ->where('navigation.groups.2.items.0.label', 'Harga Jual')
             );
 
@@ -232,6 +232,8 @@ class AdminFlowUxTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('filters.tab', 'timbang')
+                ->where('navigation.groups.1.items.0.active', false)
+                ->where('navigation.groups.1.items.2.active', true)
                 ->has('orders', 1)
                 ->where('orders.0.order_number', 'SO-TAB-0001')
             );
@@ -242,6 +244,8 @@ class AdminFlowUxTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('filters.tab', 'nota')
+                ->where('navigation.groups.1.items.0.active', false)
+                ->where('navigation.groups.1.items.2.active', false)
                 ->has('orders', 1)
                 ->where('orders.0.order_number', 'SO-TAB-0002')
             );
@@ -279,6 +283,7 @@ class AdminFlowUxTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('filters.status', 'needs_review')
+                ->where('navigation.groups.1.items.0.active', true)
                 ->has('intakes', 1)
                 ->where('intakes.0.status', 'needs_review')
             );
