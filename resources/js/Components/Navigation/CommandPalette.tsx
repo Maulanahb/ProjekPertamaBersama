@@ -1,6 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { Command } from 'cmdk';
 import { useEffect, useMemo, useState } from 'react';
+import Badge from '@/Components/Ui/Badge';
 import {
     Dialog,
     DialogContent,
@@ -9,6 +10,7 @@ import {
 } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import { shouldUseInertiaNavigation } from '@/lib/navigation';
+import { getSupplyOrderStatus } from '@/lib/statuses';
 
 export interface CommandPaletteProps {
     open: boolean;
@@ -32,6 +34,15 @@ interface LookupIngredient {
     unit: string;
     current_stock: number;
     minimum_stock: number;
+}
+
+interface LookupOrder {
+    id: number;
+    order_number: string;
+    nota_number: string | null;
+    external_po_number: string | null;
+    customer_name?: string;
+    status: string;
 }
 
 const QUICK_ACTION_DEFS: QuickActionItem[] = [
@@ -141,6 +152,9 @@ const QTY_FMT = new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 2,
 });
 
+const LOOKUP_GROUP_CLASS =
+    'mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted';
+
 export default function CommandPalette({
     open,
     onOpenChange,
@@ -149,8 +163,14 @@ export default function CommandPalette({
     const [query, setQuery] = useState('');
     const [loadingLookup, setLoadingLookup] = useState(false);
     const [ingredients, setIngredients] = useState<LookupIngredient[]>([]);
+    const [orders, setOrders] = useState<LookupOrder[]>([]);
 
     const canSearchIngredients = Boolean(auth.permissions['ingredients.view']);
+    const canSearchStaffOrders = Boolean(auth.permissions['ptmas.orders.view']);
+    const canSearchPortalOrders =
+        !canSearchStaffOrders && Boolean(auth.permissions['portal.access']);
+    const canSearchOrders = canSearchStaffOrders || canSearchPortalOrders;
+    const canRunLiveSearch = canSearchIngredients || canSearchOrders;
 
     const navItems = useMemo(
         () =>
@@ -180,6 +200,7 @@ export default function CommandPalette({
         if (!open) {
             setQuery('');
             setIngredients([]);
+            setOrders([]);
             setLoadingLookup(false);
         }
     }, [open]);
@@ -190,37 +211,78 @@ export default function CommandPalette({
         }
 
         const trimmed = query.trim();
-        if (trimmed.length < 2 || !canSearchIngredients) {
-            setIngredients([]);
+        setIngredients([]);
+        setOrders([]);
+
+        if (trimmed.length < 2 || !canRunLiveSearch) {
             setLoadingLookup(false);
             return;
         }
 
+        setLoadingLookup(true);
         const controller = new AbortController();
         const timer = window.setTimeout(async () => {
-            setLoadingLookup(true);
-            try {
-                await fetch(
-                    route('lookup.ingredients', {
-                        q: trimmed,
-                        limit: 5,
-                    }),
-                    {
+            const fetchList = async <T,>(url: string): Promise<T[]> => {
+                try {
+                    const res = await fetch(url, {
                         signal: controller.signal,
                         headers: { Accept: 'application/json' },
-                    },
-                )
-                    .then((res) => (res.ok ? res.json() : { data: [] }))
-                    .then((json: { data?: LookupIngredient[] }) => {
-                        setIngredients(
-                            Array.isArray(json.data) ? json.data : [],
-                        );
-                    })
-                    .catch(() => {
-                        if (!controller.signal.aborted) {
-                            setIngredients([]);
-                        }
                     });
+                    if (!res.ok || controller.signal.aborted) {
+                        return [];
+                    }
+                    const json = (await res.json()) as { data?: unknown };
+                    if (controller.signal.aborted || !Array.isArray(json.data)) {
+                        return [];
+                    }
+                    return json.data as T[];
+                } catch {
+                    return [];
+                }
+            };
+
+            const orderLookupRoute = canSearchStaffOrders
+                ? 'lookup.orders'
+                : 'portal.orders.lookup';
+
+            try {
+                const [nextIngredients, nextOrders] = await Promise.all([
+                    canSearchIngredients
+                        ? fetchList<LookupIngredient>(
+                              route('lookup.ingredients', {
+                                  q: trimmed,
+                                  limit: 5,
+                              }),
+                          )
+                        : Promise.resolve<LookupIngredient[]>([]),
+                    canSearchOrders
+                        ? fetchList<LookupOrder>(
+                              route(orderLookupRoute, {
+                                  q: trimmed,
+                                  limit: 5,
+                              }),
+                          )
+                        : Promise.resolve<LookupOrder[]>([]),
+                ]);
+
+                if (controller.signal.aborted) {
+                    return;
+                }
+
+                setIngredients(
+                    nextIngredients.filter(
+                        (item) =>
+                            typeof item?.id === 'number' &&
+                            typeof item?.name === 'string',
+                    ),
+                );
+                setOrders(
+                    nextOrders.filter(
+                        (item) =>
+                            typeof item?.id === 'number' &&
+                            typeof item?.order_number === 'string',
+                    ),
+                );
             } finally {
                 if (!controller.signal.aborted) {
                     setLoadingLookup(false);
@@ -232,7 +294,14 @@ export default function CommandPalette({
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [open, query, canSearchIngredients]);
+    }, [
+        open,
+        query,
+        canRunLiveSearch,
+        canSearchIngredients,
+        canSearchOrders,
+        canSearchStaffOrders,
+    ]);
 
     const navigateTo = (href: string, routeName?: string | null) => {
         onOpenChange(false);
@@ -245,7 +314,17 @@ export default function CommandPalette({
         window.location.assign(href);
     };
 
-    const hasLiveResults = ingredients.length > 0;
+    const hasLiveResults = ingredients.length > 0 || orders.length > 0;
+    const trimmedQuery = query.trim();
+    const orderDetailRouteName = canSearchStaffOrders
+        ? 'supply-orders.show'
+        : 'portal.orders.show';
+    const searchPlaceholder = canSearchIngredients
+        ? 'Cari halaman, aksi, bahan baku, no. order, atau nota...'
+        : 'Cari halaman, aksi, no. pesanan, PO, atau nota...';
+    const searchDescription = canSearchIngredients
+        ? 'Ketik nama halaman, aksi cepat, bahan baku SKU, nomor order, atau nomor nota untuk berpindah secara instan.'
+        : 'Ketik nama halaman, aksi cepat, nomor pesanan, nomor PO, atau nomor nota milik rumah sakit Anda.';
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -254,8 +333,7 @@ export default function CommandPalette({
                     Pencarian Cepat Navigasi &amp; Data PT MAS
                 </DialogTitle>
                 <DialogDescription className="sr-only">
-                    Ketik nama halaman, aksi cepat, atau bahan baku SKU untuk
-                    berpindah secara instan.
+                    {searchDescription}
                 </DialogDescription>
 
                 <Command loop className="flex flex-col">
@@ -267,7 +345,7 @@ export default function CommandPalette({
                         <Command.Input
                             value={query}
                             onValueChange={setQuery}
-                            placeholder="Cari halaman, aksi cepat, atau bahan baku (SKU)..."
+                            placeholder={searchPlaceholder}
                             aria-label="Pencarian cepat"
                             className="w-full border-0 bg-transparent p-0 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-0"
                         />
@@ -368,10 +446,88 @@ export default function CommandPalette({
                             </Command.Group>
                         )}
 
-                        {ingredients.length > 0 && (
+                        {/* Keep async groups mounted while open so cmdk v1.1.1 never sorts an unmounted group ID. */}
+                        {canSearchOrders && (
                             <Command.Group
+                                key="lookup-orders"
+                                heading="Pesanan & Nota"
+                                className={
+                                    orders.length > 0
+                                        ? LOOKUP_GROUP_CLASS
+                                        : 'hidden'
+                                }
+                            >
+                                {orders.map((order) => {
+                                    const statusMeta = getSupplyOrderStatus(
+                                        order.status,
+                                    );
+                                    const metaParts = [
+                                        order.nota_number
+                                            ? `Nota: ${order.nota_number}`
+                                            : null,
+                                        order.external_po_number
+                                            ? `PO RS: ${order.external_po_number}`
+                                            : null,
+                                        canSearchStaffOrders &&
+                                        order.customer_name
+                                            ? order.customer_name
+                                            : null,
+                                    ].filter(Boolean);
+
+                                    return (
+                                        <Command.Item
+                                            key={`ord-${order.id}`}
+                                            value={`pesanan order nota ${order.order_number} ${order.nota_number ?? ''} ${order.external_po_number ?? ''} ${order.customer_name ?? ''} ${trimmedQuery}`}
+                                            onSelect={() =>
+                                                navigateTo(
+                                                    route(
+                                                        orderDetailRouteName,
+                                                        order.id,
+                                                    ),
+                                                    orderDetailRouteName,
+                                                )
+                                            }
+                                            className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-sm text-ink transition aria-selected:bg-primary/10 aria-selected:text-primary"
+                                        >
+                                            <span className="flex min-w-0 items-center gap-2.5">
+                                                <Icon
+                                                    name="file"
+                                                    className="h-4 w-4 shrink-0 text-slate-500"
+                                                />
+                                                <span className="min-w-0">
+                                                    <span className="block truncate font-mono text-xs font-semibold tabular-nums">
+                                                        {order.order_number}
+                                                    </span>
+                                                    {metaParts.length > 0 && (
+                                                        <span className="block truncate text-xs text-muted">
+                                                            {metaParts.join(
+                                                                ' · ',
+                                                            )}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            </span>
+                                            <Badge
+                                                variant={statusMeta.variant}
+                                                className="shrink-0"
+                                            >
+                                                {statusMeta.label}
+                                            </Badge>
+                                        </Command.Item>
+                                    );
+                                })}
+                            </Command.Group>
+                        )}
+
+                        {canSearchIngredients && (
+                            <Command.Group
+                                key="lookup-ingredients"
                                 heading="Bahan Baku"
-                                className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
+                                className={
+                                    ingredients.length > 0
+                                        ? LOOKUP_GROUP_CLASS
+                                        : 'hidden'
+                                }
                             >
                                 {ingredients.map((item) => {
                                     const isLow =
@@ -380,7 +536,7 @@ export default function CommandPalette({
                                     return (
                                         <Command.Item
                                             key={`ing-${item.id}`}
-                                            value={`bahan ${item.name} ${item.category ?? ''} ${query}`}
+                                            value={`bahan ${item.name} ${item.category ?? ''} ${trimmedQuery}`}
                                             onSelect={() =>
                                                 navigateTo(
                                                     route(
@@ -425,8 +581,12 @@ export default function CommandPalette({
                     <div className="flex items-center justify-between border-t border-line bg-slate-50/80 px-4 py-2 text-[11px] text-muted">
                         <span>
                             {hasLiveResults
-                                ? 'Menampilkan hasil pencarian langsung katalog bahan baku'
-                                : 'Ketik minimal 2 huruf untuk mencari bahan baku (SKU)'}
+                                ? canSearchIngredients
+                                    ? 'Menampilkan hasil pencarian langsung pesanan, nota, dan bahan baku'
+                                    : 'Menampilkan hasil pencarian langsung pesanan dan nota RS Anda'
+                                : canSearchIngredients
+                                  ? 'Ketik minimal 2 karakter untuk mencari bahan baku, no. order, atau nota'
+                                  : 'Ketik minimal 2 karakter untuk mencari no. pesanan, PO, atau nota RS'}
                         </span>
                         <span className="hidden items-center gap-1 sm:inline-flex">
                             <kbd className="rounded border border-line bg-white px-1 py-0.5 font-mono text-[10px]">

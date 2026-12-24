@@ -84,17 +84,18 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
 });
 
 // 2. Staff Gudang & Pengiriman
-Route::middleware(['auth', 'role:admin,gudang'])->prefix('gudang')->name('gudang.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin,gudang'])->prefix('gudang')->name('gudang.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'gudang'])->name('dashboard');
 });
 
-// Pencarian server-side ringan untuk dropdown katalog bahan baku (khusus internal)
-Route::middleware(['auth', 'role:admin,gudang', 'throttle:60,1'])->prefix('lookup')->name('lookup.')->group(function () {
+// Pencarian server-side ringan untuk dropdown katalog bahan baku & pesanan/nota (khusus internal)
+Route::middleware(['auth', 'active', 'role:admin,gudang', 'throttle:60,1'])->prefix('lookup')->name('lookup.')->group(function () {
     Route::get('/ingredients', [LookupController::class, 'ingredients'])->name('ingredients');
+    Route::get('/orders', [LookupController::class, 'orders'])->name('orders');
 });
 
 // Pusat Cetak Laporan (Admin & Gudang)
-Route::middleware(['auth', 'role:admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [ReportController::class, 'index'])->name('index');
     Route::get('/supply-orders', [ReportController::class, 'supplyOrders'])->name('supply-orders');
     Route::get('/inventory', [ReportController::class, 'inventory'])->name('inventory');
@@ -102,13 +103,13 @@ Route::middleware(['auth', 'role:admin,gudang'])->prefix('reports')->name('repor
     Route::get('/material-receipts', [ReportController::class, 'materialReceipts'])->name('material-receipts');
 });
 
-Route::middleware(['auth', 'role:admin'])->prefix('reports')->name('reports.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/purchase-orders', [ReportController::class, 'purchaseOrders'])->name('purchase-orders');
     Route::get('/suppliers', [ReportController::class, 'suppliers'])->name('suppliers');
 });
 
 // Master Katalog Bahan Baku / SKU (Admin kelola penuh; Gudang read-only stok & katalog)
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/ingredients', [IngredientController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('ingredients.index');
@@ -139,7 +140,7 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // Master Vendor / Pasar Pemasok (Admin kelola penuh; Gudang hanya lihat)
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/suppliers', [SupplierController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('suppliers.index');
@@ -164,7 +165,7 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // Master Data Rumah Sakit / Klien (Admin-only)
-Route::middleware(['auth', 'role:admin'])->group(function () {
+Route::middleware(['auth', 'active', 'role:admin'])->group(function () {
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
     Route::get('/customers/create', [CustomerController::class, 'create'])->name('customers.create');
     Route::post('/customers', [CustomerController::class, 'store'])->name('customers.store');
@@ -176,7 +177,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 });
 
 // Purchase Order Pengadaan ke Vendor / Pasar (Admin-only agar harga beli tetap rahasia dari Gudang)
-Route::middleware(['auth', 'role:admin'])->group(function () {
+Route::middleware(['auth', 'active', 'role:admin'])->group(function () {
     Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
     Route::get('/purchase-orders/create', [PurchaseOrderController::class, 'create'])->name('purchase-orders.create');
     Route::post('/purchase-orders', [PurchaseOrderController::class, 'store'])->name('purchase-orders.store');
@@ -235,7 +236,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 });
 
 // Ekspor Data Excel/CSV & PDF (khusus internal Admin & Gudang)
-Route::middleware(['auth', 'role:admin,gudang'])->group(function () {
+Route::middleware(['auth', 'active', 'role:admin,gudang'])->group(function () {
     Route::get('/export/{module}/{format}', [ExportController::class, 'export'])
         ->name('export.data');
 });
@@ -328,6 +329,7 @@ Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('
     Route::get('/dashboard', [PortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/catalog', [PortalController::class, 'catalog'])->name('catalog');
     Route::get('/orders', [PortalController::class, 'ordersIndex'])->name('orders.index');
+    Route::get('/orders/lookup', [PortalController::class, 'lookupOrders'])->middleware('throttle:60,1')->name('orders.lookup');
     Route::get('/orders/create', [PortalController::class, 'createOrder'])->name('orders.create');
     Route::get('/orders/intake-prices', [PortalController::class, 'intakePrices'])->name('orders.intake-prices');
     Route::post('/orders/intake', [PortalController::class, 'storeIntakeOrder'])->name('orders.store-intake');
