@@ -415,6 +415,11 @@ class GeminiOrderParser
             'delivery_date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
+        $warnings = [];
+        if (isset($decoded['order_date']) && is_string($decoded['order_date']) && trim($decoded['order_date']) !== '' && $dates->errors()->has('order_date')) {
+            $warnings[] = 'Tanggal dokumen PO yang terbaca AI tidak valid sehingga diabaikan.';
+        }
+
         return [
             'customer_name' => is_string($decoded['customer_name'] ?? null) ? trim($decoded['customer_name']) : null,
             'order_date' => $dates->errors()->has('order_date') ? null : ($decoded['order_date'] ?? null),
@@ -422,7 +427,7 @@ class GeminiOrderParser
             'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
             'items' => $items,
             'parser_engine' => $parserEngine,
-            'warnings' => [],
+            'warnings' => $warnings,
         ];
     }
 }

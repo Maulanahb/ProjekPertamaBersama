@@ -16,12 +16,17 @@ export interface OrderIntakeRow {
     parser_engine?: string | null;
     po_number?: string | null;
     external_po_number?: string | null;
+    nota_category?: string | null;
+    document_order_date?: string | null;
+    input_date?: string | null;
+    order_date?: string | null;
     delivery_date?: string | null;
     original_filename?: string | null;
     is_duplicate: boolean;
     items_count: number;
     status: 'needs_review' | 'approved' | 'rejected' | string;
     supply_order_id?: number | null;
+    split_orders_count?: number;
     order_number?: string | null;
     nota_number?: string | null;
     uploader_name: string;
@@ -49,6 +54,7 @@ export interface MatchedIntakeItem {
     contract_price: number;
     cost_price?: number;
     price_discrepancy: boolean;
+    nota_category?: string | null;
     notes: string | null;
 }
 
@@ -65,6 +71,7 @@ export interface SupplyOrderSummaryRow {
     id: number;
     order_number: string;
     nota_number: string | null;
+    nota_category?: string | null;
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
@@ -152,6 +159,7 @@ export interface BillingCandidateOrder {
     id: number;
     order_number: string;
     nota_number: string | null;
+    nota_category?: string | null;
     external_po_number: string | null;
     intake_id: number | null;
     order_date: string;

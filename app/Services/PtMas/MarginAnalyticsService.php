@@ -4,6 +4,7 @@ namespace App\Services\PtMas;
 
 use App\Enums\MaterialCondition;
 use App\Enums\MaterialReceiptStatus;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
 use App\Models\MaterialReceipt;
@@ -42,7 +43,7 @@ class MarginAnalyticsService
      *
      * @return array<string, mixed>
      */
-    public function summary(?string $period = null): array
+    public function summary(?string $period = null, ?int $comparisonCustomerId = null): array
     {
         $resolvedPeriod = ($period && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period))
             ? $period
@@ -96,11 +97,51 @@ class MarginAnalyticsService
 
         $totalExpenses = round((float) $expenses->sum('amount'), 2);
 
-        $activePricePeriod = DB::table('price_periods')
-            ->whereNotNull('published_at')
-            ->where('starts_on', '<=', $activePriceAsOf)
-            ->latest('starts_on')
-            ->first(['id', 'starts_on', 'ends_on', 'prices']);
+        $comparisonCustomer = $comparisonCustomerId !== null
+            ? Customer::query()->find($comparisonCustomerId, ['id', 'name'])
+            : null;
+        $resolvedComparisonCustomerId = $comparisonCustomer?->id;
+
+        $activePricePeriod = null;
+        $comparisonSource = 'unavailable';
+        $isComparisonFallback = false;
+
+        if ($resolvedComparisonCustomerId !== null) {
+            $activePricePeriod = DB::table('price_periods')
+                ->whereNotNull('published_at')
+                ->where('customer_id', $resolvedComparisonCustomerId)
+                ->where('starts_on', '<=', $activePriceAsOf)
+                ->orderByDesc('starts_on')
+                ->orderByDesc('id')
+                ->first(['id', 'starts_on', 'ends_on', 'prices']);
+
+            if ($activePricePeriod !== null) {
+                $comparisonSource = 'customer';
+            } else {
+                $activePricePeriod = DB::table('price_periods')
+                    ->whereNotNull('published_at')
+                    ->whereNull('customer_id')
+                    ->where('starts_on', '<=', $activePriceAsOf)
+                    ->orderByDesc('starts_on')
+                    ->orderByDesc('id')
+                    ->first(['id', 'starts_on', 'ends_on', 'prices']);
+                if ($activePricePeriod !== null) {
+                    $comparisonSource = 'global';
+                    $isComparisonFallback = true;
+                }
+            }
+        } else {
+            $activePricePeriod = DB::table('price_periods')
+                ->whereNotNull('published_at')
+                ->whereNull('customer_id')
+                ->where('starts_on', '<=', $activePriceAsOf)
+                ->orderByDesc('starts_on')
+                ->orderByDesc('id')
+                ->first(['id', 'starts_on', 'ends_on', 'prices']);
+            if ($activePricePeriod !== null) {
+                $comparisonSource = 'global';
+            }
+        }
 
         $prices = $activePricePeriod
             ? json_decode((string) $activePricePeriod->prices, true, 512, JSON_THROW_ON_ERROR)
@@ -108,6 +149,67 @@ class MarginAnalyticsService
         $activePricePeriodLabel = $activePricePeriod
             ? "{$activePricePeriod->starts_on} s.d. {$activePricePeriod->ends_on}"
             : null;
+
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $nowTz = now($tz);
+        $todayTz = $nowTz->toDateString();
+
+        $comparisonCustomers = Customer::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(static fn (Customer $c): array => ['id' => $c->id, 'name' => $c->name])
+            ->values()
+            ->all();
+
+        $activeCustomersCount = count($comparisonCustomers);
+        $transactingCustomersCount = $orders->pluck('customer_id')->filter()->unique()->count();
+
+        $needsReviewIntakes = OrderIntake::query()
+            ->with('customer:id,name')
+            ->where('status', 'needs_review')
+            ->get(['id', 'customer_id', 'external_po_number', 'nota_category', 'delivery_date', 'parsed_payload', 'created_at']);
+
+        $queueEntries = $needsReviewIntakes->map(static function (OrderIntake $intake) use ($nowTz, $todayTz, $tz): array {
+            $isNew = $intake->isNewIntakeToday($nowTz);
+            $deliveryDate = $intake->delivery_date?->toDateString();
+            $priority = match (true) {
+                $deliveryDate !== null && $deliveryDate < $todayTz => 0,
+                $deliveryDate === $todayTz => 1,
+                $isNew => 2,
+                $deliveryDate !== null && $deliveryDate > $todayTz => 3,
+                default => 4,
+            };
+
+            return [
+                'priority' => $priority,
+                'sort_date' => $deliveryDate ?? '9999-12-31',
+                'id' => $intake->id,
+                'po_number' => ($intake->parsed_payload['po_number'] ?? null)
+                    ?: $intake->external_po_number
+                    ?: sprintf('PO-%06d', $intake->id),
+                'external_po_number' => $intake->external_po_number,
+                'customer_name' => $intake->customer?->name ?? '-',
+                'nota_category' => $intake->nota_category,
+                'created_at' => $intake->created_at?->copy()->timezone($tz)->toIso8601String(),
+                'delivery_date' => $deliveryDate,
+                'is_new' => $isNew,
+                'review_url' => route('order-intakes.review', $intake),
+            ];
+        });
+
+        $newIntakesToday = $queueEntries->where('is_new', true)->count();
+        $pendingIntakesCount = $queueEntries->count();
+        $reviewQueue = $queueEntries
+            ->sort(static fn (array $a, array $b): int => [$a['priority'], $a['sort_date'], $a['id']] <=> [$b['priority'], $b['sort_date'], $b['id']])
+            ->take(10)
+            ->map(static function (array $entry): array {
+                unset($entry['priority'], $entry['sort_date']);
+
+                return $entry;
+            })
+            ->values()
+            ->all();
 
         $allConfirmedReceiptDetails = $this->loadConfirmedReceiptDetailsUpTo($endExclusive);
         $purchaseReceiptDetails = $allConfirmedReceiptDetails
@@ -324,9 +426,12 @@ class MarginAnalyticsService
                 'incomplete_lines_count' => (int) $business['incomplete_lines_count'],
                 'incomplete_revenue' => (float) $business['incomplete_revenue'],
                 'order_count' => $orders->count(),
+                'active_customers_count' => $activeCustomersCount,
+                'transacting_customers_count' => $transactingCustomersCount,
+                'new_intakes_today' => $newIntakesToday,
                 'pipeline_order_count' => $pipelineOrderCount,
                 'pipeline_revenue' => $pipelineRevenue,
-                'pending_intakes' => OrderIntake::query()->where('status', 'needs_review')->count(),
+                'pending_intakes' => $pendingIntakesCount,
                 'unbilled_notas' => $unbilledNotas,
                 'cash_in_total' => $timeReconciliation['cash_in_total'],
                 'cash_in_count' => $timeReconciliation['cash_in_count'],
@@ -337,6 +442,18 @@ class MarginAnalyticsService
                 'purchases_missing_price_count' => $timeReconciliation['purchases_missing_price_count'],
                 'purchases_fallback_receipt_date_count' => $timeReconciliation['purchases_fallback_receipt_date_count'],
             ],
+            'contractComparison' => [
+                'customer_id' => $comparisonCustomer?->id,
+                'customer_name' => $comparisonCustomer?->name,
+                'source' => $comparisonSource,
+                'period_id' => $activePricePeriod !== null ? (int) $activePricePeriod->id : null,
+                'starts_on' => $activePricePeriod?->starts_on,
+                'ends_on' => $activePricePeriod?->ends_on,
+                'as_of' => $activePriceAsOf,
+                'is_fallback' => $isComparisonFallback,
+            ],
+            'comparisonCustomers' => $comparisonCustomers,
+            'reviewQueue' => $reviewQueue,
             'timeReconciliation' => $timeReconciliation,
             'ownerReport' => $ownerReport,
             'purchasePriceAnalytics' => $purchasePriceAnalytics,

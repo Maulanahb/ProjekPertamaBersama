@@ -246,6 +246,7 @@ class MonthlyInvoiceController extends Controller
                         'id' => $o->id,
                         'order_number' => $o->order_number,
                         'nota_number' => $o->nota_number,
+                        'nota_category' => $o->nota_category,
                         'external_po_number' => $o->external_po_number,
                         'intake_id' => $o->intake_id,
                         'order_date' => $o->order_date->toDateString(),
@@ -460,6 +461,7 @@ class MonthlyInvoiceController extends Controller
             'customer',
             'supplyOrders' => static fn ($q) => $q->orderByRaw('COALESCE(DATE(delivered_at), delivery_date)')->orderBy('id'),
             'supplyOrders.items',
+            'supplyOrders.intake:id,parsed_payload,created_at',
         ]);
 
         $pdf = Pdf::loadView('pdf.ptmas-invoice', [

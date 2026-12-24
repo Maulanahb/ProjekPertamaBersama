@@ -128,7 +128,7 @@ class LocalTextOrderParser
     {
         $fields = ['order_date' => null, 'delivery_date' => null, 'customer_name' => null];
         foreach (['order_date' => 'po|pesan|pemesanan|order', 'delivery_date' => 'kirim|pengiriman'] as $key => $label) {
-            if (preg_match('/\b(?:'.$label.')[ \t:]*(?:tgl|tanggal)?[ \t:]*(\d{1,4})[\/-](\d{1,2})[\/-](\d{1,4})\b/i', $text, $matches)) {
+            if (preg_match('/\b(?:(?:tgl\.?|tanggal)[ \t]+)?(?:'.$label.')[ \t.:]*(?:(?:tgl\.?|tanggal)[ \t.:]*)?(\d{1,4})[\/-](\d{1,2})[\/-](\d{1,4})\b/i', $text, $matches)) {
                 [, $first, $month, $last] = $matches;
                 [$year, $day] = strlen($first) === 4 ? [$first, $last] : [$last, $first];
                 if (strlen($year) === 4 && checkdate((int) $month, (int) $day, (int) $year)) {

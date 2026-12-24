@@ -20,9 +20,13 @@ interface CustomerIntakeDetail {
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
+    customer_nota_categories?: string[] | null;
+    nota_category?: string | null;
     source_type: string;
     parser_engine?: string | null;
     po_number: string;
+    document_order_date?: string | null;
+    input_date?: string | null;
     order_date: string;
     delivery_date: string;
     original_filename?: string | null;
@@ -33,6 +37,13 @@ interface CustomerIntakeDetail {
     raw_text?: string | null;
     status: string;
     supply_order_id?: number | null;
+    split_orders?: {
+        id: number;
+        order_number: string;
+        nota_number: string | null;
+        nota_category: string | null;
+        status: string;
+    }[];
     warnings: string[];
     notes?: string | null;
 }
@@ -52,6 +63,7 @@ interface EditableRow {
     unit: string;
     quantity: string;
     unit_sell_price: number;
+    nota_category: string;
     notes: string;
 }
 
@@ -70,7 +82,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const statusBadge = getOrderIntakeStatus(intake.status);
     const orderDate = intake.order_date;
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
+    const [notaCategory, setNotaCategory] = useState(intake.nota_category ?? '');
     const [notes, setNotes] = useState(intake.notes ?? '');
+    const categoryPresets = useMemo(
+        () => Array.from(new Set(['Pasien', 'Dokter', 'Karyawan', ...(intake.customer_nota_categories ?? [])])),
+        [intake.customer_nota_categories],
+    );
     const [submitting, setSubmitting] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
@@ -93,6 +110,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                   unit: m.unit,
                   quantity: m.quantity > 0 ? String(m.quantity) : '',
                   unit_sell_price: m.contract_price || 0,
+                  nota_category: m.nota_category ?? '',
                   notes: m.notes ?? '',
               }))
             : [
@@ -102,6 +120,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                       unit: '',
                       quantity: '',
                       unit_sell_price: 0,
+                      nota_category: '',
                       notes: '',
                   },
               ],
@@ -138,6 +157,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 unit: '',
                 quantity: '',
                 unit_sell_price: 0,
+                nota_category: '',
                 notes: '',
             },
         ]);
@@ -214,6 +234,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             route('portal.intakes.submit', intake.id),
             {
                 delivery_date: deliveryDate,
+                nota_category: notaCategory.trim() || null,
                 notes: notes || null,
                 items: rows
                     .map((r) => ({
@@ -223,6 +244,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         ingredient_id: r.ingredient_id,
                         unit: r.unit.trim(),
                         quantity: parseFloat(r.quantity),
+                        nota_category: r.nota_category.trim() || null,
                         notes: r.notes.trim() || null,
                     })),
             },
@@ -273,7 +295,28 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 <div><p className="text-xs font-semibold">Estimasi total harga kontrak</p>
                     <p className="text-2xl font-bold tabular-nums" aria-live="polite">{!rows.length || linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
                 </div>
-                <span className="text-sm font-medium">Tanggal pesanan · {formatCompactDate(orderDate)}</span>
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
+                    <div>
+                        <dt className="text-blue-800/80">Tanggal Dokumen PO</dt>
+                        <dd className="font-semibold tabular-nums">
+                            {intake.document_order_date ? formatCompactDate(intake.document_order_date) : 'Tidak tercantum'}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-blue-800/80">Input Sistem</dt>
+                        <dd className="font-semibold tabular-nums">
+                            {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-blue-800/80">Acuan Harga</dt>
+                        <dd className="font-semibold tabular-nums">{formatCompactDate(orderDate)}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-blue-800/80">Jadwal Kirim</dt>
+                        <dd className="font-semibold tabular-nums">{deliveryDate ? formatCompactDate(deliveryDate) : '-'}</dd>
+                    </div>
+                </dl>
             </div>
             {/* Stepper status */}
             <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-xs">
@@ -421,6 +464,48 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
                                 />
                             </div>
+                            <div className="sm:col-span-3">
+                                <label htmlFor="portal_nota_category" className="mb-1 block text-xs font-semibold text-ink">
+                                    Peruntukan Nota (opsional)
+                                </label>
+                                <input
+                                    id="portal_nota_category"
+                                    type="text"
+                                    maxLength={40}
+                                    value={notaCategory}
+                                    onChange={(e) => setNotaCategory(e.target.value)}
+                                    disabled={!isEditable}
+                                    placeholder="Contoh: Pasien, Dokter, Karyawan (isi per baris di tabel jika 1 PO campuran)"
+                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
+                                />
+                                {isEditable && (
+                                    <div className="mt-2 flex flex-wrap gap-1.5">
+                                        {categoryPresets.map((preset) => {
+                                            const active = notaCategory.trim().toLowerCase() === preset.toLowerCase();
+                                            return (
+                                                <button
+                                                    key={preset}
+                                                    type="button"
+                                                    aria-pressed={active}
+                                                    onClick={() => setNotaCategory(active ? '' : preset)}
+                                                    className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                        active
+                                                            ? 'border-primary bg-primary text-white'
+                                                            : 'border-line bg-white text-ink hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    {preset}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                                <datalist id="portal-nota-category-presets">
+                                    {categoryPresets.map((preset) => (
+                                        <option key={preset} value={preset} />
+                                    ))}
+                                </datalist>
+                            </div>
                         </div>
                     </div>
 
@@ -564,12 +649,32 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             </tr>
                                             <tr>
                                                 <td colSpan={isEditable ? 7 : 6} className="px-3 pb-3">
-                                                    <ItemNote
-                                                        name={row.raw_name || String(idx + 1)}
-                                                        value={row.notes}
-                                                        readOnly={!isEditable}
-                                                        onChange={value => updateRow(idx, 'notes', value)}
-                                                    />
+                                                    <div className="flex flex-wrap items-center gap-3">
+                                                        <div className="flex items-center gap-2">
+                                                            <label htmlFor={`portal-row-category-${idx}`} className="text-[11px] font-medium text-muted">
+                                                                Peruntukan baris:
+                                                            </label>
+                                                            <input
+                                                                id={`portal-row-category-${idx}`}
+                                                                type="text"
+                                                                list="portal-nota-category-presets"
+                                                                maxLength={40}
+                                                                disabled={!isEditable}
+                                                                value={row.nota_category}
+                                                                onChange={(e) => updateRow(idx, 'nota_category', e.target.value)}
+                                                                placeholder={notaCategory || 'Ikut default PO'}
+                                                                className="w-36 rounded border border-line bg-white px-2 py-1 text-xs text-ink disabled:bg-slate-50"
+                                                            />
+                                                        </div>
+                                                        <div className="min-w-[200px] flex-1">
+                                                            <ItemNote
+                                                                name={row.raw_name || String(idx + 1)}
+                                                                value={row.notes}
+                                                                readOnly={!isEditable}
+                                                                onChange={value => updateRow(idx, 'notes', value)}
+                                                            />
+                                                        </div>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -598,6 +703,21 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         <Icon name="send" className="h-4 w-4" />
                                         {submitting ? 'Mengirim...' : 'Konfirmasi & Kirim ke PT MAS'}
                                     </button>
+                                </div>
+                            ) : intake.split_orders && intake.split_orders.length > 1 ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-semibold text-ink">Nota terpisah:</span>
+                                    {intake.split_orders.map((so) => (
+                                        <AppLink
+                                            key={so.id}
+                                            href={route('portal.orders.show', so.id)}
+                                            routeName="portal.orders.show"
+                                            className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
+                                        >
+                                            <Icon name="eye" className="h-3.5 w-3.5" />
+                                            {`${so.nota_number || so.order_number}${so.nota_category ? ` (${so.nota_category})` : ''}`}
+                                        </AppLink>
+                                    ))}
                                 </div>
                             ) : (
                                 intake.supply_order_id && (

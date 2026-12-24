@@ -172,6 +172,11 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                             {order.nota_number && (
                                                 <div className="font-sans tabular-nums text-[11px] text-blue-700">{order.nota_number}</div>
                                             )}
+                                            {order.nota_category && (
+                                                <div className="mt-0.5 inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                                    {order.nota_category}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-4 py-3">
                                             <div className="font-semibold text-ink">{order.customer_name}</div>

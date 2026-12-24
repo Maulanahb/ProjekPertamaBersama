@@ -2,6 +2,13 @@
 
 Tanggal rilis mengacu pada penggabungan kode. Versi PRD menandai revisi dokumen. Status pengujian lapangan dicatat terpisah oleh tim QA.
 
+## Belum dirilis · R4 (TASK-17, TASK-19, TASK-23, TASK-27)
+
+- **TASK-17 (Pemisahan Nota Peruntukan)**: Menyelaraskan pengelompokan kategori (`null:` / `category:<lower>`), ringkasan intake `Campuran (N)`, tampilan peruntukan di Portal RS/invoice/PDF, transaksi `lockForUpdate()` pada `submitIntake`/`destroyIntake`, penyimpanan `submitted_at`, eager-loading anti N+1 `supplyOrders.items`, serta middleware `active` pada rute `order-intakes`.
+- **TASK-19 (Daftar Belanja Harian Per RS)**: Menyeragamkan kunci agregasi `date:sku_or_line:unit` dengan skala integer (`*1000`), mengelompokkan mode `Per RS` per tanggal -> RS -> PO -> item, rekonsiliasi state seleksi saat `rows` berubah, subtotal butuh/cadangan/beli, serta ekspor TXT mode `Per RS`.
+- **TASK-27 (Pemisahan Tanggal PO)**: Menambahkan resolver terpusat di `OrderIntake` (`documentOrderDate`, `inputDate`, `effectiveOrderDate`), input opsional `document_order_date`, koreksi tanggal acuan harga beralasan khusus Admin beserta audit trail, serta tampilan 5 tanggal di Review PO, Portal RS, detail pesanan, dan kolom `Tgl PO` PDF invoice.
+- **TASK-23 (Dashboard Admin & Pembanding Kontrak Per RS)**: Menambahkan strip operasional atas (PO Baru Hari Ini, Perlu Ditinjau, tautan pesanan/nota), antrean 10 PO prioritas, metrik RS Aktif vs RS Bertransaksi, serta pembanding harga kontrak terisolasi per RS (`Kontrak RS`, `Fallback Umum`, `Harga Umum`, `Belum Ada Kontrak`) tanpa mengubah omzet/HPP/margin historis.
+
 ## Belum dirilis · TASK-18
 
 - Penyimpanan memeriksa versi PO. Koreksi memerlukan bukti stok keluar per bahan yang sudah dikirim. Draf mendukung tiga angka desimal, sedangkan finalisasi dan koreksi mengikuti dua desimal saldo stok.

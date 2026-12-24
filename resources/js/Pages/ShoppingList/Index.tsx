@@ -1,11 +1,13 @@
 import { router } from '@inertiajs/react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { getSupplyOrderStatus } from '@/lib/statuses';
 
 type Line = {
     id: number;
@@ -21,8 +23,12 @@ type Line = {
 type Order = {
     selected: boolean;
     id: number;
+    customer_id?: number | null;
     po: string;
     number: string;
+    nota_category?: string | null;
+    status?: string;
+    order_url?: string;
     rs: string;
     date: string;
     lines: Line[];
@@ -55,7 +61,13 @@ type Props = {
 const fmt = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 const formatDate = (s: string) => s.slice(0, 10).split('-').reverse().join('/');
 const orderLabel = (o: Order) => o.rs + ' · ' + o.po + (o.number === o.po ? '' : ' · ' + o.number);
-const remainingQty = (line: Line) => Math.round((line.quantity - line.reserved) * 1000) / 1000;
+const matchesOrderQuery = (o: Order, q: string) =>
+    `${orderLabel(o)} ${o.nota_category ?? ''}`.toLowerCase().includes(q.trim().toLowerCase());
+const toMilli = (value: number) => Math.round(value * 1000);
+const fromMilli = (milli: number) => milli / 1000;
+const itemAggKey = (date: string, line: Line) => [date, line.sku ?? 'line-' + line.id, line.unit].join(':');
+const remainingQtyMilli = (line: Line) => toMilli(line.quantity) - toMilli(line.reserved);
+const remainingQty = (line: Line) => fromMilli(remainingQtyMilli(line));
 
 const formatItemUnit = (name: string, unit: string) => {
     const cleanName = name.trim();
@@ -441,21 +453,48 @@ function AllocationPanel({
     );
 }
 
+type ShoppingViewMode = 'by_rs' | 'combined' | 'per_po';
+
 export default function ShoppingList({ rows, today, tomorrow, from, to, all, sources, admin }: Props) {
-    const [single, setSingle] = useState(false);
+    const [viewMode, setViewMode] = useState<ShoppingViewMode>('by_rs');
+    const single = viewMode === 'per_po';
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState(rows.filter((o) => o.selected).map((o) => o.id));
     const [one, setOne] = useState<number | undefined>(rows[0]?.id);
+    const prevRowIdsRef = useRef<Set<number>>(new Set(rows.map((o) => o.id)));
     const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
     const [savingSelection, setSavingSelection] = useState(false);
 
-    const matches = rows.filter((o) => orderLabel(o).toLowerCase().includes(query.trim().toLowerCase()));
+    useEffect(() => {
+        const nextRowIds = new Set(rows.map((o) => o.id));
+        const prevRowIds = prevRowIdsRef.current;
+        setSelected((prevSelected) => {
+            const prevSelectedSet = new Set(prevSelected);
+            const reconciled = rows
+                .filter((o) => (prevRowIds.has(o.id) ? prevSelectedSet.has(o.id) : o.selected))
+                .map((o) => o.id);
+            if (reconciled.length === prevSelected.length && reconciled.every((id, idx) => id === prevSelected[idx])) {
+                return prevSelected;
+            }
+            return reconciled;
+        });
+        setOne((prevOne) => {
+            const matchingRows = rows.filter((o) => matchesOrderQuery(o, query));
+            if (prevOne !== undefined && matchingRows.some((o) => o.id === prevOne)) {
+                return prevOne;
+            }
+            return matchingRows[0]?.id;
+        });
+        prevRowIdsRef.current = nextRowIds;
+    }, [rows, query]);
+
+    const matches = rows.filter((o) => matchesOrderQuery(o, query));
     const chosen = matches.filter((o) => (single ? o.id === one : selected.includes(o.id)));
 
     const groups = new Map<string, { order: Order; line: Line }[]>();
     for (const order of chosen) {
         for (const line of order.lines) {
-            const key = [order.date, line.sku ?? 'line-' + line.id, line.unit].join(':');
+            const key = itemAggKey(order.date, line);
             if (!groups.has(key)) {
                 groups.set(key, []);
             }
@@ -465,24 +504,93 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
 
     const items = Array.from(groups.entries()).map(([key, parts]) => {
         const { order, line } = parts[0];
-        const need = parts.reduce((v, p) => v + p.line.quantity, 0);
-        const reserved = parts.reduce((v, p) => v + p.line.reserved, 0);
+        const needMilli = parts.reduce((v, p) => v + toMilli(p.line.quantity), 0);
+        const reservedMilli = parts.reduce((v, p) => v + toMilli(p.line.reserved), 0);
         return {
             key,
             parts,
             line,
             day: order.date,
-            need,
-            reserved,
-            remaining: Number((need - reserved).toFixed(3)),
+            need: fromMilli(needMilli),
+            reserved: fromMilli(reservedMilli),
+            remaining: fromMilli(needMilli - reservedMilli),
         };
     });
+
+    const hospitalDateSections = (() => {
+        const byDate = new Map<
+            string,
+            Map<
+                string,
+                {
+                    key: string;
+                    date: string;
+                    name: string;
+                    orders: Order[];
+                    itemMap: Map<string, { key: string; name: string; unit: string; needMilli: number; reservedMilli: number }>;
+                }
+            >
+        >();
+
+        for (const order of chosen) {
+            if (!byDate.has(order.date)) {
+                byDate.set(order.date, new Map());
+            }
+            const dateMap = byDate.get(order.date)!;
+            const rsKey = String(order.customer_id ?? order.rs);
+            if (!dateMap.has(rsKey)) {
+                dateMap.set(rsKey, { key: `${order.date}:${rsKey}`, date: order.date, name: order.rs, orders: [], itemMap: new Map() });
+            }
+            const bucket = dateMap.get(rsKey)!;
+            bucket.orders.push(order);
+            for (const line of order.lines) {
+                const key = itemAggKey(order.date, line);
+                const prev = bucket.itemMap.get(key) ?? {
+                    key,
+                    name: line.name,
+                    unit: line.unit,
+                    needMilli: 0,
+                    reservedMilli: 0,
+                };
+                prev.needMilli += toMilli(line.quantity);
+                prev.reservedMilli += toMilli(line.reserved);
+                bucket.itemMap.set(key, prev);
+            }
+        }
+
+        return Array.from(byDate.entries())
+            .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+            .map(([date, dateMap]) => ({
+                date,
+                hospitals: Array.from(dateMap.values())
+                    .sort((a, b) => a.name.localeCompare(b.name, 'id'))
+                    .map((section) => {
+                        const totals = Array.from(section.itemMap.values()).map((entry) => ({
+                            key: entry.key,
+                            name: entry.name,
+                            unit: entry.unit,
+                            need: fromMilli(entry.needMilli),
+                            reserved: fromMilli(entry.reservedMilli),
+                            remaining: fromMilli(entry.needMilli - entry.reservedMilli),
+                        }));
+                        return {
+                            key: section.key,
+                            date: section.date,
+                            name: section.name,
+                            orders: section.orders,
+                            totals,
+                            needToBuyCount: totals.filter((t) => t.remaining > 0).length,
+                            coveredCount: totals.filter((t) => t.remaining <= 0).length,
+                        };
+                    }),
+            }));
+    })();
 
     const needToBuyCount = items.filter((i) => i.remaining > 0).length;
     const coveredCount = items.filter((i) => i.remaining <= 0).length;
     const freeStockCount = items.filter((i) => i.line.free > 0 && i.remaining > 0).length;
 
-    const mode = single ? 'Per PO' : 'Gabungan';
+    const mode = viewMode === 'by_rs' ? 'Per RS' : viewMode === 'per_po' ? 'Per PO' : 'Gabungan';
     const period = all ? 'Semua tanggal' : formatDate(from) + (from === to ? '' : ' – ' + formatDate(to));
     const summary = `${mode} · ${period} · ${chosen.length} PO terpilih`;
 
@@ -498,20 +606,72 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
     }
 
     function downloadTxt() {
-        const lines = [
-            summary,
-            ...items.flatMap((item) => [
-                [
-                    formatDate(item.day),
-                    item.line.name,
-                    item.line.unit,
-                    'Kebutuhan ' + fmt(item.need),
-                    'Cadangan ' + fmt(item.reserved),
-                    'Beli ' + fmt(item.remaining),
-                ].join(' | '),
-                ...item.parts.map((p) => '  ' + orderLabel(p.order) + ' · Sisa ' + fmt(remainingQty(p.line)) + ' ' + p.line.unit),
-            ]),
-        ];
+        const lines =
+            viewMode === 'by_rs'
+                ? [
+                      summary,
+                      ...hospitalDateSections.flatMap((dateGroup) => [
+                          '',
+                          `##### TANGGAL KIRIM: ${formatDate(dateGroup.date)} #####`,
+                          ...dateGroup.hospitals.flatMap((section) => [
+                              '',
+                              `=== ${section.name} (${section.orders.length} PO) ===`,
+                              ...section.orders.flatMap((order) => {
+                                  const statusLabel = order.status ? getSupplyOrderStatus(order.status).label : '-';
+                                  const orderMeta = [
+                                      formatDate(order.date),
+                                      `PO: ${order.po}`,
+                                      `SO: ${order.number}`,
+                                      order.nota_category ? `Peruntukan: ${order.nota_category}` : null,
+                                      `Status: ${statusLabel}`,
+                                  ]
+                                      .filter(Boolean)
+                                      .join(' | ');
+                                  return [
+                                      `  ${orderMeta}`,
+                                      ...order.lines.map(
+                                          (line) =>
+                                              `    - ${line.name} (${line.unit}) | Kebutuhan ${fmt(line.quantity)} | Cadangan ${fmt(line.reserved)} | Beli ${fmt(remainingQty(line))}`,
+                                      ),
+                                  ];
+                              }),
+                              `  Subtotal ${section.name} (${formatDate(dateGroup.date)}):`,
+                              ...section.totals.map(
+                                  (t) =>
+                                      `    * ${t.name} (${t.unit}) | Butuh ${fmt(t.need)} | Cadangan ${fmt(t.reserved)} | Beli ${fmt(t.remaining)}`,
+                              ),
+                          ]),
+                      ]),
+                      '',
+                      '=== TOTAL GABUNGAN SEMUA RS ===',
+                      ...items.map((item) =>
+                          [
+                              formatDate(item.day),
+                              item.line.name,
+                              item.line.unit,
+                              'Kebutuhan ' + fmt(item.need),
+                              'Cadangan ' + fmt(item.reserved),
+                              'Beli ' + fmt(item.remaining),
+                          ].join(' | '),
+                      ),
+                  ]
+                : [
+                      summary,
+                      ...items.flatMap((item) => [
+                          [
+                              formatDate(item.day),
+                              item.line.name,
+                              item.line.unit,
+                              'Kebutuhan ' + fmt(item.need),
+                              'Cadangan ' + fmt(item.reserved),
+                              'Beli ' + fmt(item.remaining),
+                          ].join(' | '),
+                          ...item.parts.map(
+                              (p) =>
+                                  '  ' + orderLabel(p.order) + ' · Sisa ' + fmt(remainingQty(p.line)) + ' ' + p.line.unit,
+                          ),
+                      ]),
+                  ];
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
         link.download = 'daftar-belanja.txt';
@@ -621,32 +781,41 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
 
                 {/* Mode Tampilan & Cari PO */}
                 <div className="flex flex-wrap items-center gap-3 border-b border-line bg-[#F8FAFC] px-5 py-3">
-                    <div className="inline-flex rounded-full border border-line bg-white p-0.5">
-                        <button
-                            type="button"
-                            className={
-                                !single
-                                    ? 'rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-white transition-colors'
-                                    : 'rounded-full px-3.5 py-1 text-xs font-medium text-muted hover:text-ink transition-colors'
-                            }
-                            onClick={() => setSingle(false)}
-                        >
-                            Gabungan
-                        </button>
-                        <button
-                            type="button"
-                            className={
-                                single
-                                    ? 'rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-white transition-colors'
-                                    : 'rounded-full px-3.5 py-1 text-xs font-medium text-muted hover:text-ink transition-colors'
-                            }
-                            onClick={() => {
-                                setSingle(true);
-                                setOne(chosen[0]?.id ?? matches[0]?.id);
-                            }}
-                        >
-                            Per PO
-                        </button>
+                    <div
+                        role="tablist"
+                        aria-label="Mode tampilan daftar belanja"
+                        className="inline-flex rounded-full border border-line bg-white p-0.5"
+                    >
+                        {(
+                            [
+                                { id: 'by_rs', label: 'Per RS' },
+                                { id: 'combined', label: 'Gabungan' },
+                                { id: 'per_po', label: 'Per PO' },
+                            ] as const
+                        ).map((tab) => {
+                            const active = viewMode === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    className={
+                                        active
+                                            ? 'rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+                                            : 'rounded-full px-3.5 py-1 text-xs font-medium text-muted hover:text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+                                    }
+                                    onClick={() => {
+                                        setViewMode(tab.id);
+                                        if (tab.id === 'per_po') {
+                                            setOne(chosen[0]?.id ?? matches[0]?.id);
+                                        }
+                                    }}
+                                >
+                                    {tab.label}
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <div className="relative min-w-[200px] flex-1">
@@ -662,7 +831,7 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                             onChange={(e) => {
                                 const q = e.target.value;
                                 setQuery(q);
-                                setOne(rows.find((o) => orderLabel(o).toLowerCase().includes(q.trim().toLowerCase()))?.id);
+                                setOne(rows.find((o) => matchesOrderQuery(o, q))?.id);
                             }}
                             className={`${FORM_INPUT_CLASS} h-9 w-full rounded-full bg-white pl-9 pr-4 text-xs`}
                         />
@@ -817,6 +986,195 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                             : 'Centang minimal satu PO pada daftar di atas untuk menghitung kebutuhan belanja.'}
                     </p>
                 </div>
+            ) : viewMode === 'by_rs' ? (
+                <div className="space-y-6">
+                    {hospitalDateSections.map((dateGroup) => (
+                        <div key={dateGroup.date} className="space-y-4">
+                            <div className="flex flex-wrap items-center gap-2 border-b border-line pb-2">
+                                <h2 className="text-sm font-bold text-ink">
+                                    {`Jadwal Kirim ${formatDate(dateGroup.date)}`}
+                                </h2>
+                                {dateGroup.date < today && <Badge variant="danger">Terlambat</Badge>}
+                                <span className="text-xs text-muted">{`${dateGroup.hospitals.length} rumah sakit`}</span>
+                            </div>
+
+                            {dateGroup.hospitals.map((section) => (
+                        <section
+                            key={section.key}
+                            className="overflow-hidden rounded-[20px] border border-line bg-white"
+                        >
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-[#F8FAFC] px-5 py-3.5">
+                                <div>
+                                    <h3 className="text-sm font-bold text-ink">{section.name}</h3>
+                                    <p className="text-xs text-muted">
+                                        {`${formatDate(section.date)} · ${section.orders.length} PO aktif · ${section.totals.length} jenis barang`}
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Badge variant={section.needToBuyCount > 0 ? 'info' : 'success'}>
+                                        {section.needToBuyCount > 0
+                                            ? `${section.needToBuyCount} barang perlu dibeli`
+                                            : 'Semua tercakup stok'}
+                                    </Badge>
+                                    {section.coveredCount > 0 && section.needToBuyCount > 0 && (
+                                        <Badge variant="success">{`${section.coveredCount} tercakup`}</Badge>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="border-b border-line bg-blue-50/40 px-5 py-2.5">
+                                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                    {`Subtotal ${section.name} (${formatDate(section.date)} · ${section.orders.length} PO)`}
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {section.totals.map((item) => (
+                                        <span
+                                            key={item.key}
+                                            className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-xs tabular-nums"
+                                        >
+                                            <span className="font-semibold text-ink">{item.name}</span>
+                                            <span className="text-muted">{`butuh ${fmt(item.need)} ${item.unit}`}</span>
+                                            <span className="text-muted">{`cadangan ${fmt(item.reserved)} ${item.unit}`}</span>
+                                            <span
+                                                className={
+                                                    item.remaining > 0
+                                                        ? 'font-bold text-primary'
+                                                        : 'font-semibold text-success-text'
+                                                }
+                                            >
+                                                {item.remaining > 0
+                                                    ? `beli ${fmt(item.remaining)}`
+                                                    : 'cukup (0)'}
+                                            </span>
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="divide-y divide-line">
+                                {section.orders.map((order) => {
+                                    const statusMeta = order.status ? getSupplyOrderStatus(order.status) : null;
+                                    const isLate = order.date < today;
+                                    return (
+                                        <div key={order.id} className="p-5">
+                                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="font-mono text-xs font-bold text-ink">
+                                                        {order.po}
+                                                    </span>
+                                                    {order.number !== order.po && (
+                                                        <span className="font-mono text-xs text-muted">
+                                                            {order.number}
+                                                        </span>
+                                                    )}
+                                                    {order.nota_category && (
+                                                        <Badge variant="info">{order.nota_category}</Badge>
+                                                    )}
+                                                    {statusMeta && (
+                                                        <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                                                    )}
+                                                    <span className="text-xs text-muted tabular-nums">
+                                                        {`Kirim ${formatDate(order.date)}`}
+                                                    </span>
+                                                    {isLate && <Badge variant="danger">Terlambat</Badge>}
+                                                </div>
+                                                {order.order_url && (
+                                                    <AppLink
+                                                        href={order.order_url}
+                                                        routeName="supply-orders.show"
+                                                        className="text-xs font-semibold text-primary hover:underline print:hidden"
+                                                    >
+                                                        Buka Detail PO
+                                                    </AppLink>
+                                                )}
+                                            </div>
+
+                                            <div
+                                                tabIndex={0}
+                                                role="region"
+                                                aria-label={`Rincian barang ${section.name} ${order.po}`}
+                                                className="overflow-x-auto"
+                                            >
+                                                <table className="w-full min-w-[600px] text-left font-sans text-sm">
+                                                    <thead className="border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
+                                                        <tr>
+                                                            <th scope="col" className="px-3 py-2">
+                                                                Barang &amp; Status Stok
+                                                            </th>
+                                                            <th scope="col" className="px-3 py-2 text-right">
+                                                                Kebutuhan
+                                                            </th>
+                                                            <th scope="col" className="px-3 py-2 text-right">
+                                                                Cadangan
+                                                            </th>
+                                                            <th scope="col" className="px-3 py-2 text-right">
+                                                                Sisa Beli
+                                                            </th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-line">
+                                                        {order.lines.map((line) => {
+                                                            const lineLeft = remainingQty(line);
+                                                            const receipts = sources.flatMap((s) =>
+                                                                s.destinations
+                                                                    .filter((d) => d.id === line.id)
+                                                                    .map((d, i) => ({
+                                                                        key: `${s.id}-${i}`,
+                                                                        receipt: s.receipt,
+                                                                        qty: d.quantity,
+                                                                        unit: s.unit,
+                                                                    })),
+                                                            );
+                                                            return (
+                                                                <tr key={line.id} className="align-top">
+                                                                    <td className="px-3 py-3">
+                                                                        <div className="font-semibold text-ink">
+                                                                            {formatItemUnit(line.name, line.unit)}
+                                                                        </div>
+                                                                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                                                                            {line.free > 0 && (
+                                                                                <Badge variant="success" className="print:hidden">
+                                                                                    {`Stok bebas ${fmt(line.free)} ${line.unit}`}
+                                                                                </Badge>
+                                                                            )}
+                                                                            {receipts.map((r) => (
+                                                                                <Badge key={r.key} variant="info">
+                                                                                    {`Nota ${r.receipt}: ${fmt(Number(r.qty))} ${r.unit}`}
+                                                                                </Badge>
+                                                                            ))}
+                                                                        </div>
+                                                                        <StockReservePanel order={order} line={line} />
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-right font-medium text-ink tabular-nums">
+                                                                        {`${fmt(line.quantity)} ${line.unit}`}
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-right text-muted tabular-nums">
+                                                                        {`${fmt(line.reserved)} ${line.unit}`}
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-right tabular-nums">
+                                                                        {lineLeft > 0 ? (
+                                                                            <span className="inline-block rounded-full bg-info-bg px-2.5 py-0.5 text-xs font-bold text-primary">
+                                                                                {`Beli ${fmt(lineLeft)} ${line.unit}`}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <Badge variant="success">Cukup (0)</Badge>
+                                                                        )}
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                            ))}
+                        </div>
+                    ))}
+                </div>
             ) : (
                 <section className="overflow-hidden rounded-[20px] border border-line bg-white">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
@@ -882,11 +1240,14 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                                                             </Badge>
                                                         )}
                                                     </div>
-                                                    <div className="mt-1 hidden text-xs text-muted print:block">
+                                                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-muted">
                                                         {parts.map((p) => (
-                                                            <p key={p.line.id}>
-                                                                {`${orderLabel(p.order)} · ${remainingText(remainingQty(p.line), line.unit)}`}
-                                                            </p>
+                                                            <span
+                                                                key={p.line.id}
+                                                                className="rounded-md bg-[#F5F7FA] px-2 py-0.5 tabular-nums"
+                                                            >
+                                                                {`${p.order.rs}: ${fmt(remainingQty(p.line))} ${line.unit}`}
+                                                            </span>
                                                         ))}
                                                     </div>
                                                 </td>

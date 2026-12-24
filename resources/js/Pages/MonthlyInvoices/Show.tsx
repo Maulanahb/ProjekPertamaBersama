@@ -33,6 +33,7 @@ interface Invoice extends MonthlyInvoiceRow {
         id: number;
         order_number: string;
         nota_number: string | null;
+        nota_category?: string | null;
         external_po_number: string | null;
         intake_id: number | null;
         order_date: string;
@@ -198,6 +199,11 @@ function InvoiceOrders({ invoice }: { invoice: Invoice }) {
                                 <td className="whitespace-nowrap tabular-nums">{formatCompactDate(order.order_date)}</td>
                                 <th scope="row" className="max-w-60 break-words px-4 py-3 text-xs">
                                     <span className="font-mono">{order.nota_number || order.order_number}</span>
+                                    {order.nota_category && (
+                                        <div className="mt-1">
+                                            <Badge variant="info">{order.nota_category}</Badge>
+                                        </div>
+                                    )}
                                     {order.billing_dispute_reason && (
                                         <div className="mt-2 space-y-1">
                                             <Badge variant="warning">Berselisih</Badge>

@@ -244,7 +244,7 @@ Route::middleware(['auth', 'role:admin,gudang'])->group(function () {
 // =========================================================================
 
 // 1. Smart PO Intake Hub (Admin) + Private File Stream (Admin & Customer pemilik)
-Route::middleware(['auth', 'role:admin'])->prefix('order-intakes')->name('order-intakes.')->group(function () {
+Route::middleware(['auth', 'active', 'role:admin'])->prefix('order-intakes')->name('order-intakes.')->group(function () {
     Route::get('/', [OrderIntakeController::class, 'index'])->name('index');
     Route::post('/', [OrderIntakeController::class, 'store'])->name('store');
     Route::post('/demo-preset', [OrderIntakeController::class, 'demoPreset'])->name('demo-preset');
