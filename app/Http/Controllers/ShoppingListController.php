@@ -36,15 +36,21 @@ class ShoppingListController extends Controller
 
     public function index(Request $request): Response
     {
-        $filter = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from', 'all' => 'sometimes|boolean']);
+        $filter = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from', 'all' => 'sometimes|boolean', 'overdue' => 'sometimes|boolean']);
         $today = today()->toDateString();
         $from = $filter['from'] ?? $today;
         $to = $filter['to'] ?? $today;
         $all = $request->boolean('all');
+        $overdue = $request->boolean('overdue');
+        $admin = $request->user()->isAdmin();
         $orders = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
-            ->when(! $all, fn ($q) => $q->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to))
+            ->when($overdue, fn ($q) => $q->whereDate('delivery_date', '<', $today))
+            ->when(! $all && ! $overdue, fn ($q) => $q->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to))
             ->with(['customer:id,name', 'items.ingredient:id,name,unit,current_stock,is_active', 'intake'])
             ->orderBy('delivery_date')->orderBy('id')->get();
+        $overdueCount = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
+            ->whereDate('delivery_date', '<', $today)
+            ->count();
         $items = $orders->pluck('items')->flatten();
         $lineIds = $items->pluck('id')->flip();
         $ids = $items->pluck('ingredient_id')->filter()->unique()->all();
@@ -165,7 +171,6 @@ class ShoppingListController extends Controller
         $combinedTotals = $finalizeTotals($combinedMap);
 
         $sources = [];
-        $admin = $request->user()->isAdmin();
         if ($admin) {
             $earlier = $all ? collect() : SupplyOrderItem::query()
                 ->join('supply_orders as orders', 'orders.id', '=', 'supply_order_items.supply_order_id')
@@ -191,7 +196,7 @@ class ShoppingListController extends Controller
             }
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
+        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

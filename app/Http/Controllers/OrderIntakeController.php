@@ -37,14 +37,14 @@ class OrderIntakeController extends Controller
 
     public function index(Request $request): InertiaResponse
     {
-        $status = (string) $request->query('status', '');
+        $status = (string) $request->query('status', 'needs_review');
         $query = OrderIntake::query()
             ->where('status', '!=', 'customer_draft')
             ->with(['customer:id,name,city,preferred_intake_channel', 'uploader:id,name', 'supplyOrder:id,order_number,nota_number'])
             ->withCount('supplyOrders')
             ->latest('id');
 
-        if ($status !== '' && in_array($status, ['needs_review', 'approved', 'rejected'], true)) {
+        if ($status !== '' && $status !== 'all' && in_array($status, ['needs_review', 'approved', 'rejected'], true)) {
             $query->where('status', $status);
         }
 

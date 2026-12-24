@@ -27,7 +27,10 @@ class SupplyOrderController extends Controller
         $user = $request->user();
         $canViewFinancials = $user->isAdmin();
         $status = (string) $request->query('status', '');
+        $rawTab = (string) $request->query('tab', '');
+        $tab = in_array($rawTab, ['timbang', 'nota'], true) ? $rawTab : '';
         $search = trim((string) $request->query('search', ''));
+        $today = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
 
         $query = SupplyOrder::query()
             ->with($canViewFinancials
@@ -45,6 +48,11 @@ class SupplyOrderController extends Controller
 
         if ($status !== '' && in_array($status, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
             $query->where('status', $status);
+            $tab = '';
+        } elseif ($tab === 'timbang') {
+            $query->whereIn('status', ['confirmed', 'preparing']);
+        } elseif ($tab === 'nota') {
+            $query->where('status', 'delivered')->realizedInPeriod($today, $today);
         }
 
         if ($search !== '') {
@@ -112,8 +120,8 @@ class SupplyOrderController extends Controller
         return Inertia::render('SupplyOrders/Index', [
             'orders' => $orders,
             'canViewFinancials' => $canViewFinancials,
-            'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
-            'filters' => ['status' => $status, 'search' => $search],
+            'today' => $today,
+            'filters' => ['status' => $status, 'search' => $search, 'tab' => $tab],
             'stats' => $stats,
         ]);
     }

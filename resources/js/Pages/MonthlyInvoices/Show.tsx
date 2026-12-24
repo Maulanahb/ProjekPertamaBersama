@@ -487,6 +487,10 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="printer" className="h-4 w-4" /> Unduh PDF
                         </a>
+                        <Button href="/admin/dashboard" routeName="admin.dashboard">
+                            <span>Kembali ke Beranda</span>
+                            <Icon name="arrow-right" className="h-4 w-4" />
+                        </Button>
                     </div>
                 }
             />

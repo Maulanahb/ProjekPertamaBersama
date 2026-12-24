@@ -59,6 +59,7 @@ interface PurchaseOrder {
 
 export interface ReceiptsIndexProps {
     receipts: Paginated<ReceiptSummary>;
+    pendingReceipts?: ReceiptSummary[];
     pendingPurchaseOrders: (PurchaseOrder & {
         order_date: string | null;
         total_ordered: number;

@@ -30,6 +30,7 @@ export interface NavigationItem {
     label: string;
     icon: string;
     routeName: string | null;
+    badgeKey?: string | null;
     href: string | null;
     active: boolean;
     available: boolean;
@@ -56,10 +57,19 @@ export interface FlashMessages {
     status: string | null;
 }
 
+export interface AdminFlowCounts {
+    po_masuk: number;
+    belanja: number;
+    timbang: number;
+    nota: number;
+    invoice: number;
+}
+
 export interface FoodFlowSharedProps {
     auth: AuthProp;
     app: AppMetadata;
     navigation: NavigationProp;
+    adminFlowCounts?: AdminFlowCounts | null;
     navBadges?: Record<string, number>;
     flash: FlashMessages;
     migratedRoutes: string[];

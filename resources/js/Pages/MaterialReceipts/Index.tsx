@@ -41,10 +41,10 @@ function PendingOrders({
             <div className="flex flex-wrap items-center justify-between gap-3 p-5">
                 <div>
                     <h2 className="font-display text-h3 text-ink">
-                        {`Pesanan Pembelian (PO) Menunggu Penerimaan (${orders.length})`}
+                        {`Pembelian Vendor Menunggu Penerimaan (${orders.length})`}
                     </h2>
                     <p className="text-small text-muted">
-                        PO yang masih dipesan atau baru diterima sebagian.
+                        Pembelian Vendor yang masih dipesan atau baru diterima sebagian.
                     </p>
                 </div>
                 {canViewPo && (
@@ -53,22 +53,22 @@ function PendingOrders({
                         href={route('purchase-orders.index')}
                         className="inline-flex items-center gap-2 text-small font-medium text-primary"
                     >
-                        Lihat Semua PO <Icon name="arrow" className="h-4 w-4" />
+                        Lihat Semua Pembelian Vendor <Icon name="arrow" className="h-4 w-4" />
                     </AppLink>
                 )}
             </div>
             <div
                 tabIndex={0}
                 role="region"
-                aria-label="Pesanan pembelian menunggu penerimaan"
+                aria-label="Pembelian Vendor menunggu penerimaan"
                 className="table-region"
             >
                 <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-3 [&_th]:px-5 [&_th]:py-3">
                     <thead className="whitespace-nowrap bg-primary/5 text-label uppercase text-muted">
                         <tr>
-                            <th scope="col">Nomor PO</th>
+                            <th scope="col">No. Pembelian Vendor</th>
                             <th scope="col">Vendor</th>
-                            <th scope="col">Status PO</th>
+                            <th scope="col">Status</th>
                             <th scope="col">Progres Diterima</th>
                             <th scope="col" className="text-right">
                                 Aksi
@@ -136,6 +136,7 @@ function PendingOrders({
 
 export default function Index({
     receipts,
+    pendingReceipts = [],
     pendingPurchaseOrders,
     filters,
     statusCounts,
@@ -165,24 +166,19 @@ export default function Index({
     const sortProps = { currentSort: filters.sort, currentDir: filters.dir, onSort };
 
     return (
-        <ErpLayout title="Penerimaan Bahan Baku">
+        <ErpLayout title="Pembelian & Penerimaan">
             <PageHeader
-                eyebrow="Pengadaan & Penerimaan"
-                title="Penerimaan Bahan Baku"
-                subtitle="Admin mencatat penerimaan dari PO atau pembelian langsung. Gudang memeriksa barang sebelum stok bertambah."
+                eyebrow="Pengadaan & Stok"
+                title="Pembelian & Penerimaan"
+                subtitle="Admin mencatat pembelian dari vendor atau pasar. Gudang memeriksa dan mengonfirmasi barang sebelum stok bertambah."
                 actions={
                     <div className="flex flex-wrap items-center gap-3">
-                        {statusCounts.pending_confirmation > 0 && (
-                            <Badge variant="warning">
-                                {`${statusCounts.pending_confirmation} Menunggu Konfirmasi`}
-                            </Badge>
-                        )}
                         {canCreate && (
                             <Button
                                 routeName="material-receipts.create"
                                 href={route('material-receipts.create')}
                             >
-                                <Icon name="plus" className="h-4 w-4" /> Catat Penerimaan Bahan
+                                <Icon name="plus" className="h-4 w-4" /> Catat Pembelian
                             </Button>
                         )}
                         {canManagePo && (
@@ -191,7 +187,7 @@ export default function Index({
                                 routeName="purchase-orders.create"
                                 href={route('purchase-orders.create')}
                             >
-                                <Icon name="plus" className="h-4 w-4" /> Buat PO Bahan Baku
+                                <Icon name="plus" className="h-4 w-4" /> Buat Pembelian Vendor
                             </Button>
                         )}
                     </div>
@@ -199,17 +195,84 @@ export default function Index({
             />
             <div className="space-y-5">
                 <FlashAlert />
-                <PendingOrders
-                    orders={pendingPurchaseOrders}
-                    canCreate={canCreate}
-                    canViewPo={canViewPo}
-                />
+
+                {/* Paling Atas: Penerimaan Menunggu Konfirmasi */}
+                <Card padding={false} className="overflow-hidden border-amber-200">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/70 px-5 py-3.5">
+                        <div>
+                            <h2 className="font-display text-h3 text-ink">
+                                {`Menunggu Konfirmasi (${statusCounts.pending_confirmation})`}
+                            </h2>
+                            <p className="text-xs text-muted">
+                                Perlu diperiksa dan dikonfirmasi oleh Gudang agar stok masuk ke Kartu Stok.
+                            </p>
+                        </div>
+                        {statusCounts.pending_confirmation > 0 && (
+                            <Badge variant="warning">Perlu Tindakan Gudang</Badge>
+                        )}
+                    </div>
+
+                    {pendingReceipts.length === 0 ? (
+                        <p className="px-5 py-4 text-sm text-muted">
+                            Tidak ada penerimaan yang sedang menunggu konfirmasi.
+                        </p>
+                    ) : (
+                        <div className="divide-y divide-line">
+                            {pendingReceipts.map((item) => (
+                                <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <AppLink
+                                                routeName="material-receipts.show"
+                                                href={route('material-receipts.show', item.id)}
+                                                className="font-semibold text-primary hover:underline"
+                                            >
+                                                {item.receipt_number}
+                                            </AppLink>
+                                            <span className="text-xs text-muted">
+                                                {formatCompactDate(item.receipt_date)}
+                                            </span>
+                                            {item.po_number && (
+                                                <Badge variant="info">{`Pembelian Vendor ${item.po_number}`}</Badge>
+                                            )}
+                                        </div>
+                                        <p className="mt-0.5 text-xs text-muted">
+                                            {`${item.supplier_name ?? 'Pembelian Pasar Langsung'} · ${item.ingredient_names.slice(0, 3).join(', ')}${item.ingredient_names.length > 3 ? ` +${item.ingredient_names.length - 3} lainnya` : ''}`}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button
+                                            size="sm"
+                                            variant={canConfirm ? 'primary' : 'outline'}
+                                            routeName="material-receipts.show"
+                                            href={route('material-receipts.show', item.id)}
+                                        >
+                                            {canConfirm ? 'Periksa & Konfirmasi' : 'Lihat Detail'}
+                                        </Button>
+                                        {canCreate && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                routeName="material-receipts.edit"
+                                                href={route('material-receipts.edit', item.id)}
+                                            >
+                                                Ubah Draf
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </Card>
+
+                {/* Riwayat dengan Pencarian dan Filter Tanggal */}
                 <div ref={filterBar}>
                     <FilterBar
                         search={filters.search}
                         placeholder={canViewPrices
-                            ? "Cari no. penerimaan, PO, vendor, bahan, catatan atau 'Langsung'..."
-                            : "Cari no. penerimaan, PO, vendor, bahan atau 'Langsung'..."}
+                            ? "Cari no. penerimaan, Pembelian Vendor, vendor, bahan, catatan atau 'Langsung'..."
+                            : "Cari no. penerimaan, Pembelian Vendor, vendor, bahan atau 'Langsung'..."}
                         onSearchSubmit={(search) => {
                             if (!filterBar.current?.querySelector<HTMLInputElement>('#receipt_date')?.reportValidity()) return;
                             const sort = orderSelect.current?.value;
@@ -277,10 +340,13 @@ export default function Index({
                     </FilterBar>
                 </div>
                 <Card padding={false} className="overflow-hidden">
+                    <div className="border-b border-line px-5 py-3.5">
+                        <h2 className="font-display text-h3 text-ink">Riwayat Pembelian &amp; Penerimaan</h2>
+                    </div>
                     <div
                         tabIndex={0}
                         role="region"
-                        aria-label="Daftar penerimaan bahan baku"
+                        aria-label="Daftar riwayat pembelian dan penerimaan"
                         className="table-region"
                     >
                         <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-4 [&_th]:px-5 [&_th]:py-3">
@@ -331,7 +397,7 @@ export default function Index({
                                             <td>
                                                 {receipt.po_number ? (
                                                     <div className="flex flex-wrap items-center gap-2">
-                                                        <Badge>Dari PO</Badge>
+                                                        <Badge>Pembelian Vendor</Badge>
                                                         {receipt.purchase_order_id ? (
                                                             <AppLink
                                                                 routeName="purchase-orders.show"
@@ -349,7 +415,7 @@ export default function Index({
                                                     </div>
                                                 ) : (
                                                     <Badge variant="neutral">
-                                                        Penerimaan Langsung (Tanpa PO)
+                                                        Pembelian Langsung
                                                     </Badge>
                                                 )}
                                                 <p className="mt-1 text-small">
@@ -430,6 +496,13 @@ export default function Index({
                     </div>
                     <Pagination paginated={receipts} />
                 </Card>
+
+                {/* Aksi Sekunder: Pembelian Vendor Menunggu Penerimaan */}
+                <PendingOrders
+                    orders={pendingPurchaseOrders}
+                    canCreate={canCreate}
+                    canViewPo={canViewPo}
+                />
             </div>
         </ErpLayout>
     );

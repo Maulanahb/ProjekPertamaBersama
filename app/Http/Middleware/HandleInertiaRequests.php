@@ -7,6 +7,7 @@ use App\Services\NavigationMenuService;
 use BackedEnum;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -72,6 +73,9 @@ class HandleInertiaRequests extends Middleware
             'auth' => fn (): array => $this->resolveAuth($request->user()),
             'app' => fn (): array => $this->resolveAppMetadata($request->user()),
             'navigation' => fn (): array => $this->navigationMenuService->forUser($request->user(), $request),
+            'adminFlowCounts' => fn (): ?array => ($request->user()?->isAdmin() && $this->isAdminFlowRoute($request))
+                ? $this->resolveAdminFlowCounts()
+                : null,
             'navBadges' => match (true) {
                 $request->user() === null || $request->user()->isCustomer() => [],
                 $request->user()->isGudang() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
@@ -231,6 +235,52 @@ class HandleInertiaRequests extends Middleware
                 : (is_string($session->get('danger')) ? $session->get('danger') : null),
             'info' => is_string($session->get('info')) ? $session->get('info') : null,
             'status' => is_string($session->get('status')) ? $session->get('status') : null,
+        ];
+    }
+
+    private function isAdminFlowRoute(Request $request): bool
+    {
+        return $request->routeIs(
+            'dashboard',
+            'admin.dashboard',
+            'admin.margin.*',
+            'order-intakes.*',
+            'shopping-list.*',
+            'supply-orders.*',
+            'monthly-invoices.*',
+        );
+    }
+
+    /**
+     * Hitung ringkasan tugas tersisa pada 5 tab alur kerja Admin dalam satu query konsolidasi.
+     *
+     * @return array{po_masuk: int, belanja: int, timbang: int, nota: int, invoice: int}
+     */
+    private function resolveAdminFlowCounts(): array
+    {
+        $now = now((string) config('app.timezone', 'Asia/Jakarta'));
+        $today = $now->toDateString();
+        $todayStart = $now->copy()->startOfDay()->toDateTimeString();
+        $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
+        $startOfMonth = $now->copy()->startOfMonth()->toDateString();
+        $monthStart = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
+
+        $row = DB::selectOne(
+            "SELECT
+                (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date <= ? AND EXISTS (SELECT 1 FROM supply_order_items WHERE supply_order_items.supply_order_id = supply_orders.id AND supply_order_items.quantity > supply_order_items.reserved_quantity)) AS belanja,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND ((delivered_at IS NOT NULL AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date < ?))) AS invoice",
+            [$today, $todayStart, $tomorrowStart, $today, $now->copy()->addDay()->toDateString(), $monthStart, $startOfMonth],
+        );
+
+        return [
+            'po_masuk' => (int) ($row->po_masuk ?? 0),
+            'belanja' => (int) ($row->belanja ?? 0),
+            'timbang' => (int) ($row->timbang ?? 0),
+            'nota' => (int) ($row->nota ?? 0),
+            'invoice' => (int) ($row->invoice ?? 0),
         ];
     }
 }

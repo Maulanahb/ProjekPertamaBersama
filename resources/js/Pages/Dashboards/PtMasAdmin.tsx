@@ -1,7 +1,7 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import type { ChartConfiguration } from 'chart.js';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import OwnerFinancialReportPanel, { formatInvoiceAdjustment } from '@/Components/Analytics/OwnerFinancialReportPanel';
+import OwnerFinancialReportPanel, { ReportDetails, formatInvoiceAdjustment } from '@/Components/Analytics/OwnerFinancialReportPanel';
 import PurchasePriceRiskPanel from '@/Components/Analytics/PurchasePriceRiskPanel';
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
@@ -10,11 +10,12 @@ import { DateInput, MonthInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
-import type { OwnerFinancialReport, PurchasePriceAnalytics, TimeReconciliationSummary } from '@/types/ptmas';
+import type { OwnerFinancialReport, OwnerReportHospitalRow, PurchasePriceAnalytics, TimeReconciliationSummary } from '@/types/ptmas';
 
 interface MarketTrendPoint {
     label: string;
@@ -297,7 +298,7 @@ export default function PtMasAdminDashboard({
     expenses,
     volatileOptions,
 }: Props) {
-    const { errors } = usePage().props;
+    const { errors, adminFlowCounts } = usePage().props;
     const comparisonCustomerId = contractComparison?.customer_id ? String(contractComparison.customer_id) : '';
     const applyDashboardFilters = (nextPeriod: string, nextComparisonCustomerId: string) => {
         const params: Record<string, string> = { period: nextPeriod };
@@ -354,6 +355,7 @@ export default function PtMasAdminDashboard({
         </div>
     );
     const [activeSection, setActiveSection] = useState<DashboardSection>('overview');
+    const [selectedHospital, setSelectedHospital] = useState<OwnerReportHospitalRow | null>(null);
     const tabRefs = useRef<Partial<Record<DashboardSection, HTMLButtonElement | null>>>({});
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
         marketTrendAnalytics[0]?.ingredient_id ?? 0,
@@ -655,72 +657,237 @@ export default function PtMasAdminDashboard({
                 <ErrorSummary errors={{ ...errors, ...priceForm.errors, ...expenseForm.errors }} />
             </div>
 
-            {/* Strip Operasional Atas */}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-blue-200 bg-blue-50/70 px-5 py-3.5">
-                <div className="flex flex-wrap items-center gap-4">
-                    <div className="flex items-center gap-2">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-primary shadow-sm">
-                            <Icon name="inbox" className="h-4 w-4" />
-                        </span>
-                        <div>
-                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">PO Baru Hari Ini</p>
-                            <p className="text-lg font-bold leading-tight text-ink tabular-nums">{summary.new_intakes_today ?? 0}</p>
-                        </div>
-                    </div>
-                    <div className="h-8 w-px bg-blue-200" aria-hidden="true" />
-                    <div className="flex items-center gap-2">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-amber-600 shadow-sm">
-                            <Icon name="clock" className="h-4 w-4" />
-                        </span>
-                        <div>
-                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Perlu Ditinjau</p>
-                            <p className="text-lg font-bold leading-tight text-amber-700 tabular-nums">{summary.pending_intakes}</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" size="sm" href="/supply-orders" routeName="supply-orders.index">
-                        <Icon name="clipboard" className="h-3.5 w-3.5" />
-                        <span>Daftar Pesanan</span>
-                    </Button>
-                    <Button variant="outline" size="sm" href="/supply-orders?status=delivered" routeName="supply-orders.index">
-                        <Icon name="truck" className="h-3.5 w-3.5" />
-                        <span>Nota Terkirim</span>
-                    </Button>
-                </div>
-            </div>
+            {(() => {
+                const poBaruCount = adminFlowCounts?.po_masuk ?? summary.pending_intakes;
+                const pesananPeriksaCount = adminFlowCounts?.timbang ?? summary.pipeline_order_count ?? 0;
+                const hospitalRows = ownerReport?.by_hospital ?? [];
+                const hospitalCount = hospitalRows.length || revenueByHospital.length;
+                const periodLabel = formatPeriodMonth(period);
+                const selectedOrderIds = selectedHospital
+                    ? new Set(selectedHospital.notas.map((nota) => nota.order_id))
+                    : null;
+                const selectedAllocations = selectedOrderIds && ownerReport
+                    ? ownerReport.by_item.flatMap((item) =>
+                          (item.physical_allocations ?? []).filter((alloc) => selectedOrderIds.has(alloc.order_id)),
+                      )
+                    : [];
 
-            {/* Baris 1: 4 KPI Finansial Utama */}
-            <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi</p>
-                    <p className="mt-1.5 text-xl font-bold text-[#3E68A8] tabular-nums">{formatRupiah(summary.total_revenue)}</p>
-                    <p className="mt-1 text-xs text-muted">
-                        {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
-                    </p>
-                </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="HPP: Harga Pokok Penjualan">
-                        Estimasi HPP (Pilot)
-                    </p>
-                    <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{complete && summary.total_cogs !== null ? formatRupiah(summary.total_cogs) : 'Belum lengkap'}</p>
-                    <p className="mt-1 text-xs text-muted">
-                        {`Margin kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'}`}
-                    </p>
-                </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Biaya Operasional</p>
-                    <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{formatRupiah(summary.total_expenses)}</p>
-                    <p className="mt-1 text-xs text-muted">{`${expenses.length} pos beban tercatat`}</p>
-                </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Estimasi Laba Operasional</p>
-                    <p className={`mt-1.5 text-xl font-bold tabular-nums ${operatingProfit !== null && operatingProfit < 0 ? 'text-[#A64446]' : 'text-[#276C55]'}`}>{complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}</p>
-                    <p className="mt-1 text-xs text-muted">
-                        {`Margin: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'} · Akurasi: ${fulfillmentAnalytics.fulfillment_accuracy_pct === null ? 'Belum tersedia' : formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}`}
-                    </p>
-                </div>
-            </div>
+                return (
+                    <>
+                        {/* 1. PO Baru dan Pesanan yang Perlu Diperiksa (Paling Menonjol) */}
+                        <section
+                            aria-label="PO baru dan pesanan perlu diperiksa"
+                            className="mb-5 rounded-[20px] border-2 border-primary/25 bg-gradient-to-br from-[#F4F8FF] to-white p-5 shadow-sm"
+                        >
+                            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                                <div className="space-y-2">
+                                    <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                                        <Icon name="inbox" className="h-3.5 w-3.5" />
+                                        <span>Prioritas Hari Ini</span>
+                                    </div>
+                                    <h2 className="text-lg font-bold text-ink">
+                                        PO Baru &amp; Pesanan Perlu Diperiksa
+                                    </h2>
+                                    <div className="flex flex-wrap items-center gap-4 text-sm">
+                                        <div className="flex items-baseline gap-1.5">
+                                            <span className="text-2xl font-bold text-amber-600 tabular-nums">{poBaruCount}</span>
+                                            <span className="font-medium text-ink">PO baru perlu ditinjau</span>
+                                        </div>
+                                        <span className="text-line">|</span>
+                                        <div className="flex items-baseline gap-1.5">
+                                            <span className="text-2xl font-bold text-primary tabular-nums">{pesananPeriksaCount}</span>
+                                            <span className="font-medium text-ink">pesanan perlu diperiksa &amp; ditimbang</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <Button href="/order-intakes" routeName="order-intakes.index">
+                                        <Icon name="inbox" className="h-4 w-4" />
+                                        <span>{`Daftar PO Masuk (${poBaruCount})`}</span>
+                                    </Button>
+                                    <Button variant="outline" href="/supply-orders?tab=timbang" routeName="supply-orders.index">
+                                        <Icon name="package" className="h-4 w-4" />
+                                        <span>{`Daftar Pesanan (${pesananPeriksaCount})`}</span>
+                                    </Button>
+                                    <Button variant="outline" href="/supply-orders?tab=nota" routeName="supply-orders.index">
+                                        <Icon name="file" className="h-4 w-4" />
+                                        <span>Daftar Nota</span>
+                                    </Button>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* 2. Ringkasan: Jumlah RS dan Total Omzet */}
+                        <section
+                            aria-label="Ringkasan rumah sakit dan total omzet"
+                            className="mb-5 grid gap-4 sm:grid-cols-2"
+                        >
+                            <div className="rounded-[20px] border border-line bg-white p-5">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                    {`Jumlah Rumah Sakit · ${periodLabel}`}
+                                </p>
+                                <p className="mt-1.5 text-2xl font-bold text-ink tabular-nums">
+                                    {`${hospitalCount} RS`}
+                                </p>
+                                <p className="mt-1 text-xs text-muted">
+                                    Rumah sakit dengan nota terkirim pada periode ini
+                                </p>
+                            </div>
+                            <div className="rounded-[20px] border border-line bg-white p-5">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                    {`Total Omzet · ${periodLabel}`}
+                                </p>
+                                <p className="mt-1.5 text-2xl font-bold text-[#3E68A8] tabular-nums">
+                                    {formatRupiah(summary.total_revenue)}
+                                </p>
+                                <p className="mt-1 text-xs text-muted">
+                                    {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
+                                </p>
+                            </div>
+                        </section>
+
+                        {/* 3. Omzet, Estimasi HPP, dan Estimasi Margin dalam Kartu Terpisah */}
+                        <section
+                            aria-label="Omzet, estimasi HPP, dan estimasi margin"
+                            className="mb-6 grid gap-4 sm:grid-cols-3"
+                        >
+                            <div className="rounded-[20px] border border-line bg-white p-5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet</p>
+                                    <span className="rounded-full bg-[#F5F7FA] px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                                        {periodLabel}
+                                    </span>
+                                </div>
+                                <p className="mt-2 text-xl font-bold text-[#3E68A8] tabular-nums">
+                                    {formatRupiah(summary.total_revenue)}
+                                </p>
+                                <p className="mt-1 text-xs text-muted">
+                                    {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
+                                </p>
+                            </div>
+
+                            <div className="rounded-[20px] border border-line bg-white p-5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="HPP: Harga Pokok Penjualan">
+                                        Estimasi HPP
+                                    </p>
+                                    <span className="rounded-full bg-[#F5F7FA] px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                                        {periodLabel}
+                                    </span>
+                                </div>
+                                <p className="mt-2 text-xl font-bold text-ink tabular-nums">
+                                    {complete && summary.total_cogs !== null ? formatRupiah(summary.total_cogs) : 'Belum lengkap'}
+                                </p>
+                                <p className="mt-1 text-xs text-muted">
+                                    Estimasi biaya pokok berdasarkan penerimaan terverifikasi
+                                </p>
+                            </div>
+
+                            <div className="rounded-[20px] border border-line bg-white p-5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                        Estimasi Margin
+                                    </p>
+                                    <span className="rounded-full bg-[#F5F7FA] px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                                        {periodLabel}
+                                    </span>
+                                </div>
+                                <p className={`mt-2 text-xl font-bold tabular-nums ${summary.gross_profit !== null && summary.gross_profit < 0 ? 'text-[#A64446]' : 'text-[#276C55]'}`}>
+                                    {complete && summary.gross_profit !== null ? formatRupiah(summary.gross_profit) : 'Belum lengkap'}
+                                </p>
+                                <p className="mt-1 text-xs text-muted">
+                                    {`Margin kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'} · Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}`}
+                                </p>
+                            </div>
+                        </section>
+
+                        {/* 4. Omzet per RS (Klik untuk Lihat PO, Penjualan, Nota, dan Pembelian Sumbernya) */}
+                        <section
+                            aria-label="Omzet per Rumah Sakit"
+                            className="mb-6 rounded-[20px] border border-line bg-white p-5"
+                        >
+                            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-base font-bold text-ink">
+                                        {`Omzet per RS · ${periodLabel}`}
+                                    </h2>
+                                    <p className="text-xs text-muted">
+                                        Klik nama rumah sakit untuk melihat rincian PO, penjualan barang, nota, dan pembelian sumbernya.
+                                    </p>
+                                </div>
+                                <span className="text-xs font-semibold text-muted tabular-nums">
+                                    {`${hospitalCount} RS`}
+                                </span>
+                            </div>
+
+                            {hospitalRows.length === 0 ? (
+                                <p className="rounded-xl border border-dashed border-line p-6 text-center text-xs text-muted">
+                                    {`Belum ada pengiriman rumah sakit pada periode ${periodLabel}.`}
+                                </p>
+                            ) : (
+                                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                    {hospitalRows.map((rs) => (
+                                        <button
+                                            key={rs.customer_id}
+                                            type="button"
+                                            onClick={() => setSelectedHospital(rs)}
+                                            className="flex flex-col justify-between rounded-2xl border border-line bg-[#F8FAFC] p-4 text-left transition-colors hover:border-primary/40 hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            <div className="flex w-full items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-sm font-bold text-ink">{rs.customer_name}</p>
+                                                    <p className="mt-0.5 text-xs text-muted">
+                                                        {`${rs.city || '-'} · ${rs.orders_count} pengiriman`}
+                                                    </p>
+                                                </div>
+                                                <HospitalMarginBadge complete={rs.is_cost_complete} pct={rs.estimated_gross_margin_pct} />
+                                            </div>
+
+                                            <div className="mt-3 flex w-full items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
+                                                <div>
+                                                    <span className="block text-[11px] text-muted">Omzet</span>
+                                                    <span className="text-sm font-bold text-[#3E68A8]">{formatRupiah(rs.revenue)}</span>
+                                                </div>
+                                                <div className="text-right">
+                                                    <span className="block text-[11px] text-muted">Est. Margin</span>
+                                                    <span className="font-semibold text-ink">
+                                                        {!rs.is_cost_complete
+                                                            ? 'Belum lengkap'
+                                                            : rs.estimated_gross_profit === null
+                                                              ? 'Tidak tersedia'
+                                                              : formatRupiah(rs.estimated_gross_profit)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+
+                        <Dialog open={selectedHospital !== null} onOpenChange={(open) => { if (!open) setSelectedHospital(null); }}>
+                            <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto text-left">
+                                {selectedHospital && (
+                                    <>
+                                        <div className="flex items-start justify-between gap-3">
+                                            <DialogTitle>{selectedHospital.customer_name}</DialogTitle>
+                                            <DialogClose asChild>
+                                                <Button type="button" size="sm" variant="outline">Tutup</Button>
+                                            </DialogClose>
+                                        </div>
+                                        <DialogDescription>
+                                            {`${selectedHospital.orders_count} pengiriman pada ${periodLabel} dengan omzet ${formatRupiah(selectedHospital.revenue)}.`}
+                                            {!selectedHospital.is_cost_complete && ` Biaya belum lengkap untuk ${selectedHospital.incomplete_lines_count} baris.`}
+                                        </DialogDescription>
+                                        <ReportDetails row={selectedHospital} hospitalAllocations={selectedAllocations} />
+                                    </>
+                                )}
+                            </DialogContent>
+                        </Dialog>
+                    </>
+                );
+            })()}
 
             {/* Baris KPI Mitra RS */}
             <div className="mb-6 grid gap-4 sm:grid-cols-2">

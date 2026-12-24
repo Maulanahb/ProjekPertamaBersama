@@ -13,6 +13,7 @@ import type {
     OwnerReportItemHospitalBreakdown,
     OwnerReportItemRow,
     OwnerReportNotaTrace,
+    OwnerReportPhysicalAllocation,
     TimeReconciliationSummary,
 } from '@/types/ptmas';
 
@@ -181,7 +182,13 @@ function FinancialCells({ row }: { row: ReportRow | BreakdownRow | OwnerReportNo
     );
 }
 
-function ReportDetails({ row }: { row: ReportRow }) {
+export function ReportDetails({
+    row,
+    hospitalAllocations,
+}: {
+    row: ReportRow;
+    hospitalAllocations?: OwnerReportPhysicalAllocation[];
+}) {
     const byItem = 'item_key' in row;
     const breakdown = byItem ? row.hospitals : row.items;
 
@@ -234,6 +241,46 @@ function ReportDetails({ row }: { row: ReportRow }) {
             ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>}
 
             {byItem && <ItemReceipts row={row} />}
+            {!byItem && hospitalAllocations && (
+                hospitalAllocations.length > 0 ? (
+                    <ReportTable
+                        title="Sumber Pembelian (Alokasi Fisik)"
+                        columns={['Pesanan, nota & barang', 'Penerimaan & pemasok', 'Tanggal beli', 'Jumlah', 'Harga beli per satuan']}
+                        leftColumns={[1, 2]}
+                    >
+                        {hospitalAllocations.map((alloc) => {
+                            const purchaseDate = alloc.purchase_date ?? alloc.receipt_date;
+                            return (
+                                <tr key={alloc.allocation_id}>
+                                    <th scope="row">
+                                        <AppLink href={alloc.order_url} className={linkStyle}>
+                                            {alloc.nota_number}
+                                        </AppLink>
+                                        <div className="text-xs font-normal text-muted">
+                                            {alloc.order_number}
+                                            {alloc.external_po_number && ` · PO ${alloc.external_po_number}`}
+                                        </div>
+                                    </th>
+                                    <td className="text-left">
+                                        <AppLink href={alloc.receipt_url} className={linkStyle}>{alloc.receipt_number}</AppLink>
+                                        <div className="text-xs text-muted">{alloc.supplier_name}</div>
+                                    </td>
+                                    <td className="text-left">
+                                        <div>{formatCompactDate(purchaseDate)}</div>
+                                        {alloc.purchase_date && alloc.receipt_date && alloc.purchase_date !== alloc.receipt_date && (
+                                            <div className="text-xs text-muted">Diterima {formatCompactDate(alloc.receipt_date)}</div>
+                                        )}
+                                    </td>
+                                    <td>{formatDecimal(alloc.quantity, 3)} {alloc.unit}</td>
+                                    <td>{alloc.unit_price === null ? 'Belum tersedia' : formatRupiah(alloc.unit_price)}</td>
+                                </tr>
+                            );
+                        })}
+                    </ReportTable>
+                ) : (
+                    <p className="text-sm text-muted">Belum ada alokasi pembelian fisik tercatat untuk nota RS ini pada periode ini.</p>
+                )
+            )}
         </div>
     );
 }

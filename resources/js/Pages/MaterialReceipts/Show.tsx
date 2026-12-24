@@ -214,13 +214,13 @@ export default function Show({
                 aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
             >
-                Pengadaan &amp; Penerimaan <Icon name="chevron-right" className="h-3 w-3" />
+                Pengadaan &amp; Stok <Icon name="chevron-right" className="h-3 w-3" />
                 <AppLink
                     routeName="material-receipts.index"
                     href={route('material-receipts.index')}
                     className="hover:text-primary"
                 >
-                    Penerimaan Bahan
+                    Pembelian &amp; Penerimaan
                 </AppLink>
                 <Icon name="chevron-right" className="h-3 w-3" /> {receipt.receipt_number}
             </nav>
@@ -273,7 +273,7 @@ export default function Show({
                     <h2 className="mb-4 font-display text-h3 text-ink">Informasi Penerimaan &amp; Audit</h2>
                     <dl className="grid gap-5 text-body sm:grid-cols-2 lg:grid-cols-3">
                         <AuditField label="Tanggal Penerimaan">{formatCompactDate(receipt.receipt_date)}</AuditField>
-                        <AuditField label="Referensi Pesanan Pembelian (PO)">
+                        <AuditField label="Referensi Pembelian Vendor">
                             {receipt.purchase_order_id && receipt.po_number && canViewPo ? (
                                 <AppLink
                                     className="text-primary hover:underline"
@@ -283,7 +283,7 @@ export default function Show({
                                     {receipt.po_number}
                                 </AppLink>
                             ) : (
-                                (receipt.po_number ?? 'Penerimaan Langsung (Tanpa PO)')
+                                (receipt.po_number ?? 'Pembelian Langsung (Tanpa Pembelian Vendor)')
                             )}
                         </AuditField>
                         <AuditField label="Vendor">
@@ -314,7 +314,10 @@ export default function Show({
                     </dl>
                 </Card>
                 <Card padding={false} className="overflow-hidden">
-                    <h2 className="p-5 font-display text-h3 text-ink">Rincian Bahan Baku</h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-5">
+                        <h2 className="font-display text-h3 text-ink">Barang &amp; Jumlah di Nota</h2>
+                        <span className="text-xs font-semibold text-muted">{`${receipt.details.length} baris`}</span>
+                    </div>
                     <div tabIndex={0} role="region" aria-label="Rincian bahan baku" className="table-region">
                         <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-4 [&_th]:px-5 [&_th]:py-3">
                             <thead className="whitespace-nowrap bg-primary/5 text-label uppercase text-muted">
