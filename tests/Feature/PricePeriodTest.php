@@ -448,6 +448,15 @@ class PricePeriodTest extends TestCase
         $earlyB = $mkReceipt('RC-EARLY-2', '2026-12-05');
         MaterialReceiptDetail::query()->create(['material_receipt_id' => $earlyB->id, 'ingredient_id' => $sku->id, 'quantity' => 3, 'unit' => 'kg', 'unit_price' => 48000, 'condition' => MaterialCondition::Baik]);
 
+        // Penerimaan dengan receipt_date di dalam bulan acuan tetapi purchase_date sesudah akhir bulan wajib dikecualikan di SQL maupun hasil akhir
+        $postEndPurchase = MaterialReceipt::query()->create([
+            'receipt_number' => 'RC-POST-END-PURCHASE', 'supplier_id' => $vendor->id,
+            'purchase_date' => '2027-01-02', 'receipt_date' => '2026-12-30',
+            'status' => MaterialReceiptStatus::Confirmed, 'created_by' => $admin->id,
+            'confirmed_by' => $gudang->id, 'confirmed_at' => '2026-12-30 09:00:00',
+        ]);
+        MaterialReceiptDetail::query()->create(['material_receipt_id' => $postEndPurchase->id, 'ingredient_id' => $sku->id, 'quantity' => 5, 'unit' => 'kg', 'unit_price' => 99000, 'condition' => MaterialCondition::Baik]);
+
         // Satu harga pada tanggal terakhir (20 Des 2026): 2 kg @ 50.000
         $latest = $mkReceipt('RC-LATEST-1', '2026-12-20');
         MaterialReceiptDetail::query()->create(['material_receipt_id' => $latest->id, 'ingredient_id' => $sku->id, 'quantity' => 2, 'unit' => 'kg', 'unit_price' => 50000, 'condition' => MaterialCondition::Baik]);

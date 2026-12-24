@@ -685,23 +685,28 @@ class MarginAnalyticsService
         }
 
         if ($start !== null) {
-            $query->where(static function (Builder $startScope) use ($start): void {
-                $startScope
-                    ->where(static function (Builder $byPurchase) use ($start): void {
-                        $byPurchase->whereNotNull('mr.purchase_date')
-                            ->where('mr.purchase_date', '>=', $start);
-                    })
-                    ->orWhere(static function (Builder $byPo) use ($start): void {
-                        $byPo->whereNull('mr.purchase_date')
-                            ->whereNotNull('po.order_date')
-                            ->where('po.order_date', '>=', $start);
-                    })
-                    ->orWhere(static function (Builder $byReceipt) use ($start): void {
-                        $byReceipt->whereNull('mr.purchase_date')
-                            ->whereNull('po.order_date')
-                            ->where('mr.receipt_date', '>=', $start);
-                    });
-            });
+            return $query
+                ->where(static function (Builder $effectiveWindow) use ($start, $endExclusive): void {
+                    $effectiveWindow
+                        ->where(static function (Builder $byPurchase) use ($start, $endExclusive): void {
+                            $byPurchase->whereNotNull('mr.purchase_date')
+                                ->where('mr.purchase_date', '>=', $start)
+                                ->where('mr.purchase_date', '<', $endExclusive);
+                        })
+                        ->orWhere(static function (Builder $byPo) use ($start, $endExclusive): void {
+                            $byPo->whereNull('mr.purchase_date')
+                                ->whereNotNull('po.order_date')
+                                ->where('po.order_date', '>=', $start)
+                                ->where('po.order_date', '<', $endExclusive);
+                        })
+                        ->orWhere(static function (Builder $byReceipt) use ($start, $endExclusive): void {
+                            $byReceipt->whereNull('mr.purchase_date')
+                                ->whereNull('po.order_date')
+                                ->where('mr.receipt_date', '>=', $start)
+                                ->where('mr.receipt_date', '<', $endExclusive);
+                        });
+                })
+                ->get();
         }
 
         return $query

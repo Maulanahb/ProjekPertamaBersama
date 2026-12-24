@@ -543,6 +543,15 @@ export default function PurchaseReferencePanel({
                 return;
             }
 
+            if (
+                !payload ||
+                typeof payload !== 'object' ||
+                !Array.isArray((payload as { items?: unknown }).items)
+            ) {
+                setError('Format respons referensi harga beli tidak valid. Silakan muat ulang halaman.');
+                return;
+            }
+
             hasDataRef.current = true;
             setData(payload as PreviousMonthPurchaseReferenceResponse);
         } catch (err) {

@@ -269,7 +269,7 @@ export interface OwnerReportInvoiceDiscrepancy {
     adjustment_amount: number;
     total_amount: number;
     is_adjustment_applied?: boolean;
-    reason_code: 'period_and_customer_mismatch' | 'period_mismatch' | 'customer_mismatch' | 'unlinked_period_invoice' | string;
+    reason_code: 'period_and_customer_mismatch' | 'period_mismatch' | 'customer_mismatch' | 'unlinked_period_invoice';
     reason_label: string;
     invoice_url: string;
     orders: OwnerReportInvoiceDiscrepancyOrder[];
