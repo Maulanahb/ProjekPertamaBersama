@@ -299,4 +299,42 @@ class IngredientCrudTest extends TestCase
                 ->where('auth.permissions', fn ($perms) => (bool) ($perms['ingredients.manage'] ?? true) === false)
             );
     }
+
+    public function test_updating_ingredient_without_is_active_preserves_current_status(): void
+    {
+        $active = Ingredient::factory()->create(['is_active' => true, 'unit' => 'kg', 'minimum_stock' => 5]);
+        $inactive = Ingredient::factory()->create(['is_active' => false, 'unit' => 'kg', 'minimum_stock' => 5]);
+
+        $this->actingAs($this->admin)->put(route('ingredients.update', $active), [
+            'name' => 'Aktif Tetap Aktif',
+            'category' => 'Sayuran',
+            'unit' => 'kg',
+            'minimum_stock' => 8,
+        ])->assertRedirect(route('ingredients.index'));
+
+        $this->actingAs($this->admin)->put(route('ingredients.update', $inactive), [
+            'name' => 'Nonaktif Tetap Nonaktif',
+            'category' => 'Sayuran',
+            'unit' => 'kg',
+            'minimum_stock' => 8,
+        ])->assertRedirect(route('ingredients.index'));
+
+        $this->assertTrue($active->fresh()->is_active);
+        $this->assertFalse($inactive->fresh()->is_active);
+    }
+
+    public function test_storing_ingredient_without_is_active_defaults_to_active(): void
+    {
+        $this->actingAs($this->admin)->post(route('ingredients.store'), [
+            'name' => 'Bahan Baru Default Aktif',
+            'category' => 'Sayuran',
+            'unit' => 'kg',
+            'minimum_stock' => 5,
+        ])->assertRedirect(route('ingredients.index'));
+
+        $this->assertDatabaseHas('ingredients', [
+            'name' => 'Bahan Baru Default Aktif',
+            'is_active' => true,
+        ]);
+    }
 }

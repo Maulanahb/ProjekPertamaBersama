@@ -96,7 +96,6 @@ export default function IngredientForm({
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',
-        is_active: isEdit ? ingredient.is_active : true,
     });
 
     const handleGroupChange = (nextGroup: UnitGroupKey) => {
@@ -421,27 +420,6 @@ export default function IngredientForm({
                                     placeholder="Keterangan spesifikasi bahan baku, standar mutu, atau penanganan penyimpanan..."
                                 />
                             </FormField>
-                        </div>
-
-                        <div className="flex items-center pt-2 md:col-span-2">
-                            <label
-                                htmlFor="is_active"
-                                className="inline-flex cursor-pointer items-center"
-                            >
-                                <input
-                                    id="is_active"
-                                    type="checkbox"
-                                    name="is_active"
-                                    checked={data.is_active}
-                                    onChange={(e) =>
-                                        setData('is_active', e.target.checked)
-                                    }
-                                    className="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20"
-                                />
-                                <span className="ms-2 text-body font-medium text-ink">
-                                    Bahan Baku Aktif Digunakan dalam Operasional
-                                </span>
-                            </label>
                         </div>
                     </div>
 
