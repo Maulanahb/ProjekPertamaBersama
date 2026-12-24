@@ -12,6 +12,7 @@ import ImportPreviewPanel, {
     type ApplyPreviewResult,
     type CatalogItem,
 } from './ImportPreviewPanel';
+import PurchaseReferencePanel from './PurchaseReferencePanel';
 
 type Item = CatalogItem;
 type CustomerOption = { id: number; name: string; city?: string | null; nota_code?: string | null };
@@ -756,6 +757,12 @@ export default function Index({
                             startsOn={form.data.starts_on}
                             endsOn={form.data.ends_on}
                             onApply={handleApplyImportPreview}
+                        />
+
+                        <PurchaseReferencePanel
+                            key={`ref-${draftSessionKey}`}
+                            catalog={catalog}
+                            startsOn={form.data.starts_on}
                         />
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">

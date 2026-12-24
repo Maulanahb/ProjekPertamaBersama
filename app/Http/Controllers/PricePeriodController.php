@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Services\ExportService;
+use App\Services\PtMas\MarginAnalyticsService;
 use App\Services\PtMas\PricePeriodImportPreviewService;
 use App\Services\PtMas\PricePeriodService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -65,6 +66,38 @@ class PricePeriodController extends Controller
         $customerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
 
         return response()->json(PricePeriodService::quote($validated['date'], $customerId));
+    }
+
+    public function purchaseReference(Request $request, MarginAnalyticsService $analytics): JsonResponse
+    {
+        $validated = $request->validate([
+            'starts_on' => ['required', 'date_format:Y-m-d'],
+            'ingredient_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ingredient_ids.*' => ['required', 'integer', 'distinct'],
+        ], [
+            'starts_on.required' => 'Isi tanggal mulai draf terlebih dahulu.',
+            'starts_on.date_format' => 'Format tanggal mulai draf tidak valid.',
+            'ingredient_ids.required' => 'Pilih minimal satu barang (SKU).',
+            'ingredient_ids.min' => 'Pilih minimal satu barang (SKU).',
+            'ingredient_ids.max' => 'Pilih maksimal 100 SKU sekaligus.',
+        ]);
+
+        $ingredientIds = array_map('intval', $validated['ingredient_ids']);
+        $activeCount = Ingredient::query()
+            ->where('is_active', true)
+            ->whereNull('deleted_at')
+            ->whereIntegerInRaw('id', $ingredientIds)
+            ->count();
+
+        if ($activeCount !== count($ingredientIds)) {
+            throw ValidationException::withMessages([
+                'ingredient_ids' => 'SKU tidak ditemukan atau tidak aktif.',
+            ]);
+        }
+
+        return response()
+            ->json($analytics->purchasePriceReferenceForPreviousMonth($validated['starts_on'], $ingredientIds))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function importPreview(Request $request, PricePeriodImportPreviewService $importer): JsonResponse

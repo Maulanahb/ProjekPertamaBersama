@@ -1,7 +1,12 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import type { ChartConfiguration } from 'chart.js';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import OwnerFinancialReportPanel, { ReportDetails, formatInvoiceAdjustment } from '@/Components/Analytics/OwnerFinancialReportPanel';
+import OwnerFinancialReportPanel, {
+    ReportDetails,
+    TAX_STATUS_NOTICE,
+    formatInvoiceAdjustment,
+    getHospitalAllocations,
+} from '@/Components/Analytics/OwnerFinancialReportPanel';
 import PurchasePriceRiskPanel from '@/Components/Analytics/PurchasePriceRiskPanel';
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
@@ -663,14 +668,12 @@ export default function PtMasAdminDashboard({
                 const hospitalRows = ownerReport?.by_hospital ?? [];
                 const hospitalCount = hospitalRows.length || revenueByHospital.length;
                 const periodLabel = formatPeriodMonth(period);
-                const selectedOrderIds = selectedHospital
-                    ? new Set(selectedHospital.notas.map((nota) => nota.order_id))
-                    : null;
-                const selectedAllocations = selectedOrderIds && ownerReport
-                    ? ownerReport.by_item.flatMap((item) =>
-                          (item.physical_allocations ?? []).filter((alloc) => selectedOrderIds.has(alloc.order_id)),
-                      )
+                const selectedAllocations = selectedHospital && ownerReport
+                    ? getHospitalAllocations(selectedHospital, ownerReport.by_item)
                     : [];
+                const selectedHospitalCorrection = selectedHospital
+                    ? formatInvoiceAdjustment(selectedHospital.invoice_adjustment)
+                    : null;
 
                 return (
                     <>
@@ -747,10 +750,10 @@ export default function PtMasAdminDashboard({
                             </div>
                         </section>
 
-                        {/* 3. Omzet, Estimasi HPP, dan Estimasi Margin dalam Kartu Terpisah */}
+                        {/* 3. Omzet, Estimasi HPP, dan Estimasi Laba Kotor dalam Kartu Terpisah */}
                         <section
-                            aria-label="Omzet, estimasi HPP, dan estimasi margin"
-                            className="mb-6 grid gap-4 sm:grid-cols-3"
+                            aria-label="Omzet, estimasi HPP, dan estimasi laba kotor"
+                            className="mb-3 grid gap-4 sm:grid-cols-3"
                         >
                             <div className="rounded-[20px] border border-line bg-white p-5">
                                 <div className="flex items-center justify-between gap-2">
@@ -762,8 +765,10 @@ export default function PtMasAdminDashboard({
                                 <p className="mt-2 text-xl font-bold text-[#3E68A8] tabular-nums">
                                     {formatRupiah(summary.total_revenue)}
                                 </p>
-                                <p className="mt-1 text-xs text-muted">
-                                    {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
+                                <p className="mt-1 text-xs text-muted tabular-nums">
+                                    {correction
+                                        ? `${summary.order_count} nota terkirim · Bruto ${formatRupiah(summary.gross_revenue ?? summary.total_revenue - (summary.invoice_adjustment ?? 0))} · Koreksi ${correction}`
+                                        : `${summary.order_count} nota terkirim`}
                                 </p>
                             </div>
 
@@ -787,7 +792,7 @@ export default function PtMasAdminDashboard({
                             <div className="rounded-[20px] border border-line bg-white p-5">
                                 <div className="flex items-center justify-between gap-2">
                                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                                        Estimasi Margin
+                                        Estimasi Laba Kotor
                                     </p>
                                     <span className="rounded-full bg-[#F5F7FA] px-2.5 py-0.5 text-[11px] font-medium text-muted">
                                         {periodLabel}
@@ -796,11 +801,12 @@ export default function PtMasAdminDashboard({
                                 <p className={`mt-2 text-xl font-bold tabular-nums ${summary.gross_profit !== null && summary.gross_profit < 0 ? 'text-[#A64446]' : 'text-[#276C55]'}`}>
                                     {complete && summary.gross_profit !== null ? formatRupiah(summary.gross_profit) : 'Belum lengkap'}
                                 </p>
-                                <p className="mt-1 text-xs text-muted">
-                                    {`Margin kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'} · Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}`}
+                                <p className="mt-1 text-xs text-muted tabular-nums">
+                                    {`Margin kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'} · Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}${complete && operatingMargin !== null ? ` (${formatPercent(operatingMargin)})` : ''}`}
                                 </p>
                             </div>
                         </section>
+                        <p className="mb-6 text-xs font-medium text-muted">{TAX_STATUS_NOTICE}</p>
 
                         {/* 4. Omzet per RS (Klik untuk Lihat PO, Penjualan, Nota, dan Pembelian Sumbernya) */}
                         <section
@@ -845,12 +851,19 @@ export default function PtMasAdminDashboard({
                                             </div>
 
                                             <div className="mt-3 flex w-full items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
-                                                <div>
-                                                    <span className="block text-[11px] text-muted">Omzet</span>
+                                                <div className="min-w-0">
+                                                    <span className="block text-[11px] text-muted">
+                                                        {formatInvoiceAdjustment(rs.invoice_adjustment) ? 'Omzet Terkoreksi' : 'Omzet'}
+                                                    </span>
                                                     <span className="text-sm font-bold text-[#3E68A8]">{formatRupiah(rs.revenue)}</span>
+                                                    {formatInvoiceAdjustment(rs.invoice_adjustment) && (
+                                                        <span className="block text-[11px] text-muted">
+                                                            {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${formatInvoiceAdjustment(rs.invoice_adjustment)}`}
+                                                        </span>
+                                                    )}
                                                 </div>
-                                                <div className="text-right">
-                                                    <span className="block text-[11px] text-muted">Est. Margin</span>
+                                                <div className="shrink-0 text-right">
+                                                    <span className="block text-[11px] text-muted">Est. Laba Kotor</span>
                                                     <span className="font-semibold text-ink">
                                                         {!rs.is_cost_complete
                                                             ? 'Belum lengkap'
@@ -877,8 +890,12 @@ export default function PtMasAdminDashboard({
                                             </DialogClose>
                                         </div>
                                         <DialogDescription>
-                                            {`${selectedHospital.orders_count} pengiriman pada ${periodLabel} dengan omzet ${formatRupiah(selectedHospital.revenue)}.`}
+                                            {`${selectedHospital.orders_count} pengiriman pada ${periodLabel} dengan `}
+                                            {selectedHospitalCorrection
+                                                ? `omzet terkoreksi ${formatRupiah(selectedHospital.revenue)} (bruto ${formatRupiah(selectedHospital.gross_revenue ?? selectedHospital.revenue - (selectedHospital.invoice_adjustment ?? 0))}, koreksi ${selectedHospitalCorrection}).`
+                                                : `omzet ${formatRupiah(selectedHospital.revenue)}.`}
                                             {!selectedHospital.is_cost_complete && ` Biaya belum lengkap untuk ${selectedHospital.incomplete_lines_count} baris.`}
+                                            {` ${TAX_STATUS_NOTICE}`}
                                         </DialogDescription>
                                         <ReportDetails row={selectedHospital} hospitalAllocations={selectedAllocations} />
                                     </>
@@ -1224,9 +1241,9 @@ export default function PtMasAdminDashboard({
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div>
-                            <h2 className="text-sm font-bold text-ink">Omzet, HPP &amp; Margin per RS</h2>
+                            <h2 className="text-sm font-bold text-ink">Omzet, HPP &amp; Laba Kotor per RS</h2>
                             <p className="text-xs text-muted">
-                                Performa penjualan dan estimasi margin kotor tiap rumah sakit periode {formatPeriodMonth(period)}.
+                                Performa penjualan dan estimasi laba kotor (Rp) tiap rumah sakit periode {formatPeriodMonth(period)}.
                             </p>
                         </div>
                     </div>
@@ -1238,14 +1255,14 @@ export default function PtMasAdminDashboard({
                         <div className="h-[310px] flex-1">
                             <ChartCanvas
                                 config={hospitalMarginBarConfig}
-                                ariaLabel="Grafik batang perbandingan omzet, HPP, dan margin per rumah sakit"
+                                ariaLabel="Grafik batang perbandingan omzet, HPP, dan estimasi laba kotor per rumah sakit"
                             />
                         </div>
                     )}
                 </div>
 
                 <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
-                    <h2 className="mb-4 text-sm font-bold text-ink">Kontribusi Margin per RS</h2>
+                    <h2 className="mb-4 text-sm font-bold text-ink">Kontribusi Laba Kotor &amp; Margin per RS</h2>
                     <div className="max-h-[300px] space-y-3 overflow-y-auto pr-1">
                         {revenueByHospital.length === 0 ? (
                             <p className="py-10 text-center text-xs text-muted">Belum ada transaksi pada periode {formatPeriodMonth(period)}.</p>
@@ -1253,6 +1270,7 @@ export default function PtMasAdminDashboard({
                             revenueByHospital.map((rs) => {
                                 const hasCompleteCost = rs.is_cost_complete !== false;
                                 const barWidth = Math.max(4, Math.min(100, (rs.margin_pct ?? 0) * 2.5));
+                                const rsCorrection = formatInvoiceAdjustment(rs.invoice_adjustment);
                                 return (
                                     <div key={rs.customer_id} className="rounded-[20px] bg-[#F5F7FA] p-3.5">
                                         <div className="flex items-start justify-between gap-2">
@@ -1272,10 +1290,15 @@ export default function PtMasAdminDashboard({
                                                 />
                                             </div>
                                         )}
-                                        <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
+                                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
                                             <span className="text-muted">Omzet: {formatRupiah(rs.revenue)}</span>
-                                            <span className="font-semibold text-ink">Est. Margin: {!hasCompleteCost ? 'Belum lengkap' : rs.margin === null ? 'Tidak tersedia' : formatRupiah(rs.margin)}</span>
+                                            <span className="font-semibold text-ink">Est. Laba Kotor: {!hasCompleteCost ? 'Belum lengkap' : rs.margin === null ? 'Tidak tersedia' : formatRupiah(rs.margin)}</span>
                                         </div>
+                                        {rsCorrection && (
+                                            <p className="mt-1 text-[11px] text-muted tabular-nums">
+                                                {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${rsCorrection}`}
+                                            </p>
+                                        )}
                                     </div>
                                 );
                             })
@@ -1287,18 +1310,18 @@ export default function PtMasAdminDashboard({
             {/* Baris 4: BI #3 (Top Item) & BI #4 (Rasio Retur & Akurasi Kirim) */}
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-3 flex items-start justify-between gap-3">
+                    <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <h2 id="top-items-title" className="text-sm font-bold text-ink">Komoditas Terlaris &amp; Margin</h2>
+                            <h2 id="top-items-title" className="text-sm font-bold text-ink">Komoditas Terlaris &amp; Laba Kotor</h2>
                             <p className="text-xs text-muted">
-                                Peringkat bahan makanan berdasarkan omzet kontrak, estimasi margin kotor (metode pilot), atau volume kirim.
+                                Peringkat bahan makanan berdasarkan omzet kontrak, estimasi laba kotor (Rp, metode pilot), atau volume kirim.
                             </p>
                         </div>
                         <div className="inline-flex shrink-0 rounded-full border border-line bg-[#F0F4F9] p-1 text-xs">
                             {(
                                 [
                                     ['revenue', 'Omzet'],
-                                    ['margin', 'Margin'],
+                                    ['margin', 'Laba Kotor'],
                                     ['qty', 'Volume'],
                                 ] as const
                             ).map(([key, label]) => (
@@ -1379,7 +1402,7 @@ export default function PtMasAdminDashboard({
                                                 <th scope="col" className="px-4 py-2.5">Komoditas</th>
                                                 <th scope="col" className="px-4 py-2.5 text-right">Volume</th>
                                                 <th scope="col" className="px-4 py-2.5 text-right">Omzet</th>
-                                                <th scope="col" className="px-4 py-2.5 text-right">Est. Margin</th>
+                                                <th scope="col" className="px-4 py-2.5 text-right">Est. Laba Kotor</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-line">
