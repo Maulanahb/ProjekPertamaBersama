@@ -162,9 +162,9 @@ class HandleInertiaRequests extends Middleware
                 'purchase-orders.manage' => $isAdmin,
                 'material-receipts.view' => $isAdmin || $isGudang,
                 'material-receipts.create' => $isAdmin,
-                'material-receipts.confirm' => $isGudang,
+                'material-receipts.confirm' => $isAdmin || $isGudang,
                 'stock-cards.view' => $isAdmin || $isGudang,
-                'stock-adjustments.create' => $isGudang,
+                'stock-adjustments.create' => $isAdmin || $isGudang,
                 'profile.edit' => Route::has('profile.edit'),
             ],
         ];

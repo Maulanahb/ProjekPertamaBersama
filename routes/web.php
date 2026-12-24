@@ -83,7 +83,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
 });
 
 // 2. Staff Gudang & Pengiriman
-Route::middleware(['auth', 'role:gudang'])->prefix('gudang')->name('gudang.')->group(function () {
+Route::middleware(['auth', 'role:admin,gudang'])->prefix('gudang')->name('gudang.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'gudang'])->name('dashboard');
 });
 
@@ -207,23 +207,23 @@ Route::middleware(['auth', 'active'])->group(function () {
         ->middleware('role:admin')
         ->name('material-receipts.cancel');
     Route::post('/material-receipts/{materialReceipt}/confirm', [MaterialReceiptController::class, 'confirm'])
-        ->middleware('role:gudang')
+        ->middleware('role:admin,gudang')
         ->name('material-receipts.confirm');
     Route::post('/material-receipts/{materialReceipt}/reject', [MaterialReceiptController::class, 'reject'])
-        ->middleware('role:gudang')
+        ->middleware('role:admin,gudang')
         ->name('material-receipts.reject');
 });
 
-// Kartu Mutasi Stok Bahan & Stock Opname Fisik (Tulis khusus Gudang; Admin monitoring)
+// Kartu Mutasi Stok Bahan & Stock Opname Fisik (Admin dan Gudang)
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/stock-cards', [StockCardController::class, 'index'])
         ->middleware('role:admin,gudang')
         ->name('stock-cards.index');
     Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])
-        ->middleware('role:gudang')
+        ->middleware('role:admin,gudang')
         ->name('stock-adjustments.create');
     Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])
-        ->middleware('role:gudang')
+        ->middleware('role:admin,gudang')
         ->name('stock-adjustments.store');
 });
 

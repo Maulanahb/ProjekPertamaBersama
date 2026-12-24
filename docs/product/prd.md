@@ -153,7 +153,7 @@ Gabungkan hanya barang dan satuan yang setara. Jangan menjumlahkan ikat dengan k
 
 ### FR-05 · Realisasi pembelian
 
-Admin mencatat transaksi pasar dan mengalokasikannya. Gudang hanya memeriksa kuantitas serta kondisi fisik.
+Hanya Admin yang memasukkan nota belanja dan mengalokasikan pembelian. Admin juga dapat menjalankan seluruh tugas Gudang. Gudang dapat melihat harga jual satuan pada detail pesanan tanpa mengubahnya.
 
 | ID | Fitur | Perilaku dan kriteria pemeriksaan |
 |---|---|---|
@@ -345,7 +345,6 @@ Fitur inti tetap masuk MVP. Aturan berikut perlu dikonfirmasi sebelum tim menguj
 | Barang tanpa harga, jeda periode dan penambahan barang setelah terbit | Konfirmasi kapan memakai daftar umum atau periode sebelumnya dan kapan pesanan ditahan |
 | Tanggal dokumen berbeda dari tanggal draf | Tentukan acuan kontrak, hak koreksi Admin dan jejak perubahan |
 | Beberapa peruntukan pada satu PO | Pilih PO terpisah atau pemecahan per baris. Format `PO-RSA-261222-P-001` dan `NT-RSA-261222-P-001` masih usulan |
-| Hak Gudang atas harga jual | Pengelolaan tetap khusus Admin sampai ada keputusan. Harga beli dan margin tetap rahasia |
 | Belanja dan serah terima antar-Admin | Tetapkan urutan menu, tampilan awal, syarat persetujuan PO dan penanggung jawab berikutnya |
 | Omzet dan dashboard nota harian | Sepakati definisi jumlah RS, cakupan nota final, perlakuan koreksi, pajak dan batas bulan invoice |
 | Prioritas jika beberapa RS kekurangan barang pada tanggal sama | Admin membagi manual. Konfirmasi bila ada aturan khusus mitra |

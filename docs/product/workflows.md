@@ -56,7 +56,7 @@ Jika versi PO berubah saat formulir terbuka, penyimpanan draf maupun finalisasi 
 
 Pilih **Tinjau Hasil Timbang**. Cocokkan RS, peruntukan, tanggal realisasi, jumlah aktual dan selisih dari PO. Centang konfirmasi seluruh barang lalu pilih **Konfirmasi & Tandai Terkirim**. Jika angka berubah, periksa ulang sebelum mengonfirmasi. Barang yang belum dipetakan ke katalog harus diselesaikan oleh Admin terlebih dahulu.
 
-Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang memeriksa jumlah tanpa melihat harga.
+Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang dapat membaca harga jual satuan pada detail pesanan. Harga beli dan margin tetap tersembunyi.
 
 Jumlah aktual boleh lebih kecil atau lebih besar dari PO selama stok bebas mencukupi. Untuk PO 1 kg seharga Rp40.000/kg, pengiriman 1,03 kg mengurangi stok 1,03 kg dan menghasilkan nota Rp41.200. Jika stok kurang, lengkapi penerimaan atau sesuaikan jumlah yang benar-benar dikirim. Jangan mengubah harga kontrak.
 
@@ -151,13 +151,13 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 
 1. **Admin membuat Purchase Order** (`POST /purchase-orders`) ke vendor terpilih dengan daftar bahan, kuantitas, dan harga beli (`unit_price`). Status awal `draft` / `ordered`.
 2. **Admin membuat Draft Penerimaan Bahan** (`POST /material-receipts`) tertaut ke PO atau penerimaan langsung -> status `pending_confirmation` (belum menambah stok).
-3. **Gudang memverifikasi fisik barang tiba**:
+3. **Admin atau Gudang memverifikasi fisik barang tiba**:
    - Konfirmasi (`POST /material-receipts/{id}/confirm`): dikunci `lockForUpdate()` pada `MaterialReceipt` dan parent `PurchaseOrder`. Menolak otomatis jika PO sudah `cancelled` atau `received`. Hanya item berkondisi **Baik** yang menambah `current_stock` dan menulis transaksi `IN` di `ingredient_stock_transactions`. Status PO diperbarui otomatis ke `partially_received` atau `received` sesuai `receiptProgress()`.
    - Penolakan (`POST /material-receipts/{id}/reject`): wajib menyertakan alasan penolakan, tidak mengubah stok maupun PO.
 4. **Penguncian status manual PO** (`PATCH /purchase-orders/{id}/status`):
    - Menolak perubahan manual ke `received` bila belum ada penerimaan terkonfirmasi penuh (`is_fully_received`).
    - Menolak pembatalan (`cancelled`) bila PO sudah memiliki penerimaan bahan terkonfirmasi.
-5. **Penyesuaian Stok (Opname)**: Gudang mencatat selisih fisik vs sistem melalui `/stock-adjustments/create` sehingga seluruh riwayat mutasi tetap terlacak di `/stock-cards`.
+5. **Penyesuaian Stok (Opname)**: Admin atau Gudang mencatat selisih fisik vs sistem melalui `/stock-adjustments/create` sehingga seluruh riwayat mutasi tetap terlacak di `/stock-cards`.
 
 ---
 

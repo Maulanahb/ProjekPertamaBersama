@@ -208,6 +208,7 @@ class SupplyOrderController extends Controller
                     'unit' => $it->unit,
                     'quantity' => (float) $it->quantity,
                     'delivered_quantity' => $it->delivered_quantity !== null ? (float) $it->delivered_quantity : null,
+                    'unit_sell_price' => (float) $it->unit_sell_price,
                     'effective_quantity' => $it->effectiveQuantity(),
                     'notes' => $it->notes,
                 ];
@@ -220,7 +221,6 @@ class SupplyOrderController extends Controller
                 if ($canViewFinancials) {
                     $itemComplete = $it->hasCompleteCost(useOrderedQuantity: $isPreparing);
                     $itemRow['is_cost_complete'] = $itemComplete;
-                    $itemRow['unit_sell_price'] = (float) $it->unit_sell_price;
                     $itemRow['subtotal_sell'] = (float) $it->subtotal_sell;
                     $itemRow['unit_cost_price'] = $itemComplete ? $it->resolvedUnitCost() : null;
                     $itemRow['subtotal_cost'] = $itemComplete ? (float) $it->subtotal_cost : null;

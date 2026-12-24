@@ -619,6 +619,9 @@ export default function PtMasAdminDashboard({
                 subtitle="Pantau omzet, estimasi laba operasional, risiko harga beli, dan akurasi kirim."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <AppLink href="/gudang/dashboard" routeName="gudang.dashboard" className="rounded-lg border border-line bg-white px-3 py-2 font-semibold text-primary hover:bg-blue-50">
+                            Dashboard Gudang
+                        </AppLink>
                         <search aria-label="Periode laporan">
                             <form
                                 action="/admin/margin"

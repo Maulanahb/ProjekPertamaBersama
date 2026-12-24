@@ -455,7 +455,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                         <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
                                 <th className="px-4 py-3">Barang</th>
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Harga Kontrak</th>}
+                                <th scope="col" className="px-4 py-3 text-right">Harga Jual Kontrak</th>
                                 <th className="px-4 py-3 text-right">Jumlah Dipesan</th>
                                 <th className="px-4 py-3 text-right w-36">Jumlah Ditimbang</th>
                                 <th className="px-4 py-3">Satuan</th>
@@ -493,11 +493,9 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                             </div>
                                         )}
                                     </td>
-                                    {canViewFinancials && (
-                                        <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
-                                            {formatRupiah(item.unit_sell_price ?? 0)}
-                                        </td>
-                                    )}
+                                    <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
+                                        {formatRupiah(item.unit_sell_price ?? 0)}
+                                    </td>
                                     <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatDecimal(item.quantity, 3)}</td>
                                     <td className="px-4 py-2.5 text-right">
                                         {canFulfill ? (

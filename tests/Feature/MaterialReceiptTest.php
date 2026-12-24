@@ -12,6 +12,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class MaterialReceiptTest extends TestCase
@@ -61,6 +62,10 @@ class MaterialReceiptTest extends TestCase
             ->get(route('material-receipts.create'))
             ->assertForbidden();
 
+        $this->post(route('material-receipts.store'))->assertForbidden();
+        $this->post(route('shopping-list.allocate'))->assertForbidden();
+        $this->post(route('admin.price-periods.save'))->assertForbidden();
+
         $this->actingAs($this->admin)
             ->get(route('material-receipts.create'))
             ->assertOk()
@@ -80,7 +85,9 @@ class MaterialReceiptTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_gudang_can_record_physical_receipt_with_conditions(): void
+    #[TestWith(['admin'])]
+    #[TestWith(['gudang'])]
+    public function test_internal_staff_can_confirm_physical_receipt_with_conditions(string $role): void
     {
         $po = PurchaseOrder::create([
             'vendor_id' => $this->vendor->id,
@@ -147,8 +154,8 @@ class MaterialReceiptTest extends TestCase
                 ->where('initialItems.0.damaged_condition', 'rusak')
             );
 
-        // Gudang mengonfirmasi penerimaan
-        $this->actingAs($this->gudang)
+        $confirmer = $role === 'admin' ? $this->admin : $this->gudang;
+        $this->actingAs($confirmer)
             ->post(route('material-receipts.confirm', $receipt))
             ->assertRedirect();
 
@@ -189,7 +196,7 @@ class MaterialReceiptTest extends TestCase
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->component('MaterialReceipts/Show')
                 ->where('receipt.status', 'confirmed')
-                ->where('receipt.confirmer_name', $this->gudang->name)
+                ->where('receipt.confirmer_name', $confirmer->name)
                 ->where('receipt.po_number', $po->order_number)
                 ->has('receipt.details', 2)
                 ->missing('receipt.creator')

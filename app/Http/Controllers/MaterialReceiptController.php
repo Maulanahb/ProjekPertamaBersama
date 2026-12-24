@@ -419,12 +419,12 @@ class MaterialReceiptController extends Controller
     }
 
     /**
-     * Konfirmasi penerimaan bahan oleh Gudang -> menambah stok layak & mencatat Kartu Stok.
+     * Konfirmasi penerimaan bahan oleh Admin atau Gudang -> menambah stok layak & mencatat Kartu Stok.
      */
     public function confirm(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang berhak mengonfirmasi penerimaan bahan.');
+        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang berhak mengonfirmasi penerimaan bahan.');
         }
 
         $validated = $request->validate([
@@ -445,12 +445,12 @@ class MaterialReceiptController extends Controller
     }
 
     /**
-     * Penolakan penerimaan bahan oleh Gudang dengan alasan wajib tanpa menambah stok.
+     * Penolakan penerimaan bahan oleh Admin atau Gudang dengan alasan wajib tanpa menambah stok.
      */
     public function reject(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang berhak menolak penerimaan bahan.');
+        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang berhak menolak penerimaan bahan.');
         }
 
         $validated = $request->validate([

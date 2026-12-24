@@ -168,6 +168,8 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
                 ->where('canViewFinancials', false)
                 ->where('order.version', 1)
                 ->missing('order.total_cost_amount')
+                ->where('order.items.0.unit_sell_price', 42500)
+                ->missing('order.items.0.subtotal_cost')
                 ->missing('order.items.0.unit_cost_price')
             );
 
