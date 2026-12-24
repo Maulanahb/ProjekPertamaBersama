@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -288,5 +290,237 @@ class ShoppingListTest extends TestCase
             $queryCount,
             strlen((string) $lastResponse->getContent()),
         ));
+    }
+
+    public function test_per_hospital_shopping_list_matches_combined_totals_for_two_hospitals_with_same_sku(): void
+    {
+        $today = today()->toDateString();
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rsAlpha = Customer::factory()->create(['name' => 'RS Alpha Malang']);
+        $rsBeta = Customer::factory()->create(['name' => 'RS Beta Pasuruan']);
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 10, 'is_active' => true]);
+
+        $orderA = SupplyOrder::create([
+            'order_number' => 'SO-A-01',
+            'external_po_number' => 'PO-ALPHA-1',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rsAlpha->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $itemA = SupplyOrderItem::create([
+            'supply_order_id' => $orderA->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 12,
+            'unit_sell_price' => 42000,
+            'subtotal_sell' => 504000,
+        ]);
+        $itemA->forceFill(['reserved_quantity' => 4])->save();
+
+        $orderB = SupplyOrder::create([
+            'order_number' => 'SO-B-01',
+            'external_po_number' => 'PO-BETA-1',
+            'nota_category' => 'Dokter',
+            'customer_id' => $rsBeta->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'preparing',
+        ]);
+        $itemB = SupplyOrderItem::create([
+            'supply_order_id' => $orderB->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 8,
+            'unit_sell_price' => 45000,
+            'subtotal_sell' => 360000,
+        ]);
+        $itemB->forceFill(['reserved_quantity' => 2])->save();
+
+        $this->actingAs($gudang)
+            ->get('/shopping-list')
+            ->assertOk()
+            ->assertInertia(function ($page) use ($rsAlpha, $rsBeta, $ayam): void {
+                $page->component('ShoppingList/Index')
+                    ->has('byHospital', 2)
+                    ->where('byHospital.0.customer_id', $rsAlpha->id)
+                    ->where('byHospital.0.customer_name', 'RS Alpha Malang')
+                    ->where('byHospital.0.orders.0.nota_category', 'Pasien')
+                    ->where('byHospital.0.items.0.need', 12)
+                    ->where('byHospital.0.items.0.reserved', 4)
+                    ->where('byHospital.0.items.0.remaining', 8)
+                    ->where('byHospital.1.customer_id', $rsBeta->id)
+                    ->where('byHospital.1.customer_name', 'RS Beta Pasuruan')
+                    ->where('byHospital.1.orders.0.nota_category', 'Dokter')
+                    ->where('byHospital.1.items.0.need', 8)
+                    ->where('byHospital.1.items.0.reserved', 2)
+                    ->where('byHospital.1.items.0.remaining', 6)
+                    ->has('combinedTotals', 1)
+                    ->where('combinedTotals.0.sku', $ayam->id)
+                    ->where('combinedTotals.0.need', 20)
+                    ->where('combinedTotals.0.reserved', 6)
+                    ->where('combinedTotals.0.remaining', 14)
+                    ->missing('byHospital.0.items.0.standard_price')
+                    ->missing('byHospital.0.items.0.unit_price');
+            });
+
+        // Pastikan total per RS tetap sama dengan gabungan setelah perubahan cadangan
+        $this->actingAs($admin)->post("/shopping-list/{$orderA->id}/reserve", [
+            'line' => $itemA->id,
+            'quantity' => 6,
+            'free' => 4,
+            'reserved' => 4,
+            'needed' => 12,
+            'checked' => true,
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($admin)
+            ->get('/shopping-list')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('byHospital.0.items.0.remaining', 6)
+                ->where('byHospital.1.items.0.remaining', 6)
+                ->where('combinedTotals.0.remaining', 12));
+    }
+
+    public function test_shopping_list_separates_dates_same_name_different_skus_decimals_split_orders_and_blocks_warehouse_prices_recursively(): void
+    {
+        $today = today()->toDateString();
+        $tomorrow = today()->addDay()->toDateString();
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rsA = Customer::factory()->create(['name' => 'RS Alpha', 'nota_code' => 'ALPH']);
+        $rsB = Customer::factory()->create(['name' => 'RS Beta', 'nota_code' => 'BETA']);
+
+        $ayamA = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 2.5, 'standard_price' => 30000, 'is_active' => true]);
+        $ayamB = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 1.0, 'standard_price' => 32000, 'is_active' => true]);
+
+        // 2 anak split dari PO induk yang sama (hari ini) di RS A
+        $intake = OrderIntake::create([
+            'customer_id' => $rsA->id, 'source_type' => 'manual', 'status' => 'approved',
+            'external_po_number' => 'PO-SPLIT-1',
+        ]);
+        $o1 = SupplyOrder::create([
+            'order_number' => 'SO-SP-1', 'nota_number' => '011226-ALPH', 'nota_category' => 'Pasien',
+            'customer_id' => $rsA->id, 'intake_id' => $intake->id, 'external_po_number' => 'PO-SPLIT-1',
+            'source_type' => 'manual', 'order_date' => $today, 'delivery_date' => $today, 'status' => 'confirmed',
+        ]);
+        $i1 = SupplyOrderItem::create([
+            'supply_order_id' => $o1->id, 'ingredient_id' => $ayamA->id, 'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg', 'quantity' => 0.1, 'unit_sell_price' => 42000, 'subtotal_sell' => 4200,
+        ]);
+        $i1->forceFill(['reserved_quantity' => 0.05])->save();
+
+        $o2 = SupplyOrder::create([
+            'order_number' => 'SO-SP-2', 'nota_number' => '021226-ALPH', 'nota_category' => 'Dokter',
+            'customer_id' => $rsA->id, 'intake_id' => $intake->id, 'external_po_number' => 'PO-SPLIT-1',
+            'source_type' => 'manual', 'order_date' => $today, 'delivery_date' => $today, 'status' => 'confirmed',
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $o2->id, 'ingredient_id' => $ayamA->id, 'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg', 'quantity' => 0.2, 'unit_sell_price' => 42000, 'subtotal_sell' => 8400,
+        ]);
+
+        // SKU berbeda namun nama & satuan sama pada RS A (hari ini) -> tidak boleh tergabung
+        SupplyOrderItem::create([
+            'supply_order_id' => $o2->id, 'ingredient_id' => $ayamB->id, 'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg', 'quantity' => 1.25, 'unit_sell_price' => 44000, 'subtotal_sell' => 55000,
+        ]);
+
+        // RS B hari ini & RS A besok dengan SKU ayamA
+        $o3 = SupplyOrder::create([
+            'order_number' => 'SO-B-TODAY', 'nota_number' => '011226-BETA',
+            'customer_id' => $rsB->id, 'external_po_number' => 'PO-BETA-TODAY',
+            'source_type' => 'manual', 'order_date' => $today, 'delivery_date' => $today, 'status' => 'confirmed',
+        ]);
+        $i3 = SupplyOrderItem::create([
+            'supply_order_id' => $o3->id, 'ingredient_id' => $ayamA->id, 'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg', 'quantity' => 0.3, 'unit_sell_price' => 43000, 'subtotal_sell' => 12900,
+        ]);
+        $i3->forceFill(['reserved_quantity' => 0.1])->save();
+
+        $o4 = SupplyOrder::create([
+            'order_number' => 'SO-A-TMW', 'nota_number' => '031226-ALPH',
+            'customer_id' => $rsA->id, 'external_po_number' => 'PO-ALPHA-TMW',
+            'source_type' => 'manual', 'order_date' => $today, 'delivery_date' => $tomorrow, 'status' => 'confirmed',
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $o4->id, 'ingredient_id' => $ayamA->id, 'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg', 'quantity' => 5.0, 'unit_sell_price' => 42000, 'subtotal_sell' => 210000,
+        ]);
+
+        // Seleksi subset pada filter hari ini tidak merusak pilihan di luar scope (besok)
+        $o4->forceFill(['shopping_selected' => true])->save();
+        $this->actingAs($admin)
+            ->post('/shopping-list/selection', ['scope' => [$o1->id, $o2->id], 'selected' => [$o1->id]])
+            ->assertSessionHasNoErrors();
+        $this->assertFalse((bool) $o2->fresh()->shopping_selected);
+        $this->assertTrue((bool) $o4->fresh()->shopping_selected);
+        // Pulihkan agar semua ikut diuji gabungan
+        $this->actingAs($admin)
+            ->post('/shopping-list/selection', ['scope' => [$o2->id], 'selected' => [$o2->id]])
+            ->assertSessionHasNoErrors();
+
+        // Filter all=1 untuk Gudang + assertion rekursif tanpa field harga di seluruh props
+        $res = $this->actingAs($gudang)->get('/shopping-list?all=1')->assertOk();
+        $props = $res->viewData('page')['props'];
+
+        $forbidden = ['standard_price', 'unit_price', 'unit_cost_price', 'unit_cost_snapshot', 'cost_price', 'subtotal_cost', 'total_cost_amount', 'average_unit_cost', 'margin_amount', 'gross_margin_pct'];
+        $check = function (array $node, string $path) use (&$check, $forbidden): void {
+            foreach ($node as $key => $val) {
+                if (is_string($key) && in_array($key, $forbidden, true)) {
+                    $this->fail("Field harga '{$key}' bocor ke Gudang pada {$path}.{$key}");
+                }
+                if (is_array($val)) {
+                    $check($val, "{$path}.{$key}");
+                }
+            }
+        };
+        $check($props, 'props');
+
+        $combined = collect($props['combinedTotals'])->keyBy('key');
+        // Hari ini ayamA: RS A (0.1+0.2=0.3, res 0.05) + RS B (0.3, res 0.1) = 0.6 need, 0.15 res, 0.45 rem
+        $keyTodayA = "{$today}:{$ayamA->id}:kg";
+        $keyTodayB = "{$today}:{$ayamB->id}:kg";
+        $keyTmwA = "{$tomorrow}:{$ayamA->id}:kg";
+        $this->assertCount(3, $combined);
+        $this->assertSame(0.6, $combined[$keyTodayA]['need']);
+        $this->assertSame(0.15, $combined[$keyTodayA]['reserved']);
+        $this->assertSame(0.45, $combined[$keyTodayA]['remaining']);
+        $this->assertSame(1.25, $combined[$keyTodayB]['need']);
+        $this->assertEquals(5.0, $combined[$keyTmwA]['need']);
+
+        // Filter besok hanya memuat o4
+        $this->actingAs($gudang)
+            ->get("/shopping-list?from={$tomorrow}&to={$tomorrow}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('rows', 1)
+                ->where('rows.0.id', $o4->id)
+                ->has('combinedTotals', 1)
+                ->where('combinedTotals.0.need', 5));
+
+        // Filter rentang hari ini s.d. besok memuat seluruh 4 PO
+        $this->actingAs($admin)
+            ->get("/shopping-list?from={$today}&to={$tomorrow}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('rows', 4));
+
+        // Pelepasan cadangan pada o1 langsung menurunkan reserved gabungan menjadi 0.1
+        $this->actingAs($admin)->post("/shopping-list/{$o1->id}/reserve", [
+            'line' => $i1->id, 'quantity' => 0, 'free' => 2.35, 'reserved' => 0.05, 'needed' => 0.1, 'checked' => true,
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->get('/shopping-list?all=1')->assertInertia(fn ($page) => $page
+            ->where('combinedTotals', function ($list) use ($keyTodayA): bool {
+                $row = collect($list)->firstWhere('key', $keyTodayA);
+
+                return $row !== null && $row['reserved'] == 0.1 && $row['remaining'] == 0.5;
+            }));
     }
 }

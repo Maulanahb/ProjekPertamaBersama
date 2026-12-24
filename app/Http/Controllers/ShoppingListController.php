@@ -67,10 +67,102 @@ class ShoppingListController extends Controller
                     'free' => $compatible ? max(0, round($ingredient->current_stock - ($reserved[$ingredient->id] ?? 0), 3)) : 0,
                     'incoming' => $incoming[$item->ingredient_id] ?? null];
             }
-            $rows[] = ['id' => $order->id, 'selected' => $order->shopping_selected === null || (bool) $order->shopping_selected, 'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
-                'number' => $order->order_number, 'rs' => $order->customer?->name, 'date' => $order->delivery_date->toDateString(),
-                'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes), 'lines' => $lines];
+            $rows[] = [
+                'id' => $order->id,
+                'customer_id' => $order->customer_id,
+                'selected' => $order->shopping_selected === null || (bool) $order->shopping_selected,
+                'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
+                'number' => $order->order_number,
+                'nota_category' => $order->nota_category,
+                'status' => $order->status,
+                'order_url' => route('supply-orders.show', $order),
+                'rs' => $order->customer?->name ?? '-',
+                'date' => $order->delivery_date->toDateString(),
+                'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes),
+                'lines' => $lines,
+            ];
         }
+
+        $selectedRows = array_values(array_filter($rows, static fn (array $row): bool => $row['selected']));
+        $hospitalGroups = [];
+        $combinedMap = [];
+
+        foreach ($selectedRows as $row) {
+            $hospitalKey = (string) ($row['customer_id'] ?? $row['rs']);
+            if (! isset($hospitalGroups[$hospitalKey])) {
+                $hospitalGroups[$hospitalKey] = [
+                    'customer_id' => $row['customer_id'],
+                    'customer_name' => $row['rs'],
+                    'orders_count' => 0,
+                    'orders' => [],
+                    'items_map' => [],
+                ];
+            }
+            $hospitalGroups[$hospitalKey]['orders_count']++;
+            $hospitalGroups[$hospitalKey]['orders'][] = [
+                'id' => $row['id'],
+                'po' => $row['po'],
+                'number' => $row['number'],
+                'nota_category' => $row['nota_category'],
+                'status' => $row['status'],
+                'date' => $row['date'],
+                'lines_count' => count($row['lines']),
+            ];
+
+            foreach ($row['lines'] as $line) {
+                $itemKey = $row['date'].':'.($line['sku'] ?? 'line-'.$line['id']).':'.$line['unit'];
+                $qtyMilli = (int) round(((float) $line['quantity']) * 1000);
+                $reservedMilli = (int) round(((float) $line['reserved']) * 1000);
+                foreach ([&$hospitalGroups[$hospitalKey]['items_map'], &$combinedMap] as &$targetMap) {
+                    if (! isset($targetMap[$itemKey])) {
+                        $targetMap[$itemKey] = [
+                            'key' => $itemKey,
+                            'date' => $row['date'],
+                            'sku' => $line['sku'],
+                            'name' => $line['name'],
+                            'unit' => $line['unit'],
+                            'need_milli' => 0,
+                            'reserved_milli' => 0,
+                        ];
+                    }
+                    $targetMap[$itemKey]['need_milli'] += $qtyMilli;
+                    $targetMap[$itemKey]['reserved_milli'] += $reservedMilli;
+                }
+                unset($targetMap);
+            }
+        }
+
+        $finalizeTotals = static function (array $itemsMap): array {
+            $items = array_map(static function (array $entry): array {
+                $needMilli = (int) $entry['need_milli'];
+                $reservedMilli = (int) $entry['reserved_milli'];
+
+                return [
+                    'key' => $entry['key'],
+                    'date' => $entry['date'],
+                    'sku' => $entry['sku'],
+                    'name' => $entry['name'],
+                    'unit' => $entry['unit'],
+                    'need' => $needMilli / 1000,
+                    'reserved' => $reservedMilli / 1000,
+                    'remaining' => ($needMilli - $reservedMilli) / 1000,
+                ];
+            }, array_values($itemsMap));
+
+            usort($items, static fn (array $a, array $b): int => [$a['date'], strtolower($a['name']), (string) ($a['sku'] ?? ''), $a['unit']] <=> [$b['date'], strtolower($b['name']), (string) ($b['sku'] ?? ''), $b['unit']]);
+
+            return $items;
+        };
+
+        usort($hospitalGroups, static fn (array $a, array $b): int => strcasecmp((string) $a['customer_name'], (string) $b['customer_name']));
+        $byHospital = array_map(static fn (array $group): array => [
+            'customer_id' => $group['customer_id'],
+            'customer_name' => $group['customer_name'],
+            'orders_count' => $group['orders_count'],
+            'orders' => $group['orders'],
+            'items' => $finalizeTotals($group['items_map']),
+        ], $hospitalGroups);
+        $combinedTotals = $finalizeTotals($combinedMap);
 
         $sources = [];
         $admin = $request->user()->isAdmin();
@@ -99,7 +191,7 @@ class ShoppingListController extends Controller
             }
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
+        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse
