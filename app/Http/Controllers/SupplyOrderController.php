@@ -36,7 +36,10 @@ class SupplyOrderController extends Controller
             ->with($canViewFinancials
                 ? ['customer:id,name,city', 'monthlyInvoice:id,invoice_number']
                 : ['customer:id,name,city'])
-            ->withCount('items')
+            ->withCount([
+                'items',
+                'items as weighed_items_count' => static fn ($q) => $q->whereNotNull('delivered_quantity'),
+            ])
             ->addSelect(['pending_revision_id' => DB::table('order_revisions')->select('id')->whereColumn('supply_order_id', 'supply_orders.id')->where('status', 'pending')->limit(1)])
             ->when($canViewFinancials, fn ($query) => $query->orderByRaw('CASE WHEN EXISTS (SELECT 1 FROM order_revisions WHERE supply_order_id = supply_orders.id AND status = ?) THEN 0 ELSE 1 END', ['pending']))
             ->latest('delivery_date')
@@ -61,6 +64,7 @@ class SupplyOrderController extends Controller
                 $sub->where('order_number', $like, "%{$search}%")
                     ->orWhere('nota_number', $like, "%{$search}%")
                     ->orWhere('external_po_number', $like, "%{$search}%")
+                    ->orWhere('nota_category', $like, "%{$search}%")
                     ->orWhereHas('customer', static function ($cq) use ($search, $like): void {
                         $cq->where('name', $like, "%{$search}%")
                             ->orWhere('city', $like, "%{$search}%");
@@ -68,13 +72,14 @@ class SupplyOrderController extends Controller
             });
         }
 
-        $orders = $query->limit(60)->get()->map(static function (SupplyOrder $o) use ($canViewFinancials): array {
+        $paginated = $query->paginate(20)->withQueryString()->through(static function (SupplyOrder $o) use ($canViewFinancials): array {
             $row = [
                 'id' => $o->id,
                 'order_number' => $o->order_number,
                 'has_pending_revision' => $canViewFinancials && $o->pending_revision_id !== null,
                 'nota_number' => $o->nota_number,
                 'nota_category' => $o->nota_category,
+                'has_draft_nota' => $o->hasDraftNota(),
                 'customer_id' => $o->customer_id,
                 'customer_name' => $o->customer?->name ?? '-',
                 'customer_city' => $o->customer?->city,
@@ -82,8 +87,10 @@ class SupplyOrderController extends Controller
                 'source_type' => $o->source_type,
                 'order_date' => $o->order_date->toDateString(),
                 'delivery_date' => $o->delivery_date->toDateString(),
+                'realization_date' => $o->delivered_at?->toDateString(),
                 'status' => $o->status,
                 'items_count' => (int) $o->items_count,
+                'weighed_items_count' => (int) ($o->weighed_items_count ?? 0),
             ];
 
             if ($canViewFinancials) {
@@ -102,12 +109,29 @@ class SupplyOrderController extends Controller
             }
 
             return $row;
-        })->values()->all();
+        });
+
+        $orders = array_values($paginated->items());
+        $pagination = [
+            'current_page' => $paginated->currentPage(),
+            'last_page' => $paginated->lastPage(),
+            'per_page' => $paginated->perPage(),
+            'total' => $paginated->total(),
+            'from' => $paginated->firstItem(),
+            'to' => $paginated->lastItem(),
+            'first_page_url' => $paginated->url(1),
+            'last_page_url' => $paginated->url($paginated->lastPage()),
+            'next_page_url' => $paginated->nextPageUrl(),
+            'prev_page_url' => $paginated->previousPageUrl(),
+            'path' => $paginated->path(),
+            'links' => $paginated->linkCollection()->toArray(),
+        ];
 
         $stats = [
             'pending' => SupplyOrder::query()->where('status', 'pending')->count(),
             'confirmed' => SupplyOrder::query()->whereIn('status', ['confirmed', 'preparing'])->count(),
             'delivered' => SupplyOrder::query()->where('status', 'delivered')->count(),
+            'delivered_today' => SupplyOrder::query()->where('status', 'delivered')->realizedInPeriod($today, $today)->count(),
         ];
 
         if ($canViewFinancials) {
@@ -119,6 +143,7 @@ class SupplyOrderController extends Controller
 
         return Inertia::render('SupplyOrders/Index', [
             'orders' => $orders,
+            'pagination' => $pagination,
             'canViewFinancials' => $canViewFinancials,
             'today' => $today,
             'filters' => ['status' => $status, 'search' => $search, 'tab' => $tab],
@@ -203,7 +228,10 @@ class SupplyOrderController extends Controller
                 'monthly_invoice_id' => $supplyOrder->monthly_invoice_id,
                 'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
             ] : []),
-            'nota_pdf_url' => $supplyOrder->nota_number && $supplyOrder->status !== 'cancelled' ? route('supply-orders.nota-pdf', $supplyOrder) : null,
+            'has_draft_nota' => $supplyOrder->hasDraftNota(),
+            'nota_pdf_url' => ($supplyOrder->hasDraftNota() || ($supplyOrder->status === 'delivered' && ! empty($supplyOrder->nota_number)))
+                ? route('supply-orders.nota-pdf', $supplyOrder)
+                : null,
             'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $reservedElsewhere, $sources, $isPreparing): array {
                 $itemRow = [
                     'sources' => $sources->get($it->id, collect())->values(),
@@ -251,16 +279,41 @@ class SupplyOrderController extends Controller
             $orderPayload['margin_amount'] = $orderComplete ? round($sell - $cost, 2) : null;
         }
 
+        $backParams = [];
+        $returnStatus = (string) $request->query('status', '');
+        $returnTab = (string) $request->query('tab', '');
+        $returnSearch = trim((string) $request->query('search', ''));
+        $returnPage = $request->integer('page');
+
+        if ($returnStatus !== '' && in_array($returnStatus, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
+            $backParams['status'] = $returnStatus;
+        } elseif (in_array($returnTab, ['timbang', 'nota'], true)) {
+            $backParams['tab'] = $returnTab;
+        }
+        if ($returnSearch !== '') {
+            $backParams['search'] = mb_substr($returnSearch, 0, 120);
+        }
+        if ($returnPage > 1) {
+            $backParams['page'] = $returnPage;
+        }
+
         return Inertia::render('SupplyOrders/Show', [
             'revision' => $revisionView,
             'order' => $orderPayload,
+            'backUrl' => route('supply-orders.index', $backParams),
             'canViewFinancials' => $canViewFinancials,
             'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
             'canFulfill' => ($user->isGudang() || $user->isAdmin())
                 && $supplyOrder->monthly_invoice_id === null
                 && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isAdmin() && $supplyOrder->status === 'delivered')),
-            'corrections' => $user->isAdmin() ? DB::table('delivery_corrections')->where('supply_order_id', $supplyOrder->id)->latest('id')->get() : [],
+            'corrections' => $user->isAdmin()
+                ? DB::table('delivery_corrections as dc')
+                    ->leftJoin('users as u', 'u.id', '=', 'dc.actor_id')
+                    ->where('dc.supply_order_id', $supplyOrder->id)
+                    ->latest('dc.id')
+                    ->get(['dc.id', 'dc.reason', 'dc.actor_id', 'u.name as actor_name', 'dc.created_at', 'dc.changes'])
+                : [],
         ]);
     }
 
@@ -283,7 +336,7 @@ class SupplyOrderController extends Controller
                 'confirmed_at' => now(),
             ]);
 
-            return back()->with('success', "Order {$lockedOrder->order_number} dikonfirmasi dengan nomor Nota {$lockedOrder->nota_number}.");
+            return back()->with('success', "Pesanan {$lockedOrder->order_number} dikonfirmasi. Draf nota {$lockedOrder->nota_number} tersedia. Periksa hasil timbang sebelum finalisasi.");
         });
     }
 
@@ -324,10 +377,15 @@ class SupplyOrderController extends Controller
             'items.*.id' => ['required', 'integer', 'distinct'],
             'items.*.delivered_quantity' => [
                 'bail',
-                'required',
+                'required_if:status,delivered',
+                'present',
+                'nullable',
                 'numeric',
                 'min:0',
                 static function (string $attribute, mixed $value, Closure $fail) use ($request): void {
+                    if ($value === null && $request->input('status') === 'preparing') {
+                        return;
+                    }
                     $maxDecimals = $request->input('status') === 'delivered' ? 2 : 3;
                     if (! is_int($value) && ! is_float($value) && ! is_string($value)) {
                         $fail('Jumlah kirim harus berupa angka desimal tidak negatif tanpa notasi ilmiah.');
@@ -351,6 +409,8 @@ class SupplyOrderController extends Controller
         ], [
             'weight_confirmed.required_if' => 'Periksa dan konfirmasi hasil timbang seluruh barang.',
             'weight_confirmed.accepted_if' => 'Periksa dan konfirmasi hasil timbang seluruh barang.',
+            'items.*.delivered_quantity.required_if' => 'Jumlah timbang aktual wajib diisi untuk setiap barang sebelum finalisasi.',
+            'items.*.delivered_quantity.present' => 'Kolom timbang tidak terkirim. Periksa kembali draf sebelum menyimpan.',
         ]);
 
         /** @var User $actor */
@@ -433,11 +493,21 @@ class SupplyOrderController extends Controller
             foreach ($validated['items'] as $row) {
                 /** @var SupplyOrderItem $checkItem */
                 $checkItem = $itemsMap[(int) $row['id']];
-                $previousDelivered = $checkItem->delivered_quantity !== null ? (float) $checkItem->delivered_quantity : 0.0;
-                $deliveredQty = round((float) $row['delivered_quantity'], 3);
-                $delta = $alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty;
+                $previousDelivered = $alreadyDeducted
+                    ? $checkItem->effectiveQuantity()
+                    : ($checkItem->delivered_quantity !== null ? (float) $checkItem->delivered_quantity : 0.0);
+                $deliveredQty = $row['delivered_quantity'] !== null
+                    ? round((float) $row['delivered_quantity'], 3)
+                    : null;
+                $delta = $deliveredQty !== null
+                    ? ($alreadyDeducted ? round($deliveredQty - $previousDelivered, 3) : $deliveredQty)
+                    : 0.0;
 
                 if ($validated['status'] === 'delivered') {
+                    if ($deliveredQty === null) {
+                        return "Jumlah timbang aktual untuk \"{$checkItem->raw_item_name}\" wajib diisi sebelum finalisasi.";
+                    }
+
                     if ($checkItem->ingredient_id === null) {
                         return "Bahan \"{$checkItem->raw_item_name}\" belum dipetakan ke katalog bahan sehingga pengiriman belum dapat difinalkan. Petakan bahan terlebih dahulu melalui Admin.";
                     }

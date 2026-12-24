@@ -17,10 +17,178 @@ use Illuminate\Validation\ValidationException;
 class OrderIntakeApprovalService
 {
     /**
+     * Memastikan status dan versi tinjauan Admin cocok secara atomik sebelum mutasi.
+     */
+    public function assertReviewVersionMatches(OrderIntake $lockedIntake, ?int $expectedVersion): void
+    {
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+
+        if ($lockedIntake->status === 'approved') {
+            $lockedIntake->loadMissing(['approver:id,name', 'supplyOrder.confirmer:id,name']);
+            $approverName = $lockedIntake->approver?->name
+                ?? $lockedIntake->supplyOrder?->confirmer?->name
+                ?? 'Admin lain';
+            $approvedAt = ($lockedIntake->approved_at ?? $lockedIntake->supplyOrder?->confirmed_at)
+                ?->timezone($tz)
+                ->locale('id')
+                ->translatedFormat('d M Y H:i');
+
+            throw ValidationException::withMessages([
+                'review_version' => "PO ini sudah disetujui oleh {$approverName}"
+                    .($approvedAt ? " pada {$approvedAt}" : '')
+                    .'. Persetujuan ganda diblokir dan koreksi lokal Anda tetap dipertahankan; muat ulang halaman untuk melihat pesanan terbaru.',
+            ]);
+        }
+
+        if ($lockedIntake->status === 'rejected') {
+            throw ValidationException::withMessages([
+                'review_version' => 'PO ini sudah ditolak pada sesi lain. Koreksi lokal Anda tetap dipertahankan; muat ulang halaman untuk melihat status terbaru.',
+            ]);
+        }
+
+        if ($lockedIntake->status !== 'needs_review') {
+            throw ValidationException::withMessages([
+                'status' => 'Hanya PO yang menunggu verifikasi Admin yang dapat diproses.',
+            ]);
+        }
+
+        $currentVersion = $lockedIntake->reviewVersion();
+        if (($expectedVersion !== null && $expectedVersion !== $currentVersion)
+            || ($expectedVersion === null && $lockedIntake->hasReviewDraft())) {
+            $lockedIntake->loadMissing('reviewer:id,name');
+            $reviewerName = $lockedIntake->reviewer?->name;
+            $reviewedAt = $lockedIntake->reviewed_at?->timezone($tz)->locale('id')->translatedFormat('d M Y H:i');
+            $actorFragment = $reviewerName !== null ? " oleh {$reviewerName}" : ' pada sesi lain';
+
+            throw ValidationException::withMessages([
+                'review_version' => "Draf tinjauan sudah diperbarui ke v{$currentVersion}{$actorFragment}"
+                    .($reviewedAt ? " pada {$reviewedAt}" : '')
+                    .'. Koreksi lokal Anda tetap dipertahankan; muat ulang data terbaru sebelum menyimpan atau menyetujui.',
+            ]);
+        }
+    }
+
+    /**
+     * Menyimpan draf tinjauan PO khusus Admin tanpa menyetujui PO, membuat nota, mengubah stok, atau menimpa sumber asli.
+     *
+     * @param  array{
+     *     review_version: int|string,
+     *     external_po_number?: ?string,
+     *     nota_category?: ?string,
+     *     delivery_date?: ?string,
+     *     corrected_order_date?: ?string,
+     *     order_date_correction_reason?: ?string,
+     *     notes?: ?string,
+     *     items: list<array{
+     *         raw_name?: ?string,
+     *         ingredient_id?: int|string|null,
+     *         unit?: ?string,
+     *         quantity?: float|int|string|null,
+     *         po_unit_price?: float|int|string|null,
+     *         nota_category?: ?string,
+     *         notes?: ?string
+     *     }>
+     * }  $payload
+     */
+    public function saveReviewDraft(OrderIntake $intake, array $payload, User $reviewer): OrderIntake
+    {
+        return DB::transaction(function () use ($intake, $payload, $reviewer): OrderIntake {
+            /** @var OrderIntake $lockedIntake */
+            $lockedIntake = OrderIntake::query()->lockForUpdate()->findOrFail($intake->id);
+
+            if ($lockedIntake->status === 'customer_draft') {
+                abort(404, 'Draft PO ini masih dalam tahap crosscheck oleh pihak rumah sakit.');
+            }
+
+            $this->assertReviewVersionMatches($lockedIntake, (int) $payload['review_version']);
+
+            $baseOrderDate = $lockedIntake->effectiveOrderDate();
+            $deliveryDate = isset($payload['delivery_date']) && trim((string) $payload['delivery_date']) !== ''
+                ? OrderIntake::validIsoDate((string) $payload['delivery_date'])
+                : null;
+            $rawCorrected = isset($payload['corrected_order_date']) && trim((string) $payload['corrected_order_date']) !== ''
+                ? OrderIntake::validIsoDate((string) $payload['corrected_order_date'])
+                : null;
+            $correctionReason = isset($payload['order_date_correction_reason']) && trim((string) $payload['order_date_correction_reason']) !== ''
+                ? trim((string) $payload['order_date_correction_reason'])
+                : null;
+
+            if ($rawCorrected !== null && $deliveryDate !== null && $rawCorrected > $deliveryDate) {
+                throw ValidationException::withMessages([
+                    'corrected_order_date' => 'Tanggal koreksi acuan harga tidak boleh melebihi tanggal pengiriman.',
+                ]);
+            }
+
+            $correctedOrderDate = ($rawCorrected !== null && ($rawCorrected !== $baseOrderDate || $correctionReason !== null))
+                ? $rawCorrected
+                : null;
+
+            $normalizedItems = [];
+            foreach ((array) ($payload['items'] ?? []) as $row) {
+                $rawUnit = trim((string) ($row['unit'] ?? ''));
+                $unit = $rawUnit !== '' ? UnitNormalizer::normalize($rawUnit) : '';
+                $ingredientId = isset($row['ingredient_id']) && $row['ingredient_id'] !== '' && $row['ingredient_id'] !== null
+                    ? (int) $row['ingredient_id']
+                    : null;
+                $quantity = isset($row['quantity']) && $row['quantity'] !== '' && $row['quantity'] !== null
+                    ? round((float) $row['quantity'], 3)
+                    : null;
+                $poUnitPrice = isset($row['po_unit_price']) && $row['po_unit_price'] !== '' && $row['po_unit_price'] !== null
+                    ? round((float) $row['po_unit_price'], 2)
+                    : null;
+                $rowCategory = isset($row['nota_category']) && trim((string) $row['nota_category']) !== ''
+                    ? trim((string) $row['nota_category'])
+                    : null;
+                $rowNotes = isset($row['notes']) && trim((string) $row['notes']) !== ''
+                    ? trim((string) $row['notes'])
+                    : null;
+
+                $normalizedItems[] = [
+                    'raw_name' => trim((string) ($row['raw_name'] ?? '')),
+                    'ingredient_id' => $ingredientId,
+                    'unit' => $unit,
+                    'quantity' => $quantity,
+                    'po_unit_price' => $poUnitPrice,
+                    'nota_category' => $rowCategory,
+                    'notes' => $rowNotes,
+                ];
+            }
+
+            $externalPo = isset($payload['external_po_number']) && trim((string) $payload['external_po_number']) !== ''
+                ? trim((string) $payload['external_po_number'])
+                : null;
+            $notaCategory = isset($payload['nota_category']) && trim((string) $payload['nota_category']) !== ''
+                ? trim((string) $payload['nota_category'])
+                : null;
+            $notes = isset($payload['notes']) && trim((string) $payload['notes']) !== ''
+                ? trim((string) $payload['notes'])
+                : null;
+
+            $lockedIntake->update([
+                'review_draft' => [
+                    'external_po_number' => $externalPo,
+                    'nota_category' => $notaCategory,
+                    'delivery_date' => $deliveryDate,
+                    'corrected_order_date' => $correctedOrderDate,
+                    'order_date_correction_reason' => $correctionReason,
+                    'notes' => $notes,
+                    'items' => $normalizedItems,
+                ],
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+                'review_version' => $lockedIntake->reviewVersion() + 1,
+            ]);
+
+            return $lockedIntake->fresh(['reviewer:id,name']);
+        });
+    }
+
+    /**
      * Menyetujui draft intake menjadi 1 atau beberapa SupplyOrder resmi (memecah otomatis bila 1 PO memuat >1 peruntukan)
      * serta menyimpan alias RS baru secara atomik.
      *
      * @param  array{
+     *     review_version?: int|string|null,
      *     external_po_number?: ?string,
      *     nota_category?: ?string,
      *     order_date: string,
@@ -59,7 +227,13 @@ class OrderIntakeApprovalService
             /** @var OrderIntake $lockedIntake */
             $lockedIntake = OrderIntake::query()->lockForUpdate()->findOrFail($intake->id);
 
-            if ($lockedIntake->status !== 'needs_review') {
+            $expectedVersion = array_key_exists('review_version', $payload) && $payload['review_version'] !== null && $payload['review_version'] !== ''
+                ? (int) $payload['review_version']
+                : null;
+
+            if ($expectedVersion !== null || $lockedIntake->hasReviewDraft()) {
+                $this->assertReviewVersionMatches($lockedIntake, $expectedVersion);
+            } elseif ($lockedIntake->status !== 'needs_review') {
                 throw ValidationException::withMessages([
                     'status' => 'Hanya PO yang menunggu verifikasi Admin yang dapat disetujui.',
                 ]);
@@ -255,6 +429,9 @@ class OrderIntakeApprovalService
                 'external_po_number' => $primaryOrder->external_po_number,
                 'delivery_date' => $primaryOrder->delivery_date,
                 'parsed_payload' => $nextPayload,
+                'approved_by' => $approver->id,
+                'approved_at' => now(),
+                'review_version' => $lockedIntake->reviewVersion() + 1,
             ]);
 
             return $createdOrders;

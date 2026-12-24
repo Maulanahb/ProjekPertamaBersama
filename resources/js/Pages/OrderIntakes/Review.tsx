@@ -1,20 +1,35 @@
-import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
-import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import { DateInput } from '@/Components/Forms/FormInputs';
+import ItemNote from '@/Components/Forms/ItemNote';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Combobox from '@/Components/Ui/Combobox';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { getOrderIntakeStatus } from '@/lib/statuses';
-import { formatSourceType } from '@/lib/statuses';
-import { formatCompactDate, formatRupiah } from '@/lib/units';
+import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
+import { formatCompactDate, formatCompactDateTime, formatRupiah } from '@/lib/units';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
+
+interface PricePeriodMeta {
+    id: number;
+    starts_on: string;
+    ends_on: string;
+    scope: 'customer' | 'global';
+}
+
+interface ReviewDraftMeta {
+    external_po_number: string | null;
+    nota_category: string | null;
+    delivery_date: string | null;
+    corrected_order_date: string | null;
+    order_date_correction_reason: string | null;
+    notes: string | null;
+}
 
 interface IntakeDetail {
     id: number;
@@ -45,6 +60,15 @@ interface IntakeDetail {
     previous_url: string | null;
     raw_text?: string | null;
     status: string;
+    review_version: number;
+    has_review_draft: boolean;
+    review_draft?: ReviewDraftMeta | null;
+    uploader_name: string;
+    uploaded_at?: string | null;
+    reviewer_name?: string | null;
+    reviewed_at?: string | null;
+    approver_name?: string | null;
+    approved_at?: string | null;
     supply_order_id?: number | null;
     order_number?: string | null;
     nota_number?: string | null;
@@ -58,6 +82,7 @@ interface IntakeDetail {
     }[];
     warnings: string[];
     notes?: string | null;
+    approved_price_period?: PricePeriodMeta | null;
 }
 
 interface Props {
@@ -82,48 +107,161 @@ interface EditableRow {
     candidates: MatchedIntakeItem['candidates'];
 }
 
-export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled }: Props) {
+type IssueCode = 'unmapped' | 'clarification' | 'unit' | 'price' | 'qty' | 'discrepancy';
+type IssueFilter = 'all' | 'issues' | IssueCode;
+
+interface RowIssue {
+    code: IssueCode;
+    label: string;
+}
+
+const CLARIFICATION_TAG = '[Perlu klarifikasi RS]';
+
+function hasClarificationMark(notes: string): boolean {
+    return notes.toLowerCase().includes('perlu klarifikasi');
+}
+
+function toggleClarificationText(notes: string): string {
+    if (hasClarificationMark(notes)) {
+        return notes
+            .replace(/\[Perlu klarifikasi RS\]\s*/gi, '')
+            .replace(/perlu klarifikasi rs:?\s*/gi, '')
+            .trim();
+    }
+    return notes.trim() ? `${CLARIFICATION_TAG} ${notes.trim()}` : CLARIFICATION_TAG;
+}
+
+function serializeEditableDraft(state: {
+    poNumber: string;
+    notaCategory: string;
+    correctingDate: boolean;
+    correctedOrderDate: string;
+    correctionReason: string;
+    deliveryDate: string;
+    notes: string;
+    rows: EditableRow[];
+}): string {
+    return JSON.stringify({
+        poNumber: state.poNumber.trim(),
+        notaCategory: state.notaCategory.trim(),
+        correctingDate: state.correctingDate,
+        correctedOrderDate: state.correctedOrderDate,
+        correctionReason: state.correctionReason.trim(),
+        deliveryDate: state.deliveryDate,
+        notes: state.notes,
+        rows: state.rows.map((row) => ({
+            raw_name: row.raw_name,
+            ingredient_id: row.ingredient_id,
+            unit: row.unit,
+            quantity: row.quantity,
+            po_unit_price: row.po_unit_price,
+            nota_category: row.nota_category,
+            notes: row.notes,
+        })),
+    });
+}
+
+function parseDraftQuantity(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (trimmed === '') return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+export default function OrderIntakeReview({
+    intake,
+    matchedItems,
+    catalog: originalCatalog,
+    periodPricing,
+    geminiEnabled,
+}: Props) {
     const baseOrderDate = intake.order_date;
     const originalOrderDate = intake.document_order_date || baseOrderDate;
-    const [correctingDate, setCorrectingDate] = useState(false);
-    const [correctedOrderDate, setCorrectedOrderDate] = useState(baseOrderDate);
-    const [correctionReason, setCorrectionReason] = useState('');
-    const isDateCorrectionActive = intake.status === 'needs_review' && correctingDate && correctedOrderDate !== '' && correctedOrderDate !== baseOrderDate;
+    const initialDraft = intake.status === 'needs_review' ? intake.review_draft ?? null : null;
+    const initialCorrectingDate = Boolean(
+        initialDraft &&
+            ((initialDraft.corrected_order_date && initialDraft.corrected_order_date !== baseOrderDate) ||
+                initialDraft.order_date_correction_reason),
+    );
+    const [loadedVersion, setLoadedVersion] = useState<number>(intake.review_version ?? 1);
+    const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+    const [savingDraft, setSavingDraft] = useState(false);
+    const [draftSavedNotice, setDraftSavedNotice] = useState<string | null>(null);
+
+    const [correctingDate, setCorrectingDate] = useState(initialCorrectingDate);
+    const [correctedOrderDate, setCorrectedOrderDate] = useState(
+        initialDraft?.corrected_order_date || baseOrderDate,
+    );
+    const [correctionReason, setCorrectionReason] = useState(
+        initialDraft?.order_date_correction_reason ?? '',
+    );
+    const isDateCorrectionActive =
+        intake.status === 'needs_review' &&
+        correctingDate &&
+        correctedOrderDate !== '' &&
+        correctedOrderDate !== baseOrderDate;
     const orderDate = correctingDate && correctedOrderDate ? correctedOrderDate : baseOrderDate;
-    const showPriceDate = orderDate !== originalOrderDate || (intake.input_date && orderDate.slice(0, 7) !== intake.input_date.slice(0, 7));
-    const [priceList, setPriceList] = useState<Record<number, {price:number;unit:string}>>({});
+
+    const [sourceOpen, setSourceOpen] = useState(true);
+    const [priceList, setPriceList] = useState<Record<number, { price: number; unit: string }>>({});
     const [priceLoading, setPriceLoading] = useState(false);
-
-    const [fallback, setFallback] = useState<{source:string; label:string} | null>(null);
-
+    const [pricePeriodMeta, setPricePeriodMeta] = useState<PricePeriodMeta | null>(
+        intake.approved_price_period ?? null,
+    );
+    const [fallback, setFallback] = useState<{ source: string; label: string } | null>(null);
     const [priceError, setPriceError] = useState('');
-    const catalog = useMemo(() => periodPricing ? originalCatalog.map(item => ({
-        ...item, contract_price: priceList[item.id]?.price ?? 0,
-    })) : originalCatalog, [periodPricing, originalCatalog, priceList]);
+
+    const catalog = useMemo(
+        () =>
+            periodPricing
+                ? originalCatalog.map((item) => ({
+                      ...item,
+                      contract_price: priceList[item.id]?.price ?? 0,
+                  }))
+                : originalCatalog,
+        [periodPricing, originalCatalog, priceList],
+    );
+
     const { errors } = usePage().props;
     const isLocked = intake.status !== 'needs_review';
     const hasApprovedOrder = intake.status === 'approved' && !!intake.order_number;
     const status = getOrderIntakeStatus(intake.status);
-    const [poNumber, setPoNumber] = useState(intake.external_po_number || intake.po_number);
-    const [notaCategory, setNotaCategory] = useState(
-        intake.nota_category ?? '',
+    const [poNumber, setPoNumber] = useState(
+        initialDraft
+            ? initialDraft.external_po_number || intake.external_po_number || intake.po_number
+            : intake.external_po_number || intake.po_number,
     );
-    const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
-    const [notes, setNotes] = useState(intake.notes ?? '');
+    const [notaCategory, setNotaCategory] = useState(
+        initialDraft ? initialDraft.nota_category ?? '' : intake.nota_category ?? '',
+    );
+    const [deliveryDate, setDeliveryDate] = useState(
+        initialDraft ? initialDraft.delivery_date ?? '' : intake.delivery_date,
+    );
+    const [notes, setNotes] = useState(
+        initialDraft ? initialDraft.notes ?? '' : intake.notes ?? '',
+    );
     const [submitting, setSubmitting] = useState(false);
 
-    const skuOptions = useMemo(() => [
-        { value: '', label: 'Pilih barang katalog' },
-        ...catalog.map(sku => {
-            const price = periodPricing ? priceList[sku.id]?.price : sku.contract_price;
-            return {
-                value: String(sku.id),
-                label: `${sku.name} (${sku.unit})`,
-                description: price == null ? undefined : formatRupiah(price),
-                keywords: `${sku.name}|${sku.category ?? ''}`,
-            };
-        }),
-    ], [catalog, periodPricing, priceList]);
+    const rowElementRefs = useRef<Array<HTMLTableSectionElement | null>>([]);
+    const rowNameInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+    const manualTableHeadingRef = useRef<HTMLHeadingElement>(null);
+    const conflictBannerRef = useRef<HTMLDivElement>(null);
+
+    const skuOptions = useMemo(
+        () => [
+            { value: '', label: 'Pilih barang katalog' },
+            ...catalog.map((sku) => {
+                const price = periodPricing ? priceList[sku.id]?.price : sku.contract_price;
+                return {
+                    value: String(sku.id),
+                    label: `${sku.name} (${sku.unit})`,
+                    description: price == null ? undefined : formatRupiah(price),
+                    keywords: `${sku.name}|${sku.category ?? ''}`,
+                };
+            }),
+        ],
+        [catalog, periodPricing, priceList],
+    );
 
     const catalogById = useMemo(() => {
         const map = new Map<number, CatalogSkuOption>();
@@ -135,56 +273,131 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
 
     const gemini = useForm({ raw_text: '' });
     const toRow = (m: MatchedIntakeItem): EditableRow => ({
-            raw_name: m.raw_name,
+        raw_name: m.raw_name,
         matched_name: m.matched_name,
-            ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
-            unit: m.unit,
-            quantity: m.quantity > 0 ? String(m.quantity) : '',
-            po_unit_price: m.po_unit_price,
-            unit_sell_price: periodPricing ? '' : String(m.contract_price || 0),
-            price_discrepancy: m.price_discrepancy,
-            nota_category: m.nota_category ?? '',
-            notes: m.notes ?? '',
-            candidates: m.candidates,
+        ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
+        unit: m.unit,
+        quantity: m.quantity > 0 ? String(m.quantity) : '',
+        po_unit_price: m.po_unit_price,
+        unit_sell_price: periodPricing ? '' : String(m.contract_price || 0),
+        price_discrepancy: m.price_discrepancy,
+        nota_category: m.nota_category ?? '',
+        notes: m.notes ?? '',
+        candidates: m.candidates,
     });
     const [rows, setRows] = useState<EditableRow[]>(() => matchedItems.map(toRow));
 
+    const serverVersionMismatch = (intake.review_version ?? 1) !== loadedVersion;
+    const activeConflictMessage =
+        conflictMessage ||
+        errors.review_version ||
+        (serverVersionMismatch
+            ? `Draf tinjauan telah diperbarui di server ke v${intake.review_version}${intake.reviewer_name ? ` oleh ${intake.reviewer_name}` : ''}. Koreksi lokal Anda tetap dipertahankan; muat ulang data terbaru sebelum menyimpan atau menyetujui.`
+            : null);
+    const hasVersionConflict = Boolean(activeConflictMessage);
+
+    useEffect(() => {
+        if (activeConflictMessage) {
+            conflictBannerRef.current?.focus();
+        }
+    }, [activeConflictMessage]);
+
     const missingCorrectionReason = isDateCorrectionActive && !correctionReason.trim();
-    const busyReason = gemini.processing ? 'Gemini sedang membaca pesan.' : submitting ? 'Pesanan sedang diproses.' : '';
-    const messageReason = busyReason || (!geminiEnabled
-        ? 'Gemini belum dikonfigurasi. Gunakan Tambah Baris.'
-        : !gemini.data.raw_text.trim() ? 'Tempel pesan WhatsApp terlebih dahulu.' : '');
-    const ingredientReason = busyReason || (priceLoading ? 'Memuat harga periode baru...'
-        : missingCorrectionReason ? 'Isi alasan koreksi tanggal acuan harga terlebih dahulu.'
-        : !orderDate ? 'Isi tanggal acuan harga terlebih dahulu.'
-        : priceError || (fallback ? 'Terbitkan periode harga untuk tanggal acuan ini sebelum menambah bahan baku.' : ''));
-    const approvalReason = busyReason || (priceLoading ? 'Memuat harga periode sesuai tanggal acuan...'
-        : missingCorrectionReason ? 'Isi alasan koreksi tanggal acuan harga.'
-        : !rows.length ? 'Tambahkan minimal satu baris barang.'
-        : !orderDate ? 'Isi tanggal acuan harga terlebih dahulu.'
-        : rows.some(row => !row.ingredient_id) ? 'Cocokkan semua barang dengan katalog.'
-        : periodPricing && rows.some(row => row.ingredient_id && !priceList[row.ingredient_id])
-            ? priceError || 'Pastikan setiap barang memiliki harga terbit untuk tanggal acuan ini.' : '');
+    const busyReason = gemini.processing
+        ? 'Gemini sedang membaca pesan.'
+        : savingDraft
+          ? 'Draf tinjauan sedang disimpan.'
+          : submitting
+            ? 'Pesanan sedang diproses.'
+            : '';
+    const conflictReason = hasVersionConflict
+        ? 'Versi tinjauan berubah di server. Muat ulang data terbaru terlebih dahulu.'
+        : '';
+    const draftReason = busyReason || conflictReason;
+    const messageReason =
+        busyReason ||
+        conflictReason ||
+        (!geminiEnabled
+            ? 'Gemini belum dikonfigurasi. Gunakan Tambah Baris.'
+            : !gemini.data.raw_text.trim()
+              ? 'Tempel pesan WhatsApp terlebih dahulu.'
+              : '');
+    const ingredientReason =
+        busyReason ||
+        (priceLoading
+            ? 'Memuat harga periode baru...'
+            : missingCorrectionReason
+              ? 'Isi alasan koreksi tanggal acuan harga terlebih dahulu.'
+              : !orderDate
+                ? 'Isi tanggal acuan harga terlebih dahulu.'
+                : priceError ||
+                  (fallback
+                      ? 'Terbitkan periode harga untuk tanggal acuan ini sebelum menambah bahan baku.'
+                      : ''));
+    const approvalReason =
+        busyReason ||
+        conflictReason ||
+        (priceLoading
+            ? 'Memuat harga periode sesuai tanggal acuan...'
+            : missingCorrectionReason
+              ? 'Isi alasan koreksi tanggal acuan harga.'
+              : !rows.length
+                ? 'Tambahkan minimal satu baris barang.'
+                : !orderDate
+                  ? 'Isi tanggal acuan harga terlebih dahulu.'
+                  : rows.some((row) => !row.ingredient_id)
+                    ? 'Cocokkan semua barang dengan katalog.'
+                    : periodPricing && rows.some((row) => row.ingredient_id && !priceList[row.ingredient_id])
+                      ? priceError || 'Pastikan setiap barang memiliki harga terbit untuk tanggal acuan ini.'
+                      : '');
 
     const readMessage = (event: FormEvent) => {
         event.preventDefault();
         if (messageReason) return;
+        gemini.transform((data) => ({
+            ...data,
+            review_version: loadedVersion,
+        }));
         gemini.post(`/order-intakes/${intake.id}/gemini`, {
+            preserveState: true,
             preserveScroll: true,
             onSuccess: ({ props }) => {
                 const result = props as unknown as Props;
-                setRows(previous => [...previous, ...result.matchedItems.map(toRow)]);
-                setPoNumber(current => !current || current === intake.po_number
-                    ? result.intake.external_po_number || result.intake.po_number
-                    : current);
+                setLoadedVersion(result.intake.review_version ?? loadedVersion + 1);
+                setConflictMessage(null);
+                setRows((previous) => [...previous, ...result.matchedItems.map(toRow)]);
+                setPoNumber((current) =>
+                    !current || current === intake.po_number
+                        ? result.intake.external_po_number || result.intake.po_number
+                        : current,
+                );
+            },
+            onError: (errs) => {
+                if (errs.review_version) {
+                    setConflictMessage(errs.review_version);
+                }
             },
         });
+    };
+
+    const continueManualInput = () => {
+        if (rows.length === 0) {
+            addEmptyRow();
+            setTimeout(() => {
+                rowNameInputRefs.current[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                rowNameInputRefs.current[0]?.focus();
+            }, 0);
+            return;
+        }
+        manualTableHeadingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        rowNameInputRefs.current[0]?.focus();
     };
 
     useEffect(() => {
         if (isLocked || !periodPricing) return;
         if (!orderDate) {
             setPriceList({});
+            setPricePeriodMeta(null);
             setFallback(null);
             setPriceLoading(false);
             return;
@@ -192,36 +405,80 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         const controller = new AbortController();
         setPriceLoading(true);
         setPriceList({});
+        setPricePeriodMeta(null);
         setFallback(null);
         setPriceError('');
-        fetch('/admin/price-periods/lookup?date=' + encodeURIComponent(orderDate) + '&customer_id=' + intake.customer_id, {
-            headers: {Accept: 'application/json'}, signal: controller.signal,
-        }).then(async response => {
-            if (response.status === 422 && !controller.signal.aborted) {
-                setFallback(null);
-                setPriceList({});
-                setPriceError('Belum ada periode untuk tanggal ini. Terbitkan daftar di menu Harga Jual sebelum menyetujui PO.');
-                setRows(previous => previous.map(row => ({
-                    ...row, unit_sell_price: '', price_discrepancy: false,
-                })));
-                return;
-            }
-            if (!response.ok) throw new Error();
-            const {prices, fallback: source, startsOn, endsOn} = await response.json();
-            if (controller.signal.aborted) return;
-            setPriceError('');
-            setFallback(source ? {source, label: `harga periode ${formatCompactDate(startsOn)} sampai ${formatCompactDate(endsOn)}`} : null);
-            setPriceList(prices);
-            setRows(previous => previous.map(row => {
-                const price = row.ingredient_id ? prices[row.ingredient_id]?.price : undefined;
-                return {...row, unit_sell_price: String(price ?? ''),
-                    price_discrepancy: price !== undefined && row.po_unit_price !== null && Math.abs(row.po_unit_price-price)>1};
-            }));
-        }).catch(() => {
-            if (!controller.signal.aborted) setPriceError('Harga tidak dapat dimuat. Periksa periode terbit dan koneksi.');
-        }).finally(() => {
-            if (!controller.signal.aborted) setPriceLoading(false);
-        });
+        fetch(
+            '/admin/price-periods/lookup?date=' +
+                encodeURIComponent(orderDate) +
+                '&customer_id=' +
+                intake.customer_id,
+            {
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+            },
+        )
+            .then(async (response) => {
+                if (response.status === 422 && !controller.signal.aborted) {
+                    setFallback(null);
+                    setPriceList({});
+                    setPricePeriodMeta(null);
+                    setPriceError(
+                        'Belum ada periode untuk tanggal ini. Terbitkan daftar di menu Harga Jual sebelum menyetujui PO.',
+                    );
+                    setRows((previous) =>
+                        previous.map((row) => ({
+                            ...row,
+                            unit_sell_price: '',
+                            price_discrepancy: false,
+                        })),
+                    );
+                    return;
+                }
+                if (!response.ok) throw new Error();
+                const { id, prices, fallback: source, startsOn, endsOn, scope } = await response.json();
+                if (controller.signal.aborted) return;
+                setPriceError('');
+                setPricePeriodMeta(
+                    startsOn && endsOn
+                        ? {
+                              id: Number(id ?? 0),
+                              starts_on: String(startsOn),
+                              ends_on: String(endsOn),
+                              scope: scope === 'customer' ? 'customer' : 'global',
+                          }
+                        : null,
+                );
+                setFallback(
+                    source
+                        ? {
+                              source,
+                              label: `harga periode ${formatCompactDate(startsOn)} sampai ${formatCompactDate(endsOn)}`,
+                          }
+                        : null,
+                );
+                setPriceList(prices);
+                setRows((previous) =>
+                    previous.map((row) => {
+                        const price = row.ingredient_id ? prices[row.ingredient_id]?.price : undefined;
+                        return {
+                            ...row,
+                            unit_sell_price: String(price ?? ''),
+                            price_discrepancy:
+                                price !== undefined &&
+                                row.po_unit_price !== null &&
+                                Math.abs(row.po_unit_price - price) > 1,
+                        };
+                    }),
+                );
+            })
+            .catch(() => {
+                if (!controller.signal.aborted)
+                    setPriceError('Harga tidak dapat dimuat. Periksa periode terbit dan koneksi.');
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setPriceLoading(false);
+            });
         return () => controller.abort();
     }, [orderDate, periodPricing, isLocked, intake.customer_id, matchedItems.length]);
 
@@ -246,7 +503,13 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     };
 
     const updateRow = <K extends keyof EditableRow>(index: number, key: K, value: EditableRow[K]) => {
-        setRows((prev) => prev.map((row, i) => (i === index ? { ...row, [key]: value, candidates: key === 'raw_name' ? [] : row.candidates } : row)));
+        setRows((prev) =>
+            prev.map((row, i) =>
+                i === index
+                    ? { ...row, [key]: value, candidates: key === 'raw_name' ? [] : row.candidates }
+                    : row,
+            ),
+        );
     };
 
     const addEmptyRow = () => {
@@ -288,17 +551,107 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         [intake.customer_nota_categories],
     );
 
-    const distinctSplitCategories = useMemo(() => {
-        const seen = new Map<string, string>();
+    const splitPreviewGroups = useMemo(() => {
+        const groups = new Map<
+            string,
+            { categoryLabel: string; itemsCount: number; total: number; incomplete: boolean }
+        >();
         for (const row of rows) {
             const eff = row.nota_category.trim() || notaCategory.trim();
             const key = eff ? `category:${eff.toLowerCase()}` : 'null:';
-            if (!seen.has(key)) {
-                seen.set(key, eff || 'Umum');
+            const existing = groups.get(key) ?? {
+                categoryLabel: eff || 'Umum',
+                itemsCount: 0,
+                total: 0,
+                incomplete: false,
+            };
+            const qty = parseFloat(row.quantity) || 0;
+            const price = parseFloat(row.unit_sell_price);
+            existing.itemsCount += 1;
+            if (!row.ingredient_id || !Number.isFinite(price) || price <= 0 || qty <= 0) {
+                existing.incomplete = true;
+            } else {
+                existing.total += qty * price;
             }
+            groups.set(key, existing);
         }
-        return Array.from(seen.values());
+        return Array.from(groups.values());
     }, [rows, notaCategory]);
+
+    const handleReloadLatest = () => {
+        router.get(
+            `/order-intakes/${intake.id}/review`,
+            {},
+            {
+                preserveState: false,
+                preserveScroll: false,
+                replace: true,
+            },
+        );
+    };
+
+    const handleSaveDraft = () => {
+        if (isLocked || draftReason) return;
+        const snapshotAtSubmit = serializeEditableDraft({
+            poNumber,
+            notaCategory,
+            correctingDate,
+            correctedOrderDate,
+            correctionReason,
+            deliveryDate,
+            notes,
+            rows,
+        });
+        setSavingDraft(true);
+        setDraftSavedNotice(null);
+        router.post(
+            `/order-intakes/${intake.id}/draft`,
+            {
+                review_version: loadedVersion,
+                external_po_number:
+                    poNumber.trim() === intake.po_number &&
+                    !intake.external_po_number &&
+                    !intake.review_draft?.external_po_number
+                        ? null
+                        : poNumber.trim() || null,
+                nota_category: notaCategory.trim() || null,
+                delivery_date: deliveryDate || null,
+                corrected_order_date: correctingDate && correctedOrderDate ? correctedOrderDate : null,
+                order_date_correction_reason:
+                    correctingDate && correctionReason.trim() ? correctionReason.trim() : null,
+                notes: notes.trim() || null,
+                items: rows.map((r) => ({
+                    raw_name: r.raw_name.trim(),
+                    ingredient_id: r.ingredient_id,
+                    unit: r.unit.trim(),
+                    quantity: parseDraftQuantity(r.quantity),
+                    po_unit_price: r.po_unit_price,
+                    nota_category: r.nota_category.trim() || null,
+                    notes: r.notes.trim() || null,
+                })),
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onSuccess: (page) => {
+                    const nextIntake = (page.props as unknown as Props).intake;
+                    const nextVersion = nextIntake?.review_version ?? loadedVersion + 1;
+                    setLoadedVersion(nextVersion);
+                    setConflictMessage(null);
+                    setSavedSnapshot(snapshotAtSubmit);
+                    setDraftSavedNotice(
+                        `Draf tinjauan tersimpan (v${nextVersion}). PO belum disetujui dan stok belum berubah.`,
+                    );
+                },
+                onError: (errs) => {
+                    if (errs.review_version) {
+                        setConflictMessage(errs.review_version);
+                    }
+                },
+                onFinish: () => setSavingDraft(false),
+            },
+        );
+    };
 
     const handleApprove = (e: FormEvent) => {
         e.preventDefault();
@@ -307,7 +660,13 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         router.post(
             `/order-intakes/${intake.id}/approve`,
             {
-                external_po_number: poNumber.trim() === intake.po_number && !intake.external_po_number ? null : poNumber.trim() || null,
+                review_version: loadedVersion,
+                external_po_number:
+                    poNumber.trim() === intake.po_number &&
+                    !intake.external_po_number &&
+                    !intake.review_draft?.external_po_number
+                        ? null
+                        : poNumber.trim() || null,
                 nota_category: notaCategory || null,
                 order_date: baseOrderDate || null,
                 corrected_order_date: isDateCorrectionActive ? correctedOrderDate : null,
@@ -326,38 +685,141 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     notes: r.notes || null,
                 })),
             },
-            { onFinish: () => setSubmitting(false) },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onError: (errs) => {
+                    if (errs.review_version) {
+                        setConflictMessage(errs.review_version);
+                    }
+                },
+                onFinish: () => setSubmitting(false),
+            },
         );
     };
 
     const handleReject = () => {
-        if (isLocked || busyReason) return;
+        if (isLocked || busyReason || conflictReason) return;
         setSubmitting(true);
-        router.post(`/order-intakes/${intake.id}/reject`, {
-            notes: notes || 'Ditolak pada layar review split-screen',
-        }, { onFinish: () => setSubmitting(false) });
+        router.post(
+            `/order-intakes/${intake.id}/reject`,
+            {
+                review_version: loadedVersion,
+                notes: notes || 'Ditolak pada layar review split-screen',
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onError: (errs) => {
+                    if (errs.review_version) {
+                        setConflictMessage(errs.review_version);
+                    }
+                },
+                onFinish: () => setSubmitting(false),
+            },
+        );
     };
 
     const [editing, setEditing] = useState<number | null>(null);
-    const [onlyIssues, setOnlyIssues] = useState(false);
-    const ingredient = useForm({ name: '', category: '', unit: '', selling_price: '', order_date: '', corrected_order_date: '' });
-    const issues = rows.map(row => {
-        if (!row.ingredient_id) return 'Belum terpetakan';
-        const sku = catalogById.get(row.ingredient_id);
-        if (!sku || !row.unit || sku.unit.toLowerCase() !== row.unit.trim().toLowerCase()) return 'Periksa satuan';
-        if (periodPricing ? !priceList[row.ingredient_id] : !sku.contract_price) return 'Harga belum tersedia';
-        if (!(Number(row.quantity) > 0)) return 'Periksa jumlah';
-        return row.price_discrepancy ? 'Harga PO berbeda' : '';
+    const [issueFilter, setIssueFilter] = useState<IssueFilter>('all');
+    const ingredient = useForm({
+        name: '',
+        category: '',
+        unit: '',
+        selling_price: '',
+        order_date: '',
+        corrected_order_date: '',
     });
-    const issueCount = issues.filter(Boolean).length;
+
+    const rowIssues = useMemo<Array<RowIssue[]>>(() => {
+        return rows.map((row) => {
+            const list: RowIssue[] = [];
+            const needsClarification = hasClarificationMark(row.notes);
+            if (needsClarification) {
+                list.push({ code: 'clarification', label: 'Perlu klarifikasi RS' });
+            }
+            if (!row.ingredient_id) {
+                list.push({
+                    code: 'unmapped',
+                    label: row.candidates.length > 1 ? 'Belum terpetakan (kandidat ganda)' : 'Belum terpetakan',
+                });
+            } else {
+                const sku = catalogById.get(row.ingredient_id);
+                if (!sku || !row.unit || sku.unit.toLowerCase() !== row.unit.trim().toLowerCase()) {
+                    list.push({ code: 'unit', label: `Periksa satuan${sku ? ` (katalog: ${sku.unit})` : ''}` });
+                }
+                if (periodPricing ? !priceList[row.ingredient_id] : !sku?.contract_price) {
+                    list.push({ code: 'price', label: 'Harga belum tersedia' });
+                }
+            }
+            if (!(Number(row.quantity) > 0)) {
+                list.push({ code: 'qty', label: 'Periksa jumlah' });
+            }
+            if (row.price_discrepancy) {
+                list.push({ code: 'discrepancy', label: 'Harga PO berbeda' });
+            }
+            return list;
+        });
+    }, [rows, catalogById, periodPricing, priceList]);
+
+    const issueSummary = useMemo(() => {
+        const counts: Record<IssueCode, number> = {
+            unmapped: 0,
+            clarification: 0,
+            unit: 0,
+            price: 0,
+            qty: 0,
+            discrepancy: 0,
+        };
+        let rowsWithIssues = 0;
+        let firstIssueIndex = -1;
+
+        rowIssues.forEach((list, idx) => {
+            if (list.length > 0) {
+                rowsWithIssues += 1;
+                if (firstIssueIndex === -1) {
+                    firstIssueIndex = idx;
+                }
+                for (const item of list) {
+                    counts[item.code] += 1;
+                }
+            }
+        });
+
+        return { counts, rowsWithIssues, firstIssueIndex };
+    }, [rowIssues]);
+
+    const jumpToFirstIssue = (targetCode?: IssueCode) => {
+        const targetIdx = rowIssues.findIndex((list) =>
+            targetCode ? list.some((it) => it.code === targetCode) : list.length > 0,
+        );
+        if (targetIdx === -1) {
+            return;
+        }
+        if (issueFilter !== 'all' && issueFilter !== 'issues' && issueFilter !== targetCode) {
+            setIssueFilter('issues');
+        }
+        setTimeout(() => {
+            const tbody = rowElementRefs.current[targetIdx];
+            tbody?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const focusTarget =
+                tbody?.querySelector<HTMLElement>('button[role="combobox"], input:not([readonly])') ??
+                rowNameInputRefs.current[targetIdx];
+            focusTarget?.focus();
+        }, 0);
+    };
 
     const openIngredient = (idx: number) => {
         const row = rows[idx];
         ingredient.clearErrors();
-        ingredient.setData({ name: row.raw_name, category: '', unit: row.unit,
+        ingredient.setData({
+            name: row.raw_name,
+            category: '',
+            unit: row.unit,
             selling_price: row.po_unit_price ? String(row.po_unit_price) : '',
             order_date: orderDate,
-            corrected_order_date: isDateCorrectionActive ? correctedOrderDate : '' });
+            corrected_order_date: isDateCorrectionActive ? correctedOrderDate : '',
+        });
         setEditing(idx);
     };
 
@@ -366,41 +828,85 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         if (editing === null || ingredient.processing) return;
         ingredient.post(`/order-intakes/${intake.id}/ingredient`, {
             preserveScroll: true,
-            onSuccess: ({props}) => {
-                const sku = (props as unknown as Props).catalog.find(item => item.name === ingredient.data.name.trim());
+            onSuccess: ({ props }) => {
+                const sku = (props as unknown as Props).catalog.find(
+                    (item) => item.name === ingredient.data.name.trim(),
+                );
                 if (!sku) return;
                 const price = Number(ingredient.data.selling_price);
-                if (periodPricing) setPriceList(prev => ({...prev, [sku.id]: {price, unit: sku.unit}}));
-                setRows(prev => prev.map((row, idx) => idx !== editing ? row : {
-                    ...row, ingredient_id: sku.id, raw_name: row.raw_name || sku.name, unit: sku.unit,
-                    unit_sell_price: String(price),
-                    price_discrepancy: row.po_unit_price !== null && Math.abs(row.po_unit_price - price) > 1,
-                }));
+                if (periodPricing) setPriceList((prev) => ({ ...prev, [sku.id]: { price, unit: sku.unit } }));
+                setRows((prev) =>
+                    prev.map((row, idx) =>
+                        idx !== editing
+                            ? row
+                            : {
+                                  ...row,
+                                  ingredient_id: sku.id,
+                                  raw_name: row.raw_name || sku.name,
+                                  unit: sku.unit,
+                                  unit_sell_price: String(price),
+                                  price_discrepancy:
+                                      row.po_unit_price !== null && Math.abs(row.po_unit_price - price) > 1,
+                              },
+                    ),
+                );
                 setEditing(null);
             },
         });
     };
 
-    const initialSnapshot = useRef(
-        JSON.stringify({ poNumber, orderDate, deliveryDate, notes, rows }),
+    const currentEditableSnapshot = useMemo(
+        () =>
+            serializeEditableDraft({
+                poNumber,
+                notaCategory,
+                correctingDate,
+                correctedOrderDate,
+                correctionReason,
+                deliveryDate,
+                notes,
+                rows,
+            }),
+        [poNumber, notaCategory, correctingDate, correctedOrderDate, correctionReason, deliveryDate, notes, rows],
     );
-    const isDirty =
-        !isLocked &&
-        JSON.stringify({ poNumber, orderDate, deliveryDate, notes, rows }) !==
-            initialSnapshot.current;
+    const [savedSnapshot, setSavedSnapshot] = useState<string>(() => currentEditableSnapshot);
+    const isDirty = !isLocked && currentEditableSnapshot !== savedSnapshot;
+
+    const activeSourceMeta = pricePeriodMeta ?? intake.approved_price_period ?? null;
 
     return (
         <ErpLayout title={`Tinjau PO #${intake.id}`}>
             <PageHeader
-                eyebrow={`${intake.po_number} · ${formatSourceType(intake.source_type)}`}
+                eyebrow={`${intake.po_number} · v${loadedVersion} · ${formatSourceType(intake.source_type)}`}
                 title={`Tinjau PO — ${intake.customer_name}`}
-                subtitle="Periksa barang, jumlah, satuan, dan harga. Untuk barang yang belum terpetakan, cari di katalog atau tambahkan bahan baku baru."
+                subtitle="Bandingkan dokumen sumber dengan tabel koreksi, simpan draf bila perlu estafet antar-Admin, lalu setujui penerbitan pesanan."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-expanded={sourceOpen}
+                            aria-controls="intake-source-panel"
+                            onClick={() => setSourceOpen((prev) => !prev)}
+                        >
+                            <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
+                            <span>{sourceOpen ? 'Ciutkan Sumber Asli' : 'Tampilkan Sumber Asli'}</span>
+                        </Button>
                         <AppLink
                             href="/order-intakes"
                             routeName="order-intakes.index"
-                            className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            onClick={(e) => {
+                                if (
+                                    isDirty &&
+                                    !window.confirm(
+                                        'Koreksi pada tinjauan PO belum disimpan sebagai draf. Tetap kembali ke Antrean PO?',
+                                    )
+                                ) {
+                                    e.preventDefault();
+                                }
+                            }}
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali ke Antrean PO
@@ -418,7 +924,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                     e.preventDefault();
                                 }
                             }}
-                            className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <span>Lanjut ke Belanja</span>
                             <Icon name="arrow-right" className="h-3.5 w-3.5" />
@@ -427,11 +933,171 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 }
             />
 
-            <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900">
-                <div><p className="text-xs font-semibold">{hasApprovedOrder ? 'Nilai pesanan' : 'Estimasi total kontrak'}</p>
-                    <p className="text-2xl font-bold tabular-nums" aria-live="polite">{rows.length && rows.every(row => Number(row.unit_sell_price) > 0) ? formatRupiah(totalEstimate) : 'Harga belum lengkap'}</p>
+            {/* Ringkasan Atas: Nominal, Sumber Harga (Kontrak Khusus RS vs Umum), 4 Tanggal, Jejak Petugas & Status Masalah */}
+            <div className="mb-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/70 px-5 py-4 text-blue-950">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <p className="text-xs font-semibold text-blue-900">
+                            {hasApprovedOrder ? 'Nilai pesanan' : 'Estimasi total kontrak'}
+                        </p>
+                        <p className="text-2xl font-bold tabular-nums" aria-live="polite">
+                            {rows.length && rows.every((row) => Number(row.unit_sell_price) > 0)
+                                ? formatRupiah(totalEstimate)
+                                : 'Harga belum lengkap'}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={status.variant}>{status.label}</Badge>
+                        {!isLocked && hasVersionConflict ? (
+                            <Badge variant="danger">{`Konflik versi (lokal v${loadedVersion}, server v${intake.review_version})`}</Badge>
+                        ) : !isLocked && isDirty ? (
+                            <Badge variant="warning">Koreksi belum disimpan</Badge>
+                        ) : !isLocked && intake.has_review_draft ? (
+                            <Badge variant="info">{`Draf tersimpan · v${loadedVersion}`}</Badge>
+                        ) : null}
+                        {activeSourceMeta ? (
+                            <Badge variant={activeSourceMeta.scope === 'customer' ? 'info' : 'neutral'}>
+                                {activeSourceMeta.scope === 'customer'
+                                    ? `Kontrak Khusus RS (${formatCompactDate(activeSourceMeta.starts_on)} — ${formatCompactDate(activeSourceMeta.ends_on)})`
+                                    : `Harga Umum (${formatCompactDate(activeSourceMeta.starts_on)} — ${formatCompactDate(activeSourceMeta.ends_on)})`}
+                            </Badge>
+                        ) : (
+                            periodPricing &&
+                            !priceLoading && (
+                                <Badge variant="warning">Belum ada periode terbit</Badge>
+                            )
+                        )}
+                        {!isLocked && (
+                            <Badge variant={issueSummary.rowsWithIssues > 0 ? 'warning' : 'success'}>
+                                {issueSummary.rowsWithIssues > 0
+                                    ? `${issueSummary.rowsWithIssues} baris perlu ditinjau`
+                                    : 'Semua baris siap'}
+                            </Badge>
+                        )}
+                    </div>
                 </div>
+
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-blue-200/70 pt-3 text-xs sm:grid-cols-4">
+                    <div>
+                        <dt className="text-blue-900/75">Tanggal Dokumen PO</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
+                            {intake.document_order_date
+                                ? formatCompactDate(intake.document_order_date)
+                                : 'Tidak tercantum'}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-blue-900/75">Tanggal Input Sistem</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
+                            {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-blue-900/75">Tanggal Acuan Kontrak</dt>
+                        <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold tabular-nums text-blue-950">
+                            <span>{formatCompactDate(orderDate)}</span>
+                            {(isDateCorrectionActive || intake.order_date_correction) && (
+                                <Badge variant="warning">Dikoreksi</Badge>
+                            )}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-blue-900/75">Jadwal Kirim</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
+                            {deliveryDate ? formatCompactDate(deliveryDate) : 'Belum diisi'}
+                        </dd>
+                    </div>
+                </dl>
+
+                {/* Jejak Petugas (Khusus Admin: Pengunggah, Penyimpan Draf Terakhir, Pemberi Persetujuan) */}
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-blue-200/70 pt-3 text-xs sm:grid-cols-3">
+                    <div className="min-w-0">
+                        <dt className="text-blue-900/75">Pengunggah PO</dt>
+                        <dd className="mt-0.5 break-words font-semibold text-blue-950">
+                            {intake.uploader_name}
+                            {intake.uploaded_at && (
+                                <span className="ml-1.5 font-normal text-blue-900/80 tabular-nums">
+                                    · {formatCompactDateTime(intake.uploaded_at)}
+                                </span>
+                            )}
+                        </dd>
+                    </div>
+                    <div className="min-w-0">
+                        <dt className="text-blue-900/75">Penyimpan Draf Terakhir</dt>
+                        <dd className="mt-0.5 break-words font-semibold text-blue-950">
+                            {intake.reviewer_name ? (
+                                <>
+                                    {intake.reviewer_name}
+                                    {intake.reviewed_at && (
+                                        <span className="ml-1.5 font-normal text-blue-900/80 tabular-nums">
+                                            · {formatCompactDateTime(intake.reviewed_at)}
+                                        </span>
+                                    )}
+                                </>
+                            ) : (
+                                <span className="font-normal text-blue-900/75">Belum ada draf tinjauan tersimpan</span>
+                            )}
+                        </dd>
+                    </div>
+                    <div className="min-w-0">
+                        <dt className="text-blue-900/75">Pemberi Persetujuan</dt>
+                        <dd className="mt-0.5 break-words font-semibold text-blue-950">
+                            {intake.status === 'approved' ? (
+                                <>
+                                    {intake.approver_name || '-'}
+                                    {intake.approved_at && (
+                                        <span className="ml-1.5 font-normal text-blue-900/80 tabular-nums">
+                                            · {formatCompactDateTime(intake.approved_at)}
+                                        </span>
+                                    )}
+                                </>
+                            ) : intake.status === 'rejected' ? (
+                                <span className="font-normal text-blue-900/75">PO ditolak saat tinjauan</span>
+                            ) : (
+                                <span className="font-normal text-blue-900/75">Menunggu persetujuan Admin</span>
+                            )}
+                        </dd>
+                    </div>
+                </dl>
             </div>
+
+            {/* Banner Konflik Versi (Koreksi Lokal Dipertahankan + Tombol Muat Ulang Data Terbaru) */}
+            {hasVersionConflict && activeConflictMessage && (
+                <div
+                    ref={conflictBannerRef}
+                    tabIndex={-1}
+                    role="alert"
+                    className="mb-4 flex flex-col gap-3 rounded-xl border border-danger-border bg-danger-bg px-4 py-3.5 text-sm text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-row sm:items-center sm:justify-between"
+                >
+                    <div className="flex min-w-0 items-start gap-2.5">
+                        <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0" />
+                        <div className="min-w-0 space-y-1">
+                            <p className="font-semibold">Konflik Versi Draf Tinjauan</p>
+                            <p className="text-xs">{activeConflictMessage}</p>
+                            <p className="text-xs text-ink">
+                                Koreksi lokal Anda di layar tetap dipertahankan. Catat perubahan yang diperlukan lalu muat ulang data terbaru sebelum melanjutkan.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="shrink-0">
+                        <Button type="button" variant="outline" size="sm" onClick={handleReloadLatest}>
+                            <Icon name="rotate-ccw" className="h-3.5 w-3.5" />
+                            <span>Muat Ulang Data Terbaru</span>
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {draftSavedNotice && !hasVersionConflict && (
+                <div
+                    role="status"
+                    className="mb-4 flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900"
+                >
+                    <Icon name="check" className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <span>{draftSavedNotice}</span>
+                </div>
+            )}
+
             {/* Alert Peringatan Duplikat & Selisih Harga */}
             <div className="mb-5 space-y-2.5">
                 <ErrorSummary errors={errors} />
@@ -440,8 +1106,19 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                         <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                         <div>
                             <p className="font-semibold">Terdeteksi Potensi Duplikasi PO</p>
-                            {intake.previous_url && <a className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center underline" href={intake.previous_url} target="_blank" rel="noreferrer">Periksa PO terdahulu</a>}
-                            <p className="text-xs">Berkas dengan hash sama atau nomor PO eksternal yang identik pernah diunggah untuk RS ini.</p>
+                            {intake.previous_url && (
+                                <a
+                                    className="inline-flex min-h-8 items-center underline focus-visible:ring-2 focus-visible:ring-primary"
+                                    href={intake.previous_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    Periksa PO terdahulu
+                                </a>
+                            )}
+                            <p className="text-xs">
+                                Berkas dengan hash sama atau nomor PO eksternal yang identik pernah diunggah untuk RS ini.
+                            </p>
                         </div>
                     </div>
                 )}
@@ -449,113 +1126,216 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                         <Icon name="alert-circle" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                         <div>
-                            <p className="font-semibold">Terdeteksi {discrepancyCount} Baris Selisih Harga PO RS vs Kontrak Aktif PT MAS</p>
-                            <p className="text-xs">Sistem otomatis mengunci Harga Kontrak pada tanggal pesanan agar PT MAS tidak mengalami selisih rugi dari PO harga lama.</p>
+                            <p className="font-semibold">
+                                Terdeteksi {discrepancyCount} Baris Selisih Harga PO RS vs Kontrak Aktif PT MAS
+                            </p>
+                            <p className="text-xs">
+                                Sistem otomatis mengunci Harga Kontrak pada tanggal acuan agar PT MAS tidak mengalami selisih dari PO harga lama.
+                            </p>
                         </div>
                     </div>
                 )}
                 {intake.warnings.map((w, idx) => (
-                    <div key={idx} className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
+                    <div
+                        key={idx}
+                        className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900"
+                    >
                         <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
                         <span>{w}</span>
                     </div>
                 ))}
             </div>
 
-            {/* Split-Screen Grid */}
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                {/* Sisi Kiri: Dokumen / Pesan Asli */}
-                <div className="min-w-0 rounded-xl border border-line bg-white p-5 xl:col-span-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-                        <div className="min-w-0 break-words">
-                            <h2 className="text-sm font-bold text-ink">Dokumen / Sumber Asli</h2>
-                            <p className="font-mono text-[11px] text-muted">{intake.original_filename || 'Teks Pesan Masuk'}</p>
+            {/* Split-Screen Grid (Aktif mulai laptop 1024px / lg, sumber sticky & bisa diciutkan) */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {sourceOpen && (
+                    <aside
+                        id="intake-source-panel"
+                        aria-label="Dokumen dan sumber asli PO"
+                        className="min-w-0 rounded-xl border border-line bg-white p-5 lg:sticky lg:top-4 lg:col-span-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto"
+                    >
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                            <div className="min-w-0 break-words">
+                                <h2 className="text-sm font-bold text-ink">Dokumen / Sumber Asli</h2>
+                                <p className="font-mono text-[11px] text-muted">
+                                    {intake.original_filename || 'Teks Pesan Masuk'}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {intake.has_file && intake.file_url && (
+                                    <a
+                                        href={intake.file_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <Icon name="external" className="h-3.5 w-3.5" />
+                                        Buka Asli
+                                    </a>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setSourceOpen(false)}
+                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-medium text-muted hover:bg-slate-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    Ciutkan
+                                </button>
+                            </div>
                         </div>
-                        {intake.has_file && intake.file_url && (
-                            <a
-                                href={intake.file_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-                            >
-                                <Icon name="external" className="h-3.5 w-3.5" />
-                                Buka Dokumen Asli
-                            </a>
+
+                        {intake.has_file && intake.file_url && intake.mime_type?.startsWith('image/') && (
+                            <img
+                                src={intake.file_url}
+                                alt="Lampiran PO Rumah Sakit"
+                                className="mb-4 max-h-[360px] w-full rounded-lg border border-line bg-slate-50 object-contain"
+                            />
                         )}
-                    </div>
 
-                    {intake.has_file && intake.file_url && intake.mime_type?.startsWith('image/') && (
-                        <img
-                            src={intake.file_url}
-                            alt="Lampiran PO Rumah Sakit"
-                            className="mb-4 max-h-[360px] w-full rounded-lg border border-line object-contain bg-slate-50"
-                        />
-                    )}
+                        {intake.has_file && intake.file_url && intake.mime_type === 'application/pdf' && (
+                            <iframe
+                                src={intake.file_url}
+                                title="Pratinjau PDF PO"
+                                className="mb-4 h-[360px] w-full rounded-lg border border-line"
+                            />
+                        )}
 
-                    {intake.has_file && intake.file_url && intake.mime_type === 'application/pdf' && (
-                        <iframe
-                            src={intake.file_url}
-                            title="Pratinjau PDF PO"
-                            className="mb-4 h-[360px] w-full rounded-lg border border-line"
-                        />
-                    )}
+                        {!isLocked && intake.source_type === 'manual' && (
+                            <form onSubmit={readMessage} className="mb-4 space-y-3 rounded-lg border border-line p-4">
+                                <label htmlFor="gemini-message" className="block text-sm font-semibold">
+                                    Tambah barang dari pesan WhatsApp
+                                </label>
+                                <p className="text-xs text-muted">
+                                    Pesan dibaca AI satu kali dan ditambahkan di bawah baris manual tanpa persetujuan otomatis. Bila gagal, Anda dapat mencoba lagi atau melanjutkan isi manual.
+                                </p>
+                                <textarea
+                                    id="gemini-message"
+                                    rows={5}
+                                    required
+                                    maxLength={20000}
+                                    placeholder={'Ayam fillet 8 kg\nBayam 12 ikat'}
+                                    className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                    aria-describedby={messageReason ? 'gemini-reason' : undefined}
+                                    disabled={gemini.processing || !geminiEnabled}
+                                    value={gemini.data.raw_text}
+                                    onChange={(e) => gemini.setData('raw_text', e.target.value)}
+                                />
+                                {messageReason && (
+                                    <p id="gemini-reason" role="status" className="text-xs text-muted">
+                                        {messageReason}
+                                    </p>
+                                )}
+                                {gemini.errors.raw_text && (
+                                    <div
+                                        role="alert"
+                                        className="space-y-2 rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger-text"
+                                    >
+                                        <p className="font-semibold">{gemini.errors.raw_text}</p>
+                                        <p className="text-ink">
+                                            Koreksi dan baris manual yang sudah Anda isi tetap tersimpan di tabel sebelah kanan.
+                                        </p>
+                                        <div className="flex flex-wrap gap-2 pt-1">
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={!!messageReason}
+                                            >
+                                                Coba Baca Ulang
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="secondary"
+                                                onClick={continueManualInput}
+                                            >
+                                                Lanjutkan Isi Manual
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        disabled={!!messageReason}
+                                        aria-describedby={messageReason ? 'gemini-reason' : undefined}
+                                    >
+                                        {gemini.processing ? 'Membaca pesan...' : 'Baca dengan Gemini'}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={continueManualInput}
+                                    >
+                                        Isi Manual di Tabel
+                                    </Button>
+                                </div>
+                            </form>
+                        )}
 
-                    {!isLocked && intake.source_type === 'manual' && (
-                        <form onSubmit={readMessage} className="mb-4 space-y-3 rounded-lg border border-line p-4">
-                            <label htmlFor="gemini-message" className="block text-sm font-semibold">Tambah barang dari pesan WhatsApp</label>
-                            <p className="text-xs text-muted">Pesan dikirim ke Gemini untuk dibaca. Hasilnya ditambahkan satu kali di bawah baris manual. Periksa kembali jumlah dan satuan.</p>
-                            <textarea id="gemini-message" rows={6} required maxLength={20000}
-                                placeholder={'Ayam fillet 8 kg\nBayam 12 ikat'}
-                                className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary"
-                                aria-describedby={messageReason ? 'gemini-reason' : undefined} disabled={gemini.processing || !geminiEnabled}
-                                value={gemini.data.raw_text} onChange={e => gemini.setData('raw_text', e.target.value)} />
-                            {messageReason && <p id="gemini-reason" role="status" className="text-sm text-muted">{messageReason}</p>}
-                            {gemini.errors.raw_text && <p role="alert" className="text-sm text-red-700">{gemini.errors.raw_text}</p>}
-                            <Button type="submit" disabled={!!messageReason} aria-describedby={messageReason ? 'gemini-reason' : undefined}>
-                                {gemini.processing ? 'Membaca pesan…' : 'Baca dengan Gemini'}
-                            </Button>
-                        </form>
-                    )}
-                    <div className="rounded-lg border border-line bg-slate-50 p-3.5">
-                        <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
-                            Teks Mentah / Arsip Audit
-                        </p>
-                        <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-slate-800">
-                            {intake.raw_text || (intake.has_file ? 'Berkas tersimpan di penyimpanan privat.' : 'Belum ada pesan sumber.')}
-                        </pre>
-                    </div>
-                </div>
+                        <div className="rounded-lg border border-line bg-slate-50 p-3.5">
+                            <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
+                                Teks Mentah / Arsip Audit
+                            </p>
+                            <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-slate-800">
+                                {intake.raw_text ||
+                                    (intake.has_file
+                                        ? 'Berkas tersimpan di penyimpanan privat.'
+                                        : 'Belum ada pesan sumber.')}
+                            </pre>
+                        </div>
+                    </aside>
+                )}
 
                 {/* Sisi Kanan: Form Verifikasi & Mapping */}
-                <form onSubmit={handleApprove} className="min-w-0 rounded-xl border border-line bg-white p-5 xl:col-span-8">
+                <form
+                    onSubmit={handleApprove}
+                    className={`min-w-0 rounded-xl border border-line bg-white p-5 ${
+                        sourceOpen ? 'lg:col-span-8' : 'lg:col-span-12'
+                    }`}
+                >
                     <div className="mb-4 grid gap-4 border-b border-line pb-4 sm:grid-cols-3">
                         <div>
-                            <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">Nomor PO</label>
-                            <input id="review-external" readOnly={isLocked}
+                            <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">
+                                Nomor PO
+                            </label>
+                            <input
+                                id="review-external"
+                                readOnly={isLocked}
                                 type="text"
                                 maxLength={120}
                                 value={poNumber}
                                 onChange={(e) => setPoNumber(e.target.value)}
-                                onBlur={() => setPoNumber(poNumber.trim() || intake.external_po_number || intake.po_number)}
-                                className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-ink"
+                                onBlur={() =>
+                                    setPoNumber(poNumber.trim() || intake.external_po_number || intake.po_number)
+                                }
+                                className="w-full rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
                             />
                         </div>
                         <div>
-                            <p className="mb-1 text-xs font-semibold text-ink">Tanggal Pesanan</p>
-                            <p className="py-1.5 text-sm tabular-nums text-ink">{formatCompactDate(originalOrderDate)}</p>
+                            <p className="mb-1 text-xs font-semibold text-ink">Tanggal Dokumen / Acuan</p>
+                            <p className="py-1.5 text-sm tabular-nums text-ink">
+                                {formatCompactDate(originalOrderDate)}
+                            </p>
                         </div>
                         <div>
-                            <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
-                            <DateInput id="review-delivery" min={orderDate} readOnly={isLocked}
+                            <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">
+                                Tanggal Pengiriman
+                            </label>
+                            <DateInput
+                                id="review-delivery"
+                                min={orderDate}
+                                readOnly={isLocked}
                                 value={deliveryDate}
                                 onChange={setDeliveryDate}
                                 required
-                                className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
+                                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
                             />
                         </div>
                         <div className="sm:col-span-3">
                             <label htmlFor="review-nota-category" className="block text-xs font-semibold text-ink">
-                                Peruntukan
+                                Peruntukan Default PO
                             </label>
                             <input
                                 id="review-nota-category"
@@ -563,13 +1343,14 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 maxLength={40}
                                 value={notaCategory}
                                 onChange={(e) => setNotaCategory(e.target.value)}
-                                placeholder="Pilih di bawah atau ketik peruntukan lain"
+                                placeholder="Pilih di bawah atau ketik peruntukan lain (isi per baris untuk PO campuran)"
                                 className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                             {!isLocked && (
                                 <div className="mt-2 flex flex-wrap gap-1.5">
                                     {categoryPresets.map((preset) => {
-                                        const active = notaCategory.trim().toLowerCase() === preset.toLowerCase();
+                                        const active =
+                                            notaCategory.trim().toLowerCase() === preset.toLowerCase();
                                         return (
                                             <button
                                                 key={preset}
@@ -593,11 +1374,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                     <option key={preset} value={preset} />
                                 ))}
                             </datalist>
-                            {!isLocked && distinctSplitCategories.length > 1 && (
-                                <p role="status" className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">
-                                    {`PO campuran terdeteksi (${distinctSplitCategories.join(', ')}) — saat disetujui akan otomatis dipecah menjadi ${distinctSplitCategories.length} nota terpisah per peruntukan.`}
-                                </p>
-                            )}
                             {hasApprovedOrder && intake.split_orders && intake.split_orders.length > 1 && (
                                 <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
                                     <span className="font-semibold">Nota terpisah hasil pecah PO:</span>
@@ -615,7 +1391,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             )}
                         </div>
                         {(!isLocked || notes) && (
-                            <details open={Boolean(intake.notes)} className="sm:col-span-3">
+                            <details open={Boolean(intake.notes || intake.review_draft?.notes)} className="sm:col-span-3">
                                 <summary className="w-fit cursor-pointer rounded text-sm font-semibold text-primary focus-visible:ring-2 focus-visible:ring-primary">
                                     {notes ? 'Catatan pesanan' : 'Tambah catatan'}
                                 </summary>
@@ -632,11 +1408,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                             </details>
                         )}
                         <div className="space-y-2 text-xs sm:col-span-3">
-                            {showPriceDate && periodPricing && !fallback && (
-                                <p role="status" className="text-amber-800">
-                                    Acuan harga kontrak {formatCompactDate(orderDate)}. PO masuk {formatCompactDate(intake.input_date || baseOrderDate)}.
-                                </p>
-                            )}
                             {intake.order_date_correction && (
                                 <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                                     {`Koreksi acuan harga dari ${intake.order_date_correction.corrected_from ? formatCompactDate(intake.order_date_correction.corrected_from) : '-'} — alasan: ${intake.order_date_correction.reason || '-'}`}
@@ -653,13 +1424,16 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                         setCorrectionReason('');
                                     }}
                                 >
-                                    {correctingDate ? 'Batalkan koreksi' : 'Koreksi acuan harga'}
+                                    {correctingDate ? 'Batalkan koreksi tanggal acuan' : 'Koreksi acuan harga'}
                                 </button>
                             )}
                             {!isLocked && correctingDate && (
-                                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                <div className="mt-2 grid gap-3 rounded-lg border border-line bg-slate-50 p-3 sm:grid-cols-2">
                                     <div>
-                                        <label htmlFor="corrected-order-date" className="mb-1 block text-xs font-semibold text-ink">
+                                        <label
+                                            htmlFor="corrected-order-date"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
                                             Tanggal acuan baru
                                         </label>
                                         <DateInput
@@ -671,7 +1445,10 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                         />
                                     </div>
                                     <div>
-                                        <label htmlFor="order-date-correction-reason" className="mb-1 block text-xs font-semibold text-ink">
+                                        <label
+                                            htmlFor="order-date-correction-reason"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
                                             Alasan koreksi <span className="text-danger-text">*</span>
                                         </label>
                                         <input
@@ -688,68 +1465,197 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 </div>
                             )}
                             {fallback && (
-                                <p role="status" className="mt-2 text-xs text-amber-800">
-                                    {`Menggunakan ${fallback.label}. Menyetujui PO juga menyetujui harga tersebut.`}
+                                <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                    {`Menggunakan ${fallback.label}. Menyetujui PO juga menyetujui sumber harga periode tersebut.`}
                                 </p>
                             )}
-                            {!isLocked && periodPricing && !fallback && (priceLoading || priceError || !orderDate || rows.some(row => !row.ingredient_id || !priceList[row.ingredient_id])) && (
-                                <p role="status" className="text-muted">
-                                    {priceLoading ? 'Memuat harga kontrak...' : priceError || 'Pilih barang dengan harga kontrak yang berlaku sebelum menyetujui PO.'}
-                                </p>
+                            {!isLocked &&
+                                periodPricing &&
+                                !fallback &&
+                                (priceLoading ||
+                                    priceError ||
+                                    !orderDate ||
+                                    rows.some((row) => !row.ingredient_id || !priceList[row.ingredient_id])) && (
+                                    <p role="status" className="text-muted">
+                                        {priceLoading
+                                            ? 'Memuat harga kontrak...'
+                                            : priceError ||
+                                              'Pilih barang dengan harga kontrak yang berlaku sebelum menyetujui PO.'}
+                                    </p>
+                                )}
+                        </div>
+                    </div>
+
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h2 id="intake-lines" ref={manualTableHeadingRef} className="text-sm font-bold text-ink">
+                            {hasApprovedOrder
+                                ? 'Rincian pesanan saat ini'
+                                : 'Hasil Ekstraksi & Pencocokan Katalog'}{' '}
+                            ({rows.length} baris)
+                        </h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {!sourceOpen && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setSourceOpen(true)}
+                                >
+                                    <Icon name="eye" className="h-3.5 w-3.5" />
+                                    Tampilkan Sumber Asli
+                                </Button>
+                            )}
+                            {!isLocked && (
+                                <Button type="button" variant="outline" size="sm" onClick={addEmptyRow}>
+                                    <Icon name="plus" className="h-3.5 w-3.5" />
+                                    Tambah Baris
+                                </Button>
                             )}
                         </div>
                     </div>
 
-                    <div className="mb-3 flex items-center justify-between">
-                        <h2 id="intake-lines" className="text-sm font-bold text-ink">
-                            {hasApprovedOrder ? 'Rincian pesanan saat ini' : 'Hasil Ekstraksi & Pencocokan Katalog'} ({rows.length} baris)
-                        </h2>
-                        {!isLocked && (
-                            <Button variant="outline" size="sm" onClick={addEmptyRow}>
-                                <Icon name="plus" className="h-3.5 w-3.5" />
-                                Tambah Baris
-                            </Button>
-                        )}
-                    </div>
-
-                    {!isLocked && (issueCount > 0 || onlyIssues) && (
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-                            <span role="status">{issueCount} baris perlu diperiksa</span>
-                            <button type="button" className="min-h-8 focus-visible:ring-2 focus-visible:ring-primary font-semibold underline" onClick={() => setOnlyIssues(!onlyIssues)}>
-                                {onlyIssues ? 'Tampilkan semua' : 'Tampilkan yang bermasalah'}
-                            </button>
+                    {/* Panel Pengelompokan Masalah PO + Lompat ke Baris Pertama Bermasalah */}
+                    {!isLocked && (issueSummary.rowsWithIssues > 0 || issueFilter !== 'all') && (
+                        <div className="mb-3 space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-xs text-amber-950">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Icon name="alert" className="h-4 w-4 shrink-0 text-amber-700" />
+                                    <span role="status" className="font-bold">
+                                        {`${issueSummary.rowsWithIssues} baris perlu diperiksa sebelum persetujuan`}
+                                    </span>
+                                </div>
+                                {issueSummary.firstIssueIndex !== -1 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => jumpToFirstIssue()}
+                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <span>Ke baris bermasalah pertama</span>
+                                        <Icon name="arrow-down" className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter kelompok masalah PO">
+                                {(
+                                    [
+                                        ['all', `Semua (${rows.length})`, true],
+                                        ['issues', `Semua Masalah (${issueSummary.rowsWithIssues})`, true],
+                                        ['unmapped', `Belum terpetakan (${issueSummary.counts.unmapped})`, issueSummary.counts.unmapped > 0],
+                                        ['clarification', `Perlu klarifikasi (${issueSummary.counts.clarification})`, issueSummary.counts.clarification > 0],
+                                        ['unit', `Beda satuan (${issueSummary.counts.unit})`, issueSummary.counts.unit > 0],
+                                        ['price', `Harga belum ada (${issueSummary.counts.price})`, issueSummary.counts.price > 0],
+                                        ['qty', `Cek jumlah (${issueSummary.counts.qty})`, issueSummary.counts.qty > 0],
+                                        ['discrepancy', `Selisih harga PO (${issueSummary.counts.discrepancy})`, issueSummary.counts.discrepancy > 0],
+                                    ] as Array<[IssueFilter, string, boolean]>
+                                )
+                                    .filter(([key, , show]) => show || key === issueFilter)
+                                    .map(([key, label]) => {
+                                        const active = issueFilter === key;
+                                        return (
+                                            <button
+                                                key={key}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() => setIssueFilter(key)}
+                                                className={`inline-flex min-h-7 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                    active
+                                                        ? 'bg-amber-800 text-white'
+                                                        : 'border border-amber-300 bg-white text-amber-950 hover:bg-amber-100'
+                                                }`}
+                                            >
+                                                {label}
+                                            </button>
+                                        );
+                                    })}
+                            </div>
                         </div>
                     )}
-                    <div role="region" aria-labelledby="intake-lines" tabIndex={0} className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-primary">
+
+                    <div
+                        role="region"
+                        aria-labelledby="intake-lines"
+                        tabIndex={0}
+                        className="overflow-x-auto rounded-lg border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
                         <table aria-labelledby="intake-lines" className="w-full min-w-[700px] text-left text-xs">
                             <thead className="border-b border-line bg-slate-50 font-semibold uppercase tracking-wider text-muted">
                                 <tr>
-                                    <th scope="col" className="px-2.5 py-2">Nama di PO RS</th>
-                                    <th scope="col" className="px-2.5 py-2 w-32">Harga Kontrak</th>
-                                    <th scope="col" className="px-2.5 py-2">Barang katalog</th>
-                                    <th scope="col" className="px-2.5 py-2 w-24">Jumlah</th>
-                                    <th scope="col" className="px-2.5 py-2 w-20">Satuan</th>
-                                    <th scope="col" className="relative px-2.5 py-2 w-8"><span className="sr-only">Aksi</span></th>
+                                    <th scope="col" className="px-2.5 py-2">
+                                        Nama di PO RS
+                                    </th>
+                                    <th scope="col" className="w-32 px-2.5 py-2">
+                                        Harga Kontrak
+                                    </th>
+                                    <th scope="col" className="px-2.5 py-2">
+                                        Barang katalog
+                                    </th>
+                                    <th scope="col" className="w-24 px-2.5 py-2">
+                                        Jumlah
+                                    </th>
+                                    <th scope="col" className="w-20 px-2.5 py-2">
+                                        Satuan
+                                    </th>
+                                    <th scope="col" className="relative w-8 px-2.5 py-2">
+                                        <span className="sr-only">Aksi</span>
+                                    </th>
                                 </tr>
                             </thead>
                             {rows.map((row, idx) => {
-                                if (onlyIssues && !issues[idx]) return null;
-                                const preferred = !row.ingredient_id && row.candidates.length
-                                    ? new Set(row.candidates.slice(0, 2).map(candidate => String(candidate.id)))
-                                    : null;
-                                const options = preferred ? [
-                                    ...skuOptions.filter(option => preferred.has(option.value)),
-                                    ...skuOptions.filter(option => option.value && !preferred.has(option.value)),
-                                ] : skuOptions;
+                                const currentIssues = rowIssues[idx] ?? [];
+                                if (issueFilter === 'issues' && currentIssues.length === 0) return null;
+                                if (
+                                    issueFilter !== 'all' &&
+                                    issueFilter !== 'issues' &&
+                                    !currentIssues.some((it) => it.code === issueFilter)
+                                ) {
+                                    return null;
+                                }
+
+                                const preferred =
+                                    !row.ingredient_id && row.candidates.length
+                                        ? new Set(row.candidates.slice(0, 3).map((candidate) => String(candidate.id)))
+                                        : null;
+                                const options = preferred
+                                    ? [
+                                          ...skuOptions.filter((option) => preferred.has(option.value)),
+                                          ...skuOptions.filter(
+                                              (option) => option.value && !preferred.has(option.value),
+                                          ),
+                                      ]
+                                    : skuOptions;
+                                const markedClarification = hasClarificationMark(row.notes);
+                                const rowHasBlockingIssue = currentIssues.some((it) => it.code !== 'discrepancy');
+
                                 return (
-                                    <tbody key={idx} className="border-b border-line last:border-0">
-                                        <tr className={row.price_discrepancy ? 'bg-amber-50/50' : ''}>
+                                    <tbody
+                                        key={idx}
+                                        ref={(el) => {
+                                            rowElementRefs.current[idx] = el;
+                                        }}
+                                        className="border-b border-line last:border-0"
+                                    >
+                                        <tr
+                                            className={
+                                                markedClarification
+                                                    ? 'bg-amber-50/80'
+                                                    : rowHasBlockingIssue
+                                                      ? 'bg-red-50/35'
+                                                      : row.price_discrepancy
+                                                        ? 'bg-amber-50/50'
+                                                        : ''
+                                            }
+                                        >
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input readOnly={isLocked} aria-label={`Nama barang baris ${idx + 1}`}
+                                                <input
+                                                    ref={(el) => {
+                                                        rowNameInputRefs.current[idx] = el;
+                                                    }}
+                                                    readOnly={isLocked}
+                                                    aria-label={`Nama barang baris ${idx + 1}`}
                                                     type="text"
                                                     value={row.raw_name}
                                                     onChange={(e) => updateRow(idx, 'raw_name', e.target.value)}
-                                                    className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 text-xs font-medium text-ink"
+                                                    className="w-full rounded border border-line px-2 py-1 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
                                                 />
                                                 <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -758,19 +1664,23 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                             PO: {formatRupiah(row.po_unit_price)}
                                                         </span>
                                                     )}
+                                                    {markedClarification && (
+                                                        <Badge variant="warning">Perlu klarifikasi RS</Badge>
+                                                    )}
                                                 </div>
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input aria-label={`Harga jual baris ${idx + 1}`}
+                                                <input
+                                                    aria-label={`Harga jual baris ${idx + 1}`}
                                                     type="number"
                                                     step="0.01"
                                                     min="0"
                                                     value={row.unit_sell_price}
                                                     readOnly
                                                     title="Harga jual mengikuti barang dan periode PO"
-                                                    className={`w-full focus-visible:ring-2 focus-visible:ring-primary rounded border px-2 py-1 text-right font-mono text-xs tabular-nums ${
+                                                    className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary ${
                                                         row.ingredient_id !== null
-                                                            ? 'border-blue-200 bg-blue-50/70 font-semibold text-blue-800 cursor-not-allowed'
+                                                            ? 'cursor-not-allowed border-blue-200 bg-blue-50/70 font-semibold text-blue-800'
                                                             : 'border-line bg-white text-ink'
                                                     }`}
                                                     required
@@ -778,56 +1688,102 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 {isLocked ? (
-                                                    row.ingredient_id ? catalogById.get(row.ingredient_id)?.name ?? row.matched_name ?? row.raw_name : 'Belum terpetakan'
+                                                    row.ingredient_id
+                                                        ? catalogById.get(row.ingredient_id)?.name ??
+                                                          row.matched_name ??
+                                                          row.raw_name
+                                                        : 'Belum terpetakan'
                                                 ) : (
                                                     <Combobox
                                                         value={String(row.ingredient_id ?? '')}
                                                         options={options}
                                                         placeholder="Cari barang katalog"
                                                         matchKeywordsOnly
-                                                        onValueChange={value => handleSelectSku(idx, value)}
+                                                        onValueChange={(value) => handleSelectSku(idx, value)}
                                                         searchPlaceholder="Cari nama barang atau kategori..."
                                                         emptyText="Barang tidak ditemukan di katalog."
                                                         className="min-w-[200px] max-w-[320px] px-2 py-1.5 text-xs"
                                                     />
                                                 )}
-                                                {!isLocked && issues[idx] && <p className="mt-1 font-semibold text-amber-800">{issues[idx]}</p>}
+                                                {!isLocked && !row.ingredient_id && row.candidates.length > 0 && (
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                                        <span className="text-[11px] text-muted">Saran:</span>
+                                                        {row.candidates.slice(0, 3).map((candidate) => (
+                                                            <button
+                                                                key={candidate.id}
+                                                                type="button"
+                                                                onClick={() => handleSelectSku(idx, String(candidate.id))}
+                                                                className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                            >
+                                                                {`${candidate.name} (${candidate.unit})`}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                {!isLocked && currentIssues.length > 0 && (
+                                                    <div className="mt-1 space-y-0.5">
+                                                        {currentIssues.map((iss, i) => (
+                                                            <p key={i} className="font-semibold text-amber-800">
+                                                                {iss.label}
+                                                            </p>
+                                                        ))}
+                                                    </div>
+                                                )}
                                                 {!isLocked && !row.ingredient_id && (
-                                                    <div className="mt-1.5">
-                                                        <Button variant="outline" size="sm" disabled={!!ingredientReason}
-                                                            aria-describedby={ingredientReason ? `ingredient-reason-${idx}` : undefined}
-                                                            onClick={() => openIngredient(idx)}>
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            disabled={!!ingredientReason}
+                                                            aria-describedby={
+                                                                ingredientReason ? `ingredient-reason-${idx}` : undefined
+                                                            }
+                                                            onClick={() => openIngredient(idx)}
+                                                        >
                                                             Tambah Bahan Baku
                                                         </Button>
-                                                        {ingredientReason && <p id={`ingredient-reason-${idx}`} className="mt-1 text-muted">{ingredientReason}</p>}
+                                                        {ingredientReason && (
+                                                            <p id={`ingredient-reason-${idx}`} className="w-full text-muted">
+                                                                {ingredientReason}
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 )}
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input readOnly={isLocked} aria-label={`Jumlah baris ${idx + 1}`}
+                                                <input
+                                                    readOnly={isLocked}
+                                                    aria-label={`Jumlah baris ${idx + 1}`}
                                                     type="number"
                                                     step="0.001"
                                                     min="0.001"
                                                     value={row.quantity}
                                                     onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
-                                                    className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums"
+                                                    className="w-full rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
-                                                <input readOnly={isLocked} aria-label={`Satuan baris ${idx + 1}`}
+                                                <input
+                                                    readOnly={isLocked}
+                                                    aria-label={`Satuan baris ${idx + 1}`}
                                                     type="text"
                                                     value={row.unit}
                                                     onChange={(e) => updateRow(idx, 'unit', e.target.value)}
-                                                    className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 font-mono text-xs"
+                                                    className="w-full rounded border border-line px-2 py-1 font-mono text-xs focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 {!isLocked && (
-                                                    <button type="button" onClick={() => removeRow(idx)}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removeRow(idx)}
                                                         className="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-muted hover:bg-danger-bg hover:text-danger-text focus-visible:ring-2 focus-visible:ring-primary"
-                                                        title="Hapus baris" aria-label={`Hapus baris ${idx + 1} ${row.raw_name}`}>
+                                                        title="Hapus baris"
+                                                        aria-label={`Hapus baris ${idx + 1} ${row.raw_name}`}
+                                                    >
                                                         <Icon name="trash" className="h-4 w-4" />
                                                     </button>
                                                 )}
@@ -837,7 +1793,10 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                             <td colSpan={6} className="px-3 pb-3">
                                                 <div className="flex flex-wrap items-center gap-3">
                                                     <div className="flex items-center gap-2">
-                                                        <label htmlFor={`row-category-${idx}`} className="text-[11px] font-medium text-muted">
+                                                        <label
+                                                            htmlFor={`row-category-${idx}`}
+                                                            className="text-[11px] font-medium text-muted"
+                                                        >
                                                             Peruntukan baris:
                                                         </label>
                                                         <input
@@ -852,12 +1811,33 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                             className="w-36 rounded border border-line bg-white px-2 py-1 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary read-only:bg-slate-50"
                                                         />
                                                     </div>
+                                                    {!isLocked && (
+                                                        <button
+                                                            type="button"
+                                                            aria-pressed={markedClarification}
+                                                            onClick={() =>
+                                                                updateRow(idx, 'notes', toggleClarificationText(row.notes))
+                                                            }
+                                                            className={`inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                                markedClarification
+                                                                    ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                                                    : 'border-line bg-white text-muted hover:border-amber-300 hover:text-amber-900'
+                                                            }`}
+                                                        >
+                                                            <Icon name="alert-circle" className="h-3 w-3" />
+                                                            <span>
+                                                                {markedClarification
+                                                                    ? 'Hapus Tanda Klarifikasi'
+                                                                    : 'Tandai Klarifikasi'}
+                                                            </span>
+                                                        </button>
+                                                    )}
                                                     <div className="min-w-[200px] flex-1">
                                                         <ItemNote
                                                             name={row.raw_name || String(idx + 1)}
                                                             value={row.notes}
                                                             readOnly={isLocked}
-                                                            onChange={value => updateRow(idx, 'notes', value)}
+                                                            onChange={(value) => updateRow(idx, 'notes', value)}
                                                         />
                                                     </div>
                                                 </div>
@@ -869,6 +1849,38 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                         </table>
                     </div>
 
+                    {/* Ringkasan Pemisahan Nota Dekat Tombol Setuju */}
+                    {!isLocked && rows.length > 0 && (
+                        <div className="mt-4 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="font-bold text-ink">
+                                    {splitPreviewGroups.length > 1
+                                        ? `Ringkasan Pemisahan Nota (${splitPreviewGroups.length} nota terpisah)`
+                                        : 'Ringkasan Penerbitan Nota'}
+                                </p>
+                                <span className="text-muted tabular-nums">
+                                    {`Acuan ${formatCompactDate(orderDate)} · Kirim ${deliveryDate ? formatCompactDate(deliveryDate) : '-'}`}
+                                </span>
+                            </div>
+                            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {splitPreviewGroups.map((group) => (
+                                    <div
+                                        key={group.categoryLabel}
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-line bg-white px-3 py-2"
+                                    >
+                                        <div className="min-w-0">
+                                            <p className="truncate font-semibold text-ink">{group.categoryLabel}</p>
+                                            <p className="text-[11px] text-muted">{`${group.itemsCount} barang`}</p>
+                                        </div>
+                                        <span className="shrink-0 font-mono font-semibold text-ink tabular-nums">
+                                            {group.incomplete ? 'Menunggu harga' : formatRupiah(group.total)}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
                         <div className="flex flex-wrap items-center gap-2.5">
                             {isLocked ? (
@@ -877,49 +1889,124 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 </Badge>
                             ) : (
                                 <>
-                                    <Button variant="danger" disabled={!!busyReason}
-                                        aria-describedby={busyReason ? 'approval-reason' : undefined} onClick={handleReject}>
+                                    <Button
+                                        type="button"
+                                        variant="danger"
+                                        disabled={!!(busyReason || conflictReason)}
+                                        aria-describedby={busyReason || conflictReason ? 'approval-reason' : undefined}
+                                        onClick={handleReject}
+                                    >
                                         Tolak Draf
                                     </Button>
-                                    <Button type="submit" disabled={!!approvalReason}
-                                        aria-describedby={approvalReason ? 'approval-reason' : undefined}>
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        disabled={!!draftReason}
+                                        aria-describedby={draftReason ? 'draft-reason' : 'draft-scope-note'}
+                                        onClick={handleSaveDraft}
+                                    >
+                                        <Icon name="clipboard" className="h-4 w-4" />
+                                        {savingDraft ? 'Menyimpan Draf...' : 'Simpan Draf Tinjauan'}
+                                    </Button>
+                                    <Button
+                                        type="submit"
+                                        disabled={!!approvalReason}
+                                        aria-describedby={approvalReason ? 'approval-reason' : undefined}
+                                    >
                                         <Icon name="check" className="h-4 w-4" />
-                                        Setujui &amp; Buat Pesanan
+                                        {splitPreviewGroups.length > 1
+                                            ? `Setujui & Terbitkan ${splitPreviewGroups.length} Nota`
+                                            : 'Setujui & Buat Pesanan'}
                                     </Button>
                                 </>
                             )}
                         </div>
+                        {!isLocked && (
+                            <p id="draft-scope-note" className="text-xs text-muted">
+                                Simpan Draf Tinjauan hanya menyimpan koreksi untuk Admin — belum menyetujui PO, membuat nota, atau mengubah stok.
+                            </p>
+                        )}
                     </div>
+                    {!isLocked && draftReason && (
+                        <p id="draft-reason" role="status" className="mt-2 text-xs text-muted sm:text-right">
+                            {draftReason}
+                        </p>
+                    )}
                     {!isLocked && approvalReason && (
-                        <p id="approval-reason" role="status" className="mt-2 text-sm text-muted sm:text-right">{approvalReason}</p>
+                        <p id="approval-reason" role="status" className="mt-2 text-sm text-muted sm:text-right">
+                            {approvalReason}
+                        </p>
                     )}
                 </form>
             </div>
-            <Dialog open={editing !== null} onOpenChange={open => { if (!open && !ingredient.processing) setEditing(null); }}>
+
+            <Dialog
+                open={editing !== null}
+                onOpenChange={(open) => {
+                    if (!open && !ingredient.processing) setEditing(null);
+                }}
+            >
                 <DialogContent>
                     <DialogTitle>Tambah bahan baku</DialogTitle>
                     <DialogDescription className="mt-2">
-                        Harga akan ditambahkan ke periode tanggal PO {formatCompactDate(orderDate)} sesuai cakupan periode.
-                        {' '}Periksa harga usulan dari PO. Barang tetap tersimpan meski PO ditolak.
+                        Harga akan ditambahkan ke periode tanggal PO {formatCompactDate(orderDate)} sesuai cakupan
+                        periode. Periksa harga usulan dari PO. Barang tetap tersimpan meski PO ditolak.
                     </DialogDescription>
                     <form className="mt-4 space-y-3" onSubmit={saveIngredient}>
-                        {(['name','category','unit','selling_price'] as const).map(field => (
+                        {(['name', 'category', 'unit', 'selling_price'] as const).map((field) => (
                             <label key={field} className="block text-sm font-medium">
-                                {{name:'Nama bahan baku', category:'Kategori (opsional)', unit:'Satuan', selling_price:'Harga jual (Rp)'}[field]}
-                                <input className="mt-1 block w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" required={field !== 'category'}
-                                    type={field === 'selling_price' ? 'number' : 'text'} min="0.01" step="0.01"
-                                    value={ingredient.data[field]} disabled={ingredient.processing}
-                                    onChange={event => ingredient.setData(field, event.target.value)} />
-                                {ingredient.errors[field] && <span role="alert" className="text-red-700">{ingredient.errors[field]}</span>}
+                                {
+                                    {
+                                        name: 'Nama bahan baku',
+                                        category: 'Kategori (opsional)',
+                                        unit: 'Satuan',
+                                        selling_price: 'Harga jual (Rp)',
+                                    }[field]
+                                }
+                                <input
+                                    className="mt-1 block w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                    required={field !== 'category'}
+                                    type={field === 'selling_price' ? 'number' : 'text'}
+                                    min="0.01"
+                                    step="0.01"
+                                    value={ingredient.data[field]}
+                                    disabled={ingredient.processing}
+                                    onChange={(event) => ingredient.setData(field, event.target.value)}
+                                />
+                                {ingredient.errors[field] && (
+                                    <span role="alert" className="text-red-700">
+                                        {ingredient.errors[field]}
+                                    </span>
+                                )}
                             </label>
                         ))}
-                        {ingredient.errors.order_date && <p role="alert" className="text-sm text-red-700">{ingredient.errors.order_date}</p>}
-                        {ingredient.processing && <p id="ingredient-saving" role="status" className="text-sm text-muted">Bahan baku sedang disimpan.</p>}
+                        {ingredient.errors.order_date && (
+                            <p role="alert" className="text-sm text-red-700">
+                                {ingredient.errors.order_date}
+                            </p>
+                        )}
+                        {ingredient.processing && (
+                            <p id="ingredient-saving" role="status" className="text-sm text-muted">
+                                Bahan baku sedang disimpan.
+                            </p>
+                        )}
                         <div className="flex flex-wrap justify-end gap-3 pt-2">
-                            <Button variant="outline" disabled={ingredient.processing}
-                                aria-describedby={ingredient.processing ? 'ingredient-saving' : undefined} onClick={() => setEditing(null)}>Batal</Button>
-                            <Button type="submit" disabled={ingredient.processing}
-                                aria-describedby={ingredient.processing ? 'ingredient-saving' : undefined}>Simpan dan Gunakan</Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={ingredient.processing}
+                                aria-describedby={ingredient.processing ? 'ingredient-saving' : undefined}
+                                onClick={() => setEditing(null)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={ingredient.processing}
+                                aria-describedby={ingredient.processing ? 'ingredient-saving' : undefined}
+                            >
+                                Simpan dan Gunakan
+                            </Button>
                         </div>
                     </form>
                 </DialogContent>

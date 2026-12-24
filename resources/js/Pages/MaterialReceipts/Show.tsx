@@ -177,8 +177,21 @@ export default function Show({
     canViewPrices = false,
 }: {
     evidenceId: number | null;
-    allocations: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
-    purchaseReview: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
+    allocations: {
+        detail_id: number;
+        name: string;
+        quantity: number;
+        unit: string;
+        order_id?: number;
+        order_number: string;
+        nota_category?: string | null;
+        customer_name?: string | null;
+    }[];
+    purchaseReview: {
+        source: string;
+        total: number | null;
+        rows: { ingredient_id: number; ingredient_name?: string | null; bought: number; short: number }[];
+    } | null;
     receipt: ReceiptDetail;
     canViewPrices?: boolean;
 }) {
@@ -200,16 +213,6 @@ export default function Show({
 
     return (
         <ErpLayout title={receipt.receipt_number}>
-            {evidenceId && <a href={'/operational-evidence/'+evidenceId} className="text-blue-700 underline">Unduh bukti nota asli</a>}
-            {purchaseReview && <Card className="mb-3 text-sm">
-                <h2 className="font-semibold">Pembelian · {purchaseReview.source==='document'?'Dokumen':'Manual'}</h2>
-                {purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
-                {purchaseReview.rows.map((r,i)=><p key={i}>Bahan #{r.ingredient_id} · Dibeli {r.bought} · Kurang {r.short}</p>)}
-            </Card>}
-            {allocations.length>0 && <Card className="mb-3 text-sm">
-                <h2 className="font-semibold">Alokasi PO</h2>
-                {allocations.map((a,i)=><p key={i}>{a.order_number} · {a.name} · {a.quantity} {a.unit}</p>)}
-            </Card>}
             <nav
                 aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
@@ -228,9 +231,25 @@ export default function Show({
                 title={receipt.receipt_number}
                 subtitle="Rincian penerimaan bahan baku, status konfirmasi gudang, dan jejak audit."
                 actions={
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={receipt.status_variant}>{receipt.status_label}</Badge>
                         {canEdit && editButton}
+                        {receipt.status === 'confirmed' && (
+                            <Button
+                                variant="outline"
+                                routeName="shopping-list.index"
+                                href="/shopping-list"
+                            >
+                                {canViewPrices ? 'Alokasikan di Daftar Belanja' : 'Daftar Belanja'}
+                            </Button>
+                        )}
+                        <Button
+                            variant="outline"
+                            routeName="stock-cards.index"
+                            href={route('stock-cards.index')}
+                        >
+                            Kartu Stok
+                        </Button>
                         <Button
                             variant="outline"
                             routeName="material-receipts.index"
@@ -244,6 +263,78 @@ export default function Show({
             <div className="space-y-5">
                 <FlashAlert />
                 <ErrorSummary errors={errors} />
+                {(evidenceId || purchaseReview) && (
+                    <Card className="space-y-2 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="font-display text-h3 text-ink">
+                                {purchaseReview
+                                    ? `Ringkasan Pembelian · ${purchaseReview.source === 'document' ? 'Dokumen Nota' : 'Input Manual'}`
+                                    : 'Bukti Nota Pembelian'}
+                            </h2>
+                            {evidenceId && (
+                                <a
+                                    href={`/operational-evidence/${evidenceId}`}
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
+                                >
+                                    <Icon name="file" className="h-3.5 w-3.5" />
+                                    Unduh Bukti Nota Asli
+                                </a>
+                            )}
+                        </div>
+                        {purchaseReview && (
+                            <div className="space-y-1 text-xs text-muted">
+                                {purchaseReview.total != null && (
+                                    <p className="font-semibold text-ink tabular-nums">
+                                        {`Total nota tercatat: ${formatRupiah(Number(purchaseReview.total))}`}
+                                    </p>
+                                )}
+                                {purchaseReview.rows.map((r, i) => (
+                                    <p key={i} className="tabular-nums">
+                                        {`${r.ingredient_name || `Bahan #${r.ingredient_id}`} · Dibeli ${formatDecimal(r.bought, 3)} · Kurang ${formatDecimal(r.short, 3)}`}
+                                    </p>
+                                ))}
+                            </div>
+                        )}
+                    </Card>
+                )}
+                {allocations.length > 0 && (
+                    <Card className="space-y-2 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="font-display text-h3 text-ink">{`Alokasi ke Pesanan RS (${allocations.length})`}</h2>
+                            <AppLink
+                                href="/shopping-list"
+                                routeName="shopping-list.index"
+                                className="text-xs font-semibold text-primary hover:underline"
+                            >
+                                Kelola di Daftar Belanja
+                            </AppLink>
+                        </div>
+                        <ul className="divide-y divide-line text-xs">
+                            {allocations.map((a, i) => (
+                                <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {a.order_id ? (
+                                            <AppLink
+                                                href={route('supply-orders.show', a.order_id)}
+                                                routeName="supply-orders.show"
+                                                className="font-semibold text-primary hover:underline"
+                                            >
+                                                {a.order_number}
+                                            </AppLink>
+                                        ) : (
+                                            <span className="font-semibold text-ink">{a.order_number}</span>
+                                        )}
+                                        {a.customer_name && <span className="text-muted">· {a.customer_name}</span>}
+                                        {a.nota_category && <Badge variant="info">{a.nota_category}</Badge>}
+                                    </div>
+                                    <span className="font-medium text-ink tabular-nums">
+                                        {`${a.name} · ${formatDecimal(Number(a.quantity), 3)} ${a.unit}`}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </Card>
+                )}
                 {pending && (
                     <div className="flex items-start gap-3 rounded-input bg-warning-bg p-4 text-small text-warning-text">
                         <Icon name="clock" className="h-5 w-5 shrink-0" />

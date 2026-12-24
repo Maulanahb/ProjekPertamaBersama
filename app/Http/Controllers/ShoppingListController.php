@@ -68,11 +68,21 @@ class ShoppingListController extends Controller
                 $ingredient = $item->ingredient;
                 $unit = UnitNormalizer::normalize($item->unit);
                 $compatible = $ingredient?->is_active && $unit !== '' && $unit === UnitNormalizer::normalize($ingredient->unit);
-                $lines[] = ['id' => $item->id, 'sku' => $item->ingredient_id, 'name' => $ingredient?->name ?? $item->raw_item_name,
-                    'unit' => $unit ?: $item->unit, 'quantity' => (float) $item->quantity, 'reserved' => (float) $item->reserved_quantity,
+                $needMilli = (int) round(((float) $item->quantity) * 1000);
+                $reservedMilli = (int) round(((float) $item->reserved_quantity) * 1000);
+                $lines[] = [
+                    'id' => $item->id,
+                    'sku' => $item->ingredient_id,
+                    'name' => $ingredient?->name ?? $item->raw_item_name,
+                    'unit' => $unit ?: $item->unit,
+                    'quantity' => $needMilli / 1000,
+                    'reserved' => $reservedMilli / 1000,
+                    'remaining' => ($needMilli - $reservedMilli) / 1000,
                     'free' => $compatible ? max(0, round($ingredient->current_stock - ($reserved[$ingredient->id] ?? 0), 3)) : 0,
-                    'incoming' => $incoming[$item->ingredient_id] ?? null];
+                    'incoming' => $incoming[$item->ingredient_id] ?? null,
+                ];
             }
+            usort($lines, static fn (array $a, array $b): int => [strtolower((string) $a['name']), (string) $a['unit'], (int) $a['id']] <=> [strtolower((string) $b['name']), (string) $b['unit'], (int) $b['id']]);
             $rows[] = [
                 'id' => $order->id,
                 'customer_id' => $order->customer_id,
@@ -88,6 +98,21 @@ class ShoppingListController extends Controller
                 'lines' => $lines,
             ];
         }
+
+        // Pertahankan urutan baku: tanggal -> RS -> PO -> barang
+        usort($rows, static fn (array $a, array $b): int => [
+            $a['date'],
+            strtolower((string) $a['rs']),
+            strtolower((string) $a['po']),
+            (string) $a['number'],
+            (int) $a['id'],
+        ] <=> [
+            $b['date'],
+            strtolower((string) $b['rs']),
+            strtolower((string) $b['po']),
+            (string) $b['number'],
+            (int) $b['id'],
+        ]);
 
         $selectedRows = array_values(array_filter($rows, static fn (array $row): bool => $row['selected']));
         $hospitalGroups = [];
@@ -112,6 +137,7 @@ class ShoppingListController extends Controller
                 'nota_category' => $row['nota_category'],
                 'status' => $row['status'],
                 'date' => $row['date'],
+                'order_url' => $row['order_url'],
                 'lines_count' => count($row['lines']),
             ];
 
@@ -119,6 +145,18 @@ class ShoppingListController extends Controller
                 $itemKey = $row['date'].':'.($line['sku'] ?? 'line-'.$line['id']).':'.$line['unit'];
                 $qtyMilli = (int) round(((float) $line['quantity']) * 1000);
                 $reservedMilli = (int) round(((float) $line['reserved']) * 1000);
+                $origin = [
+                    'order_id' => $row['id'],
+                    'customer_id' => $row['customer_id'],
+                    'rs' => $row['rs'],
+                    'po' => $row['po'],
+                    'number' => $row['number'],
+                    'nota_category' => $row['nota_category'],
+                    'order_url' => $row['order_url'],
+                    'need' => $qtyMilli / 1000,
+                    'reserved' => $reservedMilli / 1000,
+                    'remaining' => ($qtyMilli - $reservedMilli) / 1000,
+                ];
                 foreach ([&$hospitalGroups[$hospitalKey]['items_map'], &$combinedMap] as &$targetMap) {
                     if (! isset($targetMap[$itemKey])) {
                         $targetMap[$itemKey] = [
@@ -129,10 +167,12 @@ class ShoppingListController extends Controller
                             'unit' => $line['unit'],
                             'need_milli' => 0,
                             'reserved_milli' => 0,
+                            'origins' => [],
                         ];
                     }
                     $targetMap[$itemKey]['need_milli'] += $qtyMilli;
                     $targetMap[$itemKey]['reserved_milli'] += $reservedMilli;
+                    $targetMap[$itemKey]['origins'][] = $origin;
                 }
                 unset($targetMap);
             }
@@ -152,6 +192,7 @@ class ShoppingListController extends Controller
                     'need' => $needMilli / 1000,
                     'reserved' => $reservedMilli / 1000,
                     'remaining' => ($needMilli - $reservedMilli) / 1000,
+                    'origins' => $entry['origins'],
                 ];
             }, array_values($itemsMap));
 

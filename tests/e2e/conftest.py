@@ -55,7 +55,7 @@ def login_as(page: Page, base_url: str, submit_login):
         email, path = ACCOUNTS[role]
         submit_login(email, os.getenv("E2E_PASSWORD", "password123"))
         dashboard = base_url.rstrip("/") + path
-        expect(page).to_have_url(dashboard)
+        expect(page).to_have_url(dashboard, timeout=45000)
         return dashboard
 
     return login

@@ -5,7 +5,7 @@ def test_admin_catalog_import(page: Page, login_as):
     login_as("admin")
     page.goto("/ingredients")
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
-    expect(page.get_by_title("Import bahan baku dari berkas CSV")).to_be_visible()
+    expect(page.get_by_title("Impor bahan baku dari berkas CSV")).to_be_visible()
     assert page.request.get("/ingredients/import/template").status == 200
 
 
@@ -15,7 +15,7 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     with page.expect_response("**/ingredients") as catalog:
         menu.get_by_role("link", name="Stok Bahan Baku").click()
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
-    expect(page.get_by_title("Import bahan baku dari berkas CSV")).to_be_hidden()
+    expect(page.get_by_title("Impor bahan baku dari berkas CSV")).to_be_hidden()
     ingredients = catalog.value.json()["props"]["ingredients"]["data"]
     assert ingredients, "Siapkan katalog uji yang berisi bahan dengan harga beli."
     assert all(row.get("standard_price") in (None, 0) for row in ingredients)
@@ -25,8 +25,8 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     expect(page.get_by_role("heading", name="Buku Kartu Mutasi Stok Bahan Baku")).to_be_visible()
 
     with page.expect_response("**/material-receipts") as receipts:
-        menu.get_by_role("link", name="Penerimaan Bahan").click()
-    expect(page.get_by_role("heading", name="Penerimaan Bahan Baku")).to_be_visible()
+        menu.get_by_role("link", name="Pembelian & Penerimaan").click()
+    expect(page.get_by_role("heading", name="Pembelian & Penerimaan", exact=True)).to_be_visible()
     assert page.request.get("/material-receipts/create").status == 403
 
     response = receipts.value.json()

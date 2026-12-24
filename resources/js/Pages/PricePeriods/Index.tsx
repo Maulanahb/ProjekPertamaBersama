@@ -3,16 +3,31 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+    DialogTrigger,
+} from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
+import type {
+    PreviousMonthPurchaseReferenceItem,
+    PreviousMonthPurchaseReferenceResponse,
+} from '@/types/ptmas';
 import ImportPreviewPanel, {
     type ApplyPreviewPayload,
     type ApplyPreviewResult,
     type CatalogItem,
 } from './ImportPreviewPanel';
-import PurchaseReferencePanel from './PurchaseReferencePanel';
+import PurchaseReferencePanel, {
+    previewPreviousCalendarMonth,
+    ReferenceTransactionsDialog,
+} from './PurchaseReferencePanel';
 
 type Item = CatalogItem;
 type CustomerOption = { id: number; name: string; city?: string | null; nota_code?: string | null };
@@ -34,6 +49,10 @@ type Draft = {
     ends_on: string;
     prices: Record<number, string>;
 };
+type DraftRowFilter = 'all' | 'missing' | 'changed' | 'zero';
+
+const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';
+const MAX_REF_BATCH = 100;
 
 function formatSignedPercent(diff: number, prev: number): string {
     if (prev <= 0) {
@@ -60,12 +79,13 @@ function findPreviousPublished(target: Period, allPeriods: Period[]): Period | n
 
 function summarizeDiff(current: Record<number, PriceEntry>, prev: Period | null) {
     if (!prev) {
-        return { up: 0, down: 0, added: 0, changed: 0 };
+        return { up: 0, down: 0, added: 0, same: 0, changed: 0 };
     }
 
     let up = 0;
     let down = 0;
     let added = 0;
+    let same = 0;
 
     for (const [idKey, item] of Object.entries(current)) {
         const prevItem = prev.prices[Number(idKey)];
@@ -78,15 +98,28 @@ function summarizeDiff(current: Record<number, PriceEntry>, prev: Period | null)
             up++;
         } else if (delta < 0) {
             down++;
+        } else {
+            same++;
         }
     }
 
-    return { up, down, added, changed: up + down + added };
+    return { up, down, added, same, changed: up + down + added };
 }
 
-function DiffCell({ current, prev }: { current: number | null; prev: number | null }) {
-    if (current === null) {
-        return <span className="text-xs text-muted">—</span>;
+function DiffCell({
+    current,
+    prev,
+    isEmpty = false,
+}: {
+    current: number | null;
+    prev: number | null;
+    isEmpty?: boolean;
+}) {
+    if (isEmpty || current === null) {
+        return <Badge variant="neutral">Kosong</Badge>;
+    }
+    if (current === 0) {
+        return <Badge variant="warning">Rp0 (nol)</Badge>;
     }
     if (prev === null) {
         return <Badge variant="info">Baru</Badge>;
@@ -106,6 +139,29 @@ function DiffCell({ current, prev }: { current: number | null; prev: number | nu
             <span>{label}</span>
         </Badge>
     );
+}
+
+function summarizeTrend(refItem: PreviousMonthPurchaseReferenceItem): {
+    label: string;
+    variant: 'danger' | 'success' | 'neutral' | 'warning';
+} | null {
+    const points = refItem.daily_trend.filter((pt) => pt.weighted_avg_buy_price !== null);
+    if (points.length >= 2) {
+        const first = points[0].weighted_avg_buy_price as number;
+        const last = points[points.length - 1].weighted_avg_buy_price as number;
+        const delta = Number((last - first).toFixed(2));
+        if (delta > 0) {
+            return { label: `Tren naik ${formatRupiah(delta, { signed: true })}`, variant: 'danger' };
+        }
+        if (delta < 0) {
+            return { label: `Tren turun ${formatRupiah(delta, { signed: true })}`, variant: 'success' };
+        }
+        return { label: 'Tren stabil', variant: 'neutral' };
+    }
+    if (refItem.multi_price_dates.length > 0) {
+        return { label: 'Multi-harga', variant: 'warning' };
+    }
+    return null;
 }
 
 function resolveCustomerFilter(
@@ -137,13 +193,30 @@ export default function Index({
         resolveCustomerFilter(selectedCustomerId, customers),
     );
     const prevSelectedCustomerIdRef = useRef(selectedCustomerId);
+    const draftSectionRef = useRef<HTMLFormElement>(null);
+    const draftHeadingRef = useRef<HTMLHeadingElement>(null);
+    const inlineRefAbortRef = useRef<AbortController | null>(null);
+    const prevDraftStartsOnRef = useRef('');
+
     const [draftSessionKey, setDraftSessionKey] = useState(0);
     const [search, setSearch] = useState('');
-    const [draftOnlyChanged, setDraftOnlyChanged] = useState(false);
+    const [draftFilter, setDraftFilter] = useState<DraftRowFilter>('all');
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
     const errors = usePage().props.errors;
+
+    const [inlineRefById, setInlineRefById] = useState<Record<number, PreviousMonthPurchaseReferenceItem>>({});
+    const [inlineRefMeta, setInlineRefMeta] = useState<{
+        label: string;
+        start: string;
+        end: string;
+    } | null>(null);
+    const [inlineRefLoading, setInlineRefLoading] = useState(false);
+    const [inlineRefError, setInlineRefError] = useState('');
+
+    const [publishTargetId, setPublishTargetId] = useState<number | null>(null);
+    const [publishing, setPublishing] = useState(false);
 
     useEffect(() => {
         if (prevSelectedCustomerIdRef.current !== selectedCustomerId) {
@@ -152,20 +225,47 @@ export default function Index({
         }
     }, [selectedCustomerId, customers]);
 
+    useEffect(() => {
+        return () => {
+            inlineRefAbortRef.current?.abort();
+        };
+    }, []);
+
+    useEffect(() => {
+        if (prevDraftStartsOnRef.current !== form.data.starts_on) {
+            prevDraftStartsOnRef.current = form.data.starts_on;
+            inlineRefAbortRef.current?.abort();
+            inlineRefAbortRef.current = null;
+            setInlineRefLoading(false);
+            setInlineRefById({});
+            setInlineRefMeta(null);
+            setInlineRefError('');
+        }
+    }, [form.data.starts_on]);
+
     const [viewing, setViewing] = useState<number | null>(null);
     const [viewSearch, setViewSearch] = useState('');
     const [viewOnlyChanged, setViewOnlyChanged] = useState(false);
+
+    const globalPeriods = useMemo(() => periods.filter((p) => p.customer_id === null), [periods]);
+    const latestPublishedGlobal = useMemo(
+        () =>
+            globalPeriods
+                .filter((p) => p.published_at)
+                .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null,
+        [globalPeriods],
+    );
 
     const visiblePeriods = useMemo(() => {
         if (selectedCustomerFilter === 'all') {
             return periods;
         }
         if (selectedCustomerFilter === 'global') {
-            return periods.filter((p) => p.customer_id === null);
+            return globalPeriods;
         }
         const targetId = Number(selectedCustomerFilter);
         return periods.filter((p) => p.customer_id === targetId);
-    }, [periods, selectedCustomerFilter]);
+    }, [periods, globalPeriods, selectedCustomerFilter]);
 
     const latestPublished = useMemo(
         () =>
@@ -174,6 +274,23 @@ export default function Index({
                 .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null,
         [visiblePeriods],
     );
+
+    const selectedCustomerObj = useMemo(() => {
+        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+            return null;
+        }
+        return customers.find((c) => String(c.id) === selectedCustomerFilter) ?? null;
+    }, [customers, selectedCustomerFilter]);
+
+    const isDraftOpen = Object.keys(base).length > 0;
+
+    useEffect(() => {
+        if (!isDraftOpen || draftSessionKey === 0) {
+            return;
+        }
+        draftSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        draftHeadingRef.current?.focus({ preventScroll: true });
+    }, [isDraftOpen, draftSessionKey]);
 
     function openDraft(period?: Period, edit = false) {
         const referencePeriod =
@@ -209,14 +326,18 @@ export default function Index({
                   ? selectedCustomerFilter
                   : '';
 
+        inlineRefAbortRef.current?.abort();
+        setInlineRefById({});
+        setInlineRefMeta(null);
+        setInlineRefError('');
         setBase(baseline);
         setBaseLabel(
             referencePeriod
-                ? `${referencePeriod.customer_name ? `${referencePeriod.customer_name} · ` : ''}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
+                ? `${referencePeriod.customer_name ? `Khusus RS · ${referencePeriod.customer_name} · ` : 'Umum (Semua RS) · '}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
                 : 'Harga dasar katalog',
         );
         setSearch('');
-        setDraftOnlyChanged(false);
+        setDraftFilter('all');
         setDraftSessionKey((k) => k + 1);
         form.setData({
             id: edit && period ? period.id : null,
@@ -310,25 +431,210 @@ export default function Index({
     const draftStats = useMemo(() => {
         let up = 0;
         let down = 0;
+        let added = 0;
+        let missing = 0;
+        let zero = 0;
+        let priced = 0;
+
         for (const item of catalog) {
-            const curRaw = form.data.prices[item.id];
-            const prevRaw = base[item.id];
-            if (!curRaw || !prevRaw) continue;
-            const delta = Number((Number(curRaw) - Number(prevRaw)).toFixed(2));
+            const curRaw = (form.data.prices[item.id] ?? '').trim();
+            const prevRaw = (base[item.id] ?? '').trim();
+            if (curRaw === '') {
+                missing++;
+                continue;
+            }
+            priced++;
+            const curNum = Number(curRaw);
+            if (Number.isFinite(curNum) && curNum === 0) {
+                zero++;
+            }
+            if (prevRaw === '') {
+                added++;
+                continue;
+            }
+            const delta = Number((curNum - Number(prevRaw)).toFixed(2));
             if (delta > 0) up++;
             else if (delta < 0) down++;
         }
-        return { up, down };
+
+        return { up, down, added, missing, zero, priced, changed: up + down + added };
     }, [catalog, form.data.prices, base]);
 
-    const isDraftOpen = Object.keys(base).length > 0;
+    const filteredDraftCatalog = useMemo(() => {
+        const needle = search.trim().toLowerCase();
+        return catalog.filter((x) => {
+            if (needle && !`#${x.id} ${x.name} ${x.unit}`.toLowerCase().includes(needle)) {
+                return false;
+            }
+            const raw = (form.data.prices[x.id] ?? '').trim();
+            const prevRaw = (base[x.id] ?? '').trim();
+
+            if (draftFilter === 'missing') {
+                return raw === '';
+            }
+            if (draftFilter === 'zero') {
+                return raw !== '' && Number(raw) === 0;
+            }
+            if (draftFilter === 'changed') {
+                if (raw === '' || prevRaw === '') {
+                    return raw !== prevRaw;
+                }
+                return Number(raw) !== Number(prevRaw);
+            }
+            return true;
+        });
+    }, [catalog, search, draftFilter, form.data.prices, base]);
+
+    const draftRefWindow = useMemo(
+        () => previewPreviousCalendarMonth(form.data.starts_on),
+        [form.data.starts_on],
+    );
+
+    const mergeReferenceResponse = (res: PreviousMonthPurchaseReferenceResponse | null) => {
+        if (!res) {
+            return;
+        }
+        setInlineRefMeta({
+            label: res.reference_period_label,
+            start: res.reference_start,
+            end: res.reference_end,
+        });
+        setInlineRefById((prev) => {
+            const next = { ...prev };
+            for (const item of res.items) {
+                next[item.ingredient_id] = item;
+            }
+            return next;
+        });
+    };
+
+    const loadInlineReference = async (targetIds: number[]) => {
+        if (!form.data.starts_on) {
+            setInlineRefError('Isi tanggal Mulai Berlaku terlebih dahulu untuk memuat acuan beli bulan lalu.');
+            return;
+        }
+        const uniqueIds = Array.from(new Set(targetIds)).filter((id) => Number.isInteger(id) && id > 0);
+        if (uniqueIds.length === 0) {
+            return;
+        }
+
+        inlineRefAbortRef.current?.abort();
+        const controller = new AbortController();
+        inlineRefAbortRef.current = controller;
+
+        setInlineRefLoading(true);
+        setInlineRefError('');
+
+        try {
+            for (let offset = 0; offset < uniqueIds.length; offset += MAX_REF_BATCH) {
+                const batch = uniqueIds.slice(offset, offset + MAX_REF_BATCH);
+                const params = new URLSearchParams({ starts_on: form.data.starts_on });
+                for (const id of batch) {
+                    params.append('ingredient_ids[]', String(id));
+                }
+
+                const response = await fetch(`${REFERENCE_ENDPOINT}?${params.toString()}`, {
+                    method: 'GET',
+                    headers: { Accept: 'application/json' },
+                    credentials: 'same-origin',
+                    signal: controller.signal,
+                });
+
+                const payload = await response.json().catch(() => null);
+                if (controller.signal.aborted) {
+                    return;
+                }
+                if (!response.ok) {
+                    const msg =
+                        payload && typeof payload === 'object' && 'message' in payload
+                            ? String(payload.message)
+                            : 'Gagal memuat acuan beli bulan sebelumnya.';
+                    setInlineRefError(msg);
+                    return;
+                }
+
+                if (
+                    payload &&
+                    typeof payload === 'object' &&
+                    Array.isArray((payload as { items?: unknown }).items)
+                ) {
+                    mergeReferenceResponse(payload as PreviousMonthPurchaseReferenceResponse);
+                }
+            }
+        } catch (err) {
+            if ((err as { name?: string })?.name === 'AbortError') {
+                return;
+            }
+            setInlineRefError('Koneksi gagal saat memuat acuan beli bulan sebelumnya.');
+        } finally {
+            if (!controller.signal.aborted) {
+                inlineRefAbortRef.current = null;
+                setInlineRefLoading(false);
+            }
+        }
+    };
+
+    const publishTarget = useMemo(
+        () => (publishTargetId !== null ? (periods.find((p) => p.id === publishTargetId) ?? null) : null),
+        [publishTargetId, periods],
+    );
+
+    const publishSummary = useMemo(() => {
+        if (!publishTarget) {
+            return null;
+        }
+        const prev = findPreviousPublished(publishTarget, periods);
+        const diff = summarizeDiff(publishTarget.prices, prev);
+        const pricedEntries = Object.entries(publishTarget.prices);
+        const pricedIds = new Set(pricedEntries.map(([id]) => Number(id)));
+        const missingItems = catalog.filter((item) => !pricedIds.has(item.id));
+        const zeroItems = pricedEntries
+            .filter(([, entry]) => Number(entry.price) === 0)
+            .map(([id, entry]) => ({ id: Number(id), name: entry.name, unit: entry.unit }));
+        const overlap = periods.find(
+            (p) =>
+                p.id !== publishTarget.id &&
+                p.published_at !== null &&
+                p.customer_id === publishTarget.customer_id &&
+                p.starts_on <= publishTarget.ends_on &&
+                p.ends_on >= publishTarget.starts_on,
+        );
+
+        return {
+            period: publishTarget,
+            prev,
+            diff,
+            pricedCount: pricedEntries.length,
+            missingItems,
+            zeroItems,
+            overlap: overlap ?? null,
+        };
+    }, [publishTarget, periods, catalog]);
+
+    const confirmPublish = () => {
+        if (!publishTarget || publishing) {
+            return;
+        }
+        setPublishing(true);
+        router.post(
+            `/admin/price-periods/${publishTarget.id}/publish`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => {
+                    setPublishing(false);
+                    setPublishTargetId(null);
+                },
+            },
+        );
+    };
 
     return (
         <ErpLayout title="Periode harga jual">
             <section className="space-y-4 text-ink">
                 <PageHeader
                     title="Harga Jual per Rumah Sakit"
-                    subtitle="Setiap rumah sakit memiliki daftar harga jual periode masing-masing. Harga PO mengikuti tanggal pesanan asli dan RS pengirim."
+                    subtitle="Kelola kontrak khusus per rumah sakit atau harga umum. Harga PO mengacu pada tanggal dokumen/pesanan asli dan sumber kontrak yang berlaku."
                     actions={
                         <Button variant="primary" onClick={() => openDraft(latestPublished ?? undefined)}>
                             <Icon name="plus" className="h-4 w-4" />
@@ -336,50 +642,6 @@ export default function Index({
                         </Button>
                     }
                 />
-
-                {customers.length > 0 && (
-                    <div className="rounded-[20px] border border-line bg-white px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                            <span className="shrink-0 text-xs font-semibold text-muted">Filter RS:</span>
-                            <div
-                                role="region"
-                                aria-label="Filter rumah sakit dapat digeser ke samping"
-                                className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
-                            >
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedCustomerFilter('all')}
-                                    className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                        selectedCustomerFilter === 'all'
-                                            ? 'bg-primary text-white'
-                                            : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                    }`}
-                                >
-                                    {`Semua RS (${periods.length})`}
-                                </button>
-                                {customers.map((c) => {
-                                    const count = periods.filter((p) => p.customer_id === c.id).length;
-                                    const active = selectedCustomerFilter === String(c.id);
-                                    return (
-                                        <button
-                                            key={c.id}
-                                            type="button"
-                                            onClick={() => setSelectedCustomerFilter(String(c.id))}
-                                            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                                active
-                                                    ? 'bg-primary text-white'
-                                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                            }`}
-                                        >
-                                            <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
-                                            <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </div>
-                )}
 
                 {Object.values(errors).map((error, i) => (
                     <div
@@ -392,10 +654,486 @@ export default function Index({
                     </div>
                 ))}
 
+                {/* Formulir Draf Harga di Bagian Atas dalam Fokus */}
+                {isDraftOpen && (
+                    <form
+                        ref={draftSectionRef}
+                        aria-labelledby="draft-period-heading"
+                        className="space-y-4 rounded-[20px] border-2 border-primary/40 bg-white p-5 shadow-sm ring-2 ring-primary/10"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            form.post('/admin/price-periods', { onSuccess: () => setBase({}) });
+                        }}
+                    >
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2
+                                        id="draft-period-heading"
+                                        ref={draftHeadingRef}
+                                        tabIndex={-1}
+                                        className="text-base font-bold text-ink focus:outline-none"
+                                    >
+                                        {form.data.id ? 'Edit Draf Periode Harga' : 'Buat Draf Periode Harga Baru'}
+                                    </h2>
+                                    <Badge variant={form.data.customer_id ? 'info' : 'neutral'}>
+                                        {form.data.customer_id
+                                            ? `Kontrak Khusus RS · ${activeDraftCustomerLabel}`
+                                            : 'Harga Umum (Semua RS)'}
+                                    </Badge>
+                                    {form.data.starts_on && form.data.ends_on && (
+                                        <Badge variant="neutral">
+                                            {`${formatCompactDate(form.data.starts_on)} — ${formatCompactDate(form.data.ends_on)}`}
+                                        </Badge>
+                                    )}
+                                </div>
+                                {baseLabel && (
+                                    <p className="mt-1 text-xs text-muted">{`Pembanding harga lama: ${baseLabel}`}</p>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {draftStats.up > 0 && <Badge variant="danger">{`${draftStats.up} naik`}</Badge>}
+                                {draftStats.down > 0 && <Badge variant="success">{`${draftStats.down} turun`}</Badge>}
+                                {draftStats.missing > 0 && (
+                                    <Badge variant="warning">{`${draftStats.missing} belum ada harga`}</Badge>
+                                )}
+                                {draftStats.zero > 0 && (
+                                    <Badge variant="warning">{`${draftStats.zero} bernilai Rp0`}</Badge>
+                                )}
+                                <Button type="button" variant="outline" size="sm" onClick={() => setBase({})}>
+                                    Tutup Form
+                                </Button>
+                            </div>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <div>
+                                <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
+                                    Sumber Harga (RS / Umum)
+                                </label>
+                                <select
+                                    id="draft-customer"
+                                    className={FORM_INPUT_CLASS}
+                                    value={form.data.customer_id}
+                                    onChange={(e) => form.setData('customer_id', e.target.value)}
+                                >
+                                    <option value="">Harga Umum (Semua RS)</option>
+                                    {customers.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
+                                    Mulai Berlaku
+                                </label>
+                                <DateInput
+                                    id="starts_on"
+                                    required
+                                    value={form.data.starts_on}
+                                    onChange={(iso) => form.setData('starts_on', iso)}
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="ends_on" className="mb-1 block text-xs font-semibold text-ink">
+                                    Sampai Dengan
+                                </label>
+                                <DateInput
+                                    id="ends_on"
+                                    required
+                                    min={form.data.starts_on}
+                                    value={form.data.ends_on}
+                                    onChange={(iso) => form.setData('ends_on', iso)}
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="draft-search" className="mb-1 block text-xs font-semibold text-ink">
+                                    Cari Nama atau Kode
+                                </label>
+                                <input
+                                    id="draft-search"
+                                    type="search"
+                                    placeholder="Ketik nama barang..."
+                                    autoCorrect="off"
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    className={FORM_INPUT_CLASS}
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                />
+                            </div>
+                        </div>
+
+                        {/* Toolbar Acuan Beli Bulan Lalu + Filter Baris Draf */}
+                        <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F8FAFC] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                            <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-ink">Acuan Pembelian Bulan Sebelumnya</span>
+                                    <Badge variant="warning">Khusus Admin · Baca-saja</Badge>
+                                </div>
+                                <p className="text-xs text-muted">
+                                    {draftRefWindow
+                                        ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) langsung di setiap baris barang.`
+                                        : 'Isi tanggal Mulai Berlaku untuk memuat acuan pembelian bulan sebelumnya di baris tabel.'}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    loading={inlineRefLoading}
+                                    loadingText="Memuat acuan..."
+                                    disabled={!form.data.starts_on || filteredDraftCatalog.length === 0}
+                                    onClick={() => void loadInlineReference(filteredDraftCatalog.map((item) => item.id))}
+                                >
+                                    <Icon name="bar" className="h-3.5 w-3.5" />
+                                    <span>{`Muat Acuan Beli (${filteredDraftCatalog.length} baris)`}</span>
+                                </Button>
+                            </div>
+                        </div>
+
+                        {inlineRefError && (
+                            <div
+                                role="alert"
+                                className="flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
+                            >
+                                <Icon name="alert" className="h-4 w-4 shrink-0" />
+                                <span>{inlineRefError}</span>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                            <div
+                                className="flex flex-wrap items-center gap-1.5"
+                                role="group"
+                                aria-label="Filter baris draf harga"
+                            >
+                                {(
+                                    [
+                                        ['all', `Semua (${catalog.length})`],
+                                        ['missing', `Belum Ada Harga (${draftStats.missing})`],
+                                        ['changed', `Berubah (${draftStats.changed})`],
+                                        ['zero', `Harga Rp0 (${draftStats.zero})`],
+                                    ] as Array<[DraftRowFilter, string]>
+                                ).map(([key, label]) => {
+                                    const active = draftFilter === key;
+                                    return (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => setDraftFilter(key)}
+                                            className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                active
+                                                    ? 'bg-primary text-white'
+                                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                            }`}
+                                        >
+                                            {label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <p className="text-xs text-muted">
+                                Kolom kosong = barang dikecualikan dari periode. Nilai <strong>Rp0</strong> ikut tersimpan sebagai nol (tidak diganti diam-diam).
+                            </p>
+                        </div>
+
+                        <div
+                            tabIndex={0}
+                            role="region"
+                            aria-label="Form input harga draf periode"
+                            className="max-h-[460px] overflow-auto rounded-xl border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            <table className="w-full min-w-[780px] text-left text-sm tabular-nums">
+                                <thead className="sticky top-0 z-10 border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
+                                    <tr>
+                                        <th scope="col" className="px-4 py-2.5">
+                                            Barang
+                                        </th>
+                                        <th scope="col" className="px-3 py-2.5">
+                                            Acuan Beli Bulan Lalu
+                                        </th>
+                                        <th scope="col" className="px-3 py-2.5 text-right">
+                                            Periode Lalu
+                                        </th>
+                                        <th scope="col" className="px-3 py-2.5 text-right">
+                                            Harga Baru (Rp)
+                                        </th>
+                                        <th scope="col" className="px-4 py-2.5 text-right">
+                                            Selisih / Status
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-line">
+                                    {filteredDraftCatalog.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={5} className="px-4 py-8 text-center text-xs text-muted">
+                                                Tidak ada barang yang cocok dengan filter draf ini.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        filteredDraftCatalog.map((x) => {
+                                            const value = form.data.prices[x.id] ?? '';
+                                            const trimmed = value.trim();
+                                            const isEmpty = trimmed === '';
+                                            const curNum = !isEmpty ? Number(trimmed) : null;
+                                            const isZero = curNum !== null && curNum === 0;
+                                            const prevNum = base[x.id] ? Number(base[x.id]) : null;
+                                            const refItem = inlineRefById[x.id];
+                                            const trend = refItem ? summarizeTrend(refItem) : null;
+
+                                            return (
+                                                <tr
+                                                    className={`hover:bg-[#F8FAFC] ${
+                                                        isZero ? 'bg-amber-50/50' : isEmpty ? 'bg-slate-50/40' : ''
+                                                    }`}
+                                                    key={x.id}
+                                                >
+                                                    <td className="px-4 py-2.5 align-top font-medium text-ink">
+                                                        <div>
+                                                            <span className="mr-1.5 text-xs text-muted">#{x.id}</span>
+                                                            {`${x.name} (${x.unit})`}
+                                                        </div>
+                                                    </td>
+                                                    <td className="min-w-[230px] px-3 py-2 align-top text-xs">
+                                                        {refItem && inlineRefMeta ? (
+                                                            <div className="space-y-1">
+                                                                {refItem.weighted_avg_buy_price !== null ? (
+                                                                    <>
+                                                                        <div className="font-semibold text-ink">
+                                                                            {`Rerata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
+                                                                        </div>
+                                                                        <div className="text-[11px] text-muted">
+                                                                            {`Min ${formatRupiah(refItem.min_buy_price)} · Maks ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
+                                                                        </div>
+                                                                    </>
+                                                                ) : (
+                                                                    <div className="text-[11px] text-muted">
+                                                                        {refItem.incompatible_lines_count > 0
+                                                                            ? `${refItem.incompatible_lines_count} transaksi satuan tak sebanding`
+                                                                            : `Belum ada beli (${inlineRefMeta.label})`}
+                                                                    </div>
+                                                                )}
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    {trend && (
+                                                                        <Badge variant={trend.variant}>{trend.label}</Badge>
+                                                                    )}
+                                                                    {refItem.transactions.length > 0 && (
+                                                                        <Dialog>
+                                                                            <DialogTrigger asChild>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                                >
+                                                                                    <span>Tren &amp; Transaksi</span>
+                                                                                </button>
+                                                                            </DialogTrigger>
+                                                                            <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto text-left">
+                                                                                <ReferenceTransactionsDialog
+                                                                                    item={refItem}
+                                                                                    periodLabel={inlineRefMeta.label}
+                                                                                    referenceStart={inlineRefMeta.start}
+                                                                                    referenceEnd={inlineRefMeta.end}
+                                                                                />
+                                                                            </DialogContent>
+                                                                        </Dialog>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        ) : form.data.starts_on ? (
+                                                            <button
+                                                                type="button"
+                                                                disabled={inlineRefLoading}
+                                                                onClick={() => void loadInlineReference([x.id])}
+                                                                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                                            >
+                                                                <Icon name="bar" className="h-3 w-3" />
+                                                                <span>Cek acuan</span>
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-[11px] text-muted">Isi Mulai Berlaku</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-3 py-2.5 text-right align-top text-muted">
+                                                        {prevNum !== null ? formatRupiah(prevNum) : '—'}
+                                                    </td>
+                                                    <td className="min-w-36 px-3 py-2 text-right align-top">
+                                                        <input
+                                                            aria-label={`Harga ${x.name} ${x.unit}`}
+                                                            type="number"
+                                                            min="0"
+                                                            step="0.01"
+                                                            placeholder="Kosong"
+                                                            className={`${FORM_INPUT_CLASS} h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
+                                                                isZero ? 'border-amber-500 bg-amber-50/70' : ''
+                                                            }`}
+                                                            value={value}
+                                                            onChange={(e) =>
+                                                                form.setData('prices', {
+                                                                    ...form.data.prices,
+                                                                    [x.id]: e.target.value,
+                                                                })
+                                                            }
+                                                        />
+                                                        {isZero && (
+                                                            <p className="mt-1 text-[11px] text-amber-800">
+                                                                Tersimpan Rp0 · kosongkan bila dikecualikan
+                                                            </p>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-right align-top">
+                                                        <DiffCell current={curNum} prev={prevNum} isEmpty={isEmpty} />
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-[#F8FAFC] px-4 py-3 text-xs">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink tabular-nums">
+                                <span>
+                                    <strong>{draftStats.priced}</strong>
+                                    {` / ${catalog.length} barang terisi`}
+                                </span>
+                                <span className={draftStats.missing > 0 ? 'font-semibold text-amber-800' : 'text-muted'}>
+                                    {`${draftStats.missing} belum ada harga`}
+                                </span>
+                                {draftStats.zero > 0 && (
+                                    <span className="font-semibold text-amber-800">
+                                        {`${draftStats.zero} bernilai Rp0`}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button type="submit" loading={form.processing} loadingText="Menyimpan...">
+                                    Simpan Draf
+                                </Button>
+                                <Button type="button" variant="outline" onClick={() => setBase({})}>
+                                    Batal
+                                </Button>
+                            </div>
+                        </div>
+
+                        <ImportPreviewPanel
+                            key={draftSessionKey}
+                            catalog={catalog}
+                            customerId={form.data.customer_id}
+                            customerName={activeDraftCustomerLabel}
+                            startsOn={form.data.starts_on}
+                            endsOn={form.data.ends_on}
+                            onApply={handleApplyImportPreview}
+                        />
+
+                        <details className="rounded-xl border border-line bg-[#F8FAFC]/70 p-3">
+                            <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                Bandingkan Grafik Multi-SKU Acuan Beli Bulan Sebelumnya (Khusus Admin)
+                            </summary>
+                            <div className="mt-3">
+                                <PurchaseReferencePanel
+                                    key={`ref-${draftSessionKey}`}
+                                    catalog={catalog}
+                                    startsOn={form.data.starts_on}
+                                    onReferenceLoaded={mergeReferenceResponse}
+                                />
+                            </div>
+                        </details>
+                    </form>
+                )}
+
+                {/* Filter RS & Sumber Harga (Kontrak Khusus RS vs Umum) */}
+                <div className="space-y-2.5 rounded-[20px] border border-line bg-white px-4 py-3">
+                    <div className="flex items-center gap-2.5">
+                        <span className="shrink-0 text-xs font-semibold text-muted">Sumber Harga:</span>
+                        <div
+                            role="region"
+                            aria-label="Filter rumah sakit dapat digeser ke samping"
+                            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
+                        >
+                            <button
+                                type="button"
+                                aria-pressed={selectedCustomerFilter === 'all'}
+                                onClick={() => setSelectedCustomerFilter('all')}
+                                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                                    selectedCustomerFilter === 'all'
+                                        ? 'bg-primary text-white'
+                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                }`}
+                            >
+                                {`Semua (${periods.length})`}
+                            </button>
+                            <button
+                                type="button"
+                                aria-pressed={selectedCustomerFilter === 'global'}
+                                onClick={() => setSelectedCustomerFilter('global')}
+                                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                                    selectedCustomerFilter === 'global'
+                                        ? 'bg-primary text-white'
+                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                }`}
+                            >
+                                {`Harga Umum (${globalPeriods.length})`}
+                            </button>
+                            {customers.map((c) => {
+                                const count = periods.filter((p) => p.customer_id === c.id).length;
+                                const active = selectedCustomerFilter === String(c.id);
+                                return (
+                                    <button
+                                        key={c.id}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => setSelectedCustomerFilter(String(c.id))}
+                                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                                            active
+                                                ? 'bg-primary text-white'
+                                                : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                        }`}
+                                    >
+                                        <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
+                                        <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {selectedCustomerObj && (
+                        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs">
+                            <span className="font-semibold text-ink">Status kontrak aktif:</span>
+                            {latestPublished ? (
+                                <Badge variant="success">
+                                    {`Kontrak Khusus RS (${formatCompactDate(latestPublished.starts_on)} — ${formatCompactDate(latestPublished.ends_on)})`}
+                                </Badge>
+                            ) : latestPublishedGlobal ? (
+                                <Badge variant="warning">
+                                    {`Belum ada kontrak khusus RS · PO mengacu ke Harga Umum (${formatCompactDate(latestPublishedGlobal.starts_on)} — ${formatCompactDate(latestPublishedGlobal.ends_on)})`}
+                                </Badge>
+                            ) : (
+                                <Badge variant="danger">Belum ada kontrak khusus RS maupun Harga Umum terbit</Badge>
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                {visiblePeriods.length === 0 && (
+                    <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
+                        Belum ada periode harga pada filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
+                    </div>
+                )}
+
                 {visiblePeriods.map((period) => {
                     const prevPeriod = findPreviousPublished(period, periods);
                     const diffSummary = summarizeDiff(period.prices, prevPeriod);
                     const isViewing = viewing === period.id;
+                    const pricedCount = Object.keys(period.prices).length;
+                    const missingCount = Math.max(0, catalog.length - pricedCount);
+                    const zeroCount = Object.values(period.prices).filter((entry) => Number(entry.price) === 0).length;
 
                     const viewRows = isViewing
                         ? Object.entries(period.prices)
@@ -423,18 +1161,18 @@ export default function Index({
 
                     const customerBadgeLabel = period.customer_name
                         ? period.customer_nota_code
-                            ? `${period.customer_nota_code} · ${period.customer_name}`
-                            : period.customer_name
-                        : 'Umum (Semua RS)';
+                            ? `Khusus RS · ${period.customer_nota_code} · ${period.customer_name}`
+                            : `Khusus RS · ${period.customer_name}`
+                        : 'Harga Umum (Semua RS)';
 
                     return (
                         <article key={period.id} className="overflow-hidden rounded-[20px] border border-line bg-white">
                             <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
                                 <div className="min-w-0 flex-1">
-                                    <div className="flex min-w-0 flex-nowrap items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                         <Badge
                                             variant={period.customer_id ? 'info' : 'neutral'}
-                                            className="min-w-0 max-w-full truncate"
+                                            className="max-w-full truncate"
                                             title={customerBadgeLabel}
                                         >
                                             {customerBadgeLabel}
@@ -443,8 +1181,18 @@ export default function Index({
                                             {period.published_at ? 'Terbit' : 'Draf'}
                                         </Badge>
                                         <Badge variant="neutral" className="shrink-0">
-                                            {`${Object.keys(period.prices).length} barang`}
+                                            {`${pricedCount} barang`}
                                         </Badge>
+                                        {!period.published_at && missingCount > 0 && (
+                                            <Badge variant="warning" className="shrink-0">
+                                                {`${missingCount} tanpa harga`}
+                                            </Badge>
+                                        )}
+                                        {zeroCount > 0 && (
+                                            <Badge variant="warning" className="shrink-0">
+                                                {`${zeroCount} bernilai Rp0`}
+                                            </Badge>
+                                        )}
 
                                         {prevPeriod && diffSummary.up > 0 && (
                                             <Badge variant="danger" className="shrink-0">
@@ -465,8 +1213,8 @@ export default function Index({
                                             <Badge variant="neutral" className="shrink-0">Sama dgn periode lalu</Badge>
                                         )}
                                     </div>
-                                    <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-muted">
-                                        <strong className="shrink-0 whitespace-nowrap text-sm font-bold text-ink">
+                                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                                        <strong className="whitespace-nowrap text-sm font-bold text-ink">
                                             {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
                                         </strong>
                                         {prevPeriod && (
@@ -477,7 +1225,7 @@ export default function Index({
                                     </div>
                                 </div>
 
-                                <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 [scrollbar-width:thin]">
+                                <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
                                     <Button
                                         variant="outline"
                                         size="sm"
@@ -540,11 +1288,7 @@ export default function Index({
                                                 variant="primary"
                                                 size="sm"
                                                 className="shrink-0 whitespace-nowrap"
-                                                onClick={() => {
-                                                    if (confirm('Terbitkan draf tersimpan? Harga terbit akan dikunci.')) {
-                                                        router.post(`/admin/price-periods/${period.id}/publish`);
-                                                    }
-                                                }}
+                                                onClick={() => setPublishTargetId(period.id)}
                                             >
                                                 Terbitkan
                                             </Button>
@@ -564,7 +1308,7 @@ export default function Index({
                             {isViewing && (
                                 <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
                                     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                                        <div className="relative min-w-[220px] flex-1 max-w-sm">
+                                        <div className="relative min-w-[200px] max-w-sm flex-1">
                                             <Icon
                                                 name="search"
                                                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
@@ -664,212 +1408,149 @@ export default function Index({
                         </article>
                     );
                 })}
+            </section>
 
-                {isDraftOpen && (
-                    <form
-                        className="space-y-4 rounded-[20px] border border-line bg-white p-5"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            form.post('/admin/price-periods', { onSuccess: () => setBase({}) });
-                        }}
-                    >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-                            <div>
-                                <h2 className="text-base font-bold text-ink">
-                                    {form.data.id ? 'Edit Draf Periode Harga' : 'Buat Draf Periode Harga Baru'}
-                                </h2>
-                                {baseLabel && (
-                                    <p className="text-xs text-muted">{`Selisih dibandingkan terhadap: ${baseLabel}`}</p>
+            {/* Dialog Ringkasan Sebelum Terbit */}
+            <Dialog
+                open={publishSummary !== null}
+                onOpenChange={(open) => {
+                    if (!open && !publishing) {
+                        setPublishTargetId(null);
+                    }
+                }}
+            >
+                <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+                    {publishSummary && (
+                        <>
+                            <DialogTitle>Ringkasan Sebelum Terbit</DialogTitle>
+                            <DialogDescription className="mt-1">
+                                Periksa cakupan, masa berlaku, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
+                            </DialogDescription>
+
+                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2">
+                                <div>
+                                    <dt className="text-muted">Sumber Harga</dt>
+                                    <dd className="mt-1">
+                                        <Badge variant={publishSummary.period.customer_id ? 'info' : 'neutral'}>
+                                            {publishSummary.period.customer_name
+                                                ? publishSummary.period.customer_nota_code
+                                                    ? `Kontrak Khusus RS · ${publishSummary.period.customer_nota_code} · ${publishSummary.period.customer_name}`
+                                                    : `Kontrak Khusus RS · ${publishSummary.period.customer_name}`
+                                                : 'Harga Umum (Semua RS)'}
+                                        </Badge>
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-muted">Masa Berlaku</dt>
+                                    <dd className="mt-1 font-semibold text-ink tabular-nums">
+                                        {`${formatCompactDate(publishSummary.period.starts_on)} — ${formatCompactDate(publishSummary.period.ends_on)}`}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-muted">Jumlah Barang Terisi</dt>
+                                    <dd className="mt-1 font-semibold text-ink tabular-nums">
+                                        {`${publishSummary.pricedCount} dari ${catalog.length} barang aktif`}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-muted">Barang Tanpa Harga</dt>
+                                    <dd className="mt-1 font-semibold tabular-nums text-amber-800">
+                                        {publishSummary.missingItems.length > 0
+                                            ? `${publishSummary.missingItems.length} barang dikecualikan`
+                                            : '0 barang (lengkap)'}
+                                    </dd>
+                                </div>
+                            </dl>
+
+                            <div className="mt-3 rounded-xl border border-line bg-white p-3.5 text-xs">
+                                <p className="font-semibold text-ink">Perubahan Dibanding Periode Sebelumnya</p>
+                                {publishSummary.prev ? (
+                                    <>
+                                        <p className="mt-0.5 text-muted">
+                                            {`Pembanding: ${formatCompactDate(publishSummary.prev.starts_on)} — ${formatCompactDate(publishSummary.prev.ends_on)}`}
+                                        </p>
+                                        <div className="mt-2 flex flex-wrap gap-1.5">
+                                            <Badge variant={publishSummary.diff.up > 0 ? 'danger' : 'neutral'}>
+                                                {`${publishSummary.diff.up} naik`}
+                                            </Badge>
+                                            <Badge variant={publishSummary.diff.down > 0 ? 'success' : 'neutral'}>
+                                                {`${publishSummary.diff.down} turun`}
+                                            </Badge>
+                                            <Badge variant={publishSummary.diff.added > 0 ? 'info' : 'neutral'}>
+                                                {`${publishSummary.diff.added} baru`}
+                                            </Badge>
+                                            <Badge variant="neutral">{`${publishSummary.diff.same} tetap`}</Badge>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <p className="mt-1 text-muted">Periode terbit pertama untuk cakupan sumber harga ini.</p>
                                 )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                {draftStats.up > 0 && <Badge variant="danger">{`${draftStats.up} naik`}</Badge>}
-                                {draftStats.down > 0 && <Badge variant="success">{`${draftStats.down} turun`}</Badge>}
-                                <Button type="button" variant="outline" size="sm" onClick={() => setBase({})}>
-                                    Tutup Form
+
+                            {publishSummary.overlap && (
+                                <div
+                                    role="alert"
+                                    className="mt-3 flex items-start gap-2 rounded-xl border border-danger-border bg-danger-bg p-3 text-xs text-danger-text"
+                                >
+                                    <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
+                                    <span>
+                                        {`Periode ini bentrok dengan periode terbit ${formatCompactDate(publishSummary.overlap.starts_on)} — ${formatCompactDate(publishSummary.overlap.ends_on)} pada cakupan yang sama. Edit tanggal draf terlebih dahulu.`}
+                                    </span>
+                                </div>
+                            )}
+
+                            {publishSummary.zeroItems.length > 0 && (
+                                <div className="mt-3 flex items-start gap-2 rounded-xl border border-warning-border bg-warning-bg p-3 text-xs text-warning-text">
+                                    <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0" />
+                                    <div>
+                                        <p className="font-semibold">
+                                            {`${publishSummary.zeroItems.length} barang bernilai Rp0`}
+                                        </p>
+                                        <p className="mt-0.5">
+                                            {`Barang Rp0 akan ikut diterbitkan dan dikunci (${publishSummary.zeroItems.slice(0, 5).map((i) => i.name).join(', ')}${publishSummary.zeroItems.length > 5 ? ', ...' : ''}). Edit draf dan kosongkan kolom bila ingin mengecualikannya.`}
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+
+                            {publishSummary.missingItems.length > 0 && (
+                                <details className="mt-3 rounded-xl border border-line bg-white p-3 text-xs">
+                                    <summary className="cursor-pointer font-semibold text-ink">
+                                        {`Lihat daftar ${publishSummary.missingItems.length} barang tanpa harga (dikecualikan)`}
+                                    </summary>
+                                    <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto text-muted">
+                                        {publishSummary.missingItems.map((item) => (
+                                            <li key={item.id}>{`#${item.id} ${item.name} (${item.unit})`}</li>
+                                        ))}
+                                    </ul>
+                                </details>
+                            )}
+
+                            <p className="mt-3 text-xs text-muted">
+                                Setelah diterbitkan, harga periode ini dikunci permanen dan langsung berlaku sebagai acuan PO pada rentang tanggal tersebut.
+                            </p>
+
+                            <div className="mt-5 flex flex-wrap justify-end gap-2">
+                                <DialogClose asChild>
+                                    <Button type="button" variant="outline" autoFocus disabled={publishing}>
+                                        Batal
+                                    </Button>
+                                </DialogClose>
+                                <Button
+                                    type="button"
+                                    variant="primary"
+                                    loading={publishing}
+                                    loadingText="Menerbitkan..."
+                                    disabled={publishSummary.pricedCount === 0 || publishSummary.overlap !== null}
+                                    onClick={confirmPublish}
+                                >
+                                    Ya, Terbitkan &amp; Kunci
                                 </Button>
                             </div>
-                        </div>
-
-                        <div className="grid gap-3 sm:grid-cols-4">
-                            <div>
-                                <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
-                                    Rumah Sakit
-                                </label>
-                                <select
-                                    id="draft-customer"
-                                    className={FORM_INPUT_CLASS}
-                                    value={form.data.customer_id}
-                                    onChange={(e) => form.setData('customer_id', e.target.value)}
-                                >
-                                    <option value="">Umum (Semua RS)</option>
-                                    {customers.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.nota_code ? `${c.nota_code} — ${c.name}` : c.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
-                                    Mulai Berlaku
-                                </label>
-                                <DateInput
-                                    id="starts_on"
-                                    autoFocus
-                                    required
-                                    value={form.data.starts_on}
-                                    onChange={(iso) => form.setData('starts_on', iso)}
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="ends_on" className="mb-1 block text-xs font-semibold text-ink">
-                                    Sampai Dengan
-                                </label>
-                                <DateInput
-                                    id="ends_on"
-                                    required
-                                    min={form.data.starts_on}
-                                    value={form.data.ends_on}
-                                    onChange={(iso) => form.setData('ends_on', iso)}
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="draft-search" className="mb-1 block text-xs font-semibold text-ink">
-                                    Cari Nama atau Kode
-                                </label>
-                                <input
-                                    id="draft-search"
-                                    type="search"
-                                    placeholder="Ketik nama barang..."
-                                    className={FORM_INPUT_CLASS}
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                />
-                            </div>
-                        </div>
-
-                        <ImportPreviewPanel
-                            key={draftSessionKey}
-                            catalog={catalog}
-                            customerId={form.data.customer_id}
-                            customerName={activeDraftCustomerLabel}
-                            startsOn={form.data.starts_on}
-                            endsOn={form.data.ends_on}
-                            onApply={handleApplyImportPreview}
-                        />
-
-                        <PurchaseReferencePanel
-                            key={`ref-${draftSessionKey}`}
-                            catalog={catalog}
-                            startsOn={form.data.starts_on}
-                        />
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                            <span>
-                                Menyalin periode membuat draf baru tanpa mengubah periode terbit yang terkunci. Kosongkan harga untuk mengecualikan barang.
-                            </span>
-                            <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-ink">
-                                <input
-                                    type="checkbox"
-                                    className="rounded border-line text-primary focus:ring-primary"
-                                    checked={draftOnlyChanged}
-                                    onChange={(e) => setDraftOnlyChanged(e.target.checked)}
-                                />
-                                <span>Hanya yang berubah</span>
-                            </label>
-                        </div>
-
-                        <div
-                            tabIndex={0}
-                            role="region"
-                            aria-label="Form input harga draf periode"
-                            className="max-h-96 overflow-auto rounded-xl border border-line"
-                        >
-                            <table className="w-full min-w-[640px] text-left text-sm tabular-nums">
-                                <thead className="sticky top-0 border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
-                                    <tr>
-                                        <th scope="col" className="px-4 py-2.5">
-                                            Barang
-                                        </th>
-                                        <th scope="col" className="px-3 py-2.5 text-right">
-                                            Periode Lalu
-                                        </th>
-                                        <th scope="col" className="px-3 py-2.5 text-right">
-                                            Harga Baru (Rp)
-                                        </th>
-                                        <th scope="col" className="px-4 py-2.5 text-right">
-                                            Selisih
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-line">
-                                    {catalog
-                                        .filter((x) => {
-                                            if (
-                                                search.trim() &&
-                                                !(`#${x.id} ${x.name}`).toLowerCase().includes(search.trim().toLowerCase())
-                                            ) {
-                                                return false;
-                                            }
-                                            if (draftOnlyChanged) {
-                                                const cur = form.data.prices[x.id];
-                                                const prev = base[x.id];
-                                                if (!cur || !prev) return Boolean(cur !== prev);
-                                                return Number(cur) !== Number(prev);
-                                            }
-                                            return true;
-                                        })
-                                        .map((x) => {
-                                            const value = form.data.prices[x.id];
-                                            const curNum = value !== '' && value !== undefined ? Number(value) : null;
-                                            const prevNum = base[x.id] ? Number(base[x.id]) : null;
-                                            return (
-                                                <tr className="hover:bg-[#F8FAFC]" key={x.id}>
-                                                    <td className="px-4 py-2 font-medium text-ink">
-                                                        <span className="mr-1.5 text-xs text-muted">#{x.id}</span>
-                                                        {`${x.name} (${x.unit})`}
-                                                    </td>
-                                                    <td className="px-3 py-2 text-right text-muted">
-                                                        {prevNum !== null ? formatRupiah(prevNum) : '—'}
-                                                    </td>
-                                                    <td className="min-w-36 px-3 py-1.5 text-right">
-                                                        <input
-                                                            aria-label={`Harga ${x.name} ${x.unit}`}
-                                                            type="number"
-                                                            min="0"
-                                                            step="0.01"
-                                                            className={`${FORM_INPUT_CLASS} h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums`}
-                                                            value={value}
-                                                            onChange={(e) =>
-                                                                form.setData('prices', {
-                                                                    ...form.data.prices,
-                                                                    [x.id]: e.target.value,
-                                                                })
-                                                            }
-                                                        />
-                                                    </td>
-                                                    <td className="px-4 py-2 text-right">
-                                                        <DiffCell current={curNum} prev={prevNum} />
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button type="submit" loading={form.processing} loadingText="Menyimpan...">
-                                Simpan Draf
-                            </Button>
-                            <Button type="button" variant="outline" onClick={() => setBase({})}>
-                                Batal
-                            </Button>
-                        </div>
-                    </form>
-                )}
-            </section>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
         </ErpLayout>
     );
 }

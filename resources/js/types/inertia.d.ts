@@ -22,6 +22,10 @@ export interface AppMetadata {
     timezone: string;
     operationalDate: string;
     operationalDateShort: string;
+    operationalDateIso?: string;
+    operationalPeriod?: string;
+    operationalPeriodLabel?: string;
+    operationalPeriodFull?: string;
     dashboardRoute: string | null;
     logoUrl: string | null;
 }

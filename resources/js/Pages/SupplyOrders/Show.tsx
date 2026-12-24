@@ -1,7 +1,7 @@
-import OrderRevision from '@/Components/Forms/OrderRevision';
-import { DateInput } from '@/Components/Forms/FormInputs';
 import { router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
+import { DateInput } from '@/Components/Forms/FormInputs';
+import OrderRevision from '@/Components/Forms/OrderRevision';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -10,17 +10,31 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getSupplyOrderStatus } from '@/lib/statuses';
-import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
 import type { SupplyOrderItemDetail } from '@/types/ptmas';
 
+interface CorrectionEntry {
+    id: number;
+    reason: string;
+    actor_id: number;
+    actor_name?: string | null;
+    created_at: string;
+    changes: string;
+}
+
 interface Props {
-    corrections: {id:number;reason:string;actor_id:number;created_at:string;changes:string}[];
+    corrections: CorrectionEntry[];
+    backUrl?: string;
+    revision?: {
+        history?: { status: string }[];
+    } | null;
     order: {
         id: number;
         version: number;
         order_number: string;
         nota_category?: string | null;
         nota_number: string | null;
+        has_draft_nota?: boolean;
         sibling_orders?: {
             id: number;
             order_number: string;
@@ -58,76 +72,191 @@ interface Props {
     canFulfill: boolean;
 }
 
+function parseOptionalQty(raw: string | undefined): number | null {
+    const trimmed = (raw ?? '').trim();
+    if (trimmed === '') {
+        return null;
+    }
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+function hasMoreThanTwoDecimals(raw: string): boolean {
+    const trimmed = raw.trim();
+    const match = trimmed.match(/^\d+(?:\.(\d+))?$/);
+    if (!match) {
+        return false;
+    }
+    const fraction = (match[1] ?? '').replace(/0+$/, '');
+    return fraction.length > 2;
+}
+
+function initialQtyString(item: SupplyOrderItemDetail, orderStatus: string): string {
+    if (item.delivered_quantity !== null && item.delivered_quantity !== undefined) {
+        return String(item.delivered_quantity);
+    }
+    // Koreksi lama: pesanan delivered yang belum memiliki delivered_quantity memakai jumlah PO tersimpan
+    if (orderStatus === 'delivered') {
+        return String(item.quantity);
+    }
+    // Baris baru/belum diperiksa: sengaja kosong tanpa autoisi PO
+    return '';
+}
+
+function savedQtyForItem(item: SupplyOrderItemDetail, orderStatus: string): number | null {
+    if (item.delivered_quantity !== null && item.delivered_quantity !== undefined) {
+        return Number(item.delivered_quantity);
+    }
+    if (orderStatus === 'delivered') {
+        return Number(item.quantity);
+    }
+    return null;
+}
+
 export default function SupplyOrderShow(props: Props) {
     return <SupplyOrderDetail key={`${props.order.id}:${props.order.version}`} {...props} />;
 }
 
-function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
+function SupplyOrderDetail({
+    order,
+    corrections,
+    revision,
+    backUrl = '/supply-orders',
+    canViewFinancials,
+    canConfirm,
+    canFulfill,
+    fallbackLabel,
+}: Props) {
     const meta = getSupplyOrderStatus(order.status);
+    const isCorrection = order.status === 'delivered';
+    const isDraftNota = Boolean(
+        order.has_draft_nota ??
+            (Boolean(order.nota_number) && (order.status === 'confirmed' || order.status === 'preparing')),
+    );
+    const hasPendingRevision = Boolean(revision?.history?.some((entry) => entry.status === 'pending'));
+
     const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
         const init: Record<number, string> = {};
         for (const item of order.items) {
-            init[item.id] = String(item.delivered_quantity ?? item.quantity);
+            init[item.id] = initialQtyString(item, order.status);
         }
         return init;
     });
     const [saving, setSaving] = useState(false);
+    const submittingRef = useRef(false);
     const [reviewOpen, setReviewOpen] = useState(false);
     const reviewButton = useRef<HTMLButtonElement>(null);
+    const reasonInput = useRef<HTMLInputElement>(null);
     const [weightError, setWeightError] = useState('');
-    const [reason,setReason]=useState('');
+    const [reason, setReason] = useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
     const [shareOpen, setShareOpen] = useState(false);
     const [sharingWa, setSharingWa] = useState(false);
     const [copiedWa, setCopiedWa] = useState(false);
     const [shareNotice, setShareNotice] = useState('');
 
-    const resolveEffectiveQty = (item: SupplyOrderItemDetail): number => {
+    const resolveEffectiveQty = (item: SupplyOrderItemDetail): number | null => {
         if (!canFulfill) {
-            return item.delivered_quantity ?? item.quantity;
+            if (item.delivered_quantity !== null && item.delivered_quantity !== undefined) {
+                return Number(item.delivered_quantity);
+            }
+            return order.status === 'delivered' ? Number(item.quantity) : null;
         }
-        return parseFloat(qtyMap[item.id] ?? '');
+        return parseOptionalQty(qtyMap[item.id]);
     };
 
-    const isCorrection = order.status === 'delivered';
-    const quantitiesValid = order.items.every((item) => Number.isFinite(resolveEffectiveQty(item)) && resolveEffectiveQty(item) >= 0);
-    const edited = canFulfill && order.items.some((item) => resolveEffectiveQty(item) !== (item.delivered_quantity ?? item.quantity));
-    const isDirty = canFulfill && (edited || reason !== '' || realization !== (order.realization_date ?? order.today));
+    const isRowEdited = (item: SupplyOrderItemDetail): boolean => {
+        if (!canFulfill) {
+            return false;
+        }
+        const current = parseOptionalQty(qtyMap[item.id]);
+        const saved = savedQtyForItem(item, order.status);
+        if (current === null && saved === null) {
+            return false;
+        }
+        if (current === null || saved === null) {
+            return true;
+        }
+        if (!Number.isFinite(current)) {
+            return true;
+        }
+        return Math.abs(current - saved) > 1e-9;
+    };
+
+    const uncheckedCount = order.items.filter((item) => (qtyMap[item.id] ?? '').trim() === '').length;
+    const savedDraftCount = order.items.filter((item) => item.delivered_quantity !== null && item.delivered_quantity !== undefined).length;
+    const allQuantitiesPresentAndValid = order.items.every((item) => {
+        const q = resolveEffectiveQty(item);
+        return q !== null && Number.isFinite(q) && q >= 0;
+    });
+
+    const edited = canFulfill && order.items.some((item) => isRowEdited(item));
+    const isDirty =
+        canFulfill &&
+        (edited ||
+            reason.trim() !== '' ||
+            (!isCorrection && realization !== (order.realization_date ?? order.today)));
+
     const amountLabel = isCorrection ? (edited ? 'Pratinjau koreksi' : 'Tagihan final') : 'Estimasi timbang';
-    const orderedSubtotal = (item: SupplyOrderItemDetail) => Math.round(item.quantity * (item.unit_sell_price ?? 0) * 100) / 100;
+    const orderedSubtotal = (item: SupplyOrderItemDetail) =>
+        Math.round(item.quantity * (item.unit_sell_price ?? 0) * 100) / 100;
     const orderedTotal = order.items.reduce((sum, item) => sum + orderedSubtotal(item), 0);
-    const liveTotalSell = order.items.reduce(
-        (sum, item) => sum + Math.round(resolveEffectiveQty(item) * (item.unit_sell_price ?? 0) * 100) / 100,
-        0,
-    );
-    const liveHasCompleteCost =
-        order.is_cost_complete !== false &&
-        order.items.every((item) => resolveEffectiveQty(item) === 0 || (item.is_cost_complete !== false && item.unit_cost_price != null));
-    const liveTotalCost = liveHasCompleteCost
-        ? order.items.reduce(
-              (sum, item) => sum + Math.round(resolveEffectiveQty(item) * (item.unit_cost_price ?? 0) * 100) / 100,
-              0,
-          )
+
+    const liveTotalSell = allQuantitiesPresentAndValid
+        ? order.items.reduce((sum, item) => {
+              const q = resolveEffectiveQty(item) ?? 0;
+              return sum + Math.round(q * (item.unit_sell_price ?? 0) * 100) / 100;
+          }, 0)
         : null;
-    const liveMargin = liveTotalCost !== null ? Math.round((liveTotalSell - liveTotalCost) * 100) / 100 : null;
+
+    const liveHasCompleteCost =
+        allQuantitiesPresentAndValid &&
+        order.is_cost_complete !== false &&
+        order.items.every((item) => {
+            const q = resolveEffectiveQty(item) ?? 0;
+            return q === 0 || (item.is_cost_complete !== false && item.unit_cost_price != null);
+        });
+
+    const liveTotalCost =
+        allQuantitiesPresentAndValid && liveHasCompleteCost
+            ? order.items.reduce((sum, item) => {
+                  const q = resolveEffectiveQty(item) ?? 0;
+                  return sum + Math.round(q * (item.unit_cost_price ?? 0) * 100) / 100;
+              }, 0)
+            : null;
+
+    const liveMargin =
+        liveTotalSell !== null && liveTotalCost !== null
+            ? Math.round((liveTotalSell - liveTotalCost) * 100) / 100
+            : null;
+
     const previewAmounts = canFulfill && (!isCorrection || edited);
     const totalCost = previewAmounts ? liveTotalCost : order.total_cost_amount;
     const margin = previewAmounts ? liveMargin : order.margin_amount;
+
+    const pdfButtonLabel = canViewFinancials
+        ? order.status === 'delivered'
+            ? 'Cetak Nota Final'
+            : 'Lihat Draf Nota'
+        : 'Surat Jalan';
+
+    const shareButtonLabel = canViewFinancials ? 'Bagikan Nota Final' : 'Bagikan Surat Jalan';
 
     const notaDownloadUrl = order.nota_pdf_url
         ? `${order.nota_pdf_url}${order.nota_pdf_url.includes('?') ? '&' : '?'}download=1`
         : null;
 
     const buildWhatsAppMessage = (): string => {
-        const docTitle = canViewFinancials ? 'Nota Pengiriman Resmi' : 'Surat Jalan Pengiriman';
+        const docTitle = canViewFinancials ? 'Nota Pengiriman Final' : 'Surat Jalan Pengiriman';
         const headerLines = [
             `${docTitle} — PT MAS Supply`,
             `No. Nota: ${order.nota_number || order.order_number}`,
             `Rumah Sakit: ${order.customer_name}`,
+            ...(order.nota_category ? [`Peruntukan: ${order.nota_category}`] : []),
             `No. PO RS: ${order.external_po_number || '-'}`,
-            `Tanggal Kirim: ${formatCompactDate(order.realization_date || order.delivery_date)}`,
+            `Tanggal Realisasi: ${formatCompactDate(order.realization_date || order.delivery_date)}`,
             '',
-            'Rincian Barang Terkirim:',
+            'Rincian Barang Terkirim (Versi Tersimpan):',
             ...order.items.map((item) => {
                 const delivered = item.delivered_quantity ?? item.quantity;
                 return `- ${item.ingredient_name || item.raw_item_name}: ${formatDecimal(delivered, 3)} ${item.unit}`;
@@ -135,10 +264,10 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
         ];
 
         if (canViewFinancials && order.total_sell_amount !== undefined) {
-            headerLines.push('', `Total Nota: ${formatRupiah(order.total_sell_amount)}`);
+            headerLines.push('', `Total Nota Final: ${formatRupiah(order.total_sell_amount)}`);
         }
 
-        headerLines.push('', `Dokumen ${canViewFinancials ? 'Nota PDF' : 'Surat Jalan PDF'} terlampir.`);
+        headerLines.push('', `Dokumen ${canViewFinancials ? 'Nota Final PDF' : 'Surat Jalan PDF'} terlampir.`);
 
         return headerLines.join('\n');
     };
@@ -184,11 +313,11 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                     const pdfFile = new File([blob], filename, { type: 'application/pdf' });
                     if (navigator.canShare({ files: [pdfFile] })) {
                         await navigator.share({
-                            title: `${canViewFinancials ? 'Nota' : 'Surat Jalan'} ${order.nota_number || order.order_number}`,
+                            title: `${canViewFinancials ? 'Nota Final' : 'Surat Jalan'} ${order.nota_number || order.order_number}`,
                             text: message,
                             files: [pdfFile],
                         });
-                        setShareNotice('Berkas PDF siap dibagikan lewat menu berbagi perangkat.');
+                        setShareNotice('Berkas PDF tersimpan siap dibagikan lewat menu berbagi perangkat.');
                         return;
                     }
                 }
@@ -203,7 +332,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
 
         triggerPdfDownload();
         window.open(resolveWhatsAppUrl(message), '_blank', 'noopener,noreferrer');
-        setShareNotice('PDF mulai diunduh dan WhatsApp dibuka. Lampirkan file PDF yang terunduh ke chat tujuan.');
+        setShareNotice('PDF versi tersimpan mulai diunduh dan WhatsApp dibuka. Lampirkan file PDF tersebut ke chat tujuan.');
     };
 
     const handleCopyWhatsAppText = async () => {
@@ -217,39 +346,120 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
     };
 
     const handleConfirm = () => {
-        router.post(`/supply-orders/${order.id}/confirm`);
+        if (submittingRef.current || saving) return;
+        submittingRef.current = true;
+        setSaving(true);
+        router.post(
+            `/supply-orders/${order.id}/confirm`,
+            {},
+            {
+                onFinish: () => {
+                    submittingRef.current = false;
+                    setSaving(false);
+                },
+            },
+        );
+    };
+
+    const handleFillEmptyMatchesPo = () => {
+        setWeightError('');
+        setQtyMap((prev) => {
+            const next = { ...prev };
+            for (const item of order.items) {
+                if ((next[item.id] ?? '').trim() === '') {
+                    next[item.id] = String(item.quantity);
+                }
+            }
+            return next;
+        });
+    };
+
+    const handleSetSingleItemPo = (item: SupplyOrderItemDetail) => {
+        setWeightError('');
+        setQtyMap((prev) => ({ ...prev, [item.id]: String(item.quantity) }));
     };
 
     const handleFulfill = (nextStatus: 'preparing' | 'delivered') => {
-        if (saving || !quantitiesValid) return;
+        if (submittingRef.current || saving) return;
+        if (nextStatus === 'delivered' && !allQuantitiesPresentAndValid) return;
+
+        submittingRef.current = true;
         setReviewOpen(false);
         setWeightError('');
         setSaving(true);
+
         router.post(
             `/supply-orders/${order.id}/fulfill`,
             {
-                status: nextStatus, reason,
+                status: nextStatus,
+                reason: reason.trim(),
                 version: order.version,
                 weight_confirmed: nextStatus === 'delivered',
                 realization_date: nextStatus === 'delivered' && !order.realization_date ? realization : null,
-                items: order.items.map((it) => ({
-                    id: it.id,
-                    delivered_quantity: resolveEffectiveQty(it),
-                })),
+                items: order.items.map((it) => {
+                    const raw = (qtyMap[it.id] ?? '').trim();
+                    return {
+                        id: it.id,
+                        delivered_quantity: raw === '' ? null : raw,
+                    };
+                }),
             },
             {
+                preserveScroll: true,
                 onError: (errors) => setWeightError(Object.values(errors).flat().join(' ')),
                 onSuccess: (page) => {
                     const flash = (page.props as { flash?: { error?: string } }).flash;
-                    if (nextStatus === 'delivered' && !flash?.error) {
-                        setReason('');
-                        setShareNotice('');
-                        setShareOpen(true);
+                    if (!flash?.error) {
+                        if (nextStatus === 'delivered') {
+                            setReason('');
+                            setShareNotice('');
+                            setShareOpen(true);
+                        }
                     }
                 },
-                onFinish: () => setSaving(false),
+                onFinish: () => {
+                    submittingRef.current = false;
+                    setSaving(false);
+                },
             },
         );
+    };
+
+    const handleSaveDraftClick = (formEl: HTMLFormElement | null) => {
+        if (!formEl || submittingRef.current || saving) return;
+        setWeightError('');
+
+        const inputs = Array.from(formEl.querySelectorAll<HTMLInputElement>('input[name="weight"]'));
+        let hasFilledValue = false;
+
+        for (const input of inputs) {
+            input.setCustomValidity('');
+            const raw = input.value.trim();
+            if (raw === '') {
+                continue;
+            }
+            hasFilledValue = true;
+            if (!input.checkValidity()) {
+                input.reportValidity();
+                return;
+            }
+        }
+
+        if (!hasFilledValue && savedDraftCount === 0) {
+            setWeightError(
+                'Isi minimal satu jumlah timbang (termasuk 0 jika tidak dikirim) atau klik Sesuai PO sebelum menyimpan draf.',
+            );
+            inputs[0]?.focus();
+            return;
+        }
+
+        handleFulfill('preparing');
+    };
+
+    const guardDirtyNavigation = (event: { preventDefault: () => void }, message: string) => {
+        if (isDirty && !window.confirm(message)) {
+            event.preventDefault();
+        }
     };
 
     return (
@@ -257,7 +467,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
             {(order.nota_category || (order.sibling_orders && order.sibling_orders.length > 0)) && (
                 <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-xs">
                     {order.nota_category && (
-                        <span className="font-semibold text-ink">Peruntukan: {order.nota_category}</span>
+                        <span className="font-semibold text-ink">{`Peruntukan: ${order.nota_category}`}</span>
                     )}
                     {order.sibling_orders && order.sibling_orders.length > 0 && (
                         <>
@@ -276,21 +486,27 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                     )}
                 </div>
             )}
+
             <PageHeader
-                eyebrow={`Pesanan ${order.order_number} · Sumber: ${formatSourceType(order.source_type)}`}
-                title={`${order.customer_name} ${order.customer_city ? `(${order.customer_city})` : ''}`}
-                subtitle={`Tanggal Kirim: ${formatCompactDate(order.delivery_date)} · No. PO RS: ${order.external_po_number || '-'} · Nota: ${order.nota_number || 'Belum terbit'}`}
+                eyebrow={`Pesanan ${order.order_number} · v${order.version} · Sumber: ${formatSourceType(order.source_type)}`}
+                title={`${order.customer_name}${order.customer_city ? ` (${order.customer_city})` : ''}`}
+                subtitle={`Jadwal Kirim: ${formatCompactDate(order.delivery_date)} · No. PO RS: ${order.external_po_number || '-'} · Nota: ${order.nota_number || 'Belum terbit'}${isDraftNota ? ' (Draf)' : order.status === 'delivered' ? ' (Final)' : ''}`}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
-                        {canConfirm && fallbackLabel && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{`Konfirmasi pesanan sekaligus menyetujui ${fallbackLabel}.`}</p>}
+                        {canConfirm && fallbackLabel && (
+                            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                                {`Konfirmasi pesanan sekaligus menyetujui ${fallbackLabel}.`}
+                            </p>
+                        )}
                         {canConfirm && (
                             <button
                                 type="button"
+                                disabled={saving}
                                 onClick={handleConfirm}
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
                             >
                                 <Icon name="check" className="h-4 w-4" />
-                                Konfirmasi &amp; Terbitkan Nota
+                                Konfirmasi &amp; Buat Draf Nota
                             </button>
                         )}
                         {order.nota_pdf_url && order.status === 'delivered' && (
@@ -303,7 +519,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                 }}
                             >
                                 <Icon name="send" className="h-4 w-4" />
-                                <span>{canViewFinancials ? 'Unduh / Share Nota' : 'Unduh / Share Surat Jalan'}</span>
+                                <span>{shareButtonLabel}</span>
                             </Button>
                         )}
                         {order.nota_pdf_url && (
@@ -311,98 +527,145 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                 href={order.nota_pdf_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                onClick={(event) => {
+                                    if (isDirty) {
+                                        guardDirtyNavigation(
+                                            event,
+                                            isCorrection
+                                                ? 'Koreksi timbang belum disimpan. PDF yang dibuka adalah Nota Final terakhir yang tersimpan. Tetap buka?'
+                                                : 'Perubahan timbang belum disimpan. PDF yang dibuka adalah Draf versi tersimpan terakhir. Tetap buka?',
+                                        );
+                                    }
+                                }}
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
                                 <Icon name="printer" className="h-4 w-4" />
-                                {canViewFinancials ? `Cetak Nota PDF (${order.nota_number})` : 'Cetak Surat Jalan'}
+                                {pdfButtonLabel}
                             </a>
                         )}
                         <AppLink
-                            href="/supply-orders"
+                            href={backUrl}
                             routeName="supply-orders.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            onClick={(event) =>
+                                guardDirtyNavigation(
+                                    event,
+                                    'Perubahan timbang belum disimpan. Tetap kembali ke daftar pesanan?',
+                                )
+                            }
+                            className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali
                         </AppLink>
-                        {canViewFinancials && (
+                        {canViewFinancials && order.status === 'delivered' && (
                             <AppLink
-                                href={order.status === 'delivered' ? '/monthly-invoices' : '/supply-orders?tab=nota'}
-                                routeName={order.status === 'delivered' ? 'monthly-invoices.index' : 'supply-orders.index'}
-                                onClick={(e) => {
-                                    if (
-                                        isDirty &&
-                                        !window.confirm(
-                                            'Perubahan timbang belum disimpan. Tetap lanjut ke langkah berikutnya?',
-                                        )
-                                    ) {
-                                        e.preventDefault();
-                                    }
-                                }}
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                href="/monthly-invoices"
+                                routeName="monthly-invoices.index"
+                                onClick={(event) =>
+                                    guardDirtyNavigation(
+                                        event,
+                                        'Perubahan timbang belum disimpan. Tetap lanjut ke langkah berikutnya?',
+                                    )
+                                }
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
-                                <span>{order.status === 'delivered' ? 'Lanjut ke Invoice' : 'Lanjut ke Nota'}</span>
+                                <span>Lanjut ke Invoice</span>
                                 <Icon name="arrow-right" className="h-3.5 w-3.5" />
                             </AppLink>
                         )}
                     </div>
                 }
             />
-            <OrderRevision orderId={order.id} />
-            {corrections.map(c=><details key={c.id} className="rounded-lg bg-white p-3 text-sm">
-                <summary>Koreksi Admin #{c.actor_id} · {c.created_at} · {c.reason}</summary>
-                {JSON.parse(c.changes).map((r:{item:string;before:number;after:number;unit:string},i:number)=><p key={i}>{r.item} · {r.before} → {r.after} {r.unit}</p>)}
-            </details>)}
-            {order.cancellation_reason && <p className="break-words p-3 text-sm text-red-800">Pembatalan · {order.cancellation_reason}</p>}
-            {canViewFinancials && (canConfirm || (canFulfill && order.status !== 'delivered')) && <details className="rounded-xl border border-line bg-white p-4 text-sm">
-                <summary className="cursor-pointer font-semibold text-red-700">Batalkan pesanan</summary>
-                <form className="mt-3 space-y-3" onSubmit={e=>{
-                    e.preventDefault();
-                    router.post('/supply-orders/'+order.id+'/cancel',{reason: String(new FormData(e.currentTarget).get('reason'))});
-                }}>
-                    <p>Pesanan akan keluar dari daftar belanja dan seluruh cadangannya dilepas. Pembelian tetap tercatat.</p>
-                    <label className="block">Alasan pembatalan <input required maxLength={500} name="reason" className="rounded-lg border-line" /></label>
-                    <button className="rounded-lg bg-red-700 px-3 py-2 text-white">Konfirmasi pembatalan PO</button>
-                </form>
-            </details>}
+
+            {hasPendingRevision && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+                >
+                    <span className="font-semibold">
+                        Ada pengajuan revisi pesanan yang masih menunggu keputusan Admin sebelum pengiriman difinalisasi.
+                    </span>
+                    <a
+                        href="#revisi-pesanan"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-400 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100"
+                    >
+                        Lihat Revisi
+                    </a>
+                </div>
+            )}
+
+            {order.cancellation_reason && (
+                <div className="mb-4 rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text break-words">
+                    <strong>Pesanan Dibatalkan:</strong> {order.cancellation_reason}
+                </div>
+            )}
 
             {canViewFinancials ? (
-                <div className="mb-6 grid gap-4 sm:grid-cols-4">
+                <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs text-muted">Status Pesanan</p>
-                        <div className="mt-1.5">
+                        <p className="text-xs text-muted">Status Pesanan &amp; Draf</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <Badge variant={meta.variant}>{meta.label}</Badge>
+                            {isDraftNota && <Badge variant="warning">Draf Nota</Badge>}
+                            {order.status === 'delivered' && <Badge variant="success">Nota Final</Badge>}
                         </div>
+                        {canFulfill && !isCorrection && (
+                            <p className="mt-1.5 text-xs text-muted tabular-nums">
+                                {`Tersimpan ${savedDraftCount}/${order.items.length} baris · Belum diperiksa ${uncheckedCount}`}
+                            </p>
+                        )}
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi PO</p>
                         <p className="font-semibold tabular-nums">{formatRupiah(orderedTotal)}</p>
-                        {(canFulfill || isCorrection) && <>
-                            <p className="mt-2 text-xs text-muted">{amountLabel}</p>
-                            <p className="text-lg font-bold text-blue-700 tabular-nums">{quantitiesValid ? formatRupiah(isCorrection && !edited ? order.total_sell_amount : liveTotalSell) : '—'}</p>
-                        </>}
+                        {(canFulfill || isCorrection) && (
+                            <>
+                                <p className="mt-2 text-xs text-muted">{amountLabel}</p>
+                                <p className="text-lg font-bold text-blue-700 tabular-nums">
+                                    {isCorrection && !edited
+                                        ? formatRupiah(order.total_sell_amount ?? 0)
+                                        : liveTotalSell !== null
+                                          ? formatRupiah(liveTotalSell)
+                                          : '—'}
+                                </p>
+                            </>
+                        )}
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi HPP (Pilot)</p>
                         <p className="mt-1 text-lg font-bold text-ink tabular-nums">
-                            {!quantitiesValid ? '—' : totalCost == null ? 'Biaya belum lengkap' : formatRupiah(totalCost)}
+                            {!allQuantitiesPresentAndValid && previewAmounts
+                                ? '—'
+                                : totalCost == null
+                                  ? 'Biaya belum lengkap'
+                                  : formatRupiah(totalCost)}
                         </p>
                     </div>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Estimasi Laba Kotor</p>
                         <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
-                            {!quantitiesValid ? '—' : margin == null ? 'Biaya belum lengkap' : formatRupiah(margin)}
+                            {!allQuantitiesPresentAndValid && previewAmounts
+                                ? '—'
+                                : margin == null
+                                  ? 'Biaya belum lengkap'
+                                  : formatRupiah(margin)}
                         </p>
                     </div>
                 </div>
             ) : (
-                <div className="mb-5 flex items-center gap-2 text-sm">
-                    <span>Status Pesanan </span><Badge variant={meta.variant}>{meta.label}</Badge>
+                <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
+                    <span className="text-muted">Status:</span>
+                    <Badge variant={meta.variant}>{meta.label}</Badge>
+                    {canFulfill && !isCorrection && (
+                        <span className="text-xs text-muted tabular-nums">
+                            {`· Tersimpan ${savedDraftCount}/${order.items.length} baris · Belum diperiksa ${uncheckedCount}`}
+                        </span>
+                    )}
                 </div>
             )}
 
             {order.notes && (
-                <div className="mb-5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
+                <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
                     <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                     <div>
                         <span className="font-bold">Catatan Pengiriman Pesanan: </span>
@@ -440,203 +703,515 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                 </div>
             </dl>
 
-            <form onSubmit={(event) => {
-                event.preventDefault();
-                for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[name="weight"]')) {
-                    if (Number(input.valueAsNumber.toFixed(2)) !== input.valueAsNumber) {
-                        input.setCustomValidity('Periksa kembali hasil timbang. Stok hanya mendukung dua angka desimal.');
-                        input.reportValidity();
-                        input.setCustomValidity('');
+            {isDirty && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-xs text-warning-text"
+                >
+                    <Icon name="info" className="h-4 w-4 shrink-0" />
+                    <span className="font-semibold">
+                        {isCorrection
+                            ? 'Ada koreksi timbang yang belum disimpan. Cetak Nota Final dan Bagikan masih menggunakan versi terakhir yang tersimpan sampai koreksi dikonfirmasi.'
+                            : 'Ada perubahan hasil timbang yang belum disimpan. Simpan draf atau tinjau hasil timbang agar data tercatat.'}
+                    </span>
+                </div>
+            )}
+
+            <form
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    setWeightError('');
+
+                    if (isCorrection && reason.trim() === '') {
+                        if (reasonInput.current) {
+                            reasonInput.current.setCustomValidity('Alasan koreksi nota final wajib diisi.');
+                            reasonInput.current.reportValidity();
+                            reasonInput.current.setCustomValidity('');
+                        }
                         return;
                     }
-                }
-                setReviewOpen(true);
-            }} className="rounded-xl border border-line bg-white overflow-hidden">
-                {canFulfill && order.status==='delivered' && <label className="block p-4 text-sm">Alasan koreksi nota final <input required maxLength={500} className="rounded-lg border-line" value={reason} onChange={e=>setReason(e.target.value)}/></label>}
-                {order.status === 'delivered' ? <p className="p-4 text-sm">Tanggal realisasi · {order.realization_date ? formatCompactDate(order.realization_date) : 'Belum tercatat'}</p> : canFulfill && (
-                    <div className="flex flex-wrap items-center gap-4 border-b border-line p-4 text-sm">
-                        <label className="flex flex-wrap items-center gap-2">Tanggal realisasi kirim <DateInput required max={order.today} value={realization} onChange={setRealization} className="w-44" /></label>
-                        <button type="button" className="font-semibold text-blue-700" onClick={()=>setQtyMap(Object.fromEntries(order.items.map(item=>[item.id,String(item.quantity)])))}>Isi sesuai PO</button>
-                        <a href="/shopping-list" className="text-blue-700">Periksa daftar belanja</a>
+
+                    for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[name="weight"]')) {
+                        input.setCustomValidity('');
+                        if (hasMoreThanTwoDecimals(input.value)) {
+                            input.setCustomValidity('Periksa kembali hasil timbang. Stok hanya mendukung dua angka desimal.');
+                            input.reportValidity();
+                            input.setCustomValidity('');
+                            return;
+                        }
+                    }
+
+                    setReviewOpen(true);
+                }}
+                className="overflow-hidden rounded-xl border border-line bg-white"
+            >
+                {canFulfill && isCorrection && (
+                    <div className="border-b border-line bg-amber-50/40 p-4 text-sm">
+                        <label htmlFor="correction_reason" className="block font-semibold text-ink">
+                            Alasan koreksi nota final <span className="text-danger-text">*</span>
+                        </label>
+                        <input
+                            id="correction_reason"
+                            ref={reasonInput}
+                            required
+                            maxLength={500}
+                            placeholder="Contoh: Timbang ulang di penerimaan RS atau retur sebagian barang"
+                            className="mt-1.5 block w-full max-w-xl rounded-lg border border-line bg-white px-3 py-2 text-sm"
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                        />
                     </div>
                 )}
-                <div className="border-b border-line px-5 py-3.5 flex items-center justify-between">
-                    <div>
-                        <h2 className="text-sm font-bold text-ink">{`Rincian Item & Timbang Aktual (${order.items.length} baris)`}</h2>
-                        {canFulfill && <p id="weight-precision" className="mt-1 text-xs text-muted">
-                            {isCorrection ? 'Koreksi maksimal 2 angka desimal.' : 'Draf maksimal 3 angka desimal. Pengiriman final maksimal 2 angka desimal.'}
-                        </p>}
+
+                {order.status === 'delivered' ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3 text-xs text-muted">
+                        <span>
+                            {`Tanggal realisasi tercatat: ${order.realization_date ? formatCompactDate(order.realization_date) : 'Belum tercatat'}`}
+                        </span>
+                        {canViewFinancials && order.invoice_number && (
+                            <Badge variant="success">{`Terekap di ${order.invoice_number}`}</Badge>
+                        )}
                     </div>
-                    {canViewFinancials && order.invoice_number && (
-                        <Badge variant="success">{`Terekap di ${order.invoice_number}`}</Badge>
-                    )}
+                ) : (
+                    canFulfill && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-[#F8FAFC] p-4 text-sm">
+                            <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
+                                <span>Tanggal realisasi kirim</span>
+                                <DateInput
+                                    required
+                                    max={order.today}
+                                    value={realization}
+                                    onChange={setRealization}
+                                    className="w-44"
+                                />
+                            </label>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={saving || uncheckedCount === 0}
+                                    onClick={handleFillEmptyMatchesPo}
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-white px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Icon name="check" className="h-3.5 w-3.5" />
+                                    {uncheckedCount === order.items.length
+                                        ? 'Sesuai PO'
+                                        : uncheckedCount > 0
+                                          ? `Sesuai PO (${uncheckedCount} kosong)`
+                                          : 'Semua Baris Terisi'}
+                                </button>
+                                <AppLink
+                                    href="/shopping-list"
+                                    routeName="shopping-list.index"
+                                    className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-100"
+                                >
+                                    Periksa Daftar Belanja
+                                </AppLink>
+                            </div>
+                        </div>
+                    )
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+                    <div>
+                        <h2 className="text-sm font-bold text-ink">{`Rincian Barang & Timbang Aktual (${order.items.length} baris)`}</h2>
+                        {canFulfill && (
+                            <p id="weight-precision" className="mt-1 text-xs text-muted">
+                                {isCorrection
+                                    ? 'Koreksi nota final maksimal 2 angka desimal. Angka 0 berarti barang tidak dikirim.'
+                                    : 'Baris baru kosong sampai diisi atau klik Sesuai PO. Draf lama tetap terjaga (maks. 3 desimal); finalisasi maks. 2 desimal. Isi 0 jika tidak dikirim.'}
+                            </p>
+                        )}
+                    </div>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px] text-left text-sm">
+
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Tabel rincian barang dan timbang aktual"
+                    className="table-region"
+                >
+                    <table className="w-full min-w-[720px] text-left text-sm">
                         <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
-                                <th className="px-4 py-3">Barang</th>
-                                <th scope="col" className="px-4 py-3 text-right">Harga Jual Kontrak</th>
-                                <th className="px-4 py-3 text-right">Jumlah Dipesan</th>
-                                <th className="px-4 py-3 text-right w-36">Jumlah Ditimbang</th>
-                                <th className="px-4 py-3">Satuan</th>
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Est. Biaya Satuan</th>}
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Estimasi PO</th>}
-                                {canViewFinancials && (canFulfill || isCorrection) && <th className="px-4 py-3 text-right">{amountLabel}</th>}
+                                <th scope="col" className="px-4 py-3">Barang</th>
+                                <th scope="col" className="px-3 py-3">Satuan</th>
+                                <th scope="col" className="px-3 py-3 text-right">Jumlah PO</th>
+                                <th scope="col" className="w-48 px-3 py-3 text-right">Timbang Aktual</th>
+                                <th scope="col" className="px-3 py-3 text-right">Selisih</th>
+                                <th scope="col" className="px-3 py-3 text-right">Harga Jual Kontrak</th>
+                                {canViewFinancials && (
+                                    <th scope="col" className="px-3 py-3 text-right">Est. Biaya Satuan</th>
+                                )}
+                                {canViewFinancials && (
+                                    <th scope="col" className="px-3 py-3 text-right">Estimasi PO</th>
+                                )}
+                                {canViewFinancials && (canFulfill || isCorrection) && (
+                                    <th scope="col" className="px-4 py-3 text-right">{amountLabel}</th>
+                                )}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
                             {order.items.map((item) => {
+                                const rawVal = qtyMap[item.id] ?? '';
                                 const effectiveQty = resolveEffectiveQty(item);
-                                const qtyDiff = Math.round((effectiveQty - item.quantity) * 1000) / 1000;
-                                const rowSubtotalSell = previewAmounts
-                                    ? Math.round(effectiveQty * (item.unit_sell_price ?? 0) * 100) / 100
-                                    : (item.subtotal_sell ?? 0);
+                                const hasNumber = effectiveQty !== null && Number.isFinite(effectiveQty) && effectiveQty >= 0;
+                                const qtyDiff = hasNumber ? Math.round((effectiveQty - item.quantity) * 1000) / 1000 : null;
+                                const rowSubtotalSell =
+                                    hasNumber && previewAmounts
+                                        ? Math.round(effectiveQty * (item.unit_sell_price ?? 0) * 100) / 100
+                                        : !previewAmounts
+                                          ? (item.subtotal_sell ?? 0)
+                                          : null;
+                                const rowEdited = isRowEdited(item);
+                                const isThreeDecimals = hasMoreThanTwoDecimals(rawVal);
+                                const itemName = item.ingredient_name || item.raw_item_name;
+
+                                let rowStateLabel: string;
+                                let rowStateTone: string;
+                                if (!hasNumber) {
+                                    rowStateLabel = 'Belum diperiksa';
+                                    rowStateTone = 'bg-slate-100 text-slate-700';
+                                } else if (rowEdited) {
+                                    rowStateLabel = effectiveQty === 0 ? 'Nol · Belum disimpan' : 'Belum disimpan';
+                                    rowStateTone = 'bg-amber-100 text-amber-900';
+                                } else if (effectiveQty === 0) {
+                                    rowStateLabel = isCorrection ? 'Tersimpan · Nol' : 'Tersimpan (Draf) · Nol';
+                                    rowStateTone = 'bg-slate-200 text-slate-800';
+                                } else {
+                                    rowStateLabel = isCorrection ? 'Tersimpan (Final)' : 'Tersimpan (Draf)';
+                                    rowStateTone = 'bg-emerald-50 text-emerald-800';
+                                }
+
                                 return (
-                                <tr key={item.id}>
-                                    <td className="px-4 py-2.5">
-                                        <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
-                                        {item.sources?.map((s,i)=><p key={i} className="text-xs text-muted">Nota {s.receipt_number} · {s.quantity} {item.unit}</p>)}
-                                        {canFulfill && order.status !== 'delivered' && <div className="text-xs text-slate-600">
-                                            Tersedia {item.available_quantity} · Cadangan PO {item.reserved_quantity} · Kurang {Math.max(0, Number((item.quantity - (item.available_quantity ?? 0)).toFixed(3)))} {item.unit}
-                                        </div>}
-                                        {item.raw_item_name !== item.ingredient_name && (
-                                            <div className="text-[11px] text-muted">{`Nama PO RS: ${item.raw_item_name}`}</div>
-                                        )}
-                                        {item.notes && (
-                                            <div className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
-                                                {`Catatan: ${item.notes}`}
-                                            </div>
-                                        )}
-                                        {item.has_price_discrepancy && canViewFinancials && item.po_unit_price !== null && (
-                                            <div className="mt-0.5 text-[11px] font-semibold text-amber-700">
-                                                {`Selisih harga PO (${formatRupiah(item.po_unit_price)}) — memakai harga kontrak`}
-                                            </div>
-                                        )}
-                                    </td>
-                                    <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
-                                        {formatRupiah(item.unit_sell_price ?? 0)}
-                                    </td>
-                                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatDecimal(item.quantity, 3)}</td>
-                                    <td className="px-4 py-2.5 text-right">
-                                        {canFulfill ? (
-                                            <div className="flex flex-col items-end gap-1">
-                                                <input
-                                                    type="number"
-                                                    name="weight"
-                                                    aria-describedby="weight-precision"
-                                                    required
-                                                    disabled={saving}
-                                                    aria-label={`Jumlah timbang ${item.ingredient_name || item.raw_item_name}`}
-                                                    step={isCorrection ? '0.01' : '0.001'}
-                                                    min="0"
-                                                    value={qtyMap[item.id] ?? String(item.quantity)}
-                                                    onChange={(e) => setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                                                    className="min-h-8 w-28 focus:ring-2 focus:ring-primary rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums"
-                                                />
-                                                {Number.isFinite(qtyDiff) && qtyDiff !== 0 && (
-                                                    <span className={`text-[11px] font-semibold tabular-nums ${qtyDiff > 0 ? 'text-primary' : 'text-amber-700'}`}>
-                                                        {`${qtyDiff > 0 ? '+' : ''}${formatDecimal(qtyDiff, 2)} ${item.unit}`}
+                                    <tr key={item.id} className={!hasNumber && canFulfill ? 'bg-amber-50/20' : undefined}>
+                                        <td className="px-4 py-2.5 align-top">
+                                            <div className="font-semibold text-ink">{itemName}</div>
+                                            {item.sources?.map((s, i) => (
+                                                <p key={i} className="text-xs text-muted">
+                                                    {`Nota ${s.receipt_number} · ${formatDecimal(s.quantity, 3)} ${item.unit}`}
+                                                </p>
+                                            ))}
+                                            {canFulfill && !isCorrection && (
+                                                <div className="text-xs text-slate-600 tabular-nums">
+                                                    {`Tersedia ${formatDecimal(item.available_quantity ?? 0, 3)} · Cadangan PO ${formatDecimal(item.reserved_quantity ?? 0, 3)} · Kurang ${formatDecimal(Math.max(0, Number((item.quantity - (item.available_quantity ?? 0)).toFixed(3))), 3)} ${item.unit}`}
+                                                </div>
+                                            )}
+                                            {item.raw_item_name !== item.ingredient_name && (
+                                                <div className="text-[11px] text-muted">{`Nama PO RS: ${item.raw_item_name}`}</div>
+                                            )}
+                                            {item.notes && (
+                                                <div className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
+                                                    {`Catatan: ${item.notes}`}
+                                                </div>
+                                            )}
+                                            {item.has_price_discrepancy && canViewFinancials && item.po_unit_price !== null && (
+                                                <div className="mt-0.5 text-[11px] font-semibold text-amber-700">
+                                                    {`Selisih harga PO (${formatRupiah(item.po_unit_price)}) — memakai harga kontrak`}
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className="px-3 py-2.5 align-top font-mono text-xs text-ink">{item.unit}</td>
+                                        <td className="px-3 py-2.5 align-top text-right font-mono tabular-nums">
+                                            {formatDecimal(item.quantity, 3)}
+                                        </td>
+                                        <td className="px-3 py-2.5 align-top text-right">
+                                            {canFulfill ? (
+                                                <div className="flex flex-col items-end gap-1">
+                                                    <div className="flex items-center justify-end gap-1.5">
+                                                        <input
+                                                            type="number"
+                                                            name="weight"
+                                                            aria-describedby="weight-precision"
+                                                            required
+                                                            disabled={saving}
+                                                            aria-label={`Jumlah timbang ${itemName}`}
+                                                            placeholder="Kosong"
+                                                            step={isCorrection ? '0.01' : '0.001'}
+                                                            min="0"
+                                                            inputMode="decimal"
+                                                            value={rawVal}
+                                                            onChange={(e) => {
+                                                                setWeightError('');
+                                                                setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }));
+                                                            }}
+                                                            className="min-h-8 w-24 rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums focus:ring-2 focus:ring-primary"
+                                                        />
+                                                        {!isCorrection && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={saving}
+                                                                aria-label={`Sesuai PO untuk ${itemName}`}
+                                                                onClick={() => handleSetSingleItemPo(item)}
+                                                                className="min-h-8 shrink-0 rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/5 disabled:opacity-50"
+                                                            >
+                                                                Sesuai PO
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex flex-wrap justify-end gap-1">
+                                                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${rowStateTone}`}>
+                                                            {rowStateLabel}
+                                                        </span>
+                                                        {!isCorrection && isThreeDecimals && (
+                                                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                                                3 desimal (khusus draf)
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="flex flex-col items-end gap-1">
+                                                    <span className="font-mono font-semibold tabular-nums">
+                                                        {effectiveQty === null ? '-' : formatDecimal(effectiveQty, 3)}
                                                     </span>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <span className="font-mono font-semibold tabular-nums">
-                                                {item.delivered_quantity == null ? '-' : formatDecimal(item.delivered_quantity, 3)}
-                                            </span>
+                                                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${rowStateTone}`}>
+                                                        {rowStateLabel}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className="px-3 py-2.5 align-top text-right font-mono text-xs tabular-nums">
+                                            {qtyDiff === null ? (
+                                                <span className="text-muted">—</span>
+                                            ) : qtyDiff === 0 ? (
+                                                <span className="text-muted">0</span>
+                                            ) : (
+                                                <span
+                                                    className={`font-semibold ${qtyDiff > 0 ? 'text-primary' : 'text-amber-700'}`}
+                                                >
+                                                    {`${qtyDiff > 0 ? '+' : ''}${formatDecimal(qtyDiff, 3)}`}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="px-3 py-2.5 align-top text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
+                                            {formatRupiah(item.unit_sell_price ?? 0)}
+                                        </td>
+                                        {canViewFinancials && (
+                                            <td className="px-3 py-2.5 align-top text-right font-mono text-xs text-muted tabular-nums">
+                                                {item.is_cost_complete === false ||
+                                                item.unit_cost_price === null ||
+                                                item.unit_cost_price === undefined
+                                                    ? 'Belum lengkap'
+                                                    : formatRupiah(item.unit_cost_price)}
+                                            </td>
                                         )}
-                                    </td>
-                                    <td className="px-4 py-2.5 font-mono text-xs">{item.unit}</td>
-                                    {canViewFinancials && (
-                                        <td className="px-4 py-2.5 text-right font-mono text-xs text-muted tabular-nums">
-                                            {item.is_cost_complete === false || item.unit_cost_price === null || item.unit_cost_price === undefined
-                                                ? 'Belum lengkap'
-                                                : formatRupiah(item.unit_cost_price)}
-                                        </td>
-                                    )}
-                                    {canViewFinancials && <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums">{formatRupiah(orderedSubtotal(item))}</td>}
-                                    {canViewFinancials && (canFulfill || isCorrection) && (
-                                        <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-ink tabular-nums">
-                                            {Number.isFinite(effectiveQty) && effectiveQty >= 0 ? formatRupiah(rowSubtotalSell) : '—'}
-                                        </td>
-                                    )}
-                                </tr>
+                                        {canViewFinancials && (
+                                            <td className="px-3 py-2.5 align-top text-right font-mono text-xs tabular-nums">
+                                                {formatRupiah(orderedSubtotal(item))}
+                                            </td>
+                                        )}
+                                        {canViewFinancials && (canFulfill || isCorrection) && (
+                                            <td className="px-4 py-2.5 align-top text-right font-mono text-xs font-semibold text-ink tabular-nums">
+                                                {rowSubtotalSell !== null ? formatRupiah(rowSubtotalSell) : '—'}
+                                            </td>
+                                        )}
+                                    </tr>
                                 );
                             })}
                         </tbody>
                     </table>
                 </div>
 
-                {weightError && <p role="alert" className="px-5 py-3 text-sm text-danger-text">{weightError}</p>}
-                {canFulfill && (
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-5 py-3.5">
-                        {order.status !== 'delivered' && (
-                            <button
+                {weightError && (
+                    <div
+                        role="alert"
+                        className="flex flex-wrap items-center justify-between gap-2 border-t border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-text"
+                    >
+                        <span>{weightError}</span>
+                        {weightError.toLowerCase().includes('muat ulang') && (
+                            <Button
                                 type="button"
-                                onClick={(event) => {
-                                    if (event.currentTarget.form?.reportValidity()) handleFulfill('preparing');
-                                }}
-                                disabled={saving}
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => router.reload()}
                             >
-                                Simpan Draf Timbang
-                            </button>
+                                Muat Ulang Pesanan Terbaru
+                            </Button>
                         )}
-                        <button
-                            ref={reviewButton}
-                            type="submit"
-                            disabled={saving}
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
-                        >
-                            <Icon name="truck" className="h-4 w-4" />
-                            {saving ? 'Menyimpan...' : isCorrection ? 'Tinjau Koreksi' : 'Tinjau Hasil Timbang'}
-                        </button>
+                    </div>
+                )}
+
+                {canFulfill && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-slate-50 px-5 py-3.5">
+                        <p className="text-xs text-muted tabular-nums">
+                            {isCorrection
+                                ? 'Koreksi nota final menyesuaikan saldo stok sesuai selisih dan tercatat di riwayat.'
+                                : uncheckedCount > 0
+                                  ? `${uncheckedCount} baris belum diperiksa. Simpan draf atau lengkapi seluruh baris sebelum finalisasi.`
+                                  : 'Seluruh baris sudah terisi dan siap ditinjau untuk finalisasi.'}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            {!isCorrection && (
+                                <button
+                                    type="button"
+                                    onClick={(event) => handleSaveDraftClick(event.currentTarget.form)}
+                                    disabled={saving}
+                                    className="min-h-8 min-w-8 rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+                                >
+                                    {saving ? 'Menyimpan...' : 'Simpan Draf Timbang'}
+                                </button>
+                            )}
+                            <button
+                                ref={reviewButton}
+                                type="submit"
+                                disabled={saving}
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+                            >
+                                <Icon name="truck" className="h-4 w-4" />
+                                {saving ? 'Menyimpan...' : isCorrection ? 'Tinjau Koreksi' : 'Tinjau Hasil Timbang'}
+                            </button>
+                        </div>
                     </div>
                 )}
             </form>
 
+            {/* Tindakan Sekunder: Revisi, Riwayat Koreksi & Pembatalan */}
+            <div className="mt-6 space-y-4">
+                <div id="revisi-pesanan">
+                    <OrderRevision orderId={order.id} />
+                </div>
+
+                {corrections.length > 0 && (
+                    <section className="space-y-2 rounded-xl border border-line bg-white p-4 text-sm">
+                        <h2 className="text-sm font-bold text-ink">{`Riwayat Koreksi Nota Final (${corrections.length})`}</h2>
+                        {corrections.map((c) => {
+                            let parsedChanges: { item: string; before: number; after: number; unit: string }[] = [];
+                            try {
+                                parsedChanges = JSON.parse(c.changes);
+                            } catch {
+                                parsedChanges = [];
+                            }
+                            return (
+                                <details key={c.id} className="rounded-lg border border-line bg-slate-50/70 p-3 text-xs">
+                                    <summary className="cursor-pointer font-semibold text-ink">
+                                        {`${c.actor_name || `Admin #${c.actor_id}`} · ${formatCompactDateTime(c.created_at)} · ${c.reason}`}
+                                    </summary>
+                                    <ul className="mt-2 space-y-1 text-muted">
+                                        {parsedChanges.map((r, i) => (
+                                            <li key={i} className="tabular-nums">
+                                                {`${r.item}: ${formatDecimal(r.before, 3)} → ${formatDecimal(r.after, 3)} ${r.unit}`}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </details>
+                            );
+                        })}
+                    </section>
+                )}
+
+                {canViewFinancials && (canConfirm || (canFulfill && !isCorrection)) && (
+                    <details className="rounded-xl border border-line bg-white p-4 text-sm">
+                        <summary className="cursor-pointer font-semibold text-red-700">Batalkan pesanan</summary>
+                        <form
+                            className="mt-3 space-y-3"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post('/supply-orders/' + order.id + '/cancel', {
+                                    reason: String(new FormData(e.currentTarget).get('reason')),
+                                });
+                            }}
+                        >
+                            <p className="text-xs text-muted">
+                                Pesanan akan keluar dari daftar belanja dan seluruh cadangannya dilepas. Transaksi pembelian tetap tercatat.
+                            </p>
+                            <label className="block text-xs font-semibold text-ink">
+                                Alasan pembatalan
+                                <input
+                                    required
+                                    maxLength={500}
+                                    name="reason"
+                                    className="mt-1 block w-full max-w-md rounded-lg border border-line px-3 py-2 text-sm"
+                                />
+                            </label>
+                            <button
+                                type="submit"
+                                className="rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800"
+                            >
+                                Konfirmasi pembatalan PO
+                            </button>
+                        </form>
+                    </details>
+                )}
+            </div>
+
             <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
-                <DialogContent onCloseAutoFocus={(event) => {
-                    event.preventDefault();
-                    reviewButton.current?.focus();
-                }}>
+                <DialogContent
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        reviewButton.current?.focus();
+                    }}
+                >
                     <DialogTitle>{isCorrection ? 'Konfirmasi koreksi nota' : 'Konfirmasi hasil timbang'}</DialogTitle>
                     <DialogDescription className="mt-1">
-                        {order.customer_name} · {order.order_number} v{order.version}{order.nota_category && ` · ${order.nota_category}`} · {formatCompactDate(realization)}
+                        {`${order.customer_name} · ${order.order_number} v${order.version}${order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''} · Realisasi ${formatCompactDate(realization)}`}
                     </DialogDescription>
-                    <div className="my-4 max-h-[40dvh] overflow-y-auto" tabIndex={0} role="region" aria-label="Perbandingan jumlah pesanan dan hasil timbang">
+                    <div
+                        className="my-4 max-h-[40dvh] overflow-y-auto"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Perbandingan jumlah pesanan dan hasil timbang"
+                    >
                         <table className="w-full text-right text-sm tabular-nums">
                             <thead className="sticky top-0 bg-slate-50 text-xs text-muted">
-                                <tr><th className="py-2 text-left">Barang</th><th>PO</th><th>Aktual</th><th>Selisih</th></tr>
+                                <tr>
+                                    <th scope="col" className="py-2 text-left">Barang</th>
+                                    <th scope="col" className="px-1 py-2">PO</th>
+                                    <th scope="col" className="px-2 py-2">Aktual</th>
+                                    <th scope="col" className="py-2">Selisih</th>
+                                </tr>
                             </thead>
                             <tbody className="divide-y divide-line">
                                 {order.items.map((item) => {
-                                    const actual = resolveEffectiveQty(item);
+                                    const actual = resolveEffectiveQty(item) ?? 0;
                                     const delta = Math.round((actual - item.quantity) * 1000) / 1000;
                                     return (
                                         <tr key={item.id}>
-                                            <th scope="row" className="py-2 pr-2 text-left font-medium [overflow-wrap:anywhere]">{item.ingredient_name || item.raw_item_name} ({item.unit})</th>
-                                            <td>{formatDecimal(item.quantity, 3)}</td>
-                                            <td className="px-2 font-semibold">{formatDecimal(actual, 3)}</td>
-                                            <td className={delta ? 'font-semibold text-amber-800' : 'text-muted'}>{delta > 0 ? '+' : ''}{formatDecimal(delta, 3)}</td>
+                                            <th scope="row" className="py-2 pr-2 text-left font-medium [overflow-wrap:anywhere]">
+                                                {`${item.ingredient_name || item.raw_item_name} (${item.unit})`}
+                                            </th>
+                                            <td className="px-1">{formatDecimal(item.quantity, 3)}</td>
+                                            <td className="px-2 font-semibold">
+                                                {actual === 0 ? '0 (tidak dikirim)' : formatDecimal(actual, 3)}
+                                            </td>
+                                            <td className={delta ? 'font-semibold text-amber-800' : 'text-muted'}>
+                                                {`${delta > 0 ? '+' : ''}${formatDecimal(delta, 3)}`}
+                                            </td>
                                         </tr>
                                     );
                                 })}
                             </tbody>
                         </table>
                     </div>
-                    {canViewFinancials && <p className="mb-3 text-sm">Estimasi PO {formatRupiah(orderedTotal)} · {amountLabel} <strong>{formatRupiah(liveTotalSell)}</strong></p>}
-                    <form onSubmit={(event) => {
-                        event.preventDefault();
-                        handleFulfill('delivered');
-                    }}>
+                    {canViewFinancials && liveTotalSell !== null && (
+                        <p className="mb-3 text-sm">
+                            {`Estimasi PO ${formatRupiah(orderedTotal)} · ${amountLabel} `}
+                            <strong>{formatRupiah(liveTotalSell)}</strong>
+                        </p>
+                    )}
+                    <form
+                        key={reviewOpen ? 'open' : 'closed'}
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            handleFulfill('delivered');
+                        }}
+                    >
                         <label className="flex items-start gap-2 text-sm">
-                            <input type="checkbox" required className="mt-0.5 rounded border-line text-primary focus:ring-primary" />
+                            <input
+                                type="checkbox"
+                                required
+                                className="mt-0.5 rounded border-line text-primary focus:ring-primary"
+                            />
                             Saya sudah memeriksa hasil timbang seluruh barang.
                         </label>
                         <div className="mt-5 flex flex-wrap justify-end gap-2">
-                            <DialogClose asChild><button type="button" className="px-3 py-2 text-sm font-semibold">Kembali</button></DialogClose>
-                            <Button type="submit" loading={saving}>{isCorrection ? 'Konfirmasi Koreksi' : 'Konfirmasi & Tandai Terkirim'}</Button>
+                            <DialogClose asChild>
+                                <button type="button" className="px-3 py-2 text-sm font-semibold">
+                                    Kembali
+                                </button>
+                            </DialogClose>
+                            <Button type="submit" loading={saving}>
+                                {isCorrection ? 'Konfirmasi Koreksi' : 'Konfirmasi & Tandai Terkirim'}
+                            </Button>
                         </div>
                     </form>
                 </DialogContent>
@@ -652,11 +1227,11 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                             <div>
                                 <DialogTitle className="text-lg">
                                     {canViewFinancials
-                                        ? 'Pengiriman Tercatat — Nota PDF Siap Dibagikan'
-                                        : 'Pengiriman Tercatat — Surat Jalan Siap Dibagikan'}
+                                        ? 'Pengiriman Final — Nota Final Siap Dibagikan'
+                                        : 'Pengiriman Final — Surat Jalan Siap Dibagikan'}
                                 </DialogTitle>
                                 <DialogDescription id="nota-share-desc" className="mt-1">
-                                    {`Pesanan ${order.order_number} untuk ${order.customer_name} sudah berstatus Terkirim. Pilih unduh PDF atau kirim langsung ke WhatsApp.`}
+                                    {`Pesanan ${order.order_number} untuk ${order.customer_name} sudah berstatus Terkirim. Dokumen berikut menggunakan versi final terakhir yang tersimpan.`}
                                 </DialogDescription>
                             </div>
                         </div>
@@ -668,10 +1243,16 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                         </DialogClose>
                     </div>
 
+                    {isDirty && (
+                        <div className="mt-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
+                            Koreksi yang sedang Anda ketik belum disimpan. Unduh/Bagikan ini memakai versi final tersimpan sebelumnya.
+                        </div>
+                    )}
+
                     <div className="mt-4 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs">
                         <div className="grid grid-cols-2 gap-2.5">
                             <div>
-                                <p className="text-muted">Nomor Nota</p>
+                                <p className="text-muted">Nomor Nota Final</p>
                                 <p className="mt-0.5 font-semibold text-ink tabular-nums">
                                     {order.nota_number || order.order_number}
                                 </p>
@@ -690,7 +1271,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                             </div>
                             {canViewFinancials && order.total_sell_amount !== undefined && (
                                 <div>
-                                    <p className="text-muted">Total Nota</p>
+                                    <p className="text-muted">Total Nota Final</p>
                                     <p className="mt-0.5 font-bold text-primary tabular-nums">
                                         {formatRupiah(order.total_sell_amount)}
                                     </p>
@@ -726,7 +1307,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                     className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="file" className="h-4 w-4 text-primary" />
-                                    <span>{canViewFinancials ? 'Unduh Nota PDF' : 'Unduh Surat Jalan PDF'}</span>
+                                    <span>{canViewFinancials ? 'Unduh Nota Final PDF' : 'Unduh Surat Jalan PDF'}</span>
                                 </a>
                             )}
 
@@ -738,7 +1319,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                     className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="printer" className="h-4 w-4 text-muted" />
-                                    <span>Pratinjau / Cetak PDF</span>
+                                    <span>{canViewFinancials ? 'Cetak Nota Final' : 'Surat Jalan'}</span>
                                 </a>
                             )}
                         </div>

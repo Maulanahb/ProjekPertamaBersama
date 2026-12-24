@@ -45,15 +45,20 @@ class MarginAnalyticsService
      */
     public function summary(?string $period = null, ?int $comparisonCustomerId = null): array
     {
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $nowTz = now($tz);
+        $todayTz = $nowTz->toDateString();
+        $tomorrowTz = $nowTz->copy()->addDay()->toDateString();
+
         $resolvedPeriod = ($period && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period))
             ? $period
-            : now()->format('Y-m');
+            : $nowTz->format('Y-m');
 
         $periodDate = Carbon::createFromFormat('!Y-m', $resolvedPeriod);
         $start = $periodDate->copy()->startOfMonth()->toDateString();
         $end = $periodDate->copy()->endOfMonth()->toDateString();
         $endExclusive = $periodDate->copy()->addMonth()->startOfMonth()->toDateString();
-        $activePriceAsOf = min(today()->toDateString(), $end);
+        $activePriceAsOf = min($todayTz, $end);
 
         $orders = SupplyOrder::query()
             ->select('supply_orders.*')
@@ -77,8 +82,11 @@ class MarginAnalyticsService
         $orderStats = SupplyOrder::query()
             ->selectRaw(
                 "SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN 1 ELSE 0 END) AS pipeline_order_count,
-                COALESCE(SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN total_sell_amount ELSE 0 END), 0) AS pipeline_revenue",
-                [$start, $endExclusive, $start, $endExclusive]
+                COALESCE(SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN total_sell_amount ELSE 0 END), 0) AS pipeline_revenue,
+                SUM(CASE WHEN status IN ('confirmed', 'preparing') AND delivery_date < ? THEN 1 ELSE 0 END) AS overdue_orders_count,
+                SUM(CASE WHEN status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN 1 ELSE 0 END) AS today_shopping_orders_count,
+                SUM(CASE WHEN status IN ('confirmed', 'preparing') THEN 1 ELSE 0 END) AS active_fulfillment_count",
+                [$start, $endExclusive, $start, $endExclusive, $todayTz, $todayTz, $tomorrowTz]
             )
             ->selectSub(
                 SupplyOrder::query()->readyForBilling($start, $end)->selectRaw('COUNT(*)'),
@@ -88,6 +96,9 @@ class MarginAnalyticsService
 
         $pipelineOrderCount = (int) ($orderStats?->pipeline_order_count ?? 0);
         $pipelineRevenue = round((float) ($orderStats?->pipeline_revenue ?? 0), 2);
+        $overdueOrdersCount = (int) ($orderStats?->overdue_orders_count ?? 0);
+        $todayShoppingOrdersCount = (int) ($orderStats?->today_shopping_orders_count ?? 0);
+        $activeFulfillmentCount = (int) ($orderStats?->active_fulfillment_count ?? 0);
         $unbilledNotas = (int) ($orderStats?->unbilled_notas ?? 0);
 
         $expenses = OperationalExpense::query()
@@ -154,10 +165,6 @@ class MarginAnalyticsService
             ? "{$activePricePeriod->starts_on} s.d. {$activePricePeriod->ends_on}"
             : null;
 
-        $tz = (string) config('app.timezone', 'Asia/Jakarta');
-        $nowTz = now($tz);
-        $todayTz = $nowTz->toDateString();
-
         $comparisonCustomers = Customer::query()
             ->where('is_active', true)
             ->orderBy('name')
@@ -203,6 +210,12 @@ class MarginAnalyticsService
         });
 
         $newIntakesToday = $queueEntries->where('is_new', true)->count();
+        $overdueIntakesCount = $queueEntries
+            ->filter(static fn (array $entry): bool => $entry['delivery_date'] !== null && $entry['delivery_date'] < $todayTz)
+            ->count();
+        $todayIntakesCount = $queueEntries
+            ->filter(static fn (array $entry): bool => $entry['delivery_date'] === $todayTz)
+            ->count();
         $pendingIntakesCount = $queueEntries->count();
         $reviewQueue = $queueEntries
             ->sort(static fn (array $a, array $b): int => [$a['priority'], $a['sort_date'], $a['id']] <=> [$b['priority'], $b['sort_date'], $b['id']])
@@ -484,7 +497,7 @@ class MarginAnalyticsService
 
         return [
             'period' => $resolvedPeriod,
-            'today' => today()->toDateString(),
+            'today' => $todayTz,
             'summary' => [
                 'gross_revenue' => (float) $business['gross_revenue'],
                 'invoice_adjustment' => (float) $business['invoice_adjustment'],
@@ -505,6 +518,11 @@ class MarginAnalyticsService
                 'active_customers_count' => $activeCustomersCount,
                 'transacting_customers_count' => $transactingCustomersCount,
                 'new_intakes_today' => $newIntakesToday,
+                'overdue_intakes_count' => $overdueIntakesCount,
+                'today_intakes_count' => $todayIntakesCount,
+                'overdue_orders_count' => $overdueOrdersCount,
+                'today_shopping_orders_count' => $todayShoppingOrdersCount,
+                'active_fulfillment_count' => $activeFulfillmentCount,
                 'pipeline_order_count' => $pipelineOrderCount,
                 'pipeline_revenue' => $pipelineRevenue,
                 'pending_intakes' => $pendingIntakesCount,
@@ -974,6 +992,7 @@ class MarginAnalyticsService
                     'incomplete_lines_count' => 0,
                     'items' => [],
                     'notas' => [],
+                    'invoice_corrections' => [],
                 ];
             }
 
@@ -1015,6 +1034,30 @@ class MarginAnalyticsService
                     $adj = round((float) ($order->getAttribute('final_invoice_adjustment') ?? 0), 2);
                     $totalInvoiceAdjustment += $adj;
                     $hospitals[$customerId]['invoice_adjustment'] += $adj;
+
+                    $matchedInv = $relevantFinalInvoices->get($invKey);
+                    if ($matchedInv instanceof MonthlyInvoice && abs($adj) >= 0.01) {
+                        $correctionEntries = collect(is_array($matchedInv->audit_trail) ? $matchedInv->audit_trail : [])
+                            ->filter(static fn (mixed $e): bool => is_array($e) && ($e['type'] ?? null) === 'correction')
+                            ->map(static fn (array $e): array => [
+                                'at' => (string) ($e['at'] ?? ''),
+                                'actor_name' => (string) ($e['actor_name'] ?? 'Sistem'),
+                                'delta_amount' => isset($e['delta_amount']) ? round((float) $e['delta_amount'], 2) : null,
+                                'reason' => (string) ($e['reason'] ?? ($e['detail'] ?? '')),
+                            ])
+                            ->values()
+                            ->all();
+
+                        $hospitals[$customerId]['invoice_corrections'][] = [
+                            'invoice_id' => $invKey,
+                            'invoice_number' => (string) $matchedInv->invoice_number,
+                            'invoice_status' => (string) $matchedInv->status,
+                            'billing_period' => (string) $matchedInv->billing_period,
+                            'adjustment_amount' => $adj,
+                            'invoice_url' => route('monthly-invoices.show', $invKey),
+                            'entries' => $correctionEntries,
+                        ];
+                    }
                 }
             }
 
@@ -1313,6 +1356,7 @@ class MarginAnalyticsService
                 'incomplete_lines_count' => $h['incomplete_lines_count'],
                 'items' => $hospitalItems,
                 'notas' => $h['notas'],
+                'invoice_corrections' => $h['invoice_corrections'],
                 'purchase_sources' => $purchaseSourcesByHospital[$h['customer_id']] ?? [],
             ];
         }

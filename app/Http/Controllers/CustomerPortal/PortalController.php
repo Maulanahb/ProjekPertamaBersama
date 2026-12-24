@@ -276,8 +276,10 @@ class PortalController extends Controller
 
         $quote = PricePeriodService::quote($date, (int) $customer->id);
 
-        return response()->json($quote->prices)->header('X-Price-Source', $quote->fallback ?? 'active')
-            ->header('X-Price-Period', $quote->startsOn.' - '.$quote->endsOn);
+        return response()->json($quote->prices)
+            ->header('X-Price-Source', $quote->fallback ?? 'active')
+            ->header('X-Price-Period', $quote->startsOn.' - '.$quote->endsOn)
+            ->header('X-Price-Scope', $quote->scope);
     }
 
     public function storeIntakeOrder(Request $request): RedirectResponse

@@ -50,7 +50,11 @@ python -m pytest tests/e2e -v
 
 `test_auth.py` memeriksa login gagal dan berhasil, pengalihan `/dashboard`, penolakan lintas peran, navigasi Inertia dan logout. `test_inventory.py` memeriksa katalog, hak impor, kartu stok, penerimaan dan data harga Gudang. Jika daftar penerimaan kosong, pemeriksaan harga detail tidak dijalankan. Lengkapi data dan ulangi sebelum menyetujui cakupan tersebut. Lindungi rekaman penelusuran dan tangkapan layar kegagalan karena dapat berisi data sesi.
 
+`python -m pytest tests/e2e/test_supply_layout.py -q` menguji alur PO, belanja, timbang, nota dan laporan. Gunakan data sintetis dengan PO menunggu pemeriksaan dan pesanan siap ditimbang. Periksa lebar halaman pada 1440, 1024, 768, 360 dan 390 px. Pencarian RS di Nota dan Timbang harus mempertahankan tab asal. Saat beralih antara Per RS dan Gabungan, pilihan tab dan isian pencarian harus tetap benar.
+
 ## Daftar penerimaan pengguna (UAT)
+
+Untuk menguji serah terima, jalankan `php vendor/bin/phpunit tests/Feature/OrderIntakeReviewDraftTest.php` dengan dua identitas Admin dari factory. Tes browser `test_review_draft_conflict_keeps_local_edits_until_reload` memakai dua tab dari sesi yang sama dan menyimpan perubahan pada PO uji. Pastikan hanya data sintetis yang dipakai. Lihat [skenario pengujian dan uji ulang Muse](prompt-muse-r4.md).
 
 Siapkan dua RS dengan harga kontrak berbeda untuk SKU yang sama. Catat saldo awal, jumlah pesanan, harga kontrak, dan biaya internal sebagai pembanding.
 

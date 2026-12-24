@@ -490,4 +490,59 @@ class PricePeriodTest extends TestCase
         $this->assertEquals(50000, $riskItem['latest_buy_price']);
         $this->assertSame('2026-12-20', $riskItem['latest_buy_date']);
     }
+
+    public function test_price_lookup_distinguishes_customer_contract_scope_from_global_fallback(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rsContract = Customer::factory()->create(['name' => 'RS Khusus Kontrak', 'is_active' => true]);
+        $rsGlobal = Customer::factory()->create(['name' => 'RS Ikut Umum', 'is_active' => true]);
+        $userContract = User::factory()->customer($rsContract->id)->create();
+        $userGlobal = User::factory()->customer($rsGlobal->id)->create();
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Dada', 'unit' => 'kg', 'is_active' => true]);
+
+        $this->actingAs($admin);
+        $this->post('/admin/price-periods', [
+            'customer_id' => null,
+            'starts_on' => '2027-01-01',
+            'ends_on' => '2027-01-31',
+            'prices' => [$ayam->id => 39000],
+        ])->assertSessionHasNoErrors();
+        $globalId = (int) DB::table('price_periods')->whereNull('customer_id')->value('id');
+        $this->post("/admin/price-periods/{$globalId}/publish")->assertSessionHasNoErrors();
+
+        $this->post('/admin/price-periods', [
+            'customer_id' => $rsContract->id,
+            'starts_on' => '2027-01-01',
+            'ends_on' => '2027-01-31',
+            'prices' => [$ayam->id => 43500],
+        ])->assertSessionHasNoErrors();
+        $customerId = (int) DB::table('price_periods')->where('customer_id', $rsContract->id)->value('id');
+        $this->post("/admin/price-periods/{$customerId}/publish")->assertSessionHasNoErrors();
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.price-periods.lookup', ['date' => '2027-01-15', 'customer_id' => $rsContract->id]))
+            ->assertOk()
+            ->assertJsonPath('scope', 'customer')
+            ->assertJsonPath('customerId', $rsContract->id)
+            ->assertJsonPath("prices.{$ayam->id}.price", 43500);
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.price-periods.lookup', ['date' => '2027-01-15', 'customer_id' => $rsGlobal->id]))
+            ->assertOk()
+            ->assertJsonPath('scope', 'global')
+            ->assertJsonPath('customerId', null)
+            ->assertJsonPath("prices.{$ayam->id}.price", 39000);
+
+        $this->actingAs($userContract)
+            ->getJson('/portal/orders/intake-prices?date=2027-01-15')
+            ->assertOk()
+            ->assertHeader('X-Price-Scope', 'customer')
+            ->assertJsonPath("{$ayam->id}.price", 43500);
+
+        $this->actingAs($userGlobal)
+            ->getJson('/portal/orders/intake-prices?date=2027-01-15')
+            ->assertOk()
+            ->assertHeader('X-Price-Scope', 'global')
+            ->assertJsonPath("{$ayam->id}.price", 39000);
+    }
 }

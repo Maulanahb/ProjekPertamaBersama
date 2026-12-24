@@ -4,6 +4,7 @@ import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
+import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -175,7 +176,43 @@ function InvoiceOrders({ invoice }: { invoice: Invoice }) {
             <h2 id="order-heading" className="border-b border-line px-5 py-4 text-h3 text-ink">
                 {`Rincian Nota Terekap (${invoice.nota_count})`}
             </h2>
-            <div className="table-region max-h-[60vh] overflow-x-auto" tabIndex={0} role="region" aria-labelledby="order-heading">
+
+            {/* Mobile stacked cards */}
+            <div className="divide-y divide-line md:hidden">
+                {!invoice.orders.length ? (
+                    <p className="px-4 py-6 text-center text-xs text-muted">Belum ada nota dalam invoice ini.</p>
+                ) : (
+                    invoice.orders.map((order) => (
+                        <div key={order.id} className="space-y-2 p-4 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p className="font-mono font-bold text-ink">{order.nota_number || order.order_number}</p>
+                                    {order.external_po_number && <p className="text-[11px] text-muted">{`PO ${order.external_po_number}`}</p>}
+                                    <p className="text-[11px] text-muted tabular-nums">
+                                        {`${order.realization_date ? 'Realisasi' : 'Acuan jadwal lama'} ${formatCompactDate(order.realization_date ?? order.scheduled_delivery_date)} · ${order.items_count} item`}
+                                    </p>
+                                </div>
+                                <p className="shrink-0 font-bold text-ink tabular-nums">{formatRupiah(order.total_sell_amount)}</p>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                                {order.nota_category && <Badge variant="info">{order.nota_category}</Badge>}
+                                {order.billing_dispute_reason && <Badge variant="warning">Berselisih</Badge>}
+                            </div>
+                            {order.billing_dispute_reason && (
+                                <p className="text-warning-text">{order.billing_dispute_reason}</p>
+                            )}
+                            <div className="flex flex-wrap gap-3 pt-1 font-semibold text-primary">
+                                <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline">Lihat Pesanan</AppLink>
+                                {order.nota_pdf_url && <a href={order.nota_pdf_url} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center hover:underline">Unduh Nota PDF</a>}
+                                {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline">Lihat Sumber PO</AppLink>}
+                            </div>
+                        </div>
+                    ))
+                )}
+            </div>
+
+            {/* Desktop table */}
+            <div className="table-region hidden max-h-[60vh] overflow-x-auto md:block" tabIndex={0} role="region" aria-labelledby="order-heading">
                 <table className="w-full min-w-[1050px] text-left text-small text-ink">
                     <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
                         <tr>
@@ -471,6 +508,60 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
     const activeStep = steps.indexOf(invoice.status);
     const draft = invoice.status === 'draft';
     const statusMeta = getMonthlyInvoiceStatus(invoice.status);
+    const awaitingVerification = Boolean(invoice.awaiting_payment_verification ?? (invoice.has_payment_proof && !draft && invoice.status !== 'paid'));
+    const hasMismatch = Boolean(invoice.has_payment_mismatch ?? (invoice.payment_check_note && invoice.status !== 'paid'));
+    const backToListHref = `/monthly-invoices?${new URLSearchParams({
+        customer_id: String(invoice.customer_id),
+        billing_period: invoice.billing_period,
+    }).toString()}`;
+    const nextStepGuidance = (() => {
+        if (draft) {
+            return {
+                variant: 'default' as const,
+                className: 'border-info-border bg-info-bg text-info-text',
+                title: 'Langkah berikutnya: Terbitkan Invoice',
+                body: 'Draf belum tercatat sebagai piutang dan belum tampil di Portal RS. Periksa seluruh nota, lalu klik Terbitkan Invoice.',
+            };
+        }
+        if (invoice.status === 'issued') {
+            return {
+                variant: 'default' as const,
+                className: 'border-info-border bg-info-bg text-info-text',
+                title: 'Langkah berikutnya: Kirim PDF & Tandai Terkirim',
+                body: 'Unduh PDF invoice, kirim ke bagian keuangan rumah sakit, lalu klik Tandai Terkirim ke RS sebelum mencatat pelunasan.',
+            };
+        }
+        if (invoice.status === 'sent') {
+            if (hasMismatch) {
+                return {
+                    variant: 'warning' as const,
+                    className: '',
+                    title: 'Langkah berikutnya: Tindak Lanjuti Selisih Pembayaran',
+                    body: 'Dana masuk sebelumnya tidak cocok dengan total tagihan. Konfirmasi dengan RS atau simpan koreksi tagihan, lalu lakukan verifikasi ulang.',
+                };
+            }
+            if (awaitingVerification) {
+                return {
+                    variant: 'warning' as const,
+                    className: '',
+                    title: 'Langkah berikutnya: Verifikasi Bukti Transfer',
+                    body: 'Bukti transfer telah tersimpan, namun unggahan bukti tidak otomatis melunasi invoice. Cocokkan mutasi dana lalu klik Verifikasi Pembayaran.',
+                };
+            }
+            return {
+                variant: 'default' as const,
+                className: 'border-info-border bg-info-bg text-info-text',
+                title: 'Langkah berikutnya: Pantau & Verifikasi Dana Masuk',
+                body: 'Simpan bukti transfer terlebih dahulu bila baru diterima, atau langsung isi formulir Verifikasi Dana Masuk setelah transfer cocok.',
+            };
+        }
+        return {
+            variant: 'success' as const,
+            className: '',
+            title: 'Invoice Lunas',
+            body: `Pelunasan telah terverifikasi${invoice.paid_date ? ` pada ${formatCompactDate(invoice.paid_date)}` : ''}. Piutang untuk invoice ini telah ditutup.`,
+        };
+    })();
 
     return (
         <ErpLayout title={`Invoice ${invoice.invoice_number}`}>
@@ -480,14 +571,14 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                 subtitle={[invoice.customer_name, invoice.customer_address, invoice.customer_city].filter(Boolean).join(', ')}
                 actions={
                     <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" href="/monthly-invoices" routeName="monthly-invoices.index">
-                            <Icon name="arrow-left" className="h-4 w-4" /> Kembali
+                        <Button variant="outline" href={backToListHref} routeName="monthly-invoices.index">
+                            <Icon name="arrow-left" className="h-4 w-4" /> Kembali ke Daftar
                         </Button>
                         <a href={invoice.pdf_url} target="_blank" rel="noreferrer"
                             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="printer" className="h-4 w-4" /> Unduh PDF
                         </a>
-                        <Button href="/admin/dashboard" routeName="admin.dashboard">
+                        <Button href={`/admin/dashboard?period=${encodeURIComponent(invoice.billing_period)}`} routeName="admin.dashboard">
                             <span>Kembali ke Beranda</span>
                             <Icon name="arrow-right" className="h-4 w-4" />
                         </Button>
@@ -510,8 +601,12 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                             </li>
                         ))}
                     </ol>
-                    <p className="mt-2 text-sm text-muted">Mengunduh PDF tidak mengubah status invoice menjadi Terkirim.</p>
+                    <p className="mt-2 text-sm text-muted">Mengunduh PDF tidak mengubah status invoice menjadi Terkirim, dan mengunggah bukti tidak otomatis melunasi invoice.</p>
                 </div>
+                <Alert role="status" variant={nextStepGuidance.variant} className={nextStepGuidance.className}>
+                    <AlertTitle>{nextStepGuidance.title}</AlertTitle>
+                    <AlertDescription>{nextStepGuidance.body}</AlertDescription>
+                </Alert>
                 {invoice.is_overdue && (
                     <div role="alert" className="rounded-input border border-danger-border bg-danger-bg p-4 text-sm text-danger-text">
                         <strong>{`Lewat ${invoice.overdue_days} hari`}</strong>
@@ -536,7 +631,11 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                     </Card>
                     <Card padding={false} className="space-y-1 p-4 text-xs text-muted">
                         <h2 className="mb-2 text-sm">Status Piutang</h2>
-                        <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                            <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                            {awaitingVerification && <Badge variant="warning">Menunggu Verifikasi Bukti</Badge>}
+                            {hasMismatch && <Badge variant="danger">Selisih Pembayaran</Badge>}
+                        </div>
                         <p>{`Termin ${invoice.payment_term_days} hari kalender sejak terbit`}</p>
                         <p>{`${draft ? 'Rencana terbit' : 'Terbit'} ${formatCompactDate(invoice.issue_date)}${invoice.issued_by_name ? ` oleh ${invoice.issued_by_name}` : ''}`}</p>
                         {invoice.sent_at && <p>{`Dikirim ${formatCompactDateTime(invoice.sent_at)}${invoice.sent_by_name ? ` oleh ${invoice.sent_by_name}` : ''}`}</p>}

@@ -172,7 +172,7 @@ export default function Index({
                 title="Pembelian & Penerimaan"
                 subtitle="Admin mencatat pembelian dari vendor atau pasar. Gudang memeriksa dan mengonfirmasi barang sebelum stok bertambah."
                 actions={
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                         {canCreate && (
                             <Button
                                 routeName="material-receipts.create"
@@ -190,6 +190,20 @@ export default function Index({
                                 <Icon name="plus" className="h-4 w-4" /> Buat Pembelian Vendor
                             </Button>
                         )}
+                        <Button
+                            variant="outline"
+                            routeName="shopping-list.index"
+                            href="/shopping-list"
+                        >
+                            Daftar Belanja
+                        </Button>
+                        <Button
+                            variant="outline"
+                            routeName="stock-cards.index"
+                            href={route('stock-cards.index')}
+                        >
+                            Kartu Stok
+                        </Button>
                     </div>
                 }
             />

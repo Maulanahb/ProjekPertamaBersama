@@ -1,7 +1,8 @@
 ﻿import { router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
+import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -13,6 +14,7 @@ type Line = {
     unit: string;
     quantity: number;
     reserved: number;
+    remaining?: number;
     free: number;
     incoming: string | null;
 };
@@ -23,6 +25,9 @@ type Order = {
     customer_id: number | null;
     po: string;
     number: string;
+    nota_category?: string | null;
+    status?: string;
+    order_url?: string;
     rs: string | null;
     date: string;
     lines: Line[];
@@ -56,16 +61,54 @@ type Props = {
 
 type ViewMode = 'per_rs' | 'gabungan';
 
-const pillBtn =
-    'inline-flex min-h-9 items-center justify-center rounded-full border border-line bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
-const pillActive =
-    'inline-flex min-h-9 items-center justify-center rounded-full bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
+type CombinedOrigin = {
+    orderId: number;
+    lineId: number;
+    customerKey: string;
+    rsName: string;
+    po: string;
+    number: string;
+    notaCategory: string | null;
+    orderUrl: string;
+    need: number;
+    reserved: number;
+    remaining: number;
+};
 
+type CombinedItem = {
+    key: string;
+    day: string;
+    sku: number | null;
+    name: string;
+    unit: string;
+    need: number;
+    reserved: number;
+    remaining: number;
+    origins: CombinedOrigin[];
+};
+
+type DateHospitalGroup = {
+    date: string;
+    hospitals: {
+        customerKey: string;
+        rsName: string;
+        orders: Order[];
+    }[];
+};
+
+const pillBtn =
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
+const pillActive =
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
+
+const toMilli = (n: number) => Math.round(n * 1000);
+const fromMilli = (m: number) => m / 1000;
 const fmt = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 const formatDate = (s: string) => s.slice(0, 10).split('-').reverse().join('/');
 const orderTitle = (o: Order) => o.po + (o.number === o.po ? '' : ' · ' + o.number);
-const fullOrderLabel = (o: Order) => (o.rs ?? 'Tanpa RS') + ' · ' + orderTitle(o);
-const leftQty = (line: Line) => Math.round((line.quantity - line.reserved) * 1000) / 1000;
+const fullOrderLabel = (o: Order) =>
+    `${o.rs ?? 'Tanpa RS'} · ${orderTitle(o)}${o.nota_category ? ` (${o.nota_category})` : ''}`;
+const leftQty = (line: Line) => fromMilli(toMilli(line.quantity) - toMilli(line.reserved));
 const formatItemUnit = (name: string, unit: string) => {
     const cleanName = name.trim();
     const cleanUnit = unit.trim();
@@ -74,28 +117,166 @@ const formatItemUnit = (name: string, unit: string) => {
 const remainingText = (value: number, unit: string, prefix = 'Sisa') =>
     value < 0 ? `Alokasi berlebih ${fmt(Math.abs(value))} ${unit}` : `${prefix} ${fmt(value)} ${unit}`;
 
+function compareStrings(a: string, b: string): number {
+    return a.localeCompare(b, 'id', { sensitivity: 'base' });
+}
+
+function sortLines(lines: Line[]): Line[] {
+    return [...lines].sort(
+        (a, b) => compareStrings(a.name, b.name) || compareStrings(a.unit, b.unit) || a.id - b.id,
+    );
+}
+
+function sortOrders(ordersList: Order[]): Order[] {
+    return [...ordersList].sort(
+        (a, b) =>
+            a.date.localeCompare(b.date) ||
+            compareStrings(a.rs ?? '', b.rs ?? '') ||
+            compareStrings(a.po, b.po) ||
+            compareStrings(a.number, b.number) ||
+            a.id - b.id,
+    );
+}
+
+/**
+ * Pengelompokan deterministik: tanggal -> RS -> PO -> barang.
+ */
+function groupOrdersByDateAndCustomer(ordersList: Order[]): DateHospitalGroup[] {
+    const sorted = sortOrders(ordersList);
+    const dateMap = new Map<
+        string,
+        Map<string, { customerKey: string; rsName: string; orders: Order[] }>
+    >();
+
+    for (const order of sorted) {
+        if (!dateMap.has(order.date)) {
+            dateMap.set(order.date, new Map());
+        }
+        const rsMap = dateMap.get(order.date)!;
+        const customerKey = order.customer_id !== null ? `customer-${order.customer_id}` : `order-${order.id}`;
+        if (!rsMap.has(customerKey)) {
+            rsMap.set(customerKey, {
+                customerKey,
+                rsName: order.rs ?? 'Tanpa RS',
+                orders: [],
+            });
+        }
+        rsMap.get(customerKey)!.orders.push({
+            ...order,
+            lines: sortLines(order.lines),
+        });
+    }
+
+    return Array.from(dateMap.entries()).map(([date, rsMap]) => ({
+        date,
+        hospitals: Array.from(rsMap.values()),
+    }));
+}
+
+/**
+ * Agregasi Gabungan deterministik memakai milli-unit bulat (dipakai bersama oleh layar, cetak, dan TXT).
+ */
+function aggregateCombinedItems(ordersList: Order[]): CombinedItem[] {
+    const sorted = sortOrders(ordersList);
+    const groups = new Map<
+        string,
+        {
+            key: string;
+            day: string;
+            sku: number | null;
+            name: string;
+            unit: string;
+            needMilli: number;
+            reservedMilli: number;
+            origins: CombinedOrigin[];
+        }
+    >();
+
+    for (const order of sorted) {
+        for (const line of sortLines(order.lines)) {
+            const key = [order.date, line.sku ?? `line-${line.id}`, line.unit].join(':');
+            const needMilli = toMilli(line.quantity);
+            const reservedMilli = toMilli(line.reserved);
+            const customerKey = order.customer_id !== null ? `customer-${order.customer_id}` : `order-${order.id}`;
+
+            if (!groups.has(key)) {
+                groups.set(key, {
+                    key,
+                    day: order.date,
+                    sku: line.sku,
+                    name: line.name,
+                    unit: line.unit,
+                    needMilli: 0,
+                    reservedMilli: 0,
+                    origins: [],
+                });
+            }
+
+            const entry = groups.get(key)!;
+            entry.needMilli += needMilli;
+            entry.reservedMilli += reservedMilli;
+            entry.origins.push({
+                orderId: order.id,
+                lineId: line.id,
+                customerKey,
+                rsName: order.rs ?? 'Tanpa RS',
+                po: order.po,
+                number: order.number,
+                notaCategory: order.nota_category ?? null,
+                orderUrl: order.order_url ?? `/supply-orders/${order.id}`,
+                need: fromMilli(needMilli),
+                reserved: fromMilli(reservedMilli),
+                remaining: fromMilli(needMilli - reservedMilli),
+            });
+        }
+    }
+
+    return Array.from(groups.values())
+        .map((entry) => ({
+            key: entry.key,
+            day: entry.day,
+            sku: entry.sku,
+            name: entry.name,
+            unit: entry.unit,
+            need: fromMilli(entry.needMilli),
+            reserved: fromMilli(entry.reservedMilli),
+            remaining: fromMilli(entry.needMilli - entry.reservedMilli),
+            origins: entry.origins,
+        }))
+        .sort(
+            (a, b) =>
+                a.day.localeCompare(b.day) ||
+                compareStrings(a.name, b.name) ||
+                String(a.sku ?? '').localeCompare(String(b.sku ?? '')) ||
+                compareStrings(a.unit, b.unit),
+        );
+}
+
 function Stock({ line, order }: { line: Line; order: Order }) {
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
+    const submittingRef = useRef(false);
     const [error, setError] = useState('');
-    const max = Math.min(line.quantity, Number((line.free + line.reserved).toFixed(3)));
-    if (!max) return null;
+    const max = Math.min(line.quantity, fromMilli(toMilli(line.free) + toMilli(line.reserved)));
+    if (!max && line.reserved <= 0) return null;
 
     return (
-        <div className="mt-2 print:hidden">
+        <div className="mt-1.5 print:hidden">
             <button
                 type="button"
                 className="text-xs font-semibold text-blue-700 hover:underline"
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
             >
-                {line.reserved ? 'Ubah cadangan' : 'Gunakan stok'} · {fmt(line.free)} {line.unit} bebas
+                {line.reserved > 0 ? 'Ubah cadangan' : 'Gunakan stok'} · {fmt(line.free)} {line.unit} bebas
             </button>
             {open && (
                 <form
                     className="mt-2 space-y-2 rounded-xl border border-line bg-white p-3.5 text-xs"
                     onSubmit={(e) => {
                         e.preventDefault();
+                        if (submittingRef.current || busy) return;
+                        submittingRef.current = true;
                         setBusy(true);
                         setError('');
                         router.post(
@@ -112,13 +293,16 @@ function Stock({ line, order }: { line: Line; order: Order }) {
                                 preserveScroll: true,
                                 onSuccess: () => setOpen(false),
                                 onError: (errors) => setError(String(Object.values(errors)[0])),
-                                onFinish: () => setBusy(false),
+                                onFinish: () => {
+                                    submittingRef.current = false;
+                                    setBusy(false);
+                                },
                             },
                         );
                     }}
                 >
                     <p className="text-muted">
-                        Saldo gudang · {line.incoming ? 'Terakhir masuk ' + formatDate(line.incoming) : 'Tanggal masuk belum tercatat'}
+                        Saldo gudang · {line.incoming ? 'Terakhir masuk ' + formatDate(line.incoming) : 'Tanggal masuk belum tercatat'} · Stok bebas hanya berkurang setelah dikonfirmasi.
                     </p>
                     <label className="block font-medium text-ink">
                         Total cadangan untuk PO ini ({line.unit})
@@ -130,8 +314,8 @@ function Stock({ line, order }: { line: Line; order: Order }) {
                             min="0"
                             max={max}
                             step="0.001"
-                            defaultValue={max}
-                            className="mt-1 block w-32 rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-ink"
+                            defaultValue={line.reserved > 0 ? line.reserved : max}
+                            className="mt-1 block w-32 rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-ink tabular-nums"
                         />
                     </label>
                     <p className="text-muted">Kurangi angka untuk memakai sebagian. Isi 0 untuk melepas cadangan.</p>
@@ -140,11 +324,11 @@ function Stock({ line, order }: { line: Line; order: Order }) {
                         <span>Saya sudah memeriksa jumlah dan memastikan stok yang dipakai layak serta belum kedaluwarsa.</span>
                     </label>
                     <div className="flex flex-wrap gap-2">
-                        <button className={pillActive} disabled={busy}>
-                            Konfirmasi
+                        <button type="submit" className={pillActive} disabled={busy}>
+                            {busy ? 'Menyimpan...' : 'Konfirmasi Cadangan'}
                         </button>
                         <button className={pillBtn} type="button" onClick={() => setOpen(false)}>
-                            Abaikan
+                            Batal
                         </button>
                     </div>
                 </form>
@@ -162,22 +346,31 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
     const [id, setId] = useState('');
     const [manual, setManual] = useState<Record<number, string>>({});
     const [busy, setBusy] = useState(false);
+    const submittingRef = useRef(false);
     const [error, setError] = useState('');
     const source = sources.find((s) => String(s.id) === id);
     const eligible = (l: Line) => l.sku === source?.sku && l.unit === source?.unit && leftQty(l) > 0;
-    const parts = chosen.flatMap((order) => order.lines.filter(eligible).map((line) => ({ order, line })));
+    const parts = sortOrders(chosen).flatMap((order) =>
+        sortLines(order.lines)
+            .filter(eligible)
+            .map((line) => ({ order, line })),
+    );
     const limit = Math.min(source?.remaining ?? 0, parts[0]?.line.free ?? 0);
     const days = new Map<string, number>();
-    for (const p of parts) days.set(p.order.date, (days.get(p.order.date) ?? 0) + leftQty(p.line));
-    let balance = limit;
-    const preview = parts.map(({ order, line }) => {
-        const need = leftQty(line);
-        return { order, line, need };
-    });
+    for (const p of parts) {
+        days.set(p.order.date, fromMilli(toMilli(days.get(p.order.date) ?? 0) + toMilli(leftQty(p.line))));
+    }
+    let balanceMilli = toMilli(limit);
+    const preview = parts.map(({ order, line }) => ({
+        order,
+        line,
+        need: leftQty(line),
+    }));
     const proposals = new Map<string, boolean>();
     for (const [day, total] of days) {
-        proposals.set(day, Number(total.toFixed(3)) <= balance);
-        balance = Math.max(0, Number((balance - total).toFixed(3)));
+        const totalMilli = toMilli(total);
+        proposals.set(day, totalMilli <= balanceMilli);
+        balanceMilli = Math.max(0, balanceMilli - totalMilli);
     }
     const entries = preview.map(({ order, line, need }) => ({
         order: order.id,
@@ -185,8 +378,10 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
         open: need,
         qty: Number(manual[line.id] ?? (proposals.get(order.date) ? need : 0)),
     }));
-    const total = Number(entries.reduce((n, r) => n + r.qty, 0).toFixed(3));
-    const earlier = source?.earlier || rows.some((o) => o.date < parts[0]?.order.date && !chosen.includes(o) && o.lines.some(eligible));
+    const total = fromMilli(entries.reduce((n, r) => n + toMilli(Number.isFinite(r.qty) ? r.qty : 0), 0));
+    const earlier =
+        source?.earlier ||
+        rows.some((o) => o.date < (parts[0]?.order.date ?? '') && !chosen.includes(o) && o.lines.some(eligible));
 
     return (
         <div className="rounded-xl border border-line bg-[#F8FAFC] p-4 text-sm">
@@ -194,11 +389,17 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
                 <p className="font-semibold text-ink">
                     Alokasi pembelian · {sources.filter((s) => s.remaining > 0).length} baris nota bersisa
                 </p>
-                <a href="/material-receipts/create" className="text-xs font-semibold text-blue-700 hover:underline">
-                    Catat pembelian
-                </a>
+                <AppLink
+                    href="/material-receipts/create"
+                    routeName="material-receipts.create"
+                    className="text-xs font-semibold text-blue-700 hover:underline"
+                >
+                    Catat Pembelian
+                </AppLink>
             </div>
-            <p className="mt-1 text-xs text-muted">Hanya penerimaan layak yang dikonfirmasi gudang. Jumlah dibatasi saldo bebas bersama.</p>
+            <p className="mt-1 text-xs text-muted">
+                Hanya penerimaan kondisi baik yang sudah dikonfirmasi gudang. Alokasi dibatasi sisa nota dan saldo bebas bersama (tidak dihitung ganda).
+            </p>
             <select
                 className="mt-2 block w-full rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-ink"
                 aria-label="Nota pembelian"
@@ -209,7 +410,7 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
                     setError('');
                 }}
             >
-                <option value="">Pilih nota dan barang</option>
+                <option value="">Pilih nota pembelian dan barang</option>
                 {sources.map((s) => (
                     <option key={s.id} value={s.id}>
                         {formatDate(s.date)} · {s.receipt} · {s.name} · {remainingText(s.remaining, s.unit)}
@@ -221,6 +422,8 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
                     className="mt-3 space-y-3"
                     onSubmit={(e) => {
                         e.preventDefault();
+                        if (submittingRef.current || busy || total <= 0 || total > limit) return;
+                        submittingRef.current = true;
                         setBusy(true);
                         router.post(
                             '/shopping-list/allocate',
@@ -233,7 +436,10 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
                                     setError('');
                                     setId('');
                                 },
-                                onFinish: () => setBusy(false),
+                                onFinish: () => {
+                                    submittingRef.current = false;
+                                    setBusy(false);
+                                },
                             },
                         );
                     }}
@@ -256,33 +462,38 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
                                 Prioritas tanggal kirim terdekat. Jika stok kurang untuk satu tanggal, bagi manual pada tanggal tersebut.
                             </p>
                             {preview.map(({ order, line, need }, i) => (
-                                <label key={line.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
-                                    <span>
+                                <label
+                                    key={line.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs"
+                                >
+                                    <span className="min-w-0">
                                         {formatDate(order.date)} · {fullOrderLabel(order)} · Kurang {fmt(need)} {line.unit}
                                     </span>
-                                    <input
-                                        type="number"
-                                        className="w-24 rounded-lg border border-line bg-white px-2.5 py-1 text-right text-xs"
-                                        required
-                                        min="0"
-                                        max={need}
-                                        step="0.001"
-                                        value={manual[line.id] ?? entries[i].qty}
-                                        onChange={(e) => setManual({ ...manual, [line.id]: e.target.value })}
-                                    />
-                                    <span className={need - entries[i].qty < 0 ? 'font-semibold text-red-700' : 'text-muted'}>
-                                        {remainingText(need - entries[i].qty, line.unit)}
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="number"
+                                            className="w-24 rounded-lg border border-line bg-white px-2.5 py-1 text-right text-xs tabular-nums"
+                                            required
+                                            min="0"
+                                            max={need}
+                                            step="0.001"
+                                            value={manual[line.id] ?? entries[i].qty}
+                                            onChange={(e) => setManual({ ...manual, [line.id]: e.target.value })}
+                                        />
+                                        <span className={need - entries[i].qty < 0 ? 'font-semibold text-red-700' : 'text-muted'}>
+                                            {remainingText(fromMilli(toMilli(need) - toMilli(entries[i].qty)), line.unit)}
+                                        </span>
+                                    </div>
                                 </label>
                             ))}
-                            <p className="text-xs">
+                            <p className="text-xs tabular-nums">
                                 Alokasi {fmt(total)} dari {fmt(limit)} {source.unit} tersedia ·{' '}
                                 <span className={source.remaining - total < 0 ? 'font-semibold text-red-700' : undefined}>
-                                    {remainingText(source.remaining - total, source.unit, 'Sisa nota')}
+                                    {remainingText(fromMilli(toMilli(source.remaining) - toMilli(total)), source.unit, 'Sisa nota')}
                                 </span>
                             </p>
-                            <button className={pillActive} disabled={busy || total <= 0 || total > limit}>
-                                Simpan pembagian
+                            <button type="submit" className={pillActive} disabled={busy || total <= 0 || total > limit}>
+                                {busy ? 'Menyimpan...' : 'Simpan pembagian'}
                             </button>
                         </>
                     )}
@@ -295,66 +506,6 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
             )}
         </div>
     );
-}
-
-function groupOrdersByCustomer(ordersList: Order[]) {
-    const map = new Map<string, { customerKey: string; rsName: string; orders: Order[] }>();
-    for (const order of ordersList) {
-        const customerKey = order.customer_id !== null ? `customer-${order.customer_id}` : `order-${order.id}`;
-        if (!map.has(customerKey)) {
-            map.set(customerKey, {
-                customerKey,
-                rsName: order.rs ?? 'Tanpa RS',
-                orders: [],
-            });
-        }
-        map.get(customerKey)!.orders.push(order);
-    }
-    return Array.from(map.values());
-}
-
-function aggregateCombinedItems(ordersList: Order[]) {
-    const groups = new Map<string, { order: Order; line: Line }[]>();
-    for (const order of ordersList) {
-        for (const line of order.lines) {
-            const key = [order.date, line.sku ?? 'line-' + line.id, line.unit].join(':');
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key)!.push({ order, line });
-        }
-    }
-
-    return Array.from(groups.values()).map((parts) => {
-        const { order, line } = parts[0];
-        const need = parts.reduce((v, p) => v + p.line.quantity, 0);
-        const reserved = parts.reduce((v, p) => v + p.line.reserved, 0);
-
-        // Rincian jumlah per RS berdasarkan customer_id
-        const byRsMap = new Map<string, { customerKey: string; rsName: string; quantity: number; reserved: number }>();
-        for (const p of parts) {
-            const customerKey = p.order.customer_id !== null ? `customer-${p.order.customer_id}` : `order-${p.order.id}`;
-            if (!byRsMap.has(customerKey)) {
-                byRsMap.set(customerKey, {
-                    customerKey,
-                    rsName: p.order.rs ?? 'Tanpa RS',
-                    quantity: 0,
-                    reserved: 0,
-                });
-            }
-            const entry = byRsMap.get(customerKey)!;
-            entry.quantity += p.line.quantity;
-            entry.reserved += p.line.reserved;
-        }
-
-        return {
-            parts,
-            line,
-            day: order.date,
-            need: Number(need.toFixed(3)),
-            reserved: Number(reserved.toFixed(3)),
-            remaining: Number((need - reserved).toFixed(3)),
-            rsBreakdown: Array.from(byRsMap.values()),
-        };
-    });
 }
 
 export default function ShoppingList({
@@ -370,28 +521,39 @@ export default function ShoppingList({
     admin,
 }: Props) {
     const [viewMode, setViewMode] = useState<ViewMode>('per_rs');
-    const [showDatePicker, setShowDatePicker] = useState(!all && !overdue && (from !== today || to !== today) && (from !== tomorrow || to !== tomorrow));
+    const [showDatePicker, setShowDatePicker] = useState(
+        !all && !overdue && (from !== today || to !== today) && (from !== tomorrow || to !== tomorrow),
+    );
+    const [showPoPicker, setShowPoPicker] = useState(false);
+    const [showAllocation, setShowAllocation] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState<number[]>(() => rows.filter((o) => o.selected).map((o) => o.id));
+    const [savingSelection, setSavingSelection] = useState(false);
 
+    const rowsSignature = `${from}|${to}|${all ? 1 : 0}|${overdue ? 1 : 0}|${rows.map((r) => `${r.id}:${r.selected ? 1 : 0}`).join(',')}`;
+    useEffect(() => {
+        setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+    }, [rowsSignature]);
+
+    const sortedRows = sortOrders(rows);
     const q = query.trim().toLowerCase();
-    const matches = rows.filter((o) => {
+    const matches = sortedRows.filter((o) => {
         if (!q) return true;
         return (
             (o.rs ?? '').toLowerCase().includes(q) ||
             o.po.toLowerCase().includes(q) ||
-            o.number.toLowerCase().includes(q)
+            o.number.toLowerCase().includes(q) ||
+            (o.nota_category ?? '').toLowerCase().includes(q)
         );
     });
 
-    // Mode Per RS dan Gabungan menampilkan semua PO pada tanggal terpilih;
-    // 'chosen' adalah PO yang dicentang (untuk total Gabungan, Cetak, dan Unduh TXT).
     const chosen = matches.filter((o) => selected.includes(o.id));
     const unselectedMatches = matches.filter((o) => !selected.includes(o.id));
 
-    const rsGroups = groupOrdersByCustomer(matches);
-    const chosenRsGroups = groupOrdersByCustomer(chosen);
+    const dateRsGroups = groupOrdersByDateAndCustomer(matches);
+    const chosenDateRsGroups = groupOrdersByDateAndCustomer(chosen);
     const combinedItems = aggregateCombinedItems(chosen);
+    const openSourcesCount = sources.filter((s) => s.remaining > 0).length;
 
     const modeLabel = viewMode === 'per_rs' ? 'Per RS' : 'Gabungan';
     const periodLabel = overdue
@@ -401,42 +563,76 @@ export default function ShoppingList({
           : formatDate(from) + (from === to ? '' : ' – ' + formatDate(to));
     const summary =
         unselectedMatches.length > 0
-            ? `${modeLabel} · ${periodLabel} · ${chosen.length} dari ${matches.length} PO dicentang`
+            ? `${modeLabel} · ${periodLabel} · ${chosen.length} dari ${matches.length} PO terpilih`
             : `${modeLabel} · ${periodLabel} · ${matches.length} PO`;
 
     const isTodayActive = !all && !overdue && from === today && to === today;
     const isTomorrowActive = !all && !overdue && from === tomorrow && to === tomorrow;
 
+    const toggleOrderSelection = (orderId: number, checked: boolean) => {
+        setSelected((prev) =>
+            checked ? (prev.includes(orderId) ? prev : [...prev, orderId]) : prev.filter((id) => id !== orderId),
+        );
+    };
+
+    const handleSaveSelection = () => {
+        if (savingSelection) return;
+        setSavingSelection(true);
+        router.post(
+            '/shopping-list/selection',
+            { scope: matches.map((o) => o.id), selected: chosen.map((o) => o.id) },
+            {
+                preserveScroll: true,
+                preserveState: false,
+                onFinish: () => setSavingSelection(false),
+            },
+        );
+    };
+
     function downloadTxt() {
-        const lines: string[] = [summary];
+        const lines: string[] = [`Daftar Belanja PT MAS Supply · ${summary}`];
         if (unselectedMatches.length > 0) {
-            lines.push(`Catatan: ${unselectedMatches.length} PO tidak dicentang dikecualikan (${unselectedMatches.map(fullOrderLabel).join(', ')})`);
+            lines.push(
+                `Catatan: ${unselectedMatches.length} PO tidak dicentang dikecualikan (${unselectedMatches.map(fullOrderLabel).join(', ')})`,
+            );
         }
+
         if (viewMode === 'per_rs') {
-            for (const group of chosenRsGroups) {
+            for (const dateGroup of chosenDateRsGroups) {
                 lines.push('');
-                lines.push(`=== ${group.rsName} (${group.orders.length} PO) ===`);
-                for (const order of group.orders) {
-                    lines.push(`  [${formatDate(order.date)}] ${orderTitle(order)}`);
-                    for (const line of order.lines) {
-                        lines.push(`    - ${formatItemUnit(line.name, line.unit)}: ${fmt(line.quantity)} ${line.unit}${line.reserved > 0 ? ` (Cadangan ${fmt(line.reserved)})` : ''}`);
+                lines.push(`=== Tanggal Kirim ${formatDate(dateGroup.date)} ===`);
+                for (const hospital of dateGroup.hospitals) {
+                    lines.push(`-- ${hospital.rsName} (${hospital.orders.length} PO) --`);
+                    for (const order of hospital.orders) {
+                        const categoryPart = order.nota_category ? ` · Peruntukan: ${order.nota_category}` : '';
+                        lines.push(`  [${formatDate(order.date)}] ${orderTitle(order)}${categoryPart}`);
+                        for (const line of order.lines) {
+                            const buy = leftQty(line);
+                            lines.push(
+                                `    - ${formatItemUnit(line.name, line.unit)} | Pesan ${fmt(line.quantity)} | Cadangan ${fmt(line.reserved)} | Beli ${fmt(buy)} ${line.unit}`,
+                            );
+                        }
                     }
                 }
             }
         } else {
             for (const item of combinedItems) {
+                lines.push('');
                 lines.push(
                     [
                         formatDate(item.day),
-                        item.line.name,
-                        item.line.unit,
-                        'Butuh ' + fmt(item.need),
+                        item.name,
+                        item.unit,
+                        'Pesan ' + fmt(item.need),
                         'Cadangan ' + fmt(item.reserved),
                         'Beli ' + fmt(item.remaining),
                     ].join(' | '),
                 );
-                for (const rs of item.rsBreakdown) {
-                    lines.push(`  - ${rs.rsName}: ${fmt(rs.quantity)} ${item.line.unit}`);
+                for (const origin of item.origins) {
+                    const categoryPart = origin.notaCategory ? ` · ${origin.notaCategory}` : '';
+                    lines.push(
+                        `  - ${origin.rsName} · ${origin.po}${origin.number !== origin.po ? ` (${origin.number})` : ''}${categoryPart}: Pesan ${fmt(origin.need)} · Cadangan ${fmt(origin.reserved)} · Beli ${fmt(origin.remaining)} ${item.unit}`,
+                    );
                 }
             }
         }
@@ -448,10 +644,15 @@ export default function ShoppingList({
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }
 
-    const canExport = viewMode === 'per_rs' ? chosenRsGroups.length > 0 : combinedItems.length > 0;
+    const canExport = viewMode === 'per_rs' ? chosenDateRsGroups.length > 0 : combinedItems.length > 0;
 
     return (
         <ErpLayout title="Daftar Belanja">
+            <div className="mb-4 hidden border-b border-line pb-2 print:block">
+                <p className="text-base font-bold text-ink">Daftar Belanja PT MAS Supply</p>
+                <p className="text-xs text-muted">{summary}</p>
+            </div>
+
             <PageHeader
                 eyebrow="Operasional"
                 title="Daftar Belanja"
@@ -464,25 +665,66 @@ export default function ShoppingList({
                         <button type="button" className={pillActive} disabled={!canExport} onClick={() => window.print()}>
                             Cetak
                         </button>
-                        {admin && (
-                            <AppLink
-                                href="/supply-orders?tab=timbang"
-                                routeName="supply-orders.index"
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                            >
-                                <span>Lanjut ke Timbang</span>
-                                <Icon name="arrow-right" className="h-3.5 w-3.5" />
-                            </AppLink>
+                        {admin ? (
+                            <>
+                                <AppLink
+                                    href="/material-receipts/create"
+                                    routeName="material-receipts.create"
+                                    className={pillBtn}
+                                >
+                                    <Icon name="plus" className="h-3.5 w-3.5" />
+                                    Catat Pembelian
+                                </AppLink>
+                                <AppLink
+                                    href="/material-receipts"
+                                    routeName="material-receipts.index"
+                                    className={pillBtn}
+                                >
+                                    Penerimaan
+                                </AppLink>
+                                <AppLink
+                                    href="/supply-orders?tab=timbang"
+                                    routeName="supply-orders.index"
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                >
+                                    <span>Lanjut ke Timbang</span>
+                                    <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                                </AppLink>
+                            </>
+                        ) : (
+                            <>
+                                <AppLink
+                                    href="/material-receipts"
+                                    routeName="material-receipts.index"
+                                    className={pillBtn}
+                                >
+                                    Penerimaan Bahan
+                                </AppLink>
+                                <AppLink
+                                    href="/stock-cards"
+                                    routeName="stock-cards.index"
+                                    className={pillBtn}
+                                >
+                                    Kartu Stok
+                                </AppLink>
+                                <AppLink
+                                    href="/supply-orders?tab=timbang"
+                                    routeName="supply-orders.index"
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                >
+                                    <span>Antrean Timbang</span>
+                                    <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                                </AppLink>
+                            </>
                         )}
                     </div>
                 }
             />
 
-            {/* Peringatan PO Terlambat / Tombol Kembali ke Hari Ini */}
             {overdue ? (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
                     <span className="font-semibold">
-                        Menampilkan PO terlambat yang belum terkirim ({rows.length} PO).
+                        {`Menampilkan PO terlambat yang belum terkirim (${rows.length} PO).`}
                     </span>
                     <button
                         type="button"
@@ -496,7 +738,7 @@ export default function ShoppingList({
                 overdueCount > 0 && (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-xs text-danger-text print:hidden">
                         <span className="font-semibold">
-                            Ada {overdueCount} PO terlambat yang belum terkirim.
+                            {`Ada ${overdueCount} PO terlambat yang belum terkirim.`}
                         </span>
                         <button
                             type="button"
@@ -509,9 +751,9 @@ export default function ShoppingList({
                 )
             )}
 
-            {/* Bar Kontrol Ringkas: Tanggal, Tab Per RS | Gabungan, dan Pencarian */}
+            {/* Bar Kontrol Utama: Tanggal, Mode Per RS | Gabungan, Pilihan PO & Alokasi di Bagian Atas */}
             <section className="mb-5 space-y-3 rounded-2xl border border-line bg-white p-4 text-sm print:hidden">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex flex-wrap items-center gap-2">
                         <button
                             type="button"
@@ -521,7 +763,7 @@ export default function ShoppingList({
                                 router.get('/shopping-list');
                             }}
                         >
-                            Hari ini
+                            {`Hari ini (${formatDate(today)})`}
                         </button>
                         <button
                             type="button"
@@ -543,29 +785,57 @@ export default function ShoppingList({
                         </button>
                     </div>
 
-                    <div role="tablist" aria-label="Mode tampilan daftar belanja" className="inline-flex w-full rounded-full border border-line bg-[#F5F7FA] p-1 sm:w-auto">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={viewMode === 'per_rs'}
-                            onClick={() => setViewMode('per_rs')}
-                            className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-                                viewMode === 'per_rs' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
-                            }`}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div
+                            role="tablist"
+                            aria-label="Mode tampilan daftar belanja"
+                            className="inline-flex w-full rounded-full border border-line bg-[#F5F7FA] p-1 sm:w-auto"
                         >
-                            Per RS
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={viewMode === 'gabungan'}
-                            onClick={() => setViewMode('gabungan')}
-                            className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-                                viewMode === 'gabungan' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
-                            }`}
-                        >
-                            Gabungan
-                        </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={viewMode === 'per_rs'}
+                                onClick={() => setViewMode('per_rs')}
+                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
+                                    viewMode === 'per_rs' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
+                                }`}
+                            >
+                                Per RS
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={viewMode === 'gabungan'}
+                                onClick={() => setViewMode('gabungan')}
+                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
+                                    viewMode === 'gabungan' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
+                                }`}
+                            >
+                                Gabungan
+                            </button>
+                        </div>
+
+                        {matches.length > 0 && (
+                            <button
+                                type="button"
+                                aria-expanded={showPoPicker}
+                                className={showPoPicker ? pillActive : pillBtn}
+                                onClick={() => setShowPoPicker((prev) => !prev)}
+                            >
+                                {`Pilih PO (${chosen.length}/${matches.length})`}
+                            </button>
+                        )}
+
+                        {admin && matches.length > 0 && (
+                            <button
+                                type="button"
+                                aria-expanded={showAllocation}
+                                className={showAllocation ? pillActive : pillBtn}
+                                onClick={() => setShowAllocation((prev) => !prev)}
+                            >
+                                {`Alokasi Pembelian (${openSourcesCount})`}
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -575,13 +845,32 @@ export default function ShoppingList({
                         onSubmit={(e) => {
                             e.preventDefault();
                             const data = new FormData(e.currentTarget);
-                            router.get('/shopping-list', { from: String(data.get('from')), to: String(data.get('to')) });
+                            router.get('/shopping-list', {
+                                from: String(data.get('from')),
+                                to: String(data.get('to')),
+                            });
                         }}
                     >
-                        <DateInput key={`from-${from}`} aria-label="Mulai kirim" name="from" required defaultValue={from} className="w-full sm:w-40" />
+                        <DateInput
+                            key={`from-${from}`}
+                            aria-label="Mulai kirim"
+                            name="from"
+                            required
+                            defaultValue={from}
+                            className="w-full sm:w-40"
+                        />
                         <span className="text-muted">sampai</span>
-                        <DateInput key={`to-${to}`} aria-label="Akhir kirim" name="to" required defaultValue={to} className="w-full sm:w-40" />
-                        <button className={pillActive}>Terapkan</button>
+                        <DateInput
+                            key={`to-${to}`}
+                            aria-label="Akhir kirim"
+                            name="to"
+                            required
+                            defaultValue={to}
+                            className="w-full sm:w-40"
+                        />
+                        <button type="submit" className={pillActive}>
+                            Terapkan
+                        </button>
                         <button
                             type="button"
                             className={all ? pillActive : pillBtn}
@@ -592,273 +881,394 @@ export default function ShoppingList({
                     </form>
                 )}
 
-                <div>
+                <search>
                     <input
                         type="search"
-                        aria-label="Cari RS atau nomor PO"
-                        placeholder="Cari nama RS atau nomor PO..."
+                        aria-label="Cari RS, nomor PO, atau peruntukan"
+                        placeholder="Cari nama RS, nomor PO, atau peruntukan..."
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         className="w-full rounded-full border border-line bg-[#F8FAFC] px-4 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />
-                </div>
+                </search>
+
+                {/* Panel Pilihan PO langsung di bagian atas (tanpa perlu gulir ke dasar) */}
+                {showPoPicker && matches.length > 0 && (
+                    <div className="space-y-3 rounded-xl border border-line bg-[#F8FAFC] p-3.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 font-semibold text-ink">
+                                <input
+                                    type="checkbox"
+                                    checked={chosen.length === matches.length && matches.length > 0}
+                                    onChange={(e) =>
+                                        setSelected(
+                                            e.target.checked
+                                                ? [...new Set([...selected, ...matches.map((o) => o.id)])]
+                                                : selected.filter((id) => !matches.some((o) => o.id === id)),
+                                        )
+                                    }
+                                />
+                                <span>{`Pilih semua PO (${chosen.length}/${matches.length})`}</span>
+                            </label>
+                            {admin ? (
+                                <button
+                                    type="button"
+                                    disabled={savingSelection}
+                                    className={pillActive}
+                                    onClick={handleSaveSelection}
+                                >
+                                    {savingSelection
+                                        ? 'Menyimpan...'
+                                        : `Simpan pilihan untuk Gudang (${chosen.length} PO)`}
+                                </button>
+                            ) : (
+                                <span className="text-muted">
+                                    Pilihan awal mengikuti Admin. Perubahan centang berlaku pada tampilan, cetak, dan TXT ini.
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="grid max-h-56 gap-2 overflow-auto rounded-lg border border-line bg-white p-3">
+                            {matches.map((o) => (
+                                <label key={o.id} className="flex items-center justify-between gap-3">
+                                    <span className="flex min-w-0 items-center gap-2">
+                                        <input
+                                            type="checkbox"
+                                            checked={selected.includes(o.id)}
+                                            onChange={(e) => toggleOrderSelection(o.id, e.target.checked)}
+                                        />
+                                        <span className="truncate">
+                                            {`${formatDate(o.date)} · ${fullOrderLabel(o)}`}
+                                        </span>
+                                    </span>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                        {o.nota_category && (
+                                            <Badge variant="neutral">{o.nota_category}</Badge>
+                                        )}
+                                        {o.date < today && (
+                                            <Badge variant="danger">Terlambat</Badge>
+                                        )}
+                                    </div>
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Panel Alokasi Pembelian langsung di bagian atas untuk Admin */}
+                {admin && showAllocation && matches.length > 0 && (
+                    <Allocation
+                        key={chosen.map((o) => o.id).join(',')}
+                        sources={sources}
+                        chosen={chosen}
+                        rows={sortedRows}
+                    />
+                )}
             </section>
 
-            {/* Daftar Utama */}
+            {/* Daftar Utama: Per RS (Tanggal -> RS -> PO -> Barang) atau Gabungan */}
             {!matches.length ? (
                 <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
                     {rows.length === 0
                         ? 'Tidak ada pesanan berstatus Siap Disiapkan atau Sedang Disiapkan pada periode ini.'
-                        : 'Tidak ada RS atau nomor PO yang cocok dengan pencarian.'}
+                        : 'Tidak ada RS, nomor PO, atau peruntukan yang cocok dengan pencarian.'}
                 </div>
             ) : viewMode === 'per_rs' ? (
-                <div className="space-y-4">
-                    {rsGroups.map((group) => (
-                        <section key={group.customerKey} className="overflow-hidden rounded-2xl border border-line bg-white">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-[#F8FAFC] px-4 py-3">
-                                <h2 className="text-base font-bold text-ink">{group.rsName}</h2>
-                                <span className="rounded-full bg-[#E4EDF9] px-2.5 py-0.5 text-xs font-semibold text-[#24457A] tabular-nums">
-                                    {group.orders.length} PO
-                                </span>
-                            </div>
+                <div className="space-y-5">
+                    {unselectedMatches.length > 0 && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
+                            <span className="font-semibold">
+                                {`${chosen.length} dari ${matches.length} PO terpilih untuk Cetak, TXT, dan Gabungan.`}
+                            </span>{' '}
+                            {`${unselectedMatches.length} PO tidak dicentang ditandai redup dan tidak ikut dicetak.`}
+                        </div>
+                    )}
 
-                            <div className="divide-y divide-line">
-                                {group.orders.map((order) => {
-                                    const isSelected = selected.includes(order.id);
-                                    return (
-                                        <div
-                                            key={order.id}
-                                            className={`p-4 ${!isSelected ? 'bg-slate-50/80 print:hidden' : ''}`}
-                                        >
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <div className="min-w-0">
-                                                    <p className="break-words text-sm font-semibold text-ink">
-                                                        {orderTitle(order)}
-                                                    </p>
-                                                    <p className="text-xs text-muted">
-                                                        Kirim {formatDate(order.date)}
-                                                    </p>
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    {order.date < today && (
-                                                        <span className="rounded-full bg-danger-bg px-2.5 py-0.5 text-xs font-semibold text-danger-text">
-                                                            Terlambat
-                                                        </span>
-                                                    )}
-                                                    {!isSelected && (
-                                                        <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-                                                            Tidak dicentang
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
+                    {dateRsGroups.map((dateGroup) => (
+                        <div key={dateGroup.date} className="space-y-3">
+                            {(dateRsGroups.length > 1 || all || overdue) && (
+                                <div className="flex items-center justify-between gap-2 px-1">
+                                    <h2 className="text-xs font-bold uppercase tracking-wider text-muted">
+                                        {`Tanggal Kirim ${formatDate(dateGroup.date)}${dateGroup.date < today ? ' · Terlambat' : ''}`}
+                                    </h2>
+                                </div>
+                            )}
 
-                                            {order.changes.length > 0 && (
-                                                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                                                    Revisi terakhir: {order.changes.map((c) => `${c.name} ${c.delta > 0 ? '+' : ''}${fmt(c.delta)} ${c.unit}`).join(', ')}
-                                                </p>
-                                            )}
-
-                                            {order.lines.length === 0 ? (
-                                                <p className="mt-2 text-xs text-muted">PO belum memiliki barang.</p>
-                                            ) : (
-                                                <ul className="mt-3 divide-y divide-line/70 rounded-xl border border-line bg-[#FCFDFE]">
-                                                    {order.lines.map((line) => (
-                                                        <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
-                                                            <span className="min-w-0 flex-1 break-words font-medium text-ink">
-                                                                {line.name}
-                                                            </span>
-                                                            <span className="shrink-0 font-semibold text-ink tabular-nums">
-                                                                {fmt(line.quantity)} {line.unit}
-                                                                {line.reserved > 0 && (
-                                                                    <span className="ml-2 text-xs font-normal text-emerald-700">
-                                                                        (cadangan {fmt(line.reserved)})
-                                                                    </span>
-                                                                )}
-                                                            </span>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
+                            {dateGroup.hospitals.map((hospital) => (
+                                <section
+                                    key={`${dateGroup.date}-${hospital.customerKey}`}
+                                    className="overflow-hidden rounded-2xl border border-line bg-white"
+                                >
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-[#F8FAFC] px-4 py-3">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <h3 className="text-base font-bold text-ink">{hospital.rsName}</h3>
+                                            <span className="rounded-full bg-[#E4EDF9] px-2.5 py-0.5 text-xs font-semibold text-[#24457A] tabular-nums">
+                                                {`${hospital.orders.length} PO`}
+                                            </span>
                                         </div>
-                                    );
-                                })}
-                            </div>
-                        </section>
+                                        <span className="text-xs text-muted tabular-nums">
+                                            {`Kirim ${formatDate(dateGroup.date)}`}
+                                        </span>
+                                    </div>
+
+                                    <div className="divide-y divide-line">
+                                        {hospital.orders.map((order) => {
+                                            const isSelected = selected.includes(order.id);
+                                            const orderUrl = order.order_url ?? `/supply-orders/${order.id}`;
+
+                                            return (
+                                                <div
+                                                    key={order.id}
+                                                    className={`p-4 ${!isSelected ? 'bg-slate-50/80 opacity-80 print:hidden' : ''}`}
+                                                >
+                                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                                        <div className="flex min-w-0 items-start gap-2.5">
+                                                            <input
+                                                                type="checkbox"
+                                                                aria-label={`Pilih PO ${fullOrderLabel(order)}`}
+                                                                checked={isSelected}
+                                                                onChange={(e) =>
+                                                                    toggleOrderSelection(order.id, e.target.checked)
+                                                                }
+                                                                className="mt-0.5 shrink-0 print:hidden"
+                                                            />
+                                                            <div className="min-w-0">
+                                                                <p className="break-words text-sm font-semibold text-ink">
+                                                                    {orderTitle(order)}
+                                                                </p>
+                                                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                                                                    <span className="text-muted">
+                                                                        {`Kirim ${formatDate(order.date)}`}
+                                                                    </span>
+                                                                    {order.nota_category && (
+                                                                        <Badge variant="info">
+                                                                            {`Peruntukan: ${order.nota_category}`}
+                                                                        </Badge>
+                                                                    )}
+                                                                    {order.date < today && (
+                                                                        <Badge variant="danger">Terlambat</Badge>
+                                                                    )}
+                                                                    {!isSelected && (
+                                                                        <Badge variant="warning">Tidak dicentang</Badge>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
+                                                            <AppLink
+                                                                href={orderUrl}
+                                                                routeName="supply-orders.show"
+                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/30 bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
+                                                            >
+                                                                <Icon name="truck" className="h-3.5 w-3.5" />
+                                                                Timbang
+                                                            </AppLink>
+                                                        </div>
+                                                    </div>
+
+                                                    {order.changes.length > 0 && (
+                                                        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                                            Revisi terakhir:{' '}
+                                                            {order.changes
+                                                                .map((c) => `${c.name} ${c.delta > 0 ? '+' : ''}${fmt(c.delta)} ${c.unit}`)
+                                                                .join(', ')}
+                                                        </p>
+                                                    )}
+
+                                                    {order.lines.length === 0 ? (
+                                                        <p className="mt-2 text-xs text-muted">PO belum memiliki barang.</p>
+                                                    ) : (
+                                                        <div className="mt-3 overflow-hidden rounded-xl border border-line bg-[#FCFDFE]">
+                                                            <div className="hidden grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7rem] gap-2 border-b border-line bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted sm:grid">
+                                                                <span>Barang &amp; Satuan</span>
+                                                                <span className="text-right">Pesan</span>
+                                                                <span className="text-right">Cadangan</span>
+                                                                <span className="text-right">Beli</span>
+                                                            </div>
+                                                            <ul className="divide-y divide-line/70">
+                                                                {order.lines.map((line) => {
+                                                                    const netBuy = leftQty(line);
+                                                                    const lineAllocations = sources.flatMap((s) =>
+                                                                        s.destinations
+                                                                            .filter((d) => d.id === line.id)
+                                                                            .map((d) => ({
+                                                                                receipt: s.receipt,
+                                                                                quantity: Number(d.quantity),
+                                                                                unit: s.unit,
+                                                                            })),
+                                                                    );
+
+                                                                    return (
+                                                                        <li key={line.id} className="px-3 py-2.5 text-sm">
+                                                                            <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7rem] sm:items-baseline sm:gap-2">
+                                                                                <div className="min-w-0">
+                                                                                    <span className="break-words font-medium text-ink">
+                                                                                        {formatItemUnit(line.name, line.unit)}
+                                                                                    </span>
+                                                                                    {lineAllocations.length > 0 && (
+                                                                                        <p className="mt-0.5 text-xs text-muted">
+                                                                                            {lineAllocations
+                                                                                                .map(
+                                                                                                    (a) =>
+                                                                                                        `Alokasi ${a.receipt}: ${fmt(a.quantity)} ${a.unit}`,
+                                                                                                )
+                                                                                                .join(' · ')}
+                                                                                        </p>
+                                                                                    )}
+                                                                                </div>
+                                                                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums sm:contents sm:text-sm">
+                                                                                    <span className="text-muted sm:text-right sm:text-ink">
+                                                                                        <span className="sm:hidden">Pesan </span>
+                                                                                        {`${fmt(line.quantity)} ${line.unit}`}
+                                                                                    </span>
+                                                                                    <span
+                                                                                        className={`sm:text-right ${line.reserved > 0 ? 'font-medium text-emerald-700' : 'text-muted'}`}
+                                                                                    >
+                                                                                        <span className="sm:hidden">Cadangan </span>
+                                                                                        {`${fmt(line.reserved)} ${line.unit}`}
+                                                                                    </span>
+                                                                                    <strong
+                                                                                        className={`sm:text-right ${
+                                                                                            netBuy < 0
+                                                                                                ? 'text-red-700'
+                                                                                                : netBuy > 0
+                                                                                                  ? 'text-blue-700'
+                                                                                                  : 'text-emerald-700'
+                                                                                        }`}
+                                                                                    >
+                                                                                        <span className="sm:hidden">Beli </span>
+                                                                                        {`${fmt(netBuy)} ${line.unit}`}
+                                                                                    </strong>
+                                                                                </div>
+                                                                            </div>
+                                                                            <Stock order={order} line={line} />
+                                                                        </li>
+                                                                    );
+                                                                })}
+                                                            </ul>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </section>
+                            ))}
+                        </div>
                     ))}
                 </div>
             ) : (
                 <div className="space-y-3">
                     {unselectedMatches.length > 0 && (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-                            <span className="font-semibold">
-                                Total Gabungan menghitung {chosen.length} PO yang dicentang.
-                            </span>{' '}
-                            {unselectedMatches.length} PO tidak dicentang ({unselectedMatches.map(fullOrderLabel).join(', ')}). Ubah pilihan di bagian Kelola di bawah.
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                            <span>
+                                <strong className="font-semibold">
+                                    {`Total Gabungan menghitung ${chosen.length} PO terpilih.`}
+                                </strong>{' '}
+                                {`${unselectedMatches.length} PO tidak dicentang (${unselectedMatches.map(fullOrderLabel).join(', ')}).`}
+                            </span>
+                            <button
+                                type="button"
+                                className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100 print:hidden"
+                                onClick={() => setShowPoPicker(true)}
+                            >
+                                Ubah Pilihan PO
+                            </button>
                         </div>
                     )}
 
                     {!combinedItems.length ? (
                         <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
-                            Tidak ada PO yang dicentang. Aktifkan centang PO di bagian Kelola di bawah untuk melihat total Gabungan.
+                            Tidak ada PO yang dicentang. Klik tombol <strong>Pilih PO</strong> di atas untuk mengaktifkan PO dalam perhitungan Gabungan.
                         </div>
                     ) : (
-                        <div className="divide-y divide-line rounded-2xl border border-line bg-white">
-                            {combinedItems.map((item) => (
-                                <article key={`${item.day}:${item.line.sku ?? item.line.id}:${item.line.unit}`} className="break-inside-avoid p-4 text-sm">
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                        <div className="min-w-0">
-                                            <h3 className="break-words font-semibold text-ink">
-                                                {formatItemUnit(item.line.name, item.line.unit)}
-                                            </h3>
-                                            <p className="text-xs text-muted">
-                                                Kirim {formatDate(item.day)} {item.day < today ? '· Terlambat' : ''}
-                                            </p>
-                                        </div>
-                                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums sm:text-sm">
-                                            <span className="text-muted">Butuh {fmt(item.need)}</span>
-                                            <span className="text-muted">Cadangan {fmt(item.reserved)}</span>
-                                            <strong className={item.remaining > 0 ? 'text-blue-700' : 'text-emerald-700'}>
-                                                Beli {fmt(item.remaining)} {item.line.unit}
-                                            </strong>
-                                        </div>
-                                    </div>
-
-                                    <ul className="mt-2.5 flex flex-wrap gap-2">
-                                        {item.rsBreakdown.map((rs) => (
-                                            <li
-                                                key={rs.customerKey}
-                                                className="rounded-lg border border-line bg-[#F8FAFC] px-2.5 py-1 text-xs text-ink tabular-nums"
-                                            >
-                                                <span className="font-medium">{rs.rsName}:</span> {fmt(rs.quantity)} {item.line.unit}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </article>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Bagian Kelola: Tertutup Secara Default */}
-            {matches.length > 0 && (
-                <details className="mt-6 rounded-2xl border border-line bg-white p-4 text-sm print:hidden">
-                    <summary className="cursor-pointer font-semibold text-ink">
-                        Kelola (Pilih PO, Alokasi Pembelian &amp; Cadangan Stok)
-                    </summary>
-
-                    <div className="mt-4 space-y-5 border-t border-line pt-4">
-                        {/* 1. Centang PO */}
-                        <div>
-                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                <label className="flex items-center gap-2 text-xs font-semibold text-ink">
-                                    <input
-                                        type="checkbox"
-                                        checked={chosen.length === matches.length && matches.length > 0}
-                                        onChange={(e) =>
-                                            setSelected(
-                                                e.target.checked
-                                                    ? [...new Set([...selected, ...matches.map((o) => o.id)])]
-                                                    : selected.filter((id) => !matches.some((o) => o.id === id)),
-                                            )
-                                        }
-                                    />
-                                    <span>Pilih semua PO ({chosen.length}/{matches.length})</span>
-                                </label>
-                                {admin ? (
-                                    <button
-                                        type="button"
-                                        className={pillBtn}
-                                        onClick={() =>
-                                            router.post(
-                                                '/shopping-list/selection',
-                                                { scope: matches.map((o) => o.id), selected: chosen.map((o) => o.id) },
-                                                { preserveScroll: true, preserveState: false },
-                                            )
-                                        }
-                                    >
-                                        Simpan pilihan untuk Gudang ({chosen.length} PO)
-                                    </button>
-                                ) : (
-                                    <span className="text-xs text-muted">
-                                        Pilihan awal mengikuti Admin. Perubahan centang hanya berlaku di tampilan ini.
-                                    </span>
-                                )}
+                        <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                            <div className="hidden grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7.5rem] gap-2 border-b border-line bg-slate-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-muted sm:grid">
+                                <span>Barang &amp; Asal PO</span>
+                                <span className="text-right">Pesan</span>
+                                <span className="text-right">Cadangan</span>
+                                <span className="text-right">Beli</span>
                             </div>
+                            <div className="divide-y divide-line">
+                                {combinedItems.map((item) => (
+                                    <article key={item.key} className="break-inside-avoid p-4 text-sm">
+                                        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7.5rem] sm:items-baseline">
+                                            <div className="min-w-0">
+                                                <h3 className="break-words font-semibold text-ink">
+                                                    {formatItemUnit(item.name, item.unit)}
+                                                </h3>
+                                                <p className="text-xs text-muted">
+                                                    {`Kirim ${formatDate(item.day)}${item.day < today ? ' · Terlambat' : ''}`}
+                                                </p>
+                                            </div>
+                                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums sm:contents sm:text-sm">
+                                                <span className="text-muted sm:text-right sm:text-ink">
+                                                    <span className="sm:hidden">Pesan </span>
+                                                    {`${fmt(item.need)} ${item.unit}`}
+                                                </span>
+                                                <span
+                                                    className={`sm:text-right ${item.reserved > 0 ? 'font-medium text-emerald-700' : 'text-muted'}`}
+                                                >
+                                                    <span className="sm:hidden">Cadangan </span>
+                                                    {`${fmt(item.reserved)} ${item.unit}`}
+                                                </span>
+                                                <strong
+                                                    className={`sm:text-right ${
+                                                        item.remaining < 0
+                                                            ? 'text-red-700'
+                                                            : item.remaining > 0
+                                                              ? 'text-blue-700'
+                                                              : 'text-emerald-700'
+                                                    }`}
+                                                >
+                                                    <span className="sm:hidden">Beli </span>
+                                                    {`${fmt(item.remaining)} ${item.unit}`}
+                                                </strong>
+                                            </div>
+                                        </div>
 
-                            <div className="grid max-h-52 gap-2 overflow-auto rounded-xl border border-line bg-[#F8FAFC] p-3 text-xs">
-                                {matches.map((o) => (
-                                    <label key={o.id} className="flex items-center justify-between gap-3">
-                                        <span className="flex min-w-0 items-center gap-2">
-                                            <input
-                                                type="checkbox"
-                                                checked={selected.includes(o.id)}
-                                                onChange={(e) =>
-                                                    setSelected(
-                                                        e.target.checked
-                                                            ? [...selected, o.id]
-                                                            : selected.filter((id) => id !== o.id),
-                                                    )
-                                                }
-                                            />
-                                            <span className="truncate">
-                                                {formatDate(o.date)} · {fullOrderLabel(o)}
-                                            </span>
-                                        </span>
-                                        {o.date < today && (
-                                            <span className="shrink-0 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-text">
-                                                Terlambat
-                                            </span>
-                                        )}
-                                    </label>
+                                        <ul className="mt-2.5 space-y-1.5">
+                                            {item.origins.map((origin) => (
+                                                <li
+                                                    key={`${item.key}-${origin.orderId}-${origin.lineId}`}
+                                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-[#F8FAFC] px-3 py-1.5 text-xs text-ink"
+                                                >
+                                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                                        <span className="font-semibold">{origin.rsName}</span>
+                                                        <span className="text-muted">·</span>
+                                                        <span className="font-mono text-[11px] text-ink">
+                                                            {origin.po}
+                                                            {origin.number !== origin.po ? ` (${origin.number})` : ''}
+                                                        </span>
+                                                        {origin.notaCategory && (
+                                                            <Badge variant="info">{origin.notaCategory}</Badge>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                                                        <span className="text-muted">
+                                                            {`Pesan ${fmt(origin.need)} · Cadangan ${fmt(origin.reserved)} · `}
+                                                            <strong className="text-ink">
+                                                                {`Beli ${fmt(origin.remaining)} ${item.unit}`}
+                                                            </strong>
+                                                        </span>
+                                                        <AppLink
+                                                            href={origin.orderUrl}
+                                                            routeName="supply-orders.show"
+                                                            className="font-semibold text-primary hover:underline print:hidden"
+                                                        >
+                                                            Timbang
+                                                        </AppLink>
+                                                    </div>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </article>
                                 ))}
                             </div>
                         </div>
-
-                        {/* 2. Alokasi Pembelian (khusus Admin) */}
-                        {admin && <Allocation key={chosen.map((o) => o.id).join(',')} sources={sources} chosen={chosen} rows={rows} />}
-
-                        {/* 3. Cadangan Stok per PO */}
-                        <div className="space-y-3">
-                            <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
-                                Cadangan Stok &amp; Sumber Pembelian per PO
-                            </h3>
-                            {matches.map((order) => (
-                                <div key={order.id} className="rounded-xl border border-line bg-[#F8FAFC] p-3.5 text-xs">
-                                    <p className="font-semibold text-ink">
-                                        {formatDate(order.date)} · {fullOrderLabel(order)}
-                                    </p>
-                                    <div className="mt-2 divide-y divide-line">
-                                        {order.lines.map((line) => (
-                                            <div key={line.id} className="py-2 first:pt-0 last:pb-0">
-                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                    <span className="font-medium text-ink">{formatItemUnit(line.name, line.unit)}</span>
-                                                    <span className="tabular-nums text-muted">
-                                                        Pesan {fmt(line.quantity)} · Cadangan {fmt(line.reserved)} ·{' '}
-                                                        <strong className={leftQty(line) < 0 ? 'text-red-700' : 'text-ink'}>
-                                                            {remainingText(leftQty(line), line.unit)}
-                                                        </strong>
-                                                    </span>
-                                                </div>
-                                                {sources.flatMap((s) =>
-                                                    s.destinations
-                                                        .filter((d) => d.id === line.id)
-                                                        .map((d, i) => (
-                                                            <p key={s.id + '-' + i} className="mt-0.5 text-muted">
-                                                                {s.receipt} · {fmt(Number(d.quantity))} {s.unit}
-                                                            </p>
-                                                        )),
-                                                )}
-                                                <Stock order={order} line={line} />
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </details>
+                    )}
+                </div>
             )}
         </ErpLayout>
     );

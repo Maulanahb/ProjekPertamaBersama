@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\MonthlyInvoiceService;
@@ -109,5 +110,127 @@ class OrderRevisionTest extends TestCase
         $this->assertSame('rejected', DB::table('order_revisions')->find(2)->status);
         $order->update(['status' => 'delivered']);
         $this->post($url, $data)->assertSessionHasErrors('revision');
+    }
+
+    public function test_two_hospitals_with_different_prices_keep_original_period_prices_on_revision_after_period_change(): void
+    {
+        $this->travelTo('2027-01-15 09:00:00');
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rsA = Customer::factory()->create(['name' => 'RS Kontrak A', 'nota_code' => 'RSKA', 'is_active' => true]);
+        $rsB = Customer::factory()->create(['name' => 'RS Kontrak B', 'nota_code' => 'RSKB', 'is_active' => true]);
+        $userA = User::factory()->customer($rsA->id)->create();
+        $userB = User::factory()->customer($rsB->id)->create();
+
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Dada', 'unit' => 'kg', 'standard_price' => 31000, 'is_active' => true]);
+        $telur = Ingredient::factory()->create(['name' => 'Telur Ayam', 'unit' => 'kg', 'standard_price' => 21000, 'is_active' => true]);
+
+        $publishPeriod = function (int $customerId, string $start, string $end, float $ayamPrice, float $telurPrice) use ($admin, $ayam, $telur): int {
+            $id = DB::table('price_periods')->insertGetId([
+                'customer_id' => $customerId,
+                'starts_on' => $start,
+                'ends_on' => $end,
+                'prices' => json_encode([
+                    $ayam->id => ['name' => $ayam->name, 'unit' => 'kg', 'price' => $ayamPrice],
+                    $telur->id => ['name' => $telur->name, 'unit' => 'kg', 'price' => $telurPrice],
+                ], JSON_THROW_ON_ERROR),
+                'published_at' => now(),
+                'created_by' => $admin->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return $id;
+        };
+
+        // Periode Januari 2027 berbeda untuk RS A vs RS B
+        $janA = $publishPeriod($rsA->id, '2027-01-01', '2027-01-31', 40000, 26000);
+        $janB = $publishPeriod($rsB->id, '2027-01-01', '2027-01-31', 45000, 29000);
+
+        foreach ([[$rsA, 'PO-RSA-JAN'], [$rsB, 'PO-RSB-JAN']] as [$rs, $poNum]) {
+            $this->actingAs($admin)->post(route('order-intakes.store'), [
+                'customer_id' => $rs->id,
+                'source_type' => 'manual',
+                'external_po_number' => $poNum,
+                'delivery_date' => '2027-01-16',
+            ])->assertSessionHasNoErrors();
+            $intake = OrderIntake::query()->where('customer_id', $rs->id)->latest('id')->firstOrFail();
+            $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
+                'delivery_date' => '2027-01-16',
+                'items' => [[
+                    'raw_name' => $ayam->name,
+                    'ingredient_id' => $ayam->id,
+                    'unit' => 'kg',
+                    'quantity' => 10,
+                ]],
+            ])->assertSessionHasNoErrors();
+        }
+
+        $orderA = SupplyOrder::query()->where('customer_id', $rsA->id)->sole();
+        $orderB = SupplyOrder::query()->where('customer_id', $rsB->id)->sole();
+        $lineA = $orderA->items()->sole();
+        $lineB = $orderB->items()->sole();
+
+        // Periode berganti ke Februari 2027 dengan harga naik jauh
+        $this->travelTo('2027-02-05 09:00:00');
+        $publishPeriod($rsA->id, '2027-02-01', '2027-02-28', 52000, 34000);
+        $publishPeriod($rsB->id, '2027-02-01', '2027-02-28', 58000, 38000);
+
+        // Portal RS A menampilkan tanggal asal, periode asal, dan harga katalog periode asal tanpa cost_price
+        $this->actingAs($userA)
+            ->get(route('portal.orders.show', $orderA))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('revision.order_date', '2027-01-15')
+                ->where('revision.current_total', 400000)
+                ->where('revision.price_period.id', $janA)
+                ->where('revision.price_period.starts_on', '2027-01-01')
+                ->where('revision.price_period.ends_on', '2027-01-31')
+                ->where('revision.price_period.scope', 'customer')
+                ->where('revision.catalog.0.price', 26000)
+                ->missing('revision.lines.0.unit_cost_price')
+            );
+
+        // Gudang tidak menerima payload revision sama sekali
+        $this->actingAs($gudang)
+            ->get(route('supply-orders.show', $orderA))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('revision', null));
+
+        // Revisi RS A setelah periode berganti: Ayam +2 kg & tambah Telur 3 kg -> tetap harga Jan RS A
+        $this->actingAs($userA)->post("/supply-orders/{$orderA->id}/revisions", [
+            'version' => 1,
+            'message' => 'Tambah ayam 2 kg dan telur 3 kg',
+            'changes' => [
+                ['line' => $lineA->id, 'action' => 'add', 'quantity' => 2],
+                ['line' => -$telur->id, 'action' => 'add', 'quantity' => 3],
+            ],
+        ])->assertSessionHasNoErrors();
+        $revA = DB::table('order_revisions')->where('supply_order_id', $orderA->id)->sole()->id;
+        $this->actingAs($admin)->post("/supply-orders/{$orderA->id}/revisions/{$revA}/approve")->assertSessionHasNoErrors();
+
+        $orderA->refresh()->load('items');
+        $this->assertEquals(558000.0, (float) $orderA->total_sell_amount);
+        $this->assertEquals(40000.0, (float) $orderA->items->firstWhere('ingredient_id', $ayam->id)->unit_sell_price);
+        $this->assertEquals(26000.0, (float) $orderA->items->firstWhere('ingredient_id', $telur->id)->unit_sell_price);
+        $this->assertSame([$janA], $orderA->items->pluck('price_period_id')->unique()->values()->all());
+
+        // Revisi RS B setelah periode berganti: Ayam +2 kg & tambah Telur 3 kg -> tetap harga Jan RS B
+        $this->actingAs($userB)->post("/supply-orders/{$orderB->id}/revisions", [
+            'version' => 1,
+            'message' => 'Tambah ayam 2 kg dan telur 3 kg',
+            'changes' => [
+                ['line' => $lineB->id, 'action' => 'add', 'quantity' => 2],
+                ['line' => -$telur->id, 'action' => 'add', 'quantity' => 3],
+            ],
+        ])->assertSessionHasNoErrors();
+        $revB = DB::table('order_revisions')->where('supply_order_id', $orderB->id)->sole()->id;
+        $this->actingAs($admin)->post("/supply-orders/{$orderB->id}/revisions/{$revB}/approve")->assertSessionHasNoErrors();
+
+        $orderB->refresh()->load('items');
+        $this->assertEquals(627000.0, (float) $orderB->total_sell_amount);
+        $this->assertEquals(45000.0, (float) $orderB->items->firstWhere('ingredient_id', $ayam->id)->unit_sell_price);
+        $this->assertEquals(29000.0, (float) $orderB->items->firstWhere('ingredient_id', $telur->id)->unit_sell_price);
+        $this->assertSame([$janB], $orderB->items->pluck('price_period_id')->unique()->values()->all());
     }
 }

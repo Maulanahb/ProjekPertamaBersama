@@ -364,7 +364,7 @@ class MonthlyInvoiceFr07Test extends TestCase
                 ->where('invoice.total_amount', 950000)
             );
 
-        // 7. Unggah bukti saja -> file tersimpan privat, status TETAP sent (belum lunas)
+        // 7. Unggah bukti saja -> file tersimpan privat, status TETAP sent (belum lunas), tampil di filter awaiting_verification
         $proofFile = UploadedFile::fake()->create('bukti-transfer.pdf', 120, 'application/pdf');
         $this->actingAs($admin)->post(route('monthly-invoices.payment-proof.upload', $invoice), [
             'payment_proof' => $proofFile,
@@ -376,7 +376,19 @@ class MonthlyInvoiceFr07Test extends TestCase
         Storage::disk('local')->assertExists($invoice->payment_proof_path);
         $this->actingAs($admin)->get(route('monthly-invoices.payment-proof', $invoice))->assertOk();
 
-        // 8. Nominal bayar tidak cocok -> status tetap belum lunas + catat payment_check_note & audit
+        $this->actingAs($admin)->get(route('monthly-invoices.index', ['status' => 'awaiting_verification']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.status', 'awaiting_verification')
+                ->where('billingSummary.awaiting_verification_count', 1)
+                ->where('billingSummary.awaiting_verification_total', 950000)
+                ->has('invoices', 1)
+                ->where('invoices.0.id', $invoice->id)
+                ->where('invoices.0.awaiting_payment_verification', true)
+                ->where('invoices.0.has_payment_mismatch', false)
+            );
+
+        // 8. Nominal bayar tidak cocok -> status tetap belum lunas + catat payment_check_note & audit & muncul di ringkasan/daftar
         $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
             'paid_date' => '2026-03-15',
             'paid_amount' => 900000,
@@ -386,6 +398,14 @@ class MonthlyInvoiceFr07Test extends TestCase
         $invoice->refresh();
         $this->assertSame(MonthlyInvoice::STATUS_SENT, $invoice->status);
         $this->assertNotNull($invoice->payment_check_note);
+
+        $this->actingAs($admin)->get(route('monthly-invoices.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('billingSummary.payment_mismatch_count', 1)
+                ->where('invoices.0.has_payment_mismatch', true)
+                ->where('invoices.0.payment_check_note', $invoice->payment_check_note)
+            );
 
         // 9. Nominal cocok -> Lunas, piutang berkurang 1x, koreksi ditolak setelah lunas
         $this->actingAs($admin)->post(route('monthly-invoices.mark-paid', $invoice), [
@@ -486,6 +506,8 @@ class MonthlyInvoiceFr07Test extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->has('invoices', 1)
                 ->where('invoices.0.id', $finalA->id)
+                ->where('invoices.0.awaiting_payment_verification', true)
+                ->where('invoices.0.has_payment_mismatch', false)
                 ->missing('invoices.0.notes')
                 ->missing('invoices.0.payment_proof_url')
                 ->missing('invoices.0.audit_trail')

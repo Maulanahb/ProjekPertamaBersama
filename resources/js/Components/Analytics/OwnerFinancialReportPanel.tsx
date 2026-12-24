@@ -5,7 +5,8 @@ import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/Components/Ui/Dialog';
-import { formatCompactDate, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { getMonthlyInvoiceStatus } from '@/lib/statuses';
 import type {
     OwnerFinancialReport,
     OwnerReportHospitalItemBreakdown,
@@ -241,6 +242,7 @@ export function ReportDetails({
     const breakdown = byItem ? row.hospitals : row.items;
     const allocations = hospitalAllocations ?? [];
     const hospitalPurchaseSources = !byItem ? (row.purchase_sources ?? []) : [];
+    const hospitalInvoiceCorrections = !byItem ? (row.invoice_corrections ?? []) : [];
 
     return (
         <div className="mt-5 space-y-5">
@@ -289,6 +291,60 @@ export function ReportDetails({
                     ))}
                 </ReportTable>
             ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>}
+
+            {!byItem && hospitalInvoiceCorrections.length > 0 && (
+                <ReportTable
+                    title="Koreksi Tagihan Invoice Final"
+                    columns={['No. Invoice', 'Periode & status', 'Koreksi neto', 'Rincian alasan koreksi']}
+                    leftColumns={[1, 3]}
+                    actions="Dokumen"
+                >
+                    {hospitalInvoiceCorrections.map((corr) => {
+                        const statusMeta = getMonthlyInvoiceStatus(corr.invoice_status);
+                        return (
+                            <tr key={corr.invoice_id}>
+                                <th scope="row">
+                                    <AppLink href={corr.invoice_url} routeName="monthly-invoices.show" className={linkStyle}>
+                                        {corr.invoice_number}
+                                    </AppLink>
+                                </th>
+                                <td className="text-left">
+                                    <div>{formatPeriodMonth(corr.billing_period)}</div>
+                                    <div className="mt-1">
+                                        <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                                    </div>
+                                </td>
+                                <td>{formatRupiah(corr.adjustment_amount, { signed: true })}</td>
+                                <td className="text-left">
+                                    {corr.entries.length === 0 ? (
+                                        <span className="text-xs text-muted">Tercatat pada invoice final</span>
+                                    ) : (
+                                        <ul className="min-w-52 max-w-sm space-y-1.5 whitespace-normal text-xs">
+                                            {corr.entries.map((entry, idx) => (
+                                                <li key={`${corr.invoice_id}-${idx}`}>
+                                                    <span className="font-semibold text-ink">
+                                                        {entry.delta_amount !== null ? `${formatRupiah(entry.delta_amount, { signed: true })} · ` : ''}
+                                                    </span>
+                                                    <span>{entry.reason}</span>
+                                                    <span className="block text-[11px] text-muted">
+                                                        {entry.actor_name}
+                                                        {entry.at ? ` · ${formatCompactDateTime(entry.at)}` : ''}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </td>
+                                <td className="text-left">
+                                    <AppLink href={corr.invoice_url} routeName="monthly-invoices.show" className={linkStyle}>
+                                        Lihat Invoice
+                                    </AppLink>
+                                </td>
+                            </tr>
+                        );
+                    })}
+                </ReportTable>
+            )}
 
             {byItem && <ItemReceipts row={row} />}
             {!byItem && (
