@@ -265,7 +265,7 @@ class User extends Authenticatable
         }
 
         if (str_starts_with($path, '/gudang')) {
-            return $this->isGudang();
+            return $this->isAdmin() || $this->isGudang();
         }
 
         if (str_starts_with($path, '/portal')) {

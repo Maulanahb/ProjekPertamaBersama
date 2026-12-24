@@ -114,12 +114,13 @@ class AuthHardeningTest extends TestCase
     {
         $admin = User::factory()->admin()->make();
         config(['app.url' => 'https://foodflow.test']);
-        foreach (['//foodflow.test/profile', 'https://other.test/profile', 'ftp://foodflow.test/profile', 'javascript:alert(1)', '/gudang/dashboard', '/\\other.test/profile'] as $url) {
+        foreach (['//foodflow.test/profile', 'https://other.test/profile', 'ftp://foodflow.test/profile', 'javascript:alert(1)', '/portal/dashboard', '/\\other.test/profile'] as $url) {
             $this->assertFalse($admin->canAccessIntendedPath($url), $url);
         }
         $this->assertTrue($admin->canAccessIntendedPath('https://FOODFLOW.test/admin/dashboard'));
         $this->assertTrue($admin->canAccessIntendedPath('http://'.request()->getHost().'/profile'));
         $this->assertTrue($admin->canAccessIntendedPath('/profile'));
+        $this->assertTrue($admin->canAccessIntendedPath('/gudang/dashboard'));
     }
 
     private function createAdmin(): User

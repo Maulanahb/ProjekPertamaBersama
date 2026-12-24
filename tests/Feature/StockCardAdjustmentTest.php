@@ -128,7 +128,7 @@ class StockCardAdjustmentTest extends TestCase
             );
     }
 
-    public function test_only_gudang_can_access_adjustment_form_and_admin_is_forbidden(): void
+    public function test_admin_and_gudang_can_access_adjustment_form(): void
     {
         $this->actingAs($this->gudang)
             ->get(route('stock-adjustments.create'))
@@ -141,7 +141,9 @@ class StockCardAdjustmentTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('stock-adjustments.create'))
-            ->assertForbidden();
+            ->assertOk();
+
+        $this->get(route('gudang.dashboard'))->assertOk();
     }
 
     public function test_adjustment_preselects_requested_active_ingredient_and_falls_back_for_inactive_ingredient(): void

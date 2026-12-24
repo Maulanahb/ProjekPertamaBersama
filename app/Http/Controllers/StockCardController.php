@@ -218,8 +218,8 @@ class StockCardController extends Controller
 
     public function createAdjustment(Request $request): InertiaResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
+        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
         }
 
         $ingredients = $this->ingredientOptions();
@@ -237,8 +237,8 @@ class StockCardController extends Controller
 
     public function storeAdjustment(Request $request): RedirectResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
+        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
         }
 
         $validated = $request->validate([
