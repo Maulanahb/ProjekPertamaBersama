@@ -183,6 +183,7 @@ class MonthlyInvoiceService
                 'id' => $order->id,
                 'order_number' => $order->order_number,
                 'nota_number' => $order->nota_number,
+                'nota_category' => $order->nota_category,
                 'external_po_number' => $order->external_po_number,
                 'intake_id' => $order->intake_id,
                 'order_date' => $order->order_date->toDateString(),

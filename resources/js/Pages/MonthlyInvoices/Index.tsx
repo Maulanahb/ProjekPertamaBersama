@@ -217,6 +217,11 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 <th scope="row" className="px-4 py-3 font-mono text-xs">
                                     {order.nota_number || order.order_number}
                                     {order.nota_number && <p className="mt-1 font-normal text-muted">{order.order_number}</p>}
+                                    {order.nota_category && (
+                                        <div className="mt-1 font-sans">
+                                            <Badge variant="info">{order.nota_category}</Badge>
+                                        </div>
+                                    )}
                                 </th>
                                 <td className="whitespace-nowrap tabular-nums">{order.realization_date ? formatCompactDate(order.realization_date) : (
                                     <span className="text-muted">{order.status === 'delivered' ? 'Acuan jadwal lama' : 'Jadwal'} {formatCompactDate(order.scheduled_delivery_date)}</span>

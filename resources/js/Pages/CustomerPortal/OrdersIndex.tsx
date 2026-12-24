@@ -19,7 +19,7 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
     const [search, setSearch] = useState('');
     const query = search.trim().toLowerCase();
     const visibleOrders = orders.filter((order) =>
-        [order.order_number, order.external_po_number, order.nota_number].some((value) =>
+        [order.order_number, order.external_po_number, order.nota_number, order.nota_category].some((value) =>
             value?.toLowerCase().includes(query),
         ),
     );
@@ -53,17 +53,17 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                 <Button variant="outline" onClick={() => setSearch('')}>Atur Ulang</Button>
             </div>
 
-            <div className="rounded-xl border border-line bg-white overflow-x-auto">
+            <div role="region" aria-label="Tabel riwayat pesanan dan nota" tabIndex={0} className="rounded-xl border border-line bg-white overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 <table className="w-full min-w-[740px] text-left text-sm">
                     <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                         <tr>
-                            <th className="px-4 py-3">Pesanan / Nota</th>
-                            <th className="px-4 py-3">No. PO RS</th>
-                            <th className="px-4 py-3">Tgl Kirim</th>
-                            <th className="px-4 py-3 text-right">Item</th>
-                            <th className="px-4 py-3 text-right">Total Harga Jual</th>
-                            <th className="px-4 py-3">Status</th>
-                            <th className="px-4 py-3 text-right">Dokumen</th>
+                            <th scope="col" className="px-4 py-3">Pesanan / Nota</th>
+                            <th scope="col" className="px-4 py-3">No. PO RS</th>
+                            <th scope="col" className="px-4 py-3">Tgl Kirim</th>
+                            <th scope="col" className="px-4 py-3 text-right">Item</th>
+                            <th scope="col" className="px-4 py-3 text-right">Total Harga Jual</th>
+                            <th scope="col" className="px-4 py-3">Status</th>
+                            <th scope="col" className="px-4 py-3 text-right">Dokumen</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -82,6 +82,11 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                                             <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
                                             {order.nota_number && (
                                                 <div className="font-mono text-[11px] text-blue-700">{`Nota: ${order.nota_number}`}</div>
+                                            )}
+                                            {order.nota_category && (
+                                                <div className="mt-1">
+                                                    <Badge variant="info">{order.nota_category}</Badge>
+                                                </div>
                                             )}
                                         </td>
                                         <td className="px-4 py-3 font-mono text-xs text-muted">{order.external_po_number?.trim() || '-'}</td>

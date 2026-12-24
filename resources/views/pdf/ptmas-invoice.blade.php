@@ -75,8 +75,13 @@
                 <tr>
                     <td class="num">{{ $loop->iteration }}</td>
                     <td>{{ $order->realizationDate()->format('d/m/Y') }}@if (! $order->delivered_at) <small>(jadwal lama)</small>@endif</td>
-                    <td>{{ $order->order_date?->format('d/m/Y') ?? '-' }}</td>
-                    <td><strong>{{ $order->nota_number ?? $order->order_number }}</strong></td>
+                    <td>{{ $order->intake?->documentOrderDate() ? \Illuminate\Support\Carbon::parse($order->intake->documentOrderDate())->format('d/m/Y') : ($order->order_date?->format('d/m/Y') ?? '-') }}</td>
+                    <td>
+                        <strong>{{ $order->nota_number ?? $order->order_number }}</strong>
+                        @if ($order->nota_category)
+                            <div style="font-size: 8.5px; color: #475569;">Peruntukan: {{ $order->nota_category }}</div>
+                        @endif
+                    </td>
                     <td>{{ $order->external_po_number ?? '-' }}</td>
                     <td class="num">{{ $order->items->count() }}</td>
                     <td class="num">Rp {{ number_format((float) $order->total_sell_amount, 2, ',', '.') }}</td>

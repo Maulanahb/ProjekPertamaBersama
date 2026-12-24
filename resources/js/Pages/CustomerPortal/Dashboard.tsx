@@ -26,6 +26,7 @@ interface Props {
         id: number;
         order_number: string;
         nota_number: string | null;
+        nota_category?: string | null;
         external_po_number: string | null;
         source_type: string;
         order_date: string;
@@ -166,16 +167,16 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                         Lihat Semua Pesanan
                     </AppLink>
                 </div>
-                <div className="overflow-x-auto">
+                <div role="region" aria-label="Pesanan dan nota terbaru" tabIndex={0} className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                     <table className="w-full min-w-[700px] text-left text-sm">
                         <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
-                                <th className="px-4 py-3">Pesanan / Nota</th>
-                                <th className="px-4 py-3">No. PO RS</th>
-                                <th className="px-4 py-3">Tgl Kirim</th>
-                                <th className="px-4 py-3 text-right">Total Harga Jual</th>
-                                <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3 text-right">Aksi</th>
+                                <th scope="col" className="px-4 py-3">Pesanan / Nota</th>
+                                <th scope="col" className="px-4 py-3">No. PO RS</th>
+                                <th scope="col" className="px-4 py-3">Tgl Kirim</th>
+                                <th scope="col" className="px-4 py-3 text-right">Total Harga Jual</th>
+                                <th scope="col" className="px-4 py-3">Status</th>
+                                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
@@ -194,6 +195,11 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                                 <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
                                                 {order.nota_number && (
                                                     <div className="font-mono text-[11px] text-blue-700">{`Nota: ${order.nota_number}`}</div>
+                                                )}
+                                                {order.nota_category && (
+                                                    <div className="mt-1">
+                                                        <Badge variant="info">{order.nota_category}</Badge>
+                                                    </div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 font-mono text-xs text-muted">{order.external_po_number?.trim() || '-'}</td>

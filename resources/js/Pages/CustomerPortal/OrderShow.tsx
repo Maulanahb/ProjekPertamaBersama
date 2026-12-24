@@ -13,11 +13,22 @@ interface Props {
         id: number;
         order_number: string;
         nota_number: string | null;
+        nota_category?: string | null;
+        sibling_orders?: Array<{
+            id: number;
+            order_number: string;
+            nota_number: string | null;
+            nota_category: string | null;
+            status: string;
+        }>;
         customer_name: string;
         external_po_number: string | null;
         source_type: string;
+        document_order_date?: string | null;
+        input_date?: string | null;
         order_date: string;
         delivery_date: string;
+        realization_date?: string | null;
         status: string;
         total_sell_amount: number;
         notes: string | null;
@@ -73,7 +84,32 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 }
             />
             <OrderRevision orderId={order.id} />
-            {order.draft_nota_url && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            {(order.nota_category || (order.sibling_orders && order.sibling_orders.length > 0)) && (
+                <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-xs">
+                    {order.nota_category && (
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                            <span>Peruntukan:</span>
+                            <Badge variant="info">{order.nota_category}</Badge>
+                        </span>
+                    )}
+                    {order.sibling_orders && order.sibling_orders.length > 0 && (
+                        <>
+                            <span className="text-muted">Nota saudara dari PO yang sama:</span>
+                            {order.sibling_orders.map((sibling) => (
+                                <AppLink
+                                    key={sibling.id}
+                                    href={`/portal/orders/${sibling.id}`}
+                                    routeName="portal.orders.show"
+                                    className="inline-flex min-h-8 items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
+                                </AppLink>
+                            ))}
+                        </>
+                    )}
+                </div>
+            )}
+            {order.draft_nota_url && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                 Draf ini merupakan bukti pesanan yang disetujui dan belum menjadi tagihan. Unduh ulang setelah revisi disetujui. Nota final tersedia setelah pengiriman dikonfirmasi.
             </p>}
 
@@ -94,16 +130,45 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 </div>
             </div>
 
-            <div className="rounded-xl border border-line bg-white overflow-x-auto">
+            <dl className="mb-5 grid gap-3 rounded-xl border border-line bg-white p-4 text-xs sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                    <dt className="text-muted">Tanggal Dokumen PO</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {order.document_order_date ? formatCompactDate(order.document_order_date) : 'Tidak tercantum'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Tanggal Input Sistem</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {order.input_date ? formatCompactDate(order.input_date) : '-'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Acuan Harga Kontrak</dt>
+                    <dd className="mt-0.5 font-semibold text-blue-700 tabular-nums">{formatCompactDate(order.order_date)}</dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Jadwal Pengiriman</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">{formatCompactDate(order.delivery_date)}</dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Realisasi Pengiriman</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {order.realization_date ? formatCompactDate(order.realization_date) : 'Belum terkirim'}
+                    </dd>
+                </div>
+            </dl>
+
+            <div role="region" aria-label="Rincian barang pesanan" tabIndex={0} className="rounded-xl border border-line bg-white overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 <table className="w-full min-w-[640px] text-left text-sm">
                     <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
                         <tr>
-                            <th className="px-4 py-3">Barang</th>
-                            <th className="px-4 py-3 text-right">Jumlah Dipesan</th>
-                            <th className="px-4 py-3 text-right">Jumlah Dikirim</th>
-                            <th className="px-4 py-3">Satuan</th>
-                            <th className="px-4 py-3 text-right">Harga Kontrak</th>
-                            <th className="px-4 py-3 text-right">Subtotal</th>
+                            <th scope="col" className="px-4 py-3">Barang</th>
+                            <th scope="col" className="px-4 py-3 text-right">Jumlah Dipesan</th>
+                            <th scope="col" className="px-4 py-3 text-right">Jumlah Dikirim</th>
+                            <th scope="col" className="px-4 py-3">Satuan</th>
+                            <th scope="col" className="px-4 py-3 text-right">Harga Kontrak</th>
+                            <th scope="col" className="px-4 py-3 text-right">Subtotal</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-line">

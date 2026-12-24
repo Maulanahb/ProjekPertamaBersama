@@ -15,6 +15,7 @@ interface Props {
         id: number;
         name: string;
         city?: string | null;
+        nota_categories?: string[] | null;
         preferred_intake_channel: string;
     };
     apiEndpoint: string;
@@ -32,17 +33,60 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
     const [deliveryDate, setDeliveryDate] = useState(defaultDeliveryDate);
     const intakeForm = useForm<{
         source_type: string;
+        document_order_date: string;
         delivery_date: string;
+        nota_category: string;
         raw_text: string;
         file: File | null;
         notes: string;
     }>({
         source_type: defaultTab === 'text' ? 'text' : 'excel',
+        document_order_date: '',
         delivery_date: defaultDeliveryDate,
+        nota_category: '',
         raw_text: '',
         file: null,
         notes: '',
     });
+
+    const categoryPresets = Array.from(new Set(['Pasien', 'Dokter', 'Karyawan', ...(customer.nota_categories ?? [])]));
+
+    const renderPeruntukanField = (idPrefix: string) => (
+        <div>
+            <label htmlFor={`${idPrefix}-nota-category`} className="mb-1 block text-xs font-semibold text-ink">
+                Peruntukan Nota (opsional)
+            </label>
+            <input
+                id={`${idPrefix}-nota-category`}
+                type="text"
+                maxLength={40}
+                value={intakeForm.data.nota_category}
+                onChange={(e) => intakeForm.setData('nota_category', e.target.value)}
+                placeholder="Contoh: Pasien, Dokter, Karyawan (atau isi per baris saat periksa ulang)"
+                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            />
+            <div className="mt-2 flex flex-wrap gap-1.5">
+                {categoryPresets.map((preset) => {
+                    const active = intakeForm.data.nota_category.trim().toLowerCase() === preset.toLowerCase();
+                    return (
+                        <button
+                            key={preset}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => intakeForm.setData('nota_category', active ? '' : preset)}
+                            className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                active
+                                    ? 'border-primary bg-primary text-white'
+                                    : 'border-line bg-white text-ink hover:bg-slate-50'
+                            }`}
+                        >
+                            {preset}
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
 
     const syncDeliveryDate = (iso: string) => {
         setDeliveryDate(iso);
@@ -140,10 +184,22 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
 
             {tab === 'file' && (
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-3">
                         <div>
                             <label htmlFor="file-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
+                        </div>
+                        <div>
+                            <label htmlFor="file-doc-date" className="mb-1 block text-xs font-semibold text-ink">
+                                Tanggal Dokumen PO (opsional)
+                            </label>
+                            <DateInput
+                                id="file-doc-date"
+                                max={deliveryDate || undefined}
+                                value={intakeForm.data.document_order_date}
+                                onChange={(iso) => intakeForm.setData('document_order_date', iso)}
+                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                            />
                         </div>
                         <div>
                             <label htmlFor="file-date" className="mb-1 block text-xs font-semibold text-ink">
@@ -156,6 +212,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                             />
                         </div>
                     </div>
+                    {renderPeruntukanField('file')}
                     <div>
                         <span className="mb-1 block text-xs font-semibold text-ink">Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png)</span>
                         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 focus-within:ring-2 focus-within:ring-primary">
@@ -201,10 +258,22 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
 
             {tab === 'text' && (
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-3">
                         <div>
                             <label htmlFor="text-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
+                        </div>
+                        <div>
+                            <label htmlFor="text-doc-date" className="mb-1 block text-xs font-semibold text-ink">
+                                Tanggal Dokumen PO (opsional)
+                            </label>
+                            <DateInput
+                                id="text-doc-date"
+                                max={deliveryDate || undefined}
+                                value={intakeForm.data.document_order_date}
+                                onChange={(iso) => intakeForm.setData('document_order_date', iso)}
+                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                            />
                         </div>
                         <div>
                             <label htmlFor="text-date" className="mb-1 block text-xs font-semibold text-ink">
@@ -217,6 +286,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                             />
                         </div>
                     </div>
+                    {renderPeruntukanField('text')}
                     <div>
                         <label htmlFor="po-text" className="mb-1 block text-xs font-semibold text-ink">Tempel Daftar Belanja / Pesan WA</label>
                         <textarea id="po-text"

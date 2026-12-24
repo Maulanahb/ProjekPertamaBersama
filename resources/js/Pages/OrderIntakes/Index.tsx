@@ -81,6 +81,7 @@ export default function OrderIntakesIndex({
     const form = useForm<{
         customer_id: string;
         source_type: string;
+        document_order_date: string;
         delivery_date: string;
         external_po_number: string;
         nota_category: string;
@@ -90,6 +91,7 @@ export default function OrderIntakesIndex({
     }>({
         customer_id: '',
         source_type: 'excel',
+        document_order_date: '',
         delivery_date: '',
         external_po_number: '',
         nota_category: '',
@@ -141,6 +143,7 @@ export default function OrderIntakesIndex({
         router.post('/order-intakes', {
             customer_id: form.data.customer_id,
             source_type: 'manual',
+            document_order_date: form.data.document_order_date || null,
             delivery_date: form.data.delivery_date || null,
             external_po_number: form.data.external_po_number || null,
             nota_category: form.data.nota_category || null,
@@ -332,9 +335,22 @@ export default function OrderIntakesIndex({
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <p className="mb-1 text-xs font-semibold text-ink">Tanggal pesanan</p>
-                                <p className="text-sm font-medium">{formatCompactDate(today)} · Otomatis</p>
-                                <p className="text-xs text-muted">Nomor PO dibuat sesuai RS saat diproses.</p>
+                                <label htmlFor="po-document-date" className="mb-1 block text-xs font-semibold text-ink">
+                                    Tanggal Dokumen PO (opsional)
+                                </label>
+                                <DateInput
+                                    id="po-document-date"
+                                    max={form.data.delivery_date || undefined}
+                                    value={form.data.document_order_date}
+                                    onChange={(iso) => form.setData('document_order_date', iso)}
+                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                                <p className="mt-1 text-[11px] text-muted">
+                                    {`Input sistem otomatis ${formatCompactDate(today)}. Kosongkan jika mengikuti tanggal terbaca dari dokumen.`}
+                                </p>
+                                {form.errors.document_order_date && (
+                                    <p className="mt-1 text-xs text-danger-text">{form.errors.document_order_date}</p>
+                                )}
                             </div>
                             <div>
                                 <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">Jenis Format Sumber</label>
@@ -355,11 +371,46 @@ export default function OrderIntakesIndex({
                             </div>
                         </div>
 
-                        <label className="block text-xs font-semibold text-ink">
-                            Peruntukan (opsional)
-                            <input maxLength={40} className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" placeholder="Contoh: Pasien, Karyawan, Dapur lantai 2"
-                                value={form.data.nota_category} onChange={e => form.setData('nota_category', e.target.value)} />
-                        </label>
+                        <div>
+                            <label htmlFor="po-nota-category" className="block text-xs font-semibold text-ink">
+                                Peruntukan (opsional)
+                            </label>
+                            <input
+                                id="po-nota-category"
+                                maxLength={40}
+                                className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm"
+                                placeholder="Contoh: Pasien, Dokter, Karyawan"
+                                value={form.data.nota_category}
+                                onChange={(e) => form.setData('nota_category', e.target.value)}
+                            />
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                {Array.from(
+                                    new Set([
+                                        'Pasien',
+                                        'Dokter',
+                                        'Karyawan',
+                                        ...(customers.find((c) => String(c.id) === form.data.customer_id)?.nota_categories ?? []),
+                                    ]),
+                                ).map((preset) => {
+                                    const active = form.data.nota_category.trim().toLowerCase() === preset.toLowerCase();
+                                    return (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => form.setData('nota_category', active ? '' : preset)}
+                                            className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                active
+                                                    ? 'border-primary bg-primary text-white'
+                                                    : 'border-line bg-white text-ink hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            {preset}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
 
                         {mode === 'file' ? (
                             <div>
@@ -529,12 +580,27 @@ export default function OrderIntakesIndex({
                                             <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.items_count}</td>
                                             <td className="px-4 py-3">
                                                 <Badge variant={meta.variant}>{meta.label}</Badge>
+                                                {(row.split_orders_count ?? 0) > 1 && (
+                                                    <div className="mt-1">
+                                                        <Badge variant="info">{`${row.split_orders_count} nota`}</Badge>
+                                                    </div>
+                                                )}
                                                 {row.order_number && (
                                                     <div className="mt-1 font-mono text-[11px] text-blue-700">{row.order_number}</div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-right">
-                                                {row.status === 'approved' && row.supply_order_id ? (
+                                                {row.status === 'approved' && (row.split_orders_count ?? 0) > 1 ? (
+                                                    <div className="flex flex-wrap justify-end gap-1.5">
+                                                        <AppLink
+                                                            href={`/order-intakes/${row.id}/review`}
+                                                            routeName="order-intakes.review"
+                                                            className="inline-flex min-h-8 items-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-primary"
+                                                        >
+                                                            {`Lihat ${row.split_orders_count} Nota`}
+                                                        </AppLink>
+                                                    </div>
+                                                ) : row.status === 'approved' && row.supply_order_id ? (
                                                     <AppLink
                                                         href={`/supply-orders/${row.supply_order_id}`}
                                                         routeName="supply-orders.show"

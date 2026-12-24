@@ -66,6 +66,7 @@ class SupplyOrderController extends Controller
                 'order_number' => $o->order_number,
                 'has_pending_revision' => $canViewFinancials && $o->pending_revision_id !== null,
                 'nota_number' => $o->nota_number,
+                'nota_category' => $o->nota_category,
                 'customer_id' => $o->customer_id,
                 'customer_name' => $o->customer?->name ?? '-',
                 'customer_city' => $o->customer?->city,
@@ -139,8 +140,8 @@ class SupplyOrderController extends Controller
         // Read the version before the lines so a concurrent approval cannot label stale quantities as current.
         $version = $revisions->version($supplyOrder);
         $supplyOrder->load($canViewFinancials
-            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number']
-            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock']);
+            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number', 'intake:id,parsed_payload,created_at']
+            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock', 'intake:id,parsed_payload,created_at']);
 
         $reservedElsewhere = SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id);
         $sources = DB::table('receipt_allocations as a')
@@ -150,6 +151,7 @@ class SupplyOrderController extends Controller
             ->get(['a.supply_order_item_id', 'a.quantity', 'r.receipt_number'])->groupBy('supply_order_item_id');
         $isPreparing = $supplyOrder->status === 'preparing';
         $revisionView = $canViewFinancials ? $revisions->view($supplyOrder, true) : null;
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
         $orderPayload = [
             'today' => today()->toDateString(),
             'realization_date' => $supplyOrder->delivered_at?->toDateString(),
@@ -159,6 +161,23 @@ class SupplyOrderController extends Controller
             'order_number' => $supplyOrder->order_number,
             'nota_category' => $supplyOrder->nota_category,
             'nota_number' => $supplyOrder->nota_number,
+            'sibling_orders' => $supplyOrder->intake_id !== null
+                ? SupplyOrder::query()
+                    ->where('intake_id', $supplyOrder->intake_id)
+                    ->where('customer_id', $supplyOrder->customer_id)
+                    ->where('id', '!=', $supplyOrder->id)
+                    ->orderBy('id')
+                    ->get(['id', 'order_number', 'nota_number', 'nota_category', 'status'])
+                    ->map(static fn (SupplyOrder $sibling): array => [
+                        'id' => $sibling->id,
+                        'order_number' => $sibling->order_number,
+                        'nota_number' => $sibling->nota_number,
+                        'nota_category' => $sibling->nota_category,
+                        'status' => $sibling->status,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
             'customer_id' => $supplyOrder->customer_id,
             'customer_name' => $supplyOrder->customer?->name ?? '-',
             'customer_phone' => $supplyOrder->customer?->phone,
@@ -166,6 +185,8 @@ class SupplyOrderController extends Controller
             'customer_address' => $supplyOrder->customer?->address,
             'external_po_number' => $supplyOrder->external_po_number,
             'source_type' => $supplyOrder->source_type,
+            'document_order_date' => $supplyOrder->intake?->documentOrderDate(),
+            'input_date' => $supplyOrder->intake?->inputDate() ?? $supplyOrder->created_at?->copy()->timezone($tz)->toDateString(),
             'order_date' => $supplyOrder->order_date->toDateString(),
             'delivery_date' => $supplyOrder->delivery_date->toDateString(),
             'status' => $supplyOrder->status,

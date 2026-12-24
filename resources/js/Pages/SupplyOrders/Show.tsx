@@ -21,12 +21,21 @@ interface Props {
         order_number: string;
         nota_category?: string | null;
         nota_number: string | null;
+        sibling_orders?: {
+            id: number;
+            order_number: string;
+            nota_number: string | null;
+            nota_category: string | null;
+            status: string;
+        }[];
         customer_name: string;
         customer_phone?: string | null;
         customer_city?: string | null;
         customer_address?: string | null;
         external_po_number: string | null;
         source_type: string;
+        document_order_date?: string | null;
+        input_date?: string | null;
         order_date: string;
         delivery_date: string;
         today: string;
@@ -244,7 +253,28 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
 
     return (
         <ErpLayout title={`Pesanan ${order.order_number}`}>
-            {order.nota_category && <p className="mb-2 text-sm font-semibold text-ink">Peruntukan · {order.nota_category}</p>}
+            {(order.nota_category || (order.sibling_orders && order.sibling_orders.length > 0)) && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-xs">
+                    {order.nota_category && (
+                        <span className="font-semibold text-ink">Peruntukan: {order.nota_category}</span>
+                    )}
+                    {order.sibling_orders && order.sibling_orders.length > 0 && (
+                        <>
+                            <span className="text-muted">Nota lain dari PO yang sama:</span>
+                            {order.sibling_orders.map((sibling) => (
+                                <AppLink
+                                    key={sibling.id}
+                                    href={`/supply-orders/${sibling.id}`}
+                                    routeName="supply-orders.show"
+                                    className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                                >
+                                    {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
+                                </AppLink>
+                            ))}
+                        </>
+                    )}
+                </div>
+            )}
             <PageHeader
                 eyebrow={`Pesanan ${order.order_number} · Sumber: ${formatSourceType(order.source_type)}`}
                 title={`${order.customer_name} ${order.customer_city ? `(${order.customer_city})` : ''}`}
@@ -359,6 +389,35 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                     </div>
                 </div>
             )}
+
+            <dl className="mb-5 grid gap-3 rounded-xl border border-line bg-white p-4 text-xs sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                    <dt className="text-muted">Tanggal Dokumen PO</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {order.document_order_date ? formatCompactDate(order.document_order_date) : 'Tidak tercantum'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Tanggal Input Sistem</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {order.input_date ? formatCompactDate(order.input_date) : '-'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Acuan Harga Kontrak</dt>
+                    <dd className="mt-0.5 font-semibold text-blue-700 tabular-nums">{formatCompactDate(order.order_date)}</dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Jadwal Pengiriman</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">{formatCompactDate(order.delivery_date)}</dd>
+                </div>
+                <div>
+                    <dt className="text-muted">Realisasi Pengiriman</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {order.realization_date ? formatCompactDate(order.realization_date) : 'Belum terkirim'}
+                    </dd>
+                </div>
+            </dl>
 
             <form onSubmit={(event) => {
                 event.preventDefault();
