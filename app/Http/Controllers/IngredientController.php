@@ -265,7 +265,11 @@ class IngredientController extends Controller
             unset($data['selling_price']);
         }
 
-        $data['is_active'] = $request->boolean('is_active');
+        if (array_key_exists('is_active', $data) && $data['is_active'] !== null) {
+            $data['is_active'] = $request->boolean('is_active');
+        } else {
+            unset($data['is_active']);
+        }
         unset($data['current_stock']);
 
         DB::transaction(function () use ($ingredient, $data, $actor, $oldBuyPrice, $oldSellPrice): void {
