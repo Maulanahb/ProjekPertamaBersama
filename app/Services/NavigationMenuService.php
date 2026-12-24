@@ -69,7 +69,7 @@ class NavigationMenuService
 
             foreach (($group['items'] ?? []) as $rawItem) {
                 $resolvedRoute = $this->resolveFirstRoute($rawItem['route'] ?? []);
-                $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $request);
+                $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $role, $request);
 
                 if ($active) {
                     $groupActive = true;
@@ -128,8 +128,7 @@ class NavigationMenuService
                     (SELECT COUNT(*) FROM password_reset_requests WHERE status = ?) AS password_resets,
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
-                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
-                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('pending', 'confirmed')) AS active_supply_orders",
+                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes",
                 array_merge(
                     [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
                     $receiptPendingVals,
@@ -143,7 +142,6 @@ class NavigationMenuService
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
-                'supply-orders.index' => (int) ($row->active_supply_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
 
@@ -185,7 +183,7 @@ class NavigationMenuService
     /**
      * Tentukan status aktif item menu.
      */
-    private function isRouteActive(?string $routeName, string $dashboardRoute, Request $request): bool
+    private function isRouteActive(?string $routeName, string $dashboardRoute, string $role, Request $request): bool
     {
         if ($routeName === null) {
             return false;
@@ -195,6 +193,10 @@ class NavigationMenuService
             return $request->routeIs('dashboard')
                 || $request->routeIs($dashboardRoute)
                 || $request->routeIs('admin.margin.index');
+        }
+
+        if ($routeName === 'order-intakes.index' && $role === 'admin') {
+            return $request->routeIs('order-intakes.*', 'supply-orders.*');
         }
 
         if ($routeName === 'portal.dashboard' || $routeName === 'portal.catalog') {
