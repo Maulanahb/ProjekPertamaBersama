@@ -81,7 +81,6 @@ export default function OrderIntakesIndex({
     const form = useForm<{
         customer_id: string;
         source_type: string;
-        document_order_date: string;
         delivery_date: string;
         external_po_number: string;
         nota_category: string;
@@ -91,7 +90,6 @@ export default function OrderIntakesIndex({
     }>({
         customer_id: '',
         source_type: 'excel',
-        document_order_date: '',
         delivery_date: '',
         external_po_number: '',
         nota_category: '',
@@ -143,7 +141,6 @@ export default function OrderIntakesIndex({
         router.post('/order-intakes', {
             customer_id: form.data.customer_id,
             source_type: 'manual',
-            document_order_date: form.data.document_order_date || null,
             delivery_date: form.data.delivery_date || null,
             external_po_number: form.data.external_po_number || null,
             nota_category: form.data.nota_category || null,
@@ -335,22 +332,11 @@ export default function OrderIntakesIndex({
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label htmlFor="po-document-date" className="mb-1 block text-xs font-semibold text-ink">
-                                    Tanggal Dokumen PO (opsional)
-                                </label>
-                                <DateInput
-                                    id="po-document-date"
-                                    max={form.data.delivery_date || undefined}
-                                    value={form.data.document_order_date}
-                                    onChange={(iso) => form.setData('document_order_date', iso)}
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                />
-                                <p className="mt-1 text-[11px] text-muted">
-                                    {`Input sistem otomatis ${formatCompactDate(today)}. Kosongkan jika mengikuti tanggal terbaca dari dokumen.`}
+                                <p className="mb-1 text-xs font-semibold text-ink">Tanggal pesanan</p>
+                                <p className="text-sm font-medium">{`${formatCompactDate(today)} · Otomatis`}</p>
+                                <p className="text-xs text-muted">
+                                    Otomatis diisi hari ini (atau mengikuti tanggal di dokumen PO jika terbaca).
                                 </p>
-                                {form.errors.document_order_date && (
-                                    <p className="mt-1 text-xs text-danger-text">{form.errors.document_order_date}</p>
-                                )}
                             </div>
                             <div>
                                 <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">Jenis Format Sumber</label>
