@@ -84,11 +84,13 @@ interface EditableRow {
 
 export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled }: Props) {
     const baseOrderDate = intake.order_date;
+    const originalOrderDate = intake.document_order_date || baseOrderDate;
     const [correctingDate, setCorrectingDate] = useState(false);
     const [correctedOrderDate, setCorrectedOrderDate] = useState(baseOrderDate);
     const [correctionReason, setCorrectionReason] = useState('');
     const isDateCorrectionActive = intake.status === 'needs_review' && correctingDate && correctedOrderDate !== '' && correctedOrderDate !== baseOrderDate;
     const orderDate = correctingDate && correctedOrderDate ? correctedOrderDate : baseOrderDate;
+    const showPriceDate = orderDate !== originalOrderDate || (intake.input_date && orderDate.slice(0, 7) !== intake.input_date.slice(0, 7));
     const [priceList, setPriceList] = useState<Record<number, {price:number;unit:string}>>({});
     const [priceLoading, setPriceLoading] = useState(false);
 
@@ -102,7 +104,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const isLocked = intake.status !== 'needs_review';
     const hasApprovedOrder = intake.status === 'approved' && !!intake.order_number;
     const status = getOrderIntakeStatus(intake.status);
-    const [externalPo, setExternalPo] = useState(intake.external_po_number ?? '');
+    const [poNumber, setPoNumber] = useState(intake.external_po_number || intake.po_number);
     const [notaCategory, setNotaCategory] = useState(
         intake.nota_category ?? '',
     );
@@ -172,7 +174,9 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
             onSuccess: ({ props }) => {
                 const result = props as unknown as Props;
                 setRows(previous => [...previous, ...result.matchedItems.map(toRow)]);
-                setExternalPo(current => current || result.intake.external_po_number || '');
+                setPoNumber(current => !current || current === intake.po_number
+                    ? result.intake.external_po_number || result.intake.po_number
+                    : current);
             },
         });
     };
@@ -303,7 +307,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         router.post(
             `/order-intakes/${intake.id}/approve`,
             {
-                external_po_number: externalPo || null,
+                external_po_number: poNumber.trim() === intake.po_number && !intake.external_po_number ? null : poNumber.trim() || null,
                 nota_category: notaCategory || null,
                 order_date: baseOrderDate || null,
                 corrected_order_date: isDateCorrectionActive ? correctedOrderDate : null,
@@ -395,11 +399,10 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 }
             />
 
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900">
+            <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900">
                 <div><p className="text-xs font-semibold">{hasApprovedOrder ? 'Nilai pesanan' : 'Estimasi total kontrak'}</p>
                     <p className="text-2xl font-bold tabular-nums" aria-live="polite">{rows.length && rows.every(row => Number(row.unit_sell_price) > 0) ? formatRupiah(totalEstimate) : 'Harga belum lengkap'}</p>
                 </div>
-                <span className="text-sm font-medium">{intake.po_number} · {formatCompactDate(orderDate)}</span>
             </div>
             {/* Alert Peringatan Duplikat & Selisih Harga */}
             <div className="mb-5 space-y-2.5">
@@ -497,121 +500,21 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
 
                 {/* Sisi Kanan: Form Verifikasi & Mapping */}
                 <form onSubmit={handleApprove} className="min-w-0 rounded-xl border border-line bg-white p-5 xl:col-span-8">
-                    <div className="mb-4 space-y-3 rounded-lg border border-line bg-slate-50/70 p-4">
-                        <dl className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-5">
-                            <div>
-                                <dt className="text-muted">Tanggal Dokumen PO</dt>
-                                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
-                                    {intake.document_order_date ? formatCompactDate(intake.document_order_date) : 'Tidak tercantum'}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-muted">Tanggal Input Sistem</dt>
-                                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
-                                    {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-muted">Acuan Harga Kontrak</dt>
-                                <dd className="mt-0.5 font-semibold text-blue-700 tabular-nums">
-                                    {orderDate ? formatCompactDate(orderDate) : '-'}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-muted">Jadwal Pengiriman</dt>
-                                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
-                                    {deliveryDate ? formatCompactDate(deliveryDate) : 'Belum diisi'}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-muted">Realisasi Pengiriman</dt>
-                                <dd className="mt-0.5 font-semibold text-ink">
-                                    {hasApprovedOrder ? 'Lihat di detail pesanan' : 'Belum terkirim'}
-                                </dd>
-                            </div>
-                        </dl>
-
-                        {intake.order_date_correction && (
-                            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                                {`Koreksi acuan harga dari ${intake.order_date_correction.corrected_from ? formatCompactDate(intake.order_date_correction.corrected_from) : '-'} — alasan: ${intake.order_date_correction.reason || '-'}`}
-                            </p>
-                        )}
-
-                        {!isLocked && (
-                            <div className="border-t border-line pt-3">
-                                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
-                                    <input
-                                        type="checkbox"
-                                        checked={correctingDate}
-                                        onChange={(e) => {
-                                            const checked = e.target.checked;
-                                            setCorrectingDate(checked);
-                                            if (!checked) {
-                                                setCorrectedOrderDate(baseOrderDate);
-                                                setCorrectionReason('');
-                                            }
-                                        }}
-                                        className="rounded border-line text-primary focus:ring-primary"
-                                    />
-                                    <span>Koreksi tanggal acuan harga</span>
-                                </label>
-                                {correctingDate && (
-                                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                                        <div>
-                                            <label htmlFor="corrected-order-date" className="mb-1 block text-xs font-semibold text-ink">
-                                                Tanggal acuan baru
-                                            </label>
-                                            <DateInput
-                                                id="corrected-order-date"
-                                                max={deliveryDate || undefined}
-                                                value={correctedOrderDate}
-                                                onChange={setCorrectedOrderDate}
-                                                className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor="order-date-correction-reason" className="mb-1 block text-xs font-semibold text-ink">
-                                                Alasan koreksi <span className="text-danger-text">*</span>
-                                            </label>
-                                            <input
-                                                id="order-date-correction-reason"
-                                                type="text"
-                                                maxLength={500}
-                                                required={isDateCorrectionActive}
-                                                value={correctionReason}
-                                                onChange={(e) => setCorrectionReason(e.target.value)}
-                                                placeholder="Contoh: Tanggal cetak dokumen berbeda dari email RS"
-                                                className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
-                                            />
-                                        </div>
-                                    </div>
-                                )}
-                                {fallback && (
-                                    <p role="status" className="mt-2 text-xs text-amber-800">
-                                        {`Menggunakan ${fallback.label}. Menyetujui PO juga menyetujui harga tersebut.`}
-                                    </p>
-                                )}
-                                {periodPricing && !fallback && (
-                                    <p role="status" className="mt-2 text-xs text-muted">
-                                        {priceLoading
-                                            ? 'Memuat periode harga sesuai tanggal acuan...'
-                                            : priceError || (!orderDate || rows.some(row => !row.ingredient_id || !priceList[row.ingredient_id])
-                                                ? 'Pilih tanggal dan barang dengan harga terbit sebelum menyetujui.'
-                                                : 'Harga sesuai periode tanggal acuan.')}
-                                    </p>
-                                )}
-                            </div>
-                        )}
-                    </div>
                     <div className="mb-4 grid gap-4 border-b border-line pb-4 sm:grid-cols-3">
                         <div>
-                            <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">Nomor PO Eksternal RS</label>
+                            <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">Nomor PO</label>
                             <input id="review-external" readOnly={isLocked}
                                 type="text"
-                                value={externalPo}
-                                onChange={(e) => setExternalPo(e.target.value)}
+                                maxLength={120}
+                                value={poNumber}
+                                onChange={(e) => setPoNumber(e.target.value)}
+                                onBlur={() => setPoNumber(poNumber.trim() || intake.external_po_number || intake.po_number)}
                                 className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-ink"
                             />
+                        </div>
+                        <div>
+                            <p className="mb-1 text-xs font-semibold text-ink">Tanggal Pesanan</p>
+                            <p className="py-1.5 text-sm tabular-nums text-ink">{formatCompactDate(originalOrderDate)}</p>
                         </div>
                         <div>
                             <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
@@ -622,19 +525,9 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
                             />
                         </div>
-                        <div>
-                            <label htmlFor="review-notes" className="mb-1 block text-xs font-semibold text-ink">Catatan Pesanan</label>
-                            <input id="review-notes" readOnly={isLocked}
-                                type="text"
-                                value={notes}
-                                onChange={(e) => setNotes(e.target.value)}
-                                placeholder="Catatan kirim / armada"
-                                className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded-lg border border-line px-3 py-1.5 text-xs text-ink"
-                            />
-                        </div>
                         <div className="sm:col-span-3">
                             <label htmlFor="review-nota-category" className="block text-xs font-semibold text-ink">
-                                Peruntukan Default PO (opsional)
+                                Peruntukan
                             </label>
                             <input
                                 id="review-nota-category"
@@ -642,7 +535,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                 maxLength={40}
                                 value={notaCategory}
                                 onChange={(e) => setNotaCategory(e.target.value)}
-                                placeholder="Contoh: Pasien, Dokter, Karyawan (isi di tiap baris bila PO campuran)"
+                                placeholder="Pilih di bawah atau ketik peruntukan lain"
                                 className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm"
                             />
                             {!isLocked && (
@@ -691,6 +584,90 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                         </AppLink>
                                     ))}
                                 </div>
+                            )}
+                        </div>
+                        {(!isLocked || notes) && (
+                            <details open={Boolean(intake.notes)} className="sm:col-span-3">
+                                <summary className="w-fit cursor-pointer rounded text-sm font-semibold text-primary focus-visible:ring-2 focus-visible:ring-primary">
+                                    {notes ? 'Catatan pesanan' : 'Tambah catatan'}
+                                </summary>
+                                <textarea
+                                    aria-label="Catatan pesanan"
+                                    rows={2}
+                                    maxLength={1000}
+                                    readOnly={isLocked}
+                                    value={notes}
+                                    onChange={(event) => setNotes(event.target.value)}
+                                    placeholder="Contoh: Kirim sebelum pukul 06.00"
+                                    className="mt-2 w-full rounded-lg border border-line px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                            </details>
+                        )}
+                        <div className="space-y-2 text-xs sm:col-span-3">
+                            {showPriceDate && periodPricing && !fallback && (
+                                <p role="status" className="text-amber-800">
+                                    Acuan harga kontrak {formatCompactDate(orderDate)}. PO masuk {formatCompactDate(intake.input_date || baseOrderDate)}.
+                                </p>
+                            )}
+                            {intake.order_date_correction && (
+                                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                    {`Koreksi acuan harga dari ${intake.order_date_correction.corrected_from ? formatCompactDate(intake.order_date_correction.corrected_from) : '-'} — alasan: ${intake.order_date_correction.reason || '-'}`}
+                                </p>
+                            )}
+                            {!isLocked && (
+                                <button
+                                    type="button"
+                                    aria-expanded={correctingDate}
+                                    className="rounded py-1 font-semibold text-muted hover:text-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    onClick={() => {
+                                        setCorrectingDate(!correctingDate);
+                                        setCorrectedOrderDate(baseOrderDate);
+                                        setCorrectionReason('');
+                                    }}
+                                >
+                                    {correctingDate ? 'Batalkan koreksi' : 'Koreksi acuan harga'}
+                                </button>
+                            )}
+                            {!isLocked && correctingDate && (
+                                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="corrected-order-date" className="mb-1 block text-xs font-semibold text-ink">
+                                            Tanggal acuan baru
+                                        </label>
+                                        <DateInput
+                                            id="corrected-order-date"
+                                            max={deliveryDate || undefined}
+                                            value={correctedOrderDate}
+                                            onChange={setCorrectedOrderDate}
+                                            className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="order-date-correction-reason" className="mb-1 block text-xs font-semibold text-ink">
+                                            Alasan koreksi <span className="text-danger-text">*</span>
+                                        </label>
+                                        <input
+                                            id="order-date-correction-reason"
+                                            type="text"
+                                            maxLength={500}
+                                            required={isDateCorrectionActive}
+                                            value={correctionReason}
+                                            onChange={(e) => setCorrectionReason(e.target.value)}
+                                            placeholder="Contoh: Tanggal cetak dokumen berbeda dari email RS"
+                                            className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                            {fallback && (
+                                <p role="status" className="mt-2 text-xs text-amber-800">
+                                    {`Menggunakan ${fallback.label}. Menyetujui PO juga menyetujui harga tersebut.`}
+                                </p>
+                            )}
+                            {!isLocked && periodPricing && !fallback && (priceLoading || priceError || !orderDate || rows.some(row => !row.ingredient_id || !priceList[row.ingredient_id])) && (
+                                <p role="status" className="text-muted">
+                                    {priceLoading ? 'Memuat harga kontrak...' : priceError || 'Pilih barang dengan harga kontrak yang berlaku sebelum menyetujui PO.'}
+                                </p>
                             )}
                         </div>
                     </div>
