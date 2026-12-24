@@ -80,11 +80,15 @@ class MarginAnalyticsService
                 COALESCE(SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN total_sell_amount ELSE 0 END), 0) AS pipeline_revenue",
                 [$start, $endExclusive, $start, $endExclusive]
             )
+            ->selectSub(
+                SupplyOrder::query()->readyForBilling($start, $end)->selectRaw('COUNT(*)'),
+                'unbilled_notas'
+            )
             ->first();
 
         $pipelineOrderCount = (int) ($orderStats?->pipeline_order_count ?? 0);
         $pipelineRevenue = round((float) ($orderStats?->pipeline_revenue ?? 0), 2);
-        $unbilledNotas = SupplyOrder::query()->readyForBilling($start, $end)->count();
+        $unbilledNotas = (int) ($orderStats?->unbilled_notas ?? 0);
 
         $expenses = OperationalExpense::query()
             ->leftJoin('users as u', 'u.id', '=', 'operational_expenses.created_by')

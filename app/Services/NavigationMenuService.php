@@ -220,10 +220,6 @@ class NavigationMenuService
                 || $request->routeIs('admin.margin.index');
         }
 
-        if ($routeName === 'order-intakes.index' && $role === 'admin') {
-            return $request->routeIs('order-intakes.*', 'supply-orders.*');
-        }
-
         if ($routeName === 'portal.dashboard' || $routeName === 'portal.catalog') {
             return $request->routeIs($routeName);
         }

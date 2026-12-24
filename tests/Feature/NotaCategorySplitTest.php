@@ -166,9 +166,10 @@ class NotaCategorySplitTest extends TestCase
 
         // OrderIntake index menandai split_orders_count = 3
         $this->actingAs($admin)
-            ->get(route('order-intakes.index'))
+            ->get(route('order-intakes.index', ['status' => 'approved']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.status', 'approved')
                 ->where('intakes.0.split_orders_count', 3)
                 ->where('intakes.0.nota_category', 'Campuran (3)'));
 

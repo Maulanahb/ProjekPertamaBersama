@@ -166,7 +166,7 @@ class HospitalSupplyCycleTest extends TestCase
             ->where('catalog', fn ($catalog) => ! collect($catalog)->contains('id', $chicken->id)));
     }
 
-    public function test_admin_sidebar_includes_core_warehouse_menus_and_nota_pdf_supports_download_mode(): void
+    public function test_admin_sidebar_does_not_mark_delivered_orders_as_pending_and_nota_pdf_supports_download_mode(): void
     {
         $admin = User::factory()->admin()->create();
         $gudang = User::factory()->gudang()->create();
@@ -208,18 +208,18 @@ class HospitalSupplyCycleTest extends TestCase
 
                     return $labels === [
                         'Beranda & Margin',
-                        'Intake PO Masuk',
-                        'Harga Jual / Kontrak',
-                        'Daftar Belanja',
-                        'Penerimaan Bahan',
-                        'Kartu Stok',
+                        'PO Masuk',
+                        'Belanja',
+                        'Timbang',
+                        'Invoice',
+                        'Harga Jual',
                         'Katalog Bahan (SKU)',
                         'Rumah Sakit (Klien)',
                         'Kelola Akun',
                         'Cetak Laporan',
                     ] && collect($groups)
                         ->flatMap(fn ($g) => $g['items'])
-                        ->firstWhere('label', 'Intake PO Masuk')['active'] === true;
+                        ->where('active', true)->isEmpty();
                 })
                 ->where('order.customer_phone', '081234567890')
             );
