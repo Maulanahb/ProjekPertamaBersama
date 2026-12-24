@@ -26,7 +26,7 @@ Acuan waktu untuk harga, belanja dan penagihan
 
 | Acuan | Penggunaan |
 |---|---|
-| Tanggal PO | Intake Admin dan Portal memakai hari pembuatan draf. Tanggal dokumen disimpan terpisah bila terbaca. API memakai `order_date` atau hari penerimaan jika kosong. Hak koreksi dan kebijakan PO yang terlambat diinput perlu dikonfirmasi |
+| Tanggal PO | Intake Admin dan Portal menyimpan `document_order_date` (input opsional/terbaca parser), `input_date` (otomatis), dan tanggal acuan harga efektif melalui `OrderIntake::effectiveOrderDate()`. Koreksi tanggal acuan harga hanya oleh Admin dengan alasan wajib dan jejak audit. API memakai `order_date` atau hari penerimaan jika kosong. Kebijakan final mitra atas PO yang terlambat diinput tetap menunggu konfirmasi |
 | Tanggal pembelian aktual | Mencatat biaya dan riwayat harga beli |
 | Tanggal pengiriman | Mengelompokkan kebutuhan belanja berdasarkan jadwal dan nota berdasarkan realisasi pengiriman untuk invoice bulanan |
 
@@ -93,7 +93,7 @@ Mengubah dokumen menjadi draf yang dapat diperiksa. Customer memeriksa unggahann
 
 RS dapat mengirim PDF, Excel, CSV, foto, atau teks melalui portal. Jika pesanan datang melalui WhatsApp, Admin memilih RS lalu mengunggah berkas atau menempelkan pesan. Daftar harga RS hanya untuk dilihat. Pencarian SKU tetap tersedia saat koreksi PO. Pemesanan langsung dari katalog dan pengulangan pesanan tanpa PO tidak tersedia.
 
-**Target R4 · TASK-17.** Pisahkan nota pasien, dokter dan karyawan. Saat ini Admin dapat mencatat satu peruntukan per pesanan. Untuk menguji pemisahan, gunakan PO terpisah per tujuan. Pemecahan otomatis satu PO campuran masih menunggu keputusan mitra.
+**Status implementasi R4 · TASK-17.** Pemisahan peruntukan per baris (`Pasien`, `Dokter`, `Karyawan`, custom, atau kosong) sudah tersedia untuk memecah otomatis 1 PO campuran menjadi beberapa `SupplyOrder` dan nota terpisah saat disetujui (ringkasan intake `Campuran (N)`), sementara seluruh nota eligible tetap digabung ke satu invoice bulanan per RS. Kebijakan akhir mitra terkait 1 PO campuran vs PO terpisah tetap menunggu konfirmasi.
 
 1. Simpan dokumen asli secara privat bersama identitas RS dan waktu penerimaan.
 2. Baca data terstruktur dengan parser lokal. Gunakan AI untuk dokumen visual atau teks yang sulit diurai. Sediakan input manual jika proses gagal.
@@ -143,7 +143,7 @@ Sediakan dua tampilan dalam satu halaman. Pertahankan filter tanggal kirim (Hari
 - **Gabungan** (tampilan awal saat ini). Tampilkan total kebutuhan seluruh PO yang disetujui per tanggal kirim dan barang. Pengguna dapat membuka rincian RS dan nomor PO pada setiap baris.
 - **Per PO**. Pengguna mencari atau memilih satu pesanan berdasarkan nomor PO dan nama RS. Tampilkan tanggal kirim serta rincian barang hanya untuk PO terpilih. Dua PO milik RS yang sama dapat diperiksa terpisah.
 
-**Target R4 · TASK-19.** Kelompokkan kebutuhan per tanggal kirim, lalu per RS dan nomor PO. Pertahankan rekap gabungan untuk belanja. Setelah revisi atau alokasi, total sisa per RS harus sama dengan total gabungan pada filter yang sama. Konfirmasikan tampilan awal dan status PO yang boleh masuk.
+**Status implementasi R4 · TASK-19.** Tersedia mode `Per RS` (dikelompokkan tanggal kirim -> RS -> PO -> item dengan subtotal butuh/cadangan/beli dan ekspor TXT per RS), `Gabungan`, dan `Per PO` memakai kunci agregasi seragam `tanggal:sku_atau_baris:satuan`. Konfirmasi tampilan awal dan status PO bersama Gudang tetap terbuka.
 
 Kedua tampilan menggunakan revisi terakhir yang disetujui dan alokasi pembelian yang sama. Tampilkan barang, satuan, kebutuhan, jumlah yang dialokasikan, dan selisih. Beralih tampilan tidak membuat transaksi baru. Pembelian yang belum dialokasikan ditampilkan terpisah agar tidak dianggap memenuhi beberapa PO sekaligus. Cetak dan unduh mengikuti tampilan serta filter aktif.
 
@@ -236,7 +236,7 @@ Grafik perbandingan memakai harga jual terbit pada akhir bulan yang dipilih atau
 
 Owner dapat melihat omzet, estimasi HPP, laba kotor dan margin per periode untuk seluruh usaha, per RS, dan per barang. Setiap angka dapat ditelusuri ke nota, PO dan alokasi pembelian. Tampilkan uang masuk, piutang, pembelian, biaya operasional termasuk ongkir, dan laba operasional usaha secara terpisah. Jangan membagi biaya bersama ke RS atau barang sebelum dasar pembagiannya disepakati.
 
-**Target R4 · TASK-23.** Tampilkan jumlah RS beserta dasar hitungnya. Dahulukan PO baru dan yang perlu diperiksa. Sediakan akses ke pesanan, nota dan pembelian sumber. Tunjukkan RS dan periode pada pembanding harga kontrak.
+**Status implementasi R4 · TASK-23.** Dashboard Admin menampilkan strip operasional atas (PO Baru Hari Ini, Perlu Ditinjau, tautan Daftar Pesanan & Nota Terkirim), antrean 10 PO prioritas, kartu RS Aktif vs RS Bertransaksi, serta pembanding harga kontrak per RS dengan badge sumber (`Kontrak RS`, `Fallback Umum`, `Harga Umum`, `Belum Ada Kontrak`) dan rentang periode aktif. Validasi prioritas operasional bersama mitra tetap berjalan.
 
 **Metode pilot HPP adalah rata-rata tertimbang bergerak.** Rumus final masih menunggu validasi mitra untuk susut, tenaga kerja dan alokasi biaya. Beri label “Estimasi” pada HPP, margin dan laba yang bergantung pada metode sementara.
 
