@@ -217,7 +217,7 @@ export default function Index(props: UsersIndexProps) {
                             </nav>
                         </div>
                         {resetFilter && <div className="xl:col-span-3">{resetFilter}</div>}
-                        <button type="submit" className="sr-only">Cari</button>
+                        <button type="submit" tabIndex={-1} className="sr-only">Cari</button>
                     </Form>
                 </Card>
                 <Card padding={false} className="overflow-hidden">

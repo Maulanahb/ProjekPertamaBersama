@@ -19,6 +19,7 @@ import {
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft, useUnsavedChanges } from '@/lib/useFormDraft';
 import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
 import type { ReceiptDetail } from '@/types/inventory';
 
@@ -29,19 +30,33 @@ const presets = [
     'Data draf perlu diperbaiki ulang oleh Admin.',
 ];
 
-function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; reject?: boolean }) {
+function ReasonDialog({
+    receipt,
+    reject = false,
+    flowContext = {},
+}: {
+    receipt: ReceiptDetail;
+    reject?: boolean;
+    flowContext?: Record<string, string | number>;
+}) {
     const field = reject ? 'rejection_reason' : 'cancellation_reason';
     const label = reject ? 'Tolak Penerimaan' : 'Batalkan Draf';
     const [open, setOpen] = useState(false);
     const form = useForm<Record<string, string>>({ [field]: '' });
+    useUnsavedChanges(form.isDirty);
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const options = { onSuccess: () => setOpen(false) };
+        const options = {
+            onSuccess: () => {
+                form.reset();
+                setOpen(false);
+            },
+        };
         if (reject) {
-            form.post(route('material-receipts.reject', receipt.id), options);
+            form.post(route('material-receipts.reject', { materialReceipt: receipt.id, ...flowContext }), options);
         } else {
-            form.patch(route('material-receipts.cancel', receipt.id), options);
+            form.patch(route('material-receipts.cancel', { materialReceipt: receipt.id, ...flowContext }), options);
         }
     }
 
@@ -111,9 +126,26 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
     );
 }
 
-function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
+function WarehouseDecision({
+    receipt,
+    flowContext = {},
+}: {
+    receipt: ReceiptDetail;
+    flowContext?: Record<string, string | number>;
+}) {
     const [confirming, setConfirming] = useState(false);
     const form = useForm({ confirmation_notes: '' });
+    const { clearDraft, notice } = useFormDraft({
+        key: `material-receipt:confirm:${receipt.id}`,
+        data: form.data,
+        dirty: form.isDirty,
+        enabled: receipt.status === 'pending_confirmation',
+        restore: (saved) => {
+            if (typeof saved.confirmation_notes === 'string') {
+                form.setData('confirmation_notes', saved.confirmation_notes);
+            }
+        },
+    });
 
     return (
         <Card className="space-y-4">
@@ -124,6 +156,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                     saldo di Kartu Stok.
                 </p>
             </div>
+            {notice}
             <FormField
                 htmlFor="confirmation_notes"
                 label="Catatan Konfirmasi Gudang (Opsional)"
@@ -141,7 +174,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                 <Button onClick={() => setConfirming(true)} disabled={form.processing}>
                     <Icon name="check" className="h-4 w-4" /> Konfirmasi Penerimaan &amp; Tambah Stok
                 </Button>
-                <ReasonDialog receipt={receipt} reject />
+                <ReasonDialog receipt={receipt} reject flowContext={flowContext} />
             </div>
             <ConfirmDialog
                 open={confirming}
@@ -152,7 +185,8 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                 confirmLabel="Ya, Konfirmasi"
                 onCancel={() => setConfirming(false)}
                 onConfirm={() =>
-                    form.post(route('material-receipts.confirm', receipt.id), {
+                    form.post(route('material-receipts.confirm', { materialReceipt: receipt.id, ...flowContext }), {
+                        onSuccess: () => clearDraft(),
                         onFinish: () => setConfirming(false),
                     })
                 }
@@ -172,9 +206,15 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
 }
 
 export default function Show({
-    allocations, purchaseReview, evidenceId,
+    allocations,
+    purchaseReview,
+    evidenceId,
     receipt,
     canViewPrices = false,
+    flowContext = {},
+    backUrl,
+    backLabel = 'Kembali ke Daftar',
+    nextActions,
 }: {
     evidenceId: number | null;
     allocations: {
@@ -184,6 +224,7 @@ export default function Show({
         unit: string;
         order_id?: number;
         order_number: string;
+        order_status?: string;
         nota_category?: string | null;
         customer_name?: string | null;
     }[];
@@ -194,18 +235,56 @@ export default function Show({
     } | null;
     receipt: ReceiptDetail;
     canViewPrices?: boolean;
+    flowContext?: Record<string, string | number>;
+    backUrl?: string;
+    backLabel?: string;
+    nextActions?: {
+        shopping_list_url: string;
+        stock_cards_url: string;
+        related_order: { id: number; order_number: string; customer_name: string | null; url: string } | null;
+        unallocated_good_qty: number;
+    };
 }) {
     const { auth, errors } = usePage().props;
     const pending = receipt.status === 'pending_confirmation';
+    const confirmed = receipt.status === 'confirmed';
     const canEdit = pending && auth.permissions['material-receipts.create'];
     const canDecide = pending && auth.permissions['material-receipts.confirm'];
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
     const showPriceColumn = canViewPrices && canViewPo;
+    const resolvedBackUrl = backUrl || route('material-receipts.index');
+    const backRouteName = resolvedBackUrl.includes('/shopping-list')
+        ? 'shopping-list.index'
+        : resolvedBackUrl.includes('/purchase-orders/')
+          ? 'purchase-orders.show'
+          : resolvedBackUrl.includes('/gudang/dashboard')
+            ? 'gudang.dashboard'
+            : resolvedBackUrl.includes('/stock-cards')
+              ? 'stock-cards.index'
+              : 'material-receipts.index';
+    const shoppingListHref = nextActions?.shopping_list_url || '/shopping-list';
+    const stockCardsHref = nextActions?.stock_cards_url || route('stock-cards.index');
+    const relatedOrder = nextActions?.related_order ?? null;
+    const unallocatedGoodQty = nextActions?.unallocated_good_qty ?? 0;
+
+    // Satu CTA utama pasca konfirmasi: terkait pesanan -> Timbang / Alokasi Belanja; dari daftar umum -> Belanja (Admin) atau Kartu Stok (Gudang) tanpa mengarang kaitan.
+    const confirmedPrimaryKey: 'order' | 'shopping' | 'stock' | null = (() => {
+        if (!confirmed) return null;
+        if (canViewPrices) {
+            if (relatedOrder && unallocatedGoodQty <= 0) return 'order';
+            if (unallocatedGoodQty > 0) return 'shopping';
+            if (relatedOrder) return 'order';
+            return 'stock';
+        }
+        if (relatedOrder) return 'order';
+        return 'stock';
+    })();
+
     const editButton = (
         <Button
             variant="outline"
             routeName="material-receipts.edit"
-            href={route('material-receipts.edit', receipt.id)}
+            href={route('material-receipts.edit', { materialReceipt: receipt.id, ...flowContext })}
         >
             Ubah Draf
         </Button>
@@ -233,30 +312,52 @@ export default function Show({
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={receipt.status_variant}>{receipt.status_label}</Badge>
+                        <Button
+                            variant="outline"
+                            routeName={backRouteName}
+                            href={resolvedBackUrl}
+                        >
+                            <Icon name="arrow-left" className="h-4 w-4" />
+                            <span>{backLabel}</span>
+                        </Button>
                         {canEdit && editButton}
-                        {receipt.status === 'confirmed' && (
+                        {confirmed && relatedOrder && (
                             <Button
-                                variant="outline"
-                                routeName="shopping-list.index"
-                                href="/shopping-list"
+                                variant={confirmedPrimaryKey === 'order' ? 'primary' : 'outline'}
+                                routeName="supply-orders.show"
+                                href={relatedOrder.url}
                             >
-                                {canViewPrices ? 'Alokasikan di Daftar Belanja' : 'Daftar Belanja'}
+                                <span>{`Lanjut Timbang ${relatedOrder.order_number}`}</span>
+                                {confirmedPrimaryKey === 'order' && <Icon name="arrow-right" className="h-4 w-4" />}
+                            </Button>
+                        )}
+                        {confirmed && (
+                            <Button
+                                variant={confirmedPrimaryKey === 'shopping' ? 'primary' : 'outline'}
+                                routeName="shopping-list.index"
+                                href={shoppingListHref}
+                            >
+                                <span>{canViewPrices ? 'Alokasikan di Daftar Belanja' : 'Daftar Belanja'}</span>
+                                {confirmedPrimaryKey === 'shopping' && <Icon name="arrow-right" className="h-4 w-4" />}
                             </Button>
                         )}
                         <Button
-                            variant="outline"
+                            variant={confirmedPrimaryKey === 'stock' ? 'primary' : 'outline'}
                             routeName="stock-cards.index"
-                            href={route('stock-cards.index')}
+                            href={stockCardsHref}
                         >
-                            Kartu Stok
+                            <span>{confirmedPrimaryKey === 'stock' ? 'Cek Kartu Stok' : 'Kartu Stok'}</span>
+                            {confirmedPrimaryKey === 'stock' && <Icon name="arrow-right" className="h-4 w-4" />}
                         </Button>
-                        <Button
-                            variant="outline"
-                            routeName="material-receipts.index"
-                            href={route('material-receipts.index')}
-                        >
-                            Kembali ke Daftar
-                        </Button>
+                        {confirmed && !canViewPrices && !relatedOrder && (
+                            <Button
+                                variant="outline"
+                                routeName="supply-orders.index"
+                                href="/supply-orders?tab=timbang"
+                            >
+                                Antrean Kirim
+                            </Button>
+                        )}
                     </div>
                 }
             />
@@ -302,7 +403,7 @@ export default function Show({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <h2 className="font-display text-h3 text-ink">{`Alokasi ke Pesanan RS (${allocations.length})`}</h2>
                             <AppLink
-                                href="/shopping-list"
+                                href={shoppingListHref}
                                 routeName="shopping-list.index"
                                 className="text-xs font-semibold text-primary hover:underline"
                             >
@@ -315,7 +416,11 @@ export default function Show({
                                     <div className="flex flex-wrap items-center gap-1.5">
                                         {a.order_id ? (
                                             <AppLink
-                                                href={route('supply-orders.show', a.order_id)}
+                                                href={route('supply-orders.show', {
+                                                    supplyOrder: a.order_id,
+                                                    from: 'material-receipt',
+                                                    receipt_id: receipt.id,
+                                                })}
                                                 routeName="supply-orders.show"
                                                 className="font-semibold text-primary hover:underline"
                                             >
@@ -369,7 +474,11 @@ export default function Show({
                                 <AppLink
                                     className="text-primary hover:underline"
                                     routeName="purchase-orders.show"
-                                    href={route('purchase-orders.show', receipt.purchase_order_id)}
+                                    href={route('purchase-orders.show', {
+                                        purchaseOrder: receipt.purchase_order_id,
+                                        from: 'material-receipt',
+                                        receipt_id: receipt.id,
+                                    })}
                                 >
                                     {receipt.po_number}
                                 </AppLink>
@@ -458,7 +567,7 @@ export default function Show({
                         </table>
                     </div>
                 </Card>
-                {canDecide && <WarehouseDecision receipt={receipt} />}
+                {canDecide && <WarehouseDecision receipt={receipt} flowContext={flowContext} />}
                 {canEdit && (
                     <Card className="flex flex-wrap items-center justify-between gap-4">
                         <div>
@@ -472,7 +581,7 @@ export default function Show({
                         </div>
                         <div className="flex flex-wrap gap-3">
                             {editButton}
-                            <ReasonDialog receipt={receipt} />
+                            <ReasonDialog receipt={receipt} flowContext={flowContext} />
                         </div>
                     </Card>
                 )}

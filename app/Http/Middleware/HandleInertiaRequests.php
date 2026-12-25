@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\MaterialReceiptStatus;
+use App\Enums\PurchaseOrderStatus;
 use App\Models\User;
 use App\Services\NavigationMenuService;
 use BackedEnum;
@@ -77,8 +79,8 @@ class HandleInertiaRequests extends Middleware
                 ? $this->resolveAdminFlowCounts()
                 : null,
             'navBadges' => match (true) {
-                $request->user() === null || $request->user()->isCustomer() => [],
-                $request->user()->isGudang() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                $request->user() === null => [],
+                $request->user()->isGudang() || $request->user()->isCustomer() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
                 default => Inertia::defer(
                     fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
                     'nav-badges',
@@ -255,16 +257,20 @@ class HandleInertiaRequests extends Middleware
             'admin.margin.*',
             'order-intakes.*',
             'shopping-list.*',
+            'purchase-orders.*',
+            'material-receipts.*',
+            'stock-cards.*',
+            'stock-adjustments.*',
             'supply-orders.*',
             'monthly-invoices.*',
         );
     }
 
     /**
-     * Hitung ringkasan tugas tersisa pada 5 tab alur kerja Admin dalam satu query konsolidasi.
+     * Hitung ringkasan tugas tersisa pada tahap alur kerja Admin dalam satu query konsolidasi.
      * Setiap angka disamakan dengan cakupan default halaman tujuan.
      *
-     * @return array{po_masuk: int, belanja: int, timbang: int, nota: int, invoice: int}
+     * @return array{po_masuk: int, belanja: int, pembelian_vendor: int, penerimaan: int, timbang: int, nota: int, invoice: int}
      */
     private function resolveAdminFlowCounts(): array
     {
@@ -277,32 +283,47 @@ class HandleInertiaRequests extends Middleware
         $nextMonthStartDate = $now->copy()->startOfMonth()->addMonth()->toDateString();
         $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
         $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
+        $openPoStatuses = [
+            PurchaseOrderStatus::Draft->value,
+            PurchaseOrderStatus::Ordered->value,
+            PurchaseOrderStatus::PartiallyReceived->value,
+        ];
+        $openPoIn = implode(',', array_fill(0, count($openPoStatuses), '?'));
+        $receiptPendingVals = MaterialReceiptStatus::pendingValues();
+        $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
 
         $row = DB::selectOne(
             "SELECT
                 (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
                 (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
+                (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND status IN ({$openPoIn})) AS pembelian_vendor,
+                (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS penerimaan,
                 (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,
                 (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
                 (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
-            [
-                $today,
-                $tomorrow,
-                $todayStart,
-                $tomorrowStart,
-                $today,
-                $tomorrow,
-                true,
-                $monthStartTs,
-                $nextMonthStartTs,
-                $monthStartDate,
-                $nextMonthStartDate,
-            ],
+            array_merge(
+                [$today, $tomorrow],
+                $openPoStatuses,
+                $receiptPendingVals,
+                [
+                    $todayStart,
+                    $tomorrowStart,
+                    $today,
+                    $tomorrow,
+                    true,
+                    $monthStartTs,
+                    $nextMonthStartTs,
+                    $monthStartDate,
+                    $nextMonthStartDate,
+                ],
+            ),
         );
 
         return [
             'po_masuk' => (int) ($row->po_masuk ?? 0),
             'belanja' => (int) ($row->belanja ?? 0),
+            'pembelian_vendor' => (int) ($row->pembelian_vendor ?? 0),
+            'penerimaan' => (int) ($row->penerimaan ?? 0),
             'timbang' => (int) ($row->timbang ?? 0),
             'nota' => (int) ($row->nota ?? 0),
             'invoice' => (int) ($row->invoice ?? 0),

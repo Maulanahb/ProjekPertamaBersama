@@ -17,7 +17,12 @@ function fmtQty(value: number): string {
     });
 }
 
-export default function Show({ order, statuses }: PurchaseOrderShowProps) {
+export default function Show({
+    order,
+    statuses,
+    backUrl,
+    backLabel = 'Kembali ke Daftar',
+}: PurchaseOrderShowProps) {
     const { auth } = usePage().props;
     const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
     const isAdmin = auth.user?.role === 'admin';
@@ -25,6 +30,70 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
     const [selectedStatus, setSelectedStatus] = useState(order.status);
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [updating, setUpdating] = useState(false);
+
+    const resolvedBackUrl = backUrl || route('purchase-orders.index');
+    const backRouteName = resolvedBackUrl.includes('/material-receipts/')
+        ? 'material-receipts.show'
+        : resolvedBackUrl.includes('/material-receipts')
+          ? 'material-receipts.index'
+          : 'purchase-orders.index';
+
+    const pendingReceipt = order.material_receipts.find(
+        (rc) => rc.status === 'pending_confirmation',
+    );
+    const confirmedReceipts = order.material_receipts.filter(
+        (rc) => rc.status === 'confirmed',
+    );
+    const receiptShowHref = (receiptId: number) =>
+        route('material-receipts.show', {
+            materialReceipt: receiptId,
+            from: 'purchase-order',
+            po_id: order.id,
+        });
+    const createReceiptHref = route('material-receipts.create', {
+        purchase_order_id: order.id,
+        from: 'purchase-order',
+        po_id: order.id,
+    });
+
+    const primaryNextAction: {
+        href: string;
+        routeName: string;
+        label: string;
+    } | null = (() => {
+        if (!isAdmin) return null;
+        if (pendingReceipt) {
+            return {
+                href: receiptShowHref(pendingReceipt.id),
+                routeName: 'material-receipts.show',
+                label: `Konfirmasi Penerimaan (${pendingReceipt.receipt_number})`,
+            };
+        }
+        if (order.can_receive_po) {
+            return {
+                href: createReceiptHref,
+                routeName: 'material-receipts.create',
+                label: 'Catat Penerimaan Bahan',
+            };
+        }
+        if (order.status === 'received') {
+            if (confirmedReceipts.length === 1) {
+                return {
+                    href: receiptShowHref(confirmedReceipts[0].id),
+                    routeName: 'material-receipts.show',
+                    label: `Lihat Penerimaan (${confirmedReceipts[0].receipt_number})`,
+                };
+            }
+            return {
+                href: route('material-receipts.index', {
+                    search: order.order_number,
+                }),
+                routeName: 'material-receipts.index',
+                label: 'Lihat Penerimaan PO Ini',
+            };
+        }
+        return null;
+    })();
 
     const targetLabel =
         statuses.find((st) => st.value === selectedStatus)?.label ??
@@ -86,34 +155,47 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
 
                 <div className="flex flex-wrap items-center gap-3">
                     <AppLink
-                        href={route('purchase-orders.index')}
-                        routeName="purchase-orders.index"
+                        href={resolvedBackUrl}
+                        routeName={backRouteName}
                         className="inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                     >
                         <Icon name="arrow-left" className="h-4 w-4" />
-                        Kembali ke Daftar
+                        {backLabel}
                     </AppLink>
 
-                    {isAdmin && order.can_receive_po && (
+                    {isAdmin && pendingReceipt && order.can_receive_po && (
                         <AppLink
-                            href={route('material-receipts.create', {
-                                purchase_order_id: order.id,
-                            })}
+                            href={createReceiptHref}
                             routeName="material-receipts.create"
-                            className="inline-flex items-center gap-2 rounded-input border border-primary bg-primary/5 px-4 py-2.5 text-label uppercase text-primary transition hover:bg-primary/10"
+                            className="inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                         >
-                            Catat Penerimaan Bahan
+                            Catat Penerimaan Baru
                         </AppLink>
                     )}
 
                     <button
                         type="button"
                         onClick={() => window.print()}
-                        className="inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark"
+                        className={
+                            primaryNextAction
+                                ? 'inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5'
+                                : 'inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark'
+                        }
                     >
                         <Icon name="printer" className="h-4 w-4" />
                         Cetak Surat PO
                     </button>
+
+                    {primaryNextAction && (
+                        <AppLink
+                            href={primaryNextAction.href}
+                            routeName={primaryNextAction.routeName}
+                            className="inline-flex items-center gap-2 rounded-input bg-primary px-4 py-2.5 text-label uppercase text-white transition hover:bg-primary-dark"
+                        >
+                            <span>{primaryNextAction.label}</span>
+                            <Icon name="arrow-right" className="h-4 w-4" />
+                        </AppLink>
+                    )}
                 </div>
             </div>
 
@@ -406,9 +488,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                         </div>
                         {isAdmin && order.can_receive_po && (
                             <AppLink
-                                href={route('material-receipts.create', {
-                                    purchase_order_id: order.id,
-                                })}
+                                href={createReceiptHref}
                                 routeName="material-receipts.create"
                                 className="text-small font-semibold text-primary hover:underline"
                             >
@@ -467,10 +547,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                                         >
                                             <td className="whitespace-nowrap px-6 py-3 font-medium text-primary">
                                                 <AppLink
-                                                    href={route(
-                                                        'material-receipts.show',
-                                                        rc.id,
-                                                    )}
+                                                    href={receiptShowHref(rc.id)}
                                                     routeName="material-receipts.show"
                                                     className="hover:underline"
                                                 >
@@ -493,10 +570,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                                             </td>
                                             <td className="whitespace-nowrap px-6 py-3 text-right text-small font-medium">
                                                 <AppLink
-                                                    href={route(
-                                                        'material-receipts.show',
-                                                        rc.id,
-                                                    )}
+                                                    href={receiptShowHref(rc.id)}
                                                     routeName="material-receipts.show"
                                                     className="text-primary hover:text-primary-dark"
                                                 >

@@ -42,7 +42,7 @@ def test_admin_catalog_import(page: Page, login_as):
 
 def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     login_as("gudang")
-    menu = page.get_by_role("navigation")
+    menu = page.get_by_role("navigation", name="Menu modul")
     with page.expect_response("**/ingredients") as catalog:
         menu.get_by_role("link", name="Stok Bahan Baku").click()
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()

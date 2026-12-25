@@ -26,6 +26,28 @@ Periksa lewat browser dengan desktop 1440×900 sebagai acuan utama, lalu laptop 
 | R4-09 | Rekap hanya tiga nota R4-08 dalam satu bulan realisasi tanpa koreksi tambahan. Coba rekap ulang. Unggah bukti sintetis, uji selisih lalu verifikasi pembayaran yang benar. | Invoice Rp145.200. Tidak ada duplikasi, draf atau transaksi RS lain. Unggah saja belum melunasi. Dashboard dapat ditelusuri hingga PO, nota dan pembelian. Omzet, estimasi HPP dan margin mudah dibedakan. |
 | R4-10 | Periksa tiap peran melalui menu, akses langsung ke halaman yang sama, data Inertia, ekspor dan PDF uji. | Gudang bebas harga beli dan margin. Customer hanya bisa membaca data RS sendiri. Draf tinjauan internal hanya dapat dilihat Admin. |
 | R4-11 | Uji navigasi, antrean panjang, dialog timbang, tren harga dan invoice pada seluruh ukuran. Uji Tab, Enter, Escape dan kembali ke pemicu. | Halaman tidak melebar, kontrol tidak bertumpuk, tab aktif dan tindakan utama terlihat. Fokus jelas, input tetap tersimpan saat ukuran layar berubah. |
+| R4-12 | Periksa urutan menu ketiga peran di desktop dan HP. Gunakan Tab dan Enter untuk mengubah tiap grup. Tutup drawer dengan Escape. | Grup aktif terbuka, fokus terlihat dan kembali ke pemicu, jumlah pekerjaan tetap terlihat saat grup tertutup. Antrean Timbang membuka tab timbang. |
+| R4-13 | Ikuti tombol lanjut tanpa membuka sidebar. Admin menyetujui PO dan mencoba alur stok cukup serta kurang sampai nota dan invoice. Gudang meneruskan penerimaan sampai surat jalan. Customer membuka harga, mengirim PO, lalu memeriksa status, riwayat dan invoice. | Catat URL setiap tahap tanpa data sensitif. Periksa PO, RS, tanggal, bulan realisasi, asal tombol kembali, status aktif dan hak akses. Bedakan pesanan terkait dari penerimaan umum. |
+
+## Uji ulang aksesibilitas
+
+Gunakan ID dari audit Amba. Catat ukuran layar, peran dan halaman untuk setiap bukti. Ulangi dengan mouse dan keyboard. Periksa juga kondisi setelah aksi selesai.
+
+- **WCAG-01–03** — Ukur kontras teks login di beberapa titik gradien, batas kontrol aktif (termasuk tombol Keluar/Profil sidebar, Cari cepat header, RowActionButton danger/warning/primary/success, tombol Sesuai PO, dan tombol sekunder dialog) dan placeholder pada ketiga peran. Bedakan garis dekoratif dari batas yang dibutuhkan untuk mengenali kontrol.
+- **WCAG-04–06** — Periksa nama aksesibel alasan sengketa invoice di desktop dan HP, lebar dokumen Beranda Admin pada 320 piksel, serta pesan Indonesia dan fokus pertama pada login, timbang, koreksi nota/invoice, pembayaran invoice, dan penerimaan yang tidak valid. Pastikan tidak ada nama atribut mentah atau teks Inggris "(and N more errors)" pada validasi server.
+- **WCAG-07–09** — Periksa fokus setelah menutup pencarian cepat dan detail mutasi, menyimpan draf timbang, menekan Tab melewati kolom pencarian di seluruh halaman daftar (`/customers`, `/suppliers`, `/admin/account-requests`, `/admin/users`, `/ingredients`, `/material-receipts`), memilih berkas (`peer-focus-visible`), dan menggunakan pintasan ke konten utama.
+- **WCAG-10–12** — Periksa tombol panah, Home dan End pada tab Belanja, peran/status modal dialog serta pemulihan fokus setelah menutup dialog state-driven (Bagikan Nota dan Konfirmasi Nonaktifkan Akun), serta kesesuaian nama aksesibel dengan teks tombol dan indikator tahap.
+- **WCAG-13–15** — Periksa judul dokumen, urutan heading, header tabel, nama halaman pada paginasi, keseragaman label (`Daftar Belanja`, `Pembelian & Penerimaan`, `Antrean Timbang`), penjelasan kolom wajib `*`, kontras angka aktif dan posisi seluruh tautan yang difokuskan pada lebar 390 piksel.
+- **R4-12** — Periksa setiap `aria-controls` saat grup atau panel dibuka dan ditutup. Pastikan setiap ID yang dirujuk ada tepat sekali, termasuk tab Beranda, Lihat Harga dan sumber PO.
+
+## Uji ulang persistensi draf form (PERSIST-01 s.d. PERSIST-04)
+
+- **PERSIST-01** — Isi sebagian form `MaterialReceipts/Create`, `PurchaseOrders/Create`, `StockCards/Adjustment`, `CustomerPortal/CreateOrder`, `CustomerPortal/ReviewIntake`, dan `OrderRevision`. Uji Back→Forward, klik sidebar (guard konfirmasi muncul dan batal tetap di halaman), refresh, lalu cek banner "Draf lokal dipulihkan" serta tombol "Buang draf". Pastikan `sessionStorage` memakai kunci per akun & peran, `localStorage` kosong, dan submit sukses membersihkan draf.
+- **PERSIST-02** — Uji `OrderIntakes/Review`, `OrderIntakes/Index` (dialog manual), `ShoppingList/Index`, dan `SupplyOrders/Show`: tidak ada dialog konfirmasi ganda; klik sidebar/refresh/Back menjaga isian belum tersimpan; `sessionStorage` Gudang bebas harga beli/margin.
+- **PERSIST-03** — Uji `PricePeriods/Index`, `ImportPreviewPanel`, dan `MonthlyInvoices/Show` (koreksi + pembayaran): isian bertahan saat refresh/Back dan bersih setelah submit sukses.
+- **PERSIST-04 & Keamanan** — Uji `CustomerForm`, `IngredientForm`, `SupplierForm`, `UserForm`, `UpdateProfileForm`, `Auth/AccountRequest`: `UserForm`, `UpdatePasswordForm`, dan `Login` TIDAK PERNAH menyimpan kata sandi ke storage; logout membersihkan seluruh kunci `ptmas:draft:*` di `sessionStorage`.
+
+Pisahkan pengujian DOM dari pembaca layar nyata, dan ukuran viewport dari zoom browser. Hasil tes terarah belum membuktikan kepatuhan WCAG menyeluruh.
 
 ## Bukti dan uji ulang
 

@@ -59,7 +59,7 @@ export function ResetDialog({ name, action, request = false, onClose }: {
     const [mode, setMode] = useState('auto');
     return (
         <ActionDialog variant={request ? 'request' : 'reset'} title={request ? 'Buat Kata Sandi Baru' : 'Atur Ulang Kata Sandi Pengguna'}
-            action={action} method="put" noValidate onClose={onClose}
+            action={action} method="put" noValidate dirty={mode !== 'auto'} onClose={onClose}
             confirm={request ? 'Konfirmasi & Aktifkan Kata Sandi' : 'Simpan Kata Sandi Baru'}>
             <p className="mb-4 mt-1 text-small text-muted">
                 Masukkan kata sandi baru untuk <strong className="text-ink">{name}</strong>.

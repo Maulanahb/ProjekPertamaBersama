@@ -128,7 +128,7 @@ export default function LogoutDialog({
                         type="button"
                         onClick={onClose}
                         disabled={loading}
-                        className="min-h-10 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                        className="min-h-10 rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
                     >
                         Batal
                     </button>

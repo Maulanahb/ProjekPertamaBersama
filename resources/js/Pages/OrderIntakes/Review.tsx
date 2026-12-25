@@ -14,6 +14,7 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
 import { formatCompactDate, formatCompactDateTime, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface PricePeriodMeta {
@@ -120,6 +121,10 @@ function parseSafeQueueUrl(rawBackUrl?: string): {
         const status = parsed.searchParams.get('status');
         if (status && ALLOWED_QUEUE_STATUSES.has(status)) {
             clean.set('status', status);
+        }
+        const overdue = parsed.searchParams.get('overdue');
+        if (overdue === '1' || overdue === 'true') {
+            clean.set('overdue', '1');
         }
         const search = parsed.searchParams.get('search')?.trim();
         if (search) {
@@ -314,6 +319,7 @@ export default function OrderIntakeReview({
     const rowNameInputRefs = useRef<Array<HTMLInputElement | null>>([]);
     const manualTableHeadingRef = useRef<HTMLHeadingElement>(null);
     const conflictBannerRef = useRef<HTMLDivElement>(null);
+    const clearDraftRef = useRef<() => void>(() => {});
 
     const skuOptions = useMemo(
         () => [
@@ -647,6 +653,7 @@ export default function OrderIntakeReview({
     }, [rows, notaCategory]);
 
     const handleReloadLatest = () => {
+        clearDraftRef.current();
         router.get(
             `/order-intakes/${intake.id}/review`,
             queryParams,
@@ -702,6 +709,10 @@ export default function OrderIntakeReview({
                 preserveState: true,
                 preserveScroll: true,
                 onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearDraftRef.current();
+                    }
                     const nextIntake = (page.props as unknown as Props).intake;
                     const nextVersion = nextIntake?.review_version ?? loadedVersion + 1;
                     setLoadedVersion(nextVersion);
@@ -756,6 +767,12 @@ export default function OrderIntakeReview({
             {
                 preserveState: true,
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearDraftRef.current();
+                    }
+                },
                 onError: (errs) => {
                     if (errs.review_version) {
                         setConflictMessage(errs.review_version);
@@ -778,6 +795,12 @@ export default function OrderIntakeReview({
             {
                 preserveState: true,
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearDraftRef.current();
+                    }
+                },
                 onError: (errs) => {
                     if (errs.review_version) {
                         setConflictMessage(errs.review_version);
@@ -940,7 +963,100 @@ export default function OrderIntakeReview({
     const [savedSnapshot, setSavedSnapshot] = useState<string>(() => currentEditableSnapshot);
     const isDirty = !isLocked && currentEditableSnapshot !== savedSnapshot;
 
+    const reviewDraftData = useMemo(
+        () => ({
+            poNumber,
+            notaCategory,
+            correctingDate,
+            correctedOrderDate,
+            correctionReason,
+            deliveryDate,
+            notes,
+            rows,
+        }),
+        [poNumber, notaCategory, correctingDate, correctedOrderDate, correctionReason, deliveryDate, notes, rows],
+    );
+
+    const { clearDraft, notice: draftNotice } = useFormDraft<typeof reviewDraftData>({
+        key: `order-intake:review:${intake.id}`,
+        data: reviewDraftData,
+        dirty: isDirty,
+        enabled: !isLocked,
+        version: intake.review_version ?? 1,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            if (typeof saved.poNumber === 'string') setPoNumber(saved.poNumber);
+            if (typeof saved.notaCategory === 'string') setNotaCategory(saved.notaCategory);
+            if (typeof saved.correctingDate === 'boolean') setCorrectingDate(saved.correctingDate);
+            if (typeof saved.correctedOrderDate === 'string') setCorrectedOrderDate(saved.correctedOrderDate);
+            if (typeof saved.correctionReason === 'string') setCorrectionReason(saved.correctionReason);
+            if (typeof saved.deliveryDate === 'string') setDeliveryDate(saved.deliveryDate);
+            if (typeof saved.notes === 'string') setNotes(saved.notes);
+            if (Array.isArray(saved.rows)) setRows(saved.rows);
+        },
+        onDiscard: () => {
+            const draft = intake.status === 'needs_review' ? intake.review_draft ?? null : null;
+            const nextCorrecting = Boolean(
+                draft &&
+                    ((draft.corrected_order_date && draft.corrected_order_date !== baseOrderDate) ||
+                        draft.order_date_correction_reason),
+            );
+            const nextPo = draft
+                ? draft.external_po_number || intake.external_po_number || intake.po_number
+                : intake.external_po_number || intake.po_number;
+            const nextCat = draft ? draft.nota_category ?? '' : intake.nota_category ?? '';
+            const nextDelivery = draft ? draft.delivery_date ?? '' : intake.delivery_date;
+            const nextCorrectedDate = draft?.corrected_order_date || baseOrderDate;
+            const nextCorrectionReason = draft?.order_date_correction_reason ?? '';
+            const nextNotes = draft ? draft.notes ?? '' : intake.notes ?? '';
+            const nextRows = matchedItems.map(toRow);
+            setPoNumber(nextPo);
+            setNotaCategory(nextCat);
+            setCorrectingDate(nextCorrecting);
+            setCorrectedOrderDate(nextCorrectedDate);
+            setCorrectionReason(nextCorrectionReason);
+            setDeliveryDate(nextDelivery);
+            setNotes(nextNotes);
+            setRows(nextRows);
+            setSavedSnapshot(
+                serializeEditableDraft({
+                    poNumber: nextPo,
+                    notaCategory: nextCat,
+                    correctingDate: nextCorrecting,
+                    correctedOrderDate: nextCorrectedDate,
+                    correctionReason: nextCorrectionReason,
+                    deliveryDate: nextDelivery,
+                    notes: nextNotes,
+                    rows: nextRows,
+                }),
+            );
+        },
+    });
+    clearDraftRef.current = clearDraft;
+
     const activeSourceMeta = pricePeriodMeta ?? intake.approved_price_period ?? null;
+    const shoppingListHref = useMemo(() => {
+        const params = new URLSearchParams();
+        if (deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+            params.set('from', deliveryDate);
+            params.set('to', deliveryDate);
+        }
+        if (intake.status === 'approved') {
+            if ((intake.split_orders?.length ?? 0) > 1) {
+                params.set('focus_intake', String(intake.id));
+            } else if (intake.supply_order_id) {
+                params.set('focus_order', String(intake.supply_order_id));
+            }
+            const poQuery = (intake.external_po_number || intake.order_number || '').trim();
+            if (poQuery) {
+                params.set('search', poQuery.slice(0, 120));
+            }
+        }
+        const qs = params.toString();
+        return qs ? `/shopping-list?${qs}` : '/shopping-list';
+    }, [deliveryDate, intake.status, intake.split_orders, intake.id, intake.supply_order_id, intake.external_po_number, intake.order_number]);
 
     return (
         <ErpLayout title={`Tinjau PO #${intake.id}`}>
@@ -955,7 +1071,7 @@ export default function OrderIntakeReview({
                             variant="outline"
                             size="sm"
                             aria-expanded={sourceOpen}
-                            aria-controls="intake-source-panel"
+                            aria-controls={sourceOpen ? 'intake-source-panel' : undefined}
                             onClick={() => setSourceOpen((prev) => !prev)}
                         >
                             <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
@@ -964,37 +1080,30 @@ export default function OrderIntakeReview({
                         <AppLink
                             href={backHref}
                             routeName="order-intakes.index"
-                            onClick={(e) => {
-                                if (
-                                    isDirty &&
-                                    !window.confirm(
-                                        'Koreksi pada tinjauan PO belum disimpan sebagai draf. Tetap kembali ke Antrean PO?',
-                                    )
-                                ) {
-                                    e.preventDefault();
-                                }
-                            }}
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali ke Antrean PO
                         </AppLink>
+                        {hasApprovedOrder && intake.supply_order_id && (
+                            <AppLink
+                                href={`/supply-orders/${intake.supply_order_id}?from=order-intake-review&intake_id=${intake.id}`}
+                                routeName="supply-orders.show"
+                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                                <span>Lihat Pesanan &amp; Nota</span>
+                            </AppLink>
+                        )}
                         <AppLink
-                            href="/shopping-list"
+                            href={shoppingListHref}
                             routeName="shopping-list.index"
-                            onClick={(e) => {
-                                if (
-                                    isDirty &&
-                                    !window.confirm(
-                                        'Perubahan pada tinjauan PO belum disimpan. Tetap lanjut ke Belanja?',
-                                    )
-                                ) {
-                                    e.preventDefault();
-                                }
-                            }}
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className={
+                                hasApprovedOrder
+                                    ? 'inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+                                    : 'inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+                            }
                         >
-                            <span>Lanjut ke Belanja</span>
+                            <span>Lanjut ke Daftar Belanja</span>
                             <Icon name="arrow-right" className="h-3.5 w-3.5" />
                         </AppLink>
                     </div>
@@ -1157,6 +1266,8 @@ export default function OrderIntakeReview({
                     </div>
                 </div>
             )}
+
+            {draftNotice}
 
             {draftSavedNotice && !hasVersionConflict && (
                 <div
@@ -1450,7 +1561,7 @@ export default function OrderIntakeReview({
                                     {intake.split_orders.map((so) => (
                                         <AppLink
                                             key={so.id}
-                                            href={`/supply-orders/${so.id}`}
+                                            href={`/supply-orders/${so.id}?from=order-intake-review&intake_id=${intake.id}`}
                                             routeName="supply-orders.show"
                                             className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
                                         >

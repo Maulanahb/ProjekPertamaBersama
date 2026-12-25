@@ -65,14 +65,24 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 title={customer.name}
                 subtitle="Kirim pesanan dengan format yang biasa digunakan RS Anda (PDF, foto, teks WA, atau Excel) dan pantau status kirim serta Nota/Invoice di satu tempat."
                 actions={
-                    <AppLink
-                        href="/portal/orders/create"
-                        routeName="portal.orders.create"
-                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
-                    >
-                        <Icon name="plus" className="h-4 w-4" />
-                        <span>Kirim Pesanan Baru</span>
-                    </AppLink>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <AppLink
+                            href="/portal/catalog"
+                            routeName="portal.catalog"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-sm font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="package" className="h-4 w-4 text-slate-500" />
+                            <span>Daftar Harga Jual</span>
+                        </AppLink>
+                        <AppLink
+                            href="/portal/orders/create"
+                            routeName="portal.orders.create"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
+                        >
+                            <Icon name="plus" className="h-4 w-4" />
+                            <span>Kirim Pesanan Baru</span>
+                        </AppLink>
+                    </div>
                 }
             />
 
@@ -95,7 +105,17 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Tagihan Berjalan</p>
                     <p className="mt-1 text-xl font-bold text-ink tabular-nums">{formatRupiah(stats.unpaid_invoices_total)}</p>
-                    <p className="mt-0.5 text-xs text-muted" title="TOP: Term of Payment (batas waktu pembayaran)">{`Termin pembayaran TOP ${customer.payment_term_days} hari`}</p>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-muted" title="TOP: Term of Payment (batas waktu pembayaran)">{`Termin pembayaran TOP ${customer.payment_term_days} hari`}</p>
+                        <AppLink
+                            href="/portal/invoices"
+                            routeName="portal.invoices.index"
+                            className="inline-flex min-h-7 items-center gap-1 text-xs font-semibold text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            <span>Lihat Invoice</span>
+                            <Icon name="arrow-right" className="h-3 w-3" />
+                        </AppLink>
+                    </div>
                 </div>
             </div>
 
@@ -149,7 +169,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                     <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
                                     <span className="ml-2 text-muted">{it.original_filename || formatSourceType(it.source_type)}</span>
                                 </div>
-                                <Badge variant="warning">Tinjau Pesanan</Badge>
+                                <Badge variant="warning">Lihat Status</Badge>
                             </AppLink>
                         ))}
                     </div>
@@ -214,7 +234,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                                 <AppLink
                                                     href={`/portal/orders/${order.id}`}
                                                     routeName="portal.orders.show"
-                                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
                                                 >
                                                     Lihat Detail
                                                 </AppLink>

@@ -1,5 +1,5 @@
 import { Form, router, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
@@ -109,7 +109,8 @@ function getAdminInvoiceGuidance(inv: MonthlyInvoiceRow): { actionLabel: string;
 
 function DisputeForm({ order }: { order: BillingCandidateOrder }) {
     const disputed = Boolean(order.billing_dispute_reason);
-    const fieldId = `dispute-${order.id}`;
+    const instanceId = useId().replace(/:/g, '');
+    const fieldId = `dispute-${order.id}-${instanceId}`;
 
     return (
         <details className="mt-2">
@@ -143,12 +144,39 @@ function DisputeForm({ order }: { order: BillingCandidateOrder }) {
     );
 }
 
+function buildInvoiceReturnQuery(filters: { customer_id: string; billing_period: string; status: string }): string {
+    const params = new URLSearchParams();
+    if (filters.customer_id) params.set('customer_id', filters.customer_id);
+    if (filters.billing_period) params.set('billing_period', filters.billing_period);
+    if (filters.status) params.set('status', filters.status);
+    return params.toString();
+}
+
+function buildSupplyOrderFromInvoiceListHref(
+    orderUrl: string,
+    filters: { customer_id: string; billing_period: string; status: string },
+): string {
+    const params = new URLSearchParams({ from: 'monthly-invoices' });
+    if (filters.customer_id) params.set('mi_customer_id', filters.customer_id);
+    if (filters.billing_period) params.set('mi_period', filters.billing_period);
+    if (filters.status) params.set('mi_status', filters.status);
+    const sep = orderUrl.includes('?') ? '&' : '?';
+    return `${orderUrl}${sep}${params.toString()}`;
+}
+
 function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Props, 'customers' | 'defaultPeriod' | 'filters' | 'selection'>) {
     const [customer, setCustomer] = useState(filters.customer_id);
     const [period, setPeriod] = useState(filters.billing_period || defaultPeriod);
     const [searching, setSearching] = useState(false);
     const changed = customer !== String(selection.customer_id ?? '') || period !== selection.billing_period;
     const draft = selection.existing_draft;
+    const returnQs = buildInvoiceReturnQuery({
+        customer_id: selection.customer_id ? String(selection.customer_id) : filters.customer_id,
+        billing_period: selection.billing_period,
+        status: filters.status,
+    });
+    const draftShowHref = draft ? `/monthly-invoices/${draft.id}${returnQs ? `?${returnQs}` : ''}` : '';
+    const generateAction = `/monthly-invoices/generate${returnQs ? `?${returnQs}` : ''}`;
     const counts = [
         ['Siap Ditagih', selection.eligible_count],
         ['Nota Batal', selection.cancelled_count],
@@ -214,13 +242,13 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                     <p className="rounded-input border border-info-border bg-info-bg p-3 text-sm text-info-text">
                         {`Draf ${draft.invoice_number} sudah memuat ${draft.nota_count} nota senilai ${formatRupiah(draft.total_amount)}.`}
                         {' '}Nota baru yang siap ditagih akan ditambahkan ke draf ini.{' '}
-                        <AppLink href={`/monthly-invoices/${draft.id}`} routeName="monthly-invoices.show" className="inline-flex min-h-8 items-center font-semibold underline focus-visible:ring-2 focus-visible:ring-primary">
+                        <AppLink href={draftShowHref} routeName="monthly-invoices.show" className="inline-flex min-h-8 items-center font-semibold underline focus-visible:ring-2 focus-visible:ring-primary">
                             Buka Draf
                         </AppLink>
                     </p>
                 )}
                 <Form
-                    method="post" action="/monthly-invoices/generate" aria-label="Siapkan draf invoice"
+                    method="post" action={generateAction} aria-label="Siapkan draf invoice"
                     transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, notes: data.notes })}
                     className="grid items-end gap-4 border-t border-line pt-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
                 >
@@ -274,7 +302,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 <p className="font-semibold text-warning-text">Tinjau selisih jumlah atau harga.</p>
                             )}
                             <div className="flex flex-wrap gap-3 pt-1 font-semibold text-primary">
-                                <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline">Lihat Pesanan</AppLink>
+                                <AppLink href={buildSupplyOrderFromInvoiceListHref(order.order_url, filters)} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline">Lihat Pesanan</AppLink>
                                 {order.intake_url && (
                                     <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline">Lihat Sumber PO</AppLink>
                                 )}
@@ -330,7 +358,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatRupiah(order.total_sell_amount)}</td>
                                 <td className="text-xs">
                                     <div className="flex gap-3 whitespace-nowrap font-semibold text-primary">
-                                        <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Pesanan</AppLink>
+                                        <AppLink href={buildSupplyOrderFromInvoiceListHref(order.order_url, filters)} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Pesanan</AppLink>
                                         {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Sumber PO</AppLink>}
                                     </div>
                                     {order.status === 'delivered' && (order.category === 'eligible' || order.category === 'disputed' || (order.category === 'already_billed' && order.invoice_status === 'draft')) && (
@@ -349,6 +377,9 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
 export default function MonthlyInvoicesIndex({ invoices, customers, defaultPeriod, filters, billingSummary, selection }: Props) {
     const { errors } = usePage().props;
     const [invoiceSearch, setInvoiceSearch] = useState('');
+    const listReturnQs = buildInvoiceReturnQuery(filters);
+    const invoiceShowHref = (invoiceId: number) =>
+        `/monthly-invoices/${invoiceId}${listReturnQs ? `?${listReturnQs}` : ''}`;
     const invoiceNeedle = invoiceSearch.trim().toLowerCase();
     const visibleInvoices = invoiceNeedle
         ? invoices.filter((inv) =>
@@ -381,7 +412,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                 title="Invoice dan Pembayaran"
                 subtitle="Periksa kelayakan nota per RS dan bulan realisasi sebelum menyiapkan draf, lalu pantau piutang, verifikasi bukti transfer, dan pelunasan."
                 actions={
-                    <Button href={`/admin/dashboard?period=${encodeURIComponent(selection.billing_period)}`} routeName="admin.dashboard">
+                    <Button variant="outline" href={`/admin/dashboard?period=${encodeURIComponent(selection.billing_period)}`} routeName="admin.dashboard">
                         <span>Kembali ke Beranda</span>
                         <Icon name="arrow-right" className="h-4 w-4" />
                     </Button>
@@ -421,19 +452,26 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                             </div>
                         </div>
                         <nav aria-label="Filter status invoice" className="flex flex-wrap gap-2">
-                            {statuses.map((status) => (
-                                <AppLink
-                                    key={status}
-                                    href={`/monthly-invoices?${new URLSearchParams({ ...filters, status })}`}
-                                    routeName="monthly-invoices.index"
-                                    preserveScroll
-                                    aria-current={filters.status === status ? 'page' : undefined}
-                                    className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
-                                        ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
-                                >
-                                    {statusFilterLabel(status)}
-                                </AppLink>
-                            ))}
+                            {statuses.map((status) => {
+                                const tabParams = new URLSearchParams();
+                                if (filters.customer_id) tabParams.set('customer_id', filters.customer_id);
+                                if (filters.billing_period) tabParams.set('billing_period', filters.billing_period);
+                                if (status) tabParams.set('status', status);
+                                const tabQs = tabParams.toString();
+                                return (
+                                    <AppLink
+                                        key={status}
+                                        href={tabQs ? `/monthly-invoices?${tabQs}` : '/monthly-invoices'}
+                                        routeName="monthly-invoices.index"
+                                        preserveScroll
+                                        aria-current={filters.status === status ? 'page' : undefined}
+                                        className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
+                                            ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
+                                    >
+                                        {statusFilterLabel(status)}
+                                    </AppLink>
+                                );
+                            })}
                             <Button
                                 variant="outline"
                                 size="sm"
@@ -484,7 +522,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                         )}
                                         <p className="text-muted">{guidance.hint}</p>
                                         <div className="flex flex-wrap gap-2 pt-1">
-                                            <Button size="sm" variant={inv.status === 'paid' ? 'outline' : 'primary'} href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show">
+                                            <Button size="sm" variant={inv.status === 'paid' ? 'outline' : 'primary'} href={invoiceShowHref(inv.id)} routeName="monthly-invoices.show">
                                                 {guidance.actionLabel}
                                             </Button>
                                             <a
@@ -550,7 +588,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                             </td>
                                             <td>
                                                 <div className="flex gap-2 whitespace-nowrap">
-                                                    <Button variant={inv.status === 'paid' ? 'outline' : 'primary'} size="sm" href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show">
+                                                    <Button variant={inv.status === 'paid' ? 'outline' : 'primary'} size="sm" href={invoiceShowHref(inv.id)} routeName="monthly-invoices.show">
                                                         {guidance.actionLabel}
                                                     </Button>
                                                     <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"

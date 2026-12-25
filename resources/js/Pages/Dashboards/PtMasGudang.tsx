@@ -55,38 +55,58 @@ export default function PtMasGudangDashboard({
     const shoppingToday = stats.shopping_today_count ?? 0;
     const overdueCount = stats.overdue_fulfillment_count ?? 0;
     const dateLabel = formatCompactDate(today ?? todayFormatted);
+    const primaryCta: 'shopping' | 'receipts' | 'stock' | 'fulfill' =
+        shoppingToday > 0
+            ? 'shopping'
+            : stats.pending_receipts > 0
+              ? 'receipts'
+              : stats.ready_to_fulfill > 0
+                ? 'fulfill'
+                : 'shopping';
+    const ctaClass = (key: 'shopping' | 'receipts' | 'stock' | 'fulfill') =>
+        key === primaryCta
+            ? 'min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark'
+            : 'min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50';
 
     return (
         <ErpLayout title="Beranda Gudang PT MAS">
             <PageHeader
                 eyebrow={`Operasional Gudang & Pengiriman · ${dateLabel}`}
                 title="Beranda Gudang PT MAS"
-                subtitle="Siapkan daftar belanja hari ini, catat timbang aktual pesanan RS, dan konfirmasi penerimaan barang vendor."
+                subtitle="Siapkan daftar belanja hari ini, konfirmasi penerimaan barang, cek kartu stok, lalu selesaikan timbang aktual pesanan RS."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <AppLink
                             href="/shopping-list"
                             routeName="shopping-list.index"
-                            className="min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                            className={ctaClass('shopping')}
                         >
                             <Icon name="cart" className="h-4 w-4" />
-                            <span>{`Daftar Belanja Hari Ini (${shoppingToday})`}</span>
+                            <span>{`Daftar Belanja (${shoppingToday})`}</span>
+                        </AppLink>
+                        <AppLink
+                            href={stats.pending_receipts > 0 ? '/material-receipts?status=pending_confirmation' : '/material-receipts'}
+                            routeName="material-receipts.index"
+                            className={ctaClass('receipts')}
+                        >
+                            <Icon name="inbox" className="h-4 w-4" />
+                            <span>{`Pembelian & Penerimaan (${stats.pending_receipts})`}</span>
+                        </AppLink>
+                        <AppLink
+                            href="/stock-cards"
+                            routeName="stock-cards.index"
+                            className={ctaClass('stock')}
+                        >
+                            <Icon name="clipboard" className="h-4 w-4" />
+                            <span>Kartu Stok</span>
                         </AppLink>
                         <AppLink
                             href="/supply-orders?tab=timbang"
                             routeName="supply-orders.index"
-                            className="min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className={ctaClass('fulfill')}
                         >
                             <Icon name="truck" className="h-4 w-4" />
-                            <span>{`Antrean Kirim RS (${stats.ready_to_fulfill})`}</span>
-                        </AppLink>
-                        <AppLink
-                            href="/material-receipts"
-                            routeName="material-receipts.index"
-                            className="min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
-                        >
-                            <Icon name="inbox" className="h-4 w-4" />
-                            <span>{`Penerimaan Vendor (${stats.pending_receipts})`}</span>
+                            <span>{`Antrean Timbang (${stats.ready_to_fulfill})`}</span>
                         </AppLink>
                     </div>
                 }
@@ -103,7 +123,7 @@ export default function PtMasGudangDashboard({
                                 routeName="shopping-list.index"
                                 className="inline-flex min-h-8 items-center font-semibold underline"
                             >
-                                Lihat Belanja Terlambat
+                                Lihat Daftar Belanja Terlambat
                             </AppLink>
                         </div>
                     </AlertDescription>
@@ -113,12 +133,12 @@ export default function PtMasGudangDashboard({
             {/* KPI Gudang dengan cakupan tanggal/status yang jelas */}
             <dl className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{`Belanja · ${dateLabel}`}</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{`Daftar Belanja · ${dateLabel}`}</dt>
                     <dd className="mt-1 text-2xl font-bold text-primary tabular-nums">{shoppingToday}</dd>
                     <dd className="mt-0.5 text-xs text-muted">PO terjadwal kirim hari ini</dd>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Kirim RS (Semua)</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Timbang (Semua)</dt>
                     <dd className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.ready_to_fulfill}</dd>
                     <dd className="mt-0.5 text-xs text-muted">Menunggu timbang &amp; pengiriman</dd>
                 </div>
@@ -128,7 +148,7 @@ export default function PtMasGudangDashboard({
                     <dd className="mt-0.5 text-xs text-muted">Realisasi selesai hari ini</dd>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
-                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Penerimaan Vendor</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Pembelian &amp; Penerimaan</dt>
                     <dd className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_receipts}</dd>
                     <dd className="mt-0.5 text-xs text-muted">Menunggu cek fisik &amp; retur</dd>
                 </div>
@@ -139,7 +159,7 @@ export default function PtMasGudangDashboard({
                 </div>
             </dl>
 
-            {/* Antrean Kirim RS */}
+            {/* Antrean Timbang */}
             <div className="mb-6 overflow-hidden rounded-xl border border-line bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
                     <h2 id="gudang-queue-heading" className="text-sm font-bold text-ink">
@@ -150,13 +170,13 @@ export default function PtMasGudangDashboard({
                         routeName="supply-orders.index"
                         className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline"
                     >
-                        Lihat Semua Pesanan
+                        Lihat Antrean Timbang
                     </AppLink>
                 </div>
 
                 {fulfillmentQueue.length === 0 ? (
                     <p className="px-4 py-8 text-center text-xs text-muted">
-                        Tidak ada antrean kirim RS yang menunggu saat ini.
+                        Tidak ada antrean timbang yang menunggu saat ini.
                     </p>
                 ) : (
                     <>
@@ -176,7 +196,7 @@ export default function PtMasGudangDashboard({
                                                 )}
                                             </div>
                                             <AppLink
-                                                href={`/supply-orders/${row.id}`}
+                                                href={`/supply-orders/${row.id}?from=gudang-dashboard`}
                                                 routeName="supply-orders.show"
                                                 className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >
@@ -237,7 +257,7 @@ export default function PtMasGudangDashboard({
                                                 </td>
                                                 <td className="px-4 py-3 text-right">
                                                     <AppLink
-                                                        href={`/supply-orders/${row.id}`}
+                                                        href={`/supply-orders/${row.id}?from=gudang-dashboard`}
                                                         routeName="supply-orders.show"
                                                         className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex whitespace-nowrap items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
                                                     >
@@ -260,7 +280,7 @@ export default function PtMasGudangDashboard({
                     <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-sm font-bold text-ink">Penerimaan Barang Vendor Menunggu Konfirmasi</h2>
                         <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">
-                            Buka Semua
+                            Buka Pembelian &amp; Penerimaan
                         </AppLink>
                     </div>
                     {pendingReceipts.length === 0 ? (
@@ -270,9 +290,9 @@ export default function PtMasGudangDashboard({
                             {pendingReceipts.map((rc) => (
                                 <AppLink
                                     key={rc.id}
-                                    href={`/material-receipts/${rc.id}`}
+                                    href={`/material-receipts/${rc.id}?from=gudang-dashboard`}
                                     routeName="material-receipts.show"
-                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-line bg-slate-50/70 px-3.5 py-2.5 text-xs hover:border-blue-300"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-outline bg-slate-50/70 px-3.5 py-2.5 text-xs hover:border-primary"
                                 >
                                     <div>
                                         <p className="font-semibold text-ink">{rc.supplier_name}</p>

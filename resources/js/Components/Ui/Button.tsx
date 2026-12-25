@@ -6,9 +6,9 @@ type ButtonSize = 'sm' | 'md';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     primary: 'bg-primary text-white hover:bg-primary-dark',
-    secondary: 'bg-primary-soft text-primary-dark hover:bg-primary-soft/80',
-    outline: 'bg-white/70 backdrop-blur-md text-ink border border-line hover:bg-surface-low',
-    danger: 'bg-danger-bg text-danger-text hover:bg-danger-text hover:text-white',
+    secondary: 'border border-primary bg-primary-soft text-primary-dark hover:bg-primary-soft/80',
+    outline: 'bg-white/70 backdrop-blur-md text-ink border border-outline hover:bg-surface-low',
+    danger: 'border border-danger-text bg-danger-bg text-danger-text hover:bg-danger-text hover:text-white',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

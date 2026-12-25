@@ -66,6 +66,9 @@ export interface ReceiptsIndexProps {
         total_accepted: number;
         total_remaining: number;
     })[];
+    flowContext?: Record<string, string | number>;
+    backUrl?: string | null;
+    backLabel?: string | null;
     statusCounts: Record<ReceiptTab, number>;
     filters: {
         status: ReceiptTab;
@@ -99,9 +102,15 @@ interface ReceiptOptions {
 export interface ReceiptCreateProps extends ReceiptOptions {
     selectedPoId: number | null;
     today: string;
+    flowContext?: Record<string, string | number>;
+    backUrl?: string;
+    backLabel?: string;
 }
 
 export interface ReceiptEditProps extends ReceiptOptions {
+    flowContext?: Record<string, string | number>;
+    backUrl?: string;
+    backLabel?: string;
     receipt: Pick<ReceiptHeader, 'id' | 'receipt_number' | 'purchase_date' | 'receipt_date' | 'purchase_order_id'> & {
         supplier_id: number | null;
         shop?: string | null;
@@ -133,6 +142,8 @@ export interface StockTransaction {
 }
 
 export interface StockCardsIndexProps {
+    receiptContext?: { id: number; receipt_number: string; url: string } | null;
+    orderContext?: { id: number; order_number: string; url: string } | null;
     transactions: Paginated<StockTransaction>;
     ingredients: StockIngredient[];
     filters: {

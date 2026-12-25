@@ -358,7 +358,7 @@ export default function PtMasAdminDashboard({
                     id={selectId}
                     value={comparisonCustomerId}
                     onChange={(e) => applyDashboardFilters(period, e.target.value)}
-                    className="h-9 w-full max-w-full rounded-full border border-line bg-white px-3.5 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[240px]"
+                    className="h-9 w-full max-w-full rounded-full border border-outline bg-white px-3.5 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[240px]"
                 >
                     <option value="">Harga Umum (Global)</option>
                     {comparisonCustomers.map((rs) => (
@@ -660,7 +660,7 @@ export default function PtMasAdminDashboard({
                 subtitle="Pantau antrean operasional hari ini serta ringkasan omzet, estimasi HPP, dan margin bulanan."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
-                        <AppLink href="/gudang/dashboard" routeName="gudang.dashboard" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                        <AppLink href="/gudang/dashboard" routeName="gudang.dashboard" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="grid" className="h-3.5 w-3.5" />
                             <span>Beranda Gudang</span>
                         </AppLink>
@@ -763,14 +763,14 @@ export default function PtMasAdminDashboard({
                                     {priorityCards.map((card, index) => (
                                         <li
                                             key={card.key}
-                                            className={`flex ${index === priorityCards.length - 1 ? 'col-span-2 lg:col-span-1' : ''}`}
+                                            className={`flex min-w-0 ${index === priorityCards.length - 1 ? 'col-span-2 lg:col-span-1' : ''}`}
                                         >
                                             <AppLink
                                                 href={card.href}
                                                 routeName={card.routeName}
                                                 title={card.scopeTitle}
                                                 data-dashboard-flow-card={card.key}
-                                                className="group flex h-full w-full flex-col rounded-xl border border-line bg-white p-3 transition-colors duration-150 hover:border-primary/50 hover:bg-[#F8FBFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 xl:p-3.5"
+                                                className="group flex h-full w-full min-w-0 flex-col rounded-xl border border-outline bg-white p-3 transition-colors duration-150 hover:border-primary hover:bg-[#F8FBFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 xl:p-3.5"
                                             >
                                                 <div className="flex items-center gap-1.5">
                                                     <span
@@ -814,13 +814,13 @@ export default function PtMasAdminDashboard({
                                             </p>
                                             <div className="flex flex-wrap gap-2">
                                                 {overdueIntakesCount > 0 && (
-                                                    <AppLink href="/order-intakes?status=needs_review" routeName="order-intakes.index" className="inline-flex min-h-8 items-center font-semibold underline">
+                                                    <AppLink href="/order-intakes?status=needs_review&overdue=1" routeName="order-intakes.index" className="inline-flex min-h-8 items-center font-semibold underline">
                                                         Buka PO Terlambat
                                                     </AppLink>
                                                 )}
                                                 {overdueOrdersCount > 0 && (
                                                     <AppLink href="/shopping-list?overdue=1" routeName="shopping-list.index" className="inline-flex min-h-8 items-center font-semibold underline">
-                                                        Lihat Belanja Terlambat
+                                                        Lihat Daftar Belanja Terlambat
                                                     </AppLink>
                                                 )}
                                             </div>
@@ -943,7 +943,7 @@ export default function PtMasAdminDashboard({
                                                                     <AppLink
                                                                         href={item.review_url}
                                                                         routeName="order-intakes.review"
-                                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1 font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                        className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3 py-1 font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                                     >
                                                                         Tinjau PO
                                                                     </AppLink>
@@ -1113,39 +1113,39 @@ export default function PtMasAdminDashboard({
                                         {`Belum ada pengiriman rumah sakit pada periode ${periodLabel}.`}
                                     </p>
                                 ) : (
-                                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                                         {hospitalRows.map((rs) => (
                                             <button
                                                 key={rs.customer_id}
                                                 type="button"
                                                 onClick={() => selectHospital(rs)}
-                                                className="flex flex-col justify-between rounded-2xl border border-line bg-[#F8FAFC] p-4 text-left transition-colors hover:border-primary/40 hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="flex w-full min-w-0 flex-col justify-between rounded-2xl border border-outline bg-[#F8FAFC] p-4 text-left transition-colors hover:border-primary hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >
-                                                <div className="flex w-full items-start justify-between gap-2">
-                                                    <div className="min-w-0">
-                                                        <p className="truncate text-sm font-bold text-ink">{rs.customer_name}</p>
-                                                        <p className="mt-0.5 text-xs text-muted">
+                                                <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-2">
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="break-words text-sm font-bold text-ink">{rs.customer_name}</p>
+                                                        <p className="mt-0.5 break-words text-xs text-muted">
                                                             {`${rs.city || '-'} · ${rs.orders_count} pengiriman`}
                                                         </p>
                                                     </div>
                                                     <HospitalMarginBadge complete={rs.is_cost_complete} pct={rs.estimated_gross_margin_pct} />
                                                 </div>
 
-                                                <div className="mt-3 flex w-full items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
+                                                <div className="mt-3 flex w-full min-w-0 flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
                                                     <div className="min-w-0">
                                                         <span className="block text-[11px] text-muted">
                                                             {formatInvoiceAdjustment(rs.invoice_adjustment) ? 'Omzet Terkoreksi' : 'Omzet'}
                                                         </span>
-                                                        <span className="text-sm font-bold text-[#3E68A8]">{formatRupiah(rs.revenue)}</span>
+                                                        <span className="break-words text-sm font-bold text-[#3E68A8]">{formatRupiah(rs.revenue)}</span>
                                                         {formatInvoiceAdjustment(rs.invoice_adjustment) && (
-                                                            <span className="block text-[11px] text-muted">
+                                                            <span className="block break-words text-[11px] text-muted">
                                                                 {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${formatInvoiceAdjustment(rs.invoice_adjustment)}`}
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <div className="shrink-0 text-right">
+                                                    <div className="min-w-0 text-left sm:text-right">
                                                         <span className="block text-[11px] text-muted">Est. Laba Kotor</span>
-                                                        <span className="font-semibold text-ink">
+                                                        <span className="break-words font-semibold text-ink">
                                                             {!rs.is_cost_complete
                                                                 ? 'Belum lengkap'
                                                                 : rs.estimated_gross_profit === null
@@ -1219,7 +1219,7 @@ export default function PtMasAdminDashboard({
                                 role="tab"
                                 type="button"
                                 aria-selected={selected}
-                                aria-controls={`dashboard-panel-${tab.id}`}
+                                aria-controls={selected ? `dashboard-panel-${tab.id}` : undefined}
                                 tabIndex={selected ? 0 : -1}
                                 onClick={(event) => {
                                     setActiveSection(tab.id);
@@ -1229,7 +1229,7 @@ export default function PtMasAdminDashboard({
                                 className={`min-h-10 shrink-0 whitespace-nowrap rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                     selected
                                         ? 'border-primary bg-white text-primary'
-                                        : 'border-transparent text-muted hover:border-slate-300 hover:text-ink'
+                                        : 'border-transparent text-muted hover:border-outline hover:text-ink'
                                 }`}
                             >
                                 {tab.label}
@@ -1292,7 +1292,7 @@ export default function PtMasAdminDashboard({
                                         aria-label="Pilih komoditas tren harga"
                                         value={activeTrend?.ingredient_id ?? ''}
                                         onChange={(e) => setSelectedCommodityId(Number(e.target.value))}
-                                        className="w-full max-w-full rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[220px]"
+                                        className="w-full max-w-full rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[220px]"
                                     >
                                         {marketTrendAnalytics.map((item) => (
                                             <option key={item.ingredient_id} value={item.ingredient_id}>
@@ -1494,7 +1494,7 @@ export default function PtMasAdminDashboard({
                                 Peringkat bahan makanan berdasarkan omzet kontrak, estimasi laba kotor (Rp, metode pilot), atau volume kirim.
                             </p>
                         </div>
-                        <div className="inline-flex shrink-0 rounded-full border border-line bg-[#F0F4F9] p-1 text-xs">
+                        <div className="inline-flex max-w-full flex-wrap rounded-2xl border border-line bg-[#F0F4F9] p-1 text-xs sm:rounded-full">
                             {(
                                 [
                                     ['revenue', 'Omzet'],
@@ -1662,7 +1662,7 @@ export default function PtMasAdminDashboard({
                                             aria-label="Filter status selisih"
                                             value={discrepancyFilter}
                                             onChange={(e) => setDiscrepancyFilter(e.target.value as 'all' | 'short_return' | 'over')}
-                                            className="h-8 rounded-full border border-line bg-white px-3 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                            className="h-8 rounded-full border border-outline bg-white px-3 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                                         >
                                             <option value="all">Semua Status</option>
                                             <option value="short_return">Retur / Kurang</option>
@@ -1770,7 +1770,7 @@ export default function PtMasAdminDashboard({
                                             new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
                                         }));
                                     }}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                                    className="w-full rounded-lg border border-outline focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
                                     required
                                 >
                                     {volatileOptions.map((item) => (
@@ -1790,7 +1790,7 @@ export default function PtMasAdminDashboard({
                                     step="1"
                                     value={priceForm.data.new_buy_price}
                                     onChange={(e) => priceForm.setData('new_buy_price', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
+                                    className="w-full rounded-lg border border-outline focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
                                     required
                                 />
                             </div>
@@ -1859,7 +1859,7 @@ export default function PtMasAdminDashboard({
                                     name="category"
                                     value={expenseForm.data.category}
                                     onChange={(e) => expenseForm.setData('category', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                                    className="w-full rounded-lg border border-outline focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
                                 >
                                     <option value="manpower">Tenaga Kerja / Sortir</option>
                                     <option value="waste">Susut / Bahan Rusak</option>
@@ -1879,7 +1879,7 @@ export default function PtMasAdminDashboard({
                                     value={expenseForm.data.description}
                                     onChange={(e) => expenseForm.setData('description', e.target.value)}
                                     placeholder="Mis. Upah packing harian / BBM kirim Bali"
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
+                                    className="w-full rounded-lg border border-outline focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
                                     required
                                 />
                             </div>
@@ -1893,7 +1893,7 @@ export default function PtMasAdminDashboard({
                                     step="1"
                                     value={expenseForm.data.amount}
                                     onChange={(e) => expenseForm.setData('amount', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
+                                    className="w-full rounded-lg border border-outline focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
                                     required
                                 />
                             </div>

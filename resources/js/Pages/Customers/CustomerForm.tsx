@@ -10,6 +10,7 @@ import {
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { Customer } from '@/types/customer';
 
 export interface CustomerFormProps {
@@ -44,20 +45,81 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
     const isEdit = mode === 'edit' && customer !== undefined;
     const [notaCodeTouched, setNotaCodeTouched] = useState(false);
 
-    const { data, setData, post, put, processing, errors, clearErrors } =
-        useForm<CustomerFormData>({
-            name: customer?.name ?? '',
-            city: customer?.city ?? '',
-            nota_code: customer?.nota_code ?? '',
-            preferred_intake_channel:
-                customer?.preferred_intake_channel ?? 'pdf',
-            payment_term_days: customer?.payment_term_days ?? 30,
-            phone: customer?.phone ?? '',
-            email: customer?.email ?? '',
-            address: customer?.address ?? '',
-            notes: customer?.notes ?? '',
-            is_active: isEdit ? customer.is_active : true,
-        });
+    const initialValues: CustomerFormData = {
+        name: customer?.name ?? '',
+        city: customer?.city ?? '',
+        nota_code: customer?.nota_code ?? '',
+        preferred_intake_channel:
+            customer?.preferred_intake_channel ?? 'pdf',
+        payment_term_days: customer?.payment_term_days ?? 30,
+        phone: customer?.phone ?? '',
+        email: customer?.email ?? '',
+        address: customer?.address ?? '',
+        notes: customer?.notes ?? '',
+        is_active: isEdit ? customer.is_active : true,
+    };
+
+    const {
+        data,
+        setData,
+        post,
+        put,
+        processing,
+        errors,
+        clearErrors,
+        isDirty,
+    } = useForm<CustomerFormData>(initialValues);
+
+    const { clearDraft, notice } = useFormDraft<CustomerFormData>({
+        key: isEdit ? `customer:edit:${customer.id}` : 'customer:create',
+        data,
+        dirty: isDirty,
+        restore: (saved) => {
+            setData({
+                name:
+                    typeof saved.name === 'string'
+                        ? saved.name
+                        : initialValues.name,
+                city:
+                    typeof saved.city === 'string'
+                        ? saved.city
+                        : initialValues.city,
+                nota_code:
+                    typeof saved.nota_code === 'string'
+                        ? saved.nota_code
+                        : initialValues.nota_code,
+                preferred_intake_channel:
+                    typeof saved.preferred_intake_channel === 'string'
+                        ? saved.preferred_intake_channel
+                        : initialValues.preferred_intake_channel,
+                payment_term_days:
+                    typeof saved.payment_term_days === 'number' &&
+                    Number.isFinite(saved.payment_term_days)
+                        ? saved.payment_term_days
+                        : initialValues.payment_term_days,
+                phone:
+                    typeof saved.phone === 'string'
+                        ? saved.phone
+                        : initialValues.phone,
+                email:
+                    typeof saved.email === 'string'
+                        ? saved.email
+                        : initialValues.email,
+                address:
+                    typeof saved.address === 'string'
+                        ? saved.address
+                        : initialValues.address,
+                notes:
+                    typeof saved.notes === 'string'
+                        ? saved.notes
+                        : initialValues.notes,
+                is_active:
+                    typeof saved.is_active === 'boolean'
+                        ? saved.is_active
+                        : initialValues.is_active,
+            });
+        },
+    });
 
     const normalizedNotaCode = data.nota_code.trim().toUpperCase();
     const isNotaCodeValid =
@@ -100,12 +162,14 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
         if (isEdit) {
             put(route('customers.update', customer.id), {
                 preserveScroll: true,
+                onSuccess: () => clearDraft(),
             });
             return;
         }
 
         post(route('customers.store'), {
             preserveScroll: true,
+            onSuccess: () => clearDraft(),
         });
     };
 
@@ -117,9 +181,19 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
     return (
         <div className="space-y-6">
             <ErrorSummary errors={errors} />
+            {notice}
 
             <Card className="w-full">
                 <form onSubmit={handleSubmit} noValidate className="space-y-6">
+                    <p className="text-xs text-muted">
+                        <span
+                            aria-hidden="true"
+                            className="font-semibold text-danger-text"
+                        >
+                            *
+                        </span>{' '}
+                        Menandakan kolom wajib diisi.
+                    </p>
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <FormField
                             htmlFor="name"
@@ -386,7 +460,7 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                         <AppLink
                             href={cancelHref}
                             routeName={cancelRouteName}
-                            className="rounded-input border border-line bg-white px-5 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
+                            className="rounded-input border border-outline bg-white px-5 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                         >
                             Batal
                         </AppLink>

@@ -29,6 +29,8 @@
     --popover: #ffffff;
     --popover-foreground: #182230;
     --border: #e1e7f0;
+    --control-border: #6b7b8f;
+    --placeholder-color: #526074;
     --ring: #3e68a8;
     --radius: 0.625rem;
     --icon-check: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='20 6 9 17 4 12'/%3e%3c/svg%3e");
@@ -106,7 +108,7 @@
         display: inline-grid;
         place-content: center;
         background-color: #ffffff;
-        border: 1.5px solid #cbd5e1;
+        border: 1.5px solid var(--control-border);
         border-radius: 0.25rem;
         cursor: pointer;
         transition: background-color 150ms ease, border-color 150ms ease;
@@ -189,7 +191,7 @@
         font-variant-numeric: tabular-nums;
     }
 
-    /* Input: border slate, fokus cobalt + ring */
+    /* Input: border kontras >=3:1, placeholder >=4.5:1 di latar terang */
     [type="text"],
     [type="email"],
     [type="password"],
@@ -197,9 +199,14 @@
     [type="date"],
     [type="search"],
     [type="tel"],
+    [type="url"],
+    [type="time"],
+    [type="datetime-local"],
+    [type="month"],
+    [type="week"],
     select,
     textarea {
-        @apply rounded-input border-slate-300 text-ink placeholder:text-slate-400;
+        @apply rounded-input text-ink;
     }
 
     [type="text"]:focus,
@@ -209,6 +216,11 @@
     [type="date"]:focus,
     [type="search"]:focus,
     [type="tel"]:focus,
+    [type="url"]:focus,
+    [type="time"]:focus,
+    [type="datetime-local"]:focus,
+    [type="month"]:focus,
+    [type="week"]:focus,
     select:focus,
     textarea:focus {
         @apply border-primary ring-2 ring-primary;
@@ -216,7 +228,22 @@
 
     [type="checkbox"],
     [type="radio"] {
-        @apply h-[18px] w-[18px] border-slate-400 text-primary focus:ring-primary-container/30;
+        @apply h-[18px] w-[18px] border-outline text-primary focus:ring-primary-container/30;
+    }
+
+    /* Garis kontrol netral, terpisah dari garis tabel dan warna status. */
+    :is(input, select, textarea, button, a, label[for]):is(
+        .border-line, .border-line\/60, .border-line\/70, .border-line\/80,
+        .border-slate-200, .border-slate-300, .border-gray-200, .border-gray-300
+    ):where(:not(:disabled, [aria-disabled="true"], :focus, [aria-invalid="true"],
+        .border-transparent, .border-none, .border-0, #erp-sidebar *, .bg-slate-900 *, .bg-slate-800 *)) {
+        border-color: var(--control-border);
+    }
+
+    /* WCAG-03: Placeholder >=4.5:1 di latar terang (termasuk opacity bawaan Firefox) */
+    :is(input, textarea):not(:disabled):not([aria-disabled="true"])::placeholder {
+        color: var(--placeholder-color);
+        opacity: 1;
     }
 
 
@@ -228,7 +255,7 @@
         @apply btn bg-primary text-white hover:bg-primary-container hover:shadow-glow;
     }
     .btn-secondary {
-        @apply btn border border-primary-container/25 bg-primary-container/5 text-primary hover:bg-primary-container/10;
+        @apply btn border border-outline bg-primary-container/5 text-primary hover:bg-primary-container/10;
     }
     .btn-accent {
         @apply btn bg-secondary text-white hover:bg-cyan-ops;

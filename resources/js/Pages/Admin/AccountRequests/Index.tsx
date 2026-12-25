@@ -165,11 +165,12 @@ export function RejectDialog({ item, onClose }: { item: RequestItem; onClose: ()
 }
 
 function ApproveDialog({ item, roles, onClose }: { item: AccountRequest; roles: RoleLabels; onClose: () => void }) {
-    const [mode, setMode] = useState(item.email.toLowerCase().endsWith('@gmail.com') ? 'google_only' : 'hybrid');
+    const initialMode = item.email.toLowerCase().endsWith('@gmail.com') ? 'google_only' : 'hybrid';
+    const [mode, setMode] = useState(initialMode);
 
     return (
         <ActionDialog variant="request" title="Setujui & Buat Akun Staf" action={route('admin.account-requests.approve', item.id)}
-            method="put" confirm="Setujui & Aktifkan Akun" onClose={onClose}>
+            method="put" confirm="Setujui & Aktifkan Akun" dirty={mode !== initialMode} onClose={onClose}>
             <p className="mb-5 mt-1 text-small text-muted">
                 Akun baru akan dibuat untuk <strong className="text-ink">{item.name}</strong> ({item.email}).
             </p>

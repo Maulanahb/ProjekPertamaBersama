@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Enums\AccountRequestStatus;
 use App\Enums\MaterialReceiptStatus;
 use App\Enums\PasswordResetStatus;
+use App\Enums\PurchaseOrderStatus;
+use App\Models\MonthlyInvoice;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use BackedEnum;
@@ -23,11 +26,13 @@ class NavigationMenuService
      *     groups: list<array{
      *         title: string,
      *         isDropdown: bool,
+     *         defaultOpen: bool,
      *         active: bool,
      *         items: list<array{
      *             label: string,
      *             icon: string,
      *             routeName: string|null,
+     *             badgeKey: string|null,
      *             href: string|null,
      *             active: bool,
      *             available: bool,
@@ -52,11 +57,6 @@ class NavigationMenuService
             $rawGroups = [];
         }
 
-        $totalMenuItems = collect($rawGroups)->sum(
-            static fn (array $group): int => count($group['items'] ?? [])
-        );
-        $isDropdownRole = $role !== 'admin' && $totalMenuItems > 8;
-
         /** @var list<string> $migratedRoutes */
         $migratedRoutes = config('inertia_migration.migrated_routes', []);
         $dashboardRoute = $user->getDashboardRoute();
@@ -75,7 +75,7 @@ class NavigationMenuService
                 if ($resolvedRoute === 'monthly-invoices.index' && ! isset($query['billing_period'])) {
                     $query['billing_period'] = $currentBillingPeriod;
                 }
-                $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $request, $query);
+                $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $role, $request, $query);
 
                 if ($active) {
                     $groupActive = true;
@@ -97,25 +97,32 @@ class NavigationMenuService
                 ];
             }
 
+            $isDropdown = $title !== ''
+                ? (array_key_exists('collapsible', $group) ? (bool) $group['collapsible'] : true)
+                : false;
+
             $groups[] = [
                 'title' => $title,
-                'isDropdown' => array_key_exists('collapsible', $group)
-                    ? (bool) $group['collapsible']
-                    : ($isDropdownRole && $title !== 'Utama'),
+                'isDropdown' => $isDropdown,
+                'defaultOpen' => (bool) ($group['defaultOpen'] ?? ($title === 'Utama')),
                 'active' => $groupActive,
                 'items' => $items,
             ];
         }
 
+        $hasDropdownGroup = collect($groups)->contains(
+            static fn (array $group): bool => $group['isDropdown'],
+        );
+
         return [
-            'isDropdownRole' => $isDropdownRole,
+            'isDropdownRole' => $hasDropdownGroup,
             'groups' => $groups,
         ];
     }
 
     /**
      * Hitung ringkasan badge pending untuk sidebar tiap role dalam satu query konsolidasi.
-     * Dimuat via Inertia::defer() agar tidak menambah beban query render awal halaman.
+     * Dimuat via Inertia::defer() untuk Admin agar tidak menambah beban query render awal halaman.
      *
      * @return array<string, int>
      */
@@ -128,7 +135,24 @@ class NavigationMenuService
         $role = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
 
         if ($role === 'customer') {
-            return [];
+            if ($user->customer_id === null) {
+                return [];
+            }
+
+            $receivableStatuses = MonthlyInvoice::RECEIVABLE_STATUSES;
+            $receivableIn = implode(',', array_fill(0, count($receivableStatuses), '?'));
+
+            $row = DB::selectOne(
+                "SELECT
+                    (SELECT COUNT(*) FROM order_intakes WHERE customer_id = ? AND status = 'customer_draft') AS draft_intakes,
+                    (SELECT COUNT(*) FROM monthly_invoices WHERE customer_id = ? AND status IN ({$receivableIn})) AS unpaid_invoices",
+                array_merge([(int) $user->customer_id, (int) $user->customer_id], $receivableStatuses),
+            );
+
+            return array_filter([
+                'portal.orders.create' => (int) ($row->draft_intakes ?? 0),
+                'portal.invoices.index' => (int) ($row->unpaid_invoices ?? 0),
+            ], static fn (int $count): bool => $count > 0);
         }
 
         $receiptPendingVals = MaterialReceiptStatus::pendingValues();
@@ -144,11 +168,18 @@ class NavigationMenuService
             $nextMonthStartDate = $now->copy()->startOfMonth()->addMonth()->toDateString();
             $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
             $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
+            $openPoStatuses = [
+                PurchaseOrderStatus::Draft->value,
+                PurchaseOrderStatus::Ordered->value,
+                PurchaseOrderStatus::PartiallyReceived->value,
+            ];
+            $openPoIn = implode(',', array_fill(0, count($openPoStatuses), '?'));
 
             $row = DB::selectOne(
                 "SELECT
                     (SELECT COUNT(*) FROM account_requests WHERE status = ?) AS account_requests,
                     (SELECT COUNT(*) FROM password_reset_requests WHERE status = ?) AS password_resets,
+                    (SELECT COUNT(*) FROM purchase_orders WHERE deleted_at IS NULL AND status IN ({$openPoIn})) AS open_purchase_orders,
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
                     (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
@@ -158,6 +189,7 @@ class NavigationMenuService
                     (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS unbilled_current_month",
                 array_merge(
                     [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
+                    $openPoStatuses,
                     $receiptPendingVals,
                     [true, $today, $tomorrow, $todayStart, $tomorrowStart, $today, $tomorrow, true, $monthStartTs, $nextMonthStartTs, $monthStartDate, $nextMonthStartDate],
                 ),
@@ -166,6 +198,7 @@ class NavigationMenuService
             return array_filter([
                 'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
                 'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
+                'purchase-orders.index' => (int) ($row->open_purchase_orders ?? 0),
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
@@ -214,20 +247,21 @@ class NavigationMenuService
     }
 
     /**
-     * Tentukan status aktif item menu.
+     * Tentukan status aktif item menu dengan aturan sinkron terhadap SupplyOrderController & indikator alur.
      *
      * @param  array<string, string>  $query
      */
-    private function isRouteActive(?string $routeName, string $dashboardRoute, Request $request, array $query = []): bool
+    private function isRouteActive(?string $routeName, string $dashboardRoute, string $role, Request $request, array $query = []): bool
     {
         if ($routeName === null) {
             return false;
         }
 
         if ($routeName === 'supply-orders.index' && isset($query['tab'])) {
-            if ($request->routeIs('supply-orders.index')) {
-                return $request->query('tab') === $query['tab'];
+            if ($role === 'gudang') {
+                return $request->routeIs('supply-orders.*');
             }
+
             if ($request->routeIs('supply-orders.show')) {
                 $order = $request->route('supplyOrder');
                 if ($order instanceof SupplyOrder) {
@@ -235,6 +269,19 @@ class NavigationMenuService
                         ? $order->status === 'delivered'
                         : in_array($order->status, ['confirmed', 'preparing'], true);
                 }
+
+                return false;
+            }
+
+            if ($request->routeIs('supply-orders.index')) {
+                $status = (string) $request->query('status', '');
+                if ($status !== '' && in_array($status, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
+                    return $query['tab'] === 'nota'
+                        ? $status === 'delivered'
+                        : in_array($status, ['confirmed', 'preparing'], true);
+                }
+
+                return $request->query('tab') === $query['tab'];
             }
 
             return false;
@@ -243,7 +290,7 @@ class NavigationMenuService
         if ($routeName === 'dashboard') {
             return $request->routeIs('dashboard')
                 || $request->routeIs($dashboardRoute)
-                || $request->routeIs('admin.margin.index');
+                || ($role === 'admin' && $request->routeIs('admin.margin.index'));
         }
 
         if ($routeName === 'stock-cards.index') {
@@ -255,11 +302,29 @@ class NavigationMenuService
         }
 
         if ($routeName === 'portal.orders.create') {
-            return $request->routeIs('portal.orders.create', 'portal.intakes.*');
+            if ($request->routeIs('portal.orders.create')) {
+                return true;
+            }
+            if ($request->routeIs('portal.intakes.*')) {
+                $intake = $request->route('orderIntake');
+
+                return ! ($intake instanceof OrderIntake) || $intake->status === 'customer_draft';
+            }
+
+            return false;
         }
 
         if ($routeName === 'portal.orders.index') {
-            return $request->routeIs('portal.orders.index', 'portal.orders.show');
+            if ($request->routeIs('portal.orders.index', 'portal.orders.show')) {
+                return true;
+            }
+            if ($request->routeIs('portal.intakes.*')) {
+                $intake = $request->route('orderIntake');
+
+                return $intake instanceof OrderIntake && $intake->status !== 'customer_draft';
+            }
+
+            return false;
         }
 
         if (! str_contains($routeName, '.')) {

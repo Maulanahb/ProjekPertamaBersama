@@ -1,8 +1,8 @@
 import { Form, router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField, parseDate, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
@@ -14,6 +14,7 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getMonthlyInvoiceStatus } from '@/lib/statuses';
 import { formatCompactDate, formatCompactDateTime, formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { MonthlyInvoiceAuditEvent, MonthlyInvoiceRow } from '@/types/ptmas';
 
 interface Invoice extends MonthlyInvoiceRow {
@@ -55,6 +56,10 @@ interface Invoice extends MonthlyInvoiceRow {
 interface Props {
     invoice: Invoice;
     today: string;
+    backUrl?: string;
+    backLabel?: string;
+    listUrl?: string;
+    returnQuery?: Record<string, string | number>;
 }
 
 function createOperationId(): string {
@@ -66,11 +71,50 @@ function createOperationId(): string {
 }
 
 const steps = ['draft', 'issued', 'sent', 'paid'];
+const ALLOWED_PROOF_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp']);
 
-function InvoiceActions({ invoice, today }: Props) {
+function validateProofFile(file: File | null, required: boolean): string | null {
+    if (!file) {
+        return required ? 'Berkas bukti transfer wajib dipilih.' : null;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        return 'Ukuran bukti transfer maksimal 5 MB.';
+    }
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!ALLOWED_PROOF_EXTENSIONS.has(ext)) {
+        return 'Format bukti transfer harus PDF, JPG, JPEG, PNG, atau WEBP.';
+    }
+    return null;
+}
+
+function focusFirstField(ids: string[]): void {
+    const first = ids[0];
+    if (!first) {
+        return;
+    }
+    window.requestAnimationFrame(() => {
+        const target = document.getElementById(first);
+        if (target) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            target.focus();
+        }
+    });
+}
+
+function InvoiceActions({ invoice, today, returnQuery = {} }: Props) {
     const base = `/monthly-invoices/${invoice.id}`;
     const [confirmDiscard, setConfirmDiscard] = useState(false);
     const [discarding, setDiscarding] = useState(false);
+    const discardQuery = (() => {
+        const params = new URLSearchParams();
+        for (const [key, val] of Object.entries(returnQuery)) {
+            if (val !== '' && val !== null && val !== undefined) {
+                params.set(key, String(val));
+            }
+        }
+        const qs = params.toString();
+        return qs ? `?${qs}` : '';
+    })();
 
     if (invoice.status === 'draft') {
         const lastRealization = invoice.orders.reduce((latest, order) => {
@@ -83,7 +127,7 @@ function InvoiceActions({ invoice, today }: Props) {
             }
 
             setDiscarding(true);
-            router.delete(`${base}/draft`, {
+            router.delete(`${base}/draft${discardQuery}`, {
                 onFinish: () => {
                     setDiscarding(false);
                     setConfirmDiscard(false);
@@ -115,18 +159,21 @@ function InvoiceActions({ invoice, today }: Props) {
                 )}
                 <Form method="post" action={`${base}/issue`} aria-labelledby="issue-heading">
                     {({ processing, errors }) => (
-                        <div className="grid items-end gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
-                            <FormField htmlFor="issue-date" label="Tanggal terbit" required error={errors.issue_date}>
-                                <DateInput
-                                    id="issue-date" name="issue_date" required min={lastRealization || undefined} max={today}
-                                    aria-describedby={lastRealization ? 'issue-date-hint' : undefined}
-                                    defaultValue={invoice.issue_date && invoice.issue_date >= lastRealization ? invoice.issue_date : today}
-                                />
-                            </FormField>
-                            <FormField htmlFor="issue-notes" label="Catatan internal — tidak tercetak di PDF (opsional)" error={errors.notes}>
-                                <TextInput id="issue-notes" name="notes" maxLength={1000} defaultValue={invoice.notes ?? ''} />
-                            </FormField>
-                            <Button type="submit" className="min-h-11" loading={processing}>Terbitkan Invoice</Button>
+                        <div className="space-y-2">
+                            <p className="text-xs text-muted">* Menandakan kolom wajib diisi.</p>
+                            <div className="grid items-end gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+                                <FormField htmlFor="issue-date" label="Tanggal terbit" required error={errors.issue_date}>
+                                    <DateInput
+                                        id="issue-date" name="issue_date" required min={lastRealization || undefined} max={today}
+                                        aria-describedby={lastRealization ? 'issue-date-hint' : undefined}
+                                        defaultValue={invoice.issue_date && invoice.issue_date >= lastRealization ? invoice.issue_date : today}
+                                    />
+                                </FormField>
+                                <FormField htmlFor="issue-notes" label="Catatan internal — tidak tercetak di PDF (opsional)" error={errors.notes}>
+                                    <TextInput id="issue-notes" name="notes" maxLength={1000} defaultValue={invoice.notes ?? ''} />
+                                </FormField>
+                                <Button type="submit" className="min-h-11" loading={processing}>Terbitkan Invoice</Button>
+                            </div>
                         </div>
                     )}
                 </Form>
@@ -171,7 +218,25 @@ function InvoiceActions({ invoice, today }: Props) {
     return null;
 }
 
-function InvoiceOrders({ invoice }: { invoice: Invoice }) {
+function InvoiceOrders({
+    invoice,
+    returnQuery = {},
+}: {
+    invoice: Invoice;
+    returnQuery?: Record<string, string | number>;
+}) {
+    const orderShowHref = (orderUrl: string) => {
+        const params = new URLSearchParams({
+            from: 'monthly-invoice',
+            invoice_id: String(invoice.id),
+        });
+        if (returnQuery.customer_id) params.set('mi_customer_id', String(returnQuery.customer_id));
+        if (returnQuery.billing_period) params.set('mi_period', String(returnQuery.billing_period));
+        if (returnQuery.status) params.set('mi_status', String(returnQuery.status));
+        const sep = orderUrl.includes('?') ? '&' : '?';
+        return `${orderUrl}${sep}${params.toString()}`;
+    };
+
     return (
         <Card padding={false} className="overflow-hidden">
             <h2 id="order-heading" className="border-b border-line px-5 py-4 text-h3 text-ink">
@@ -203,7 +268,7 @@ function InvoiceOrders({ invoice }: { invoice: Invoice }) {
                                 <p className="text-warning-text">{order.billing_dispute_reason}</p>
                             )}
                             <div className="flex flex-wrap gap-3 pt-1 font-semibold text-primary">
-                                <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline">Lihat Pesanan</AppLink>
+                                <AppLink href={orderShowHref(order.order_url)} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline">Lihat Pesanan</AppLink>
                                 {order.nota_pdf_url && <a href={order.nota_pdf_url} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center hover:underline">Unduh Nota PDF</a>}
                                 {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline">Lihat Sumber PO</AppLink>}
                             </div>
@@ -255,7 +320,7 @@ function InvoiceOrders({ invoice }: { invoice: Invoice }) {
                                 <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatRupiah(order.total_sell_amount)}</td>
                                 <td>
                                     <div className="flex flex-wrap gap-x-3 gap-y-2 whitespace-nowrap text-xs font-semibold text-primary">
-                                        <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Pesanan</AppLink>
+                                        <AppLink href={orderShowHref(order.order_url)} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Pesanan</AppLink>
                                         {order.nota_pdf_url && <a href={order.nota_pdf_url} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Unduh Nota PDF</a>}
                                         {order.intake_url && <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline focus-visible:ring-2 focus-visible:ring-primary">Lihat Sumber PO</AppLink>}
                                     </div>
@@ -269,46 +334,61 @@ function InvoiceOrders({ invoice }: { invoice: Invoice }) {
     );
 }
 
-function ProofField({ id, required, error, onChange }: {
+function ProofField({ id, required, error, resetSignal = 0, onChange }: {
     id: string;
     required: boolean;
     error?: string;
+    resetSignal?: number;
     onChange: (file: File | null) => void;
 }) {
     const [fileName, setFileName] = useState('');
+    const errorId = `${id}-error`;
+
+    useEffect(() => {
+        if (resetSignal > 0) {
+            setFileName('');
+        }
+    }, [resetSignal]);
 
     return (
-        <FormField htmlFor={id} label={required ? 'Bukti transfer' : 'Bukti transfer (opsional)'} required={required} error={error}>
-            <div className="flex flex-wrap items-center gap-3 rounded-input border border-dashed border-line bg-canvas px-3 py-2.5 focus-within:ring-2 focus-within:ring-primary">
-                <label
-                    htmlFor={id}
-                    className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
-                >
-                    <Icon name="inbox" className="h-3.5 w-3.5" />
-                    Pilih Berkas Bukti
-                </label>
+        <FormField htmlFor={id} label={required ? 'Bukti transfer' : 'Bukti transfer (opsional)'} required={required}>
+            <div
+                className={`flex flex-wrap items-center gap-3 rounded-input border border-dashed bg-canvas px-3 py-2.5 focus-within:ring-2 focus-within:ring-primary ${
+                    error ? 'border-danger-text' : 'border-outline'
+                }`}
+            >
                 <input
                     id={id}
                     name="payment_proof"
                     type="file"
                     required={required}
                     accept=".pdf,.jpg,.jpeg,.png,.webp"
-                    aria-describedby={`${id}-hint`}
-                    className="sr-only"
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? `${id}-hint ${errorId}` : `${id}-hint`}
+                    className="peer sr-only"
                     onChange={(event) => {
-                        const input = event.currentTarget;
-                        const file = input.files?.[0] ?? null;
-                        input.setCustomValidity(file && file.size > 5 * 1024 * 1024 ? 'Ukuran bukti transfer maksimal 5 MB.' : '');
-                        input.reportValidity();
+                        const file = event.currentTarget.files?.[0] ?? null;
                         setFileName(file?.name ?? '');
                         onChange(file);
                     }}
                 />
+                <label
+                    htmlFor={id}
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                >
+                    <Icon name="inbox" className="h-3.5 w-3.5" />
+                    Pilih Berkas Bukti
+                </label>
                 <span role="status" className="min-w-0 break-all text-xs text-muted">
                     {fileName || 'Belum ada berkas dipilih'}
                 </span>
             </div>
             <p id={`${id}-hint`} className="mt-1 text-xs text-muted">PDF, JPG, JPEG, PNG, atau WEBP. Maksimal 5 MB.</p>
+            {error && (
+                <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                    {error}
+                </p>
+            )}
         </FormField>
     );
 }
@@ -322,75 +402,310 @@ function PaymentForms({ invoice, today }: Props) {
         payment_reference: '',
         payment_proof: null as File | null,
     });
+    const [proofClientError, setProofClientError] = useState('');
+    const [proofResetSignal, setProofResetSignal] = useState(0);
+    const [paidClientErrors, setPaidClientErrors] = useState<Record<string, string>>({});
+    const [paidProofResetSignal, setPaidProofResetSignal] = useState(0);
+
+    const paymentDraftData = useMemo(
+        () => ({
+            paid_date: payment.data.paid_date,
+            paid_amount: payment.data.paid_amount,
+            payment_reference: payment.data.payment_reference,
+        }),
+        [payment.data.paid_date, payment.data.paid_amount, payment.data.payment_reference],
+    );
+
+    const paymentDraftDirty =
+        invoice.status === 'sent' &&
+        (payment.data.paid_date !== today ||
+            payment.data.paid_amount !== String(invoice.total_amount) ||
+            payment.data.payment_reference !== '');
+
+    const { clearDraft: clearPaymentDraft, notice: paymentDraftNotice } = useFormDraft<
+        typeof paymentDraftData
+    >({
+        key: `monthly-invoice:payment:${invoice.id}`,
+        data: paymentDraftData,
+        dirty: paymentDraftDirty,
+        enabled: invoice.status === 'sent',
+        hasFiles: true,
+        version: String(invoice.total_amount),
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            payment.setData((prev) => ({
+                ...prev,
+                paid_date: typeof saved.paid_date === 'string' ? saved.paid_date : prev.paid_date,
+                paid_amount: typeof saved.paid_amount === 'string' ? saved.paid_amount : prev.paid_amount,
+                payment_reference:
+                    typeof saved.payment_reference === 'string'
+                        ? saved.payment_reference
+                        : prev.payment_reference,
+                payment_proof: prev.payment_proof,
+            }));
+        },
+        onDiscard: () => {
+            payment.setData((prev) => ({
+                ...prev,
+                paid_date: today,
+                paid_amount: String(invoice.total_amount),
+                payment_reference: '',
+            }));
+            setPaidClientErrors({});
+        },
+    });
+
+    const proofError = proofClientError || proof.errors.payment_proof;
+    const paidDateError = paidClientErrors.paid_date || payment.errors.paid_date;
+    const paidAmountError = paidClientErrors.paid_amount || payment.errors.paid_amount;
+    const paidRefError = paidClientErrors.payment_reference || payment.errors.payment_reference;
+    const paidProofError = paidClientErrors.payment_proof || payment.errors.payment_proof;
+
+    const clearPaidFieldError = (field: string) => {
+        setPaidClientErrors((prev) => {
+            if (!(field in prev)) {
+                return prev;
+            }
+            const next = { ...prev };
+            delete next[field];
+            return next;
+        });
+    };
 
     return (
-        <div className="grid gap-6 border-t border-line pt-5 lg:grid-cols-2">
-            <form
-                method="post" action={`${base}/payment-proof`} encType="multipart/form-data"
-                aria-labelledby="proof-heading" className="min-w-0 space-y-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    const form = event.currentTarget;
-                    proof.post(form.action, {
-                        forceFormData: true,
-                        preserveScroll: true,
-                        onSuccess: () => {
-                            form.reset();
-                            proof.reset();
-                        },
-                    });
-                }}
-            >
-                <h3 id="proof-heading" className="font-semibold text-ink">Simpan Bukti Transfer</h3>
-                <p className="text-sm text-muted">Unggah bukti untuk diperiksa kemudian. Unggahan ini tidak otomatis melunasi invoice.</p>
-                <ProofField id="proof-only" required error={proof.errors.payment_proof} onChange={(file) => proof.setData('payment_proof', file)} />
-                <Button type="submit" variant="outline" loading={proof.processing} disabled={payment.processing}>
-                    Unggah Bukti Saja (Belum Lunas)
-                </Button>
-            </form>
-
-            {invoice.status === 'sent' ? (
+        <div className="space-y-4 border-t border-line pt-5">
+            {paymentDraftNotice}
+            <div className="grid gap-6 lg:grid-cols-2">
                 <form
-                    method="post" action={`${base}/mark-paid`} encType="multipart/form-data"
-                    aria-labelledby="paid-heading" className="min-w-0 space-y-4"
+                    noValidate
+                    method="post" action={`${base}/payment-proof`} encType="multipart/form-data"
+                    aria-labelledby="proof-heading" className="min-w-0 space-y-4"
                     onSubmit={(event) => {
                         event.preventDefault();
+                        const fileErr = validateProofFile(proof.data.payment_proof, true);
+                        if (fileErr) {
+                            setProofClientError(fileErr);
+                            focusFirstField(['proof-only']);
+                            return;
+                        }
+                        setProofClientError('');
                         const form = event.currentTarget;
-                        payment.post(form.action, {
+                        proof.post(form.action, {
                             forceFormData: true,
                             preserveScroll: true,
-                            onSuccess: () => {
-                                form.reset();
-                                payment.reset('payment_proof');
+                            onSuccess: (page) => {
+                                const flash = (page.props as { flash?: { error?: string } }).flash;
+                                if (!flash?.error) {
+                                    form.reset();
+                                    proof.reset();
+                                    setProofClientError('');
+                                    setProofResetSignal((n) => n + 1);
+                                }
+                            },
+                            onError: () => {
+                                focusFirstField(['proof-only']);
                             },
                         });
                     }}
                 >
-                    <h3 id="paid-heading" className="font-semibold text-ink">Verifikasi Dana Masuk</h3>
-                    <p className="text-sm text-muted">Cocokkan dana masuk dengan total tagihan. Jika nominal berbeda, invoice tetap belum lunas.</p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <FormField htmlFor="paid-date" label="Tanggal bayar" required error={payment.errors.paid_date}>
-                            <DateInput id="paid-date" name="paid_date" required max={today} value={payment.data.paid_date}
-                                onChange={(iso) => payment.setData('paid_date', iso)} />
-                        </FormField>
-                        <FormField htmlFor="paid-amount" label="Dana masuk (Rp)" required error={payment.errors.paid_amount}>
-                            <TextInput id="paid-amount" name="paid_amount" type="number" min="0" step="0.01" required value={payment.data.paid_amount}
-                                onChange={(event) => payment.setData('paid_amount', event.target.value)} />
-                        </FormField>
-                    </div>
-                    <FormField htmlFor="payment-ref" label="Referensi pembayaran (opsional)" error={payment.errors.payment_reference}>
-                        <TextInput id="payment-ref" name="payment_reference" maxLength={120} value={payment.data.payment_reference}
-                            onChange={(event) => payment.setData('payment_reference', event.target.value)} />
-                    </FormField>
-                    <ProofField id="paid-proof" required={false} error={payment.errors.payment_proof} onChange={(file) => payment.setData('payment_proof', file)} />
-                    <Button type="submit" loading={payment.processing} disabled={proof.processing}>Verifikasi Pembayaran</Button>
+                    <h3 id="proof-heading" className="font-semibold text-ink">Simpan Bukti Transfer</h3>
+                    <p className="text-sm text-muted">Unggah bukti untuk diperiksa kemudian. Unggahan ini tidak otomatis melunasi invoice.</p>
+                    <p className="text-xs text-muted">* Menandakan kolom wajib diisi.</p>
+                    <ProofField
+                        id="proof-only"
+                        required
+                        error={proofError}
+                        resetSignal={proofResetSignal}
+                        onChange={(file) => {
+                            proof.setData('payment_proof', file);
+                            setProofClientError(validateProofFile(file, false) ?? '');
+                        }}
+                    />
+                    <Button type="submit" variant="outline" loading={proof.processing} disabled={payment.processing}>
+                        Unggah Bukti Saja (Belum Lunas)
+                    </Button>
                 </form>
-            ) : (
-                <div className="min-w-0 space-y-2 rounded-input border border-info-border bg-info-bg p-4 text-sm text-info-text">
-                    <h3 id="paid-heading" className="font-semibold">Verifikasi Dana Masuk</h3>
-                    <p>Tandai invoice sebagai Terkirim terlebih dahulu sebelum mencatat pelunasan.</p>
-                </div>
-            )}
+
+                {invoice.status === 'sent' ? (
+                    <form
+                        noValidate
+                        method="post" action={`${base}/mark-paid`} encType="multipart/form-data"
+                        aria-labelledby="paid-heading" className="min-w-0 space-y-4"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            const form = event.currentTarget;
+                            const nextErrors: Record<string, string> = {};
+                            const invalidIds: string[] = [];
+
+                            const paidDateInput = form.querySelector<HTMLInputElement>('#paid-date');
+                            const rawPaidDate = paidDateInput?.value.trim() ?? '';
+                            if (rawPaidDate === '') {
+                                nextErrors.paid_date = 'Tanggal bayar wajib diisi.';
+                                invalidIds.push('paid-date');
+                            } else {
+                                const parsed = parseDate(rawPaidDate);
+                                if (parsed.error) {
+                                    nextErrors.paid_date = 'Format tanggal bayar tidak valid. Gunakan format hh/bb/tttt.';
+                                    invalidIds.push('paid-date');
+                                } else if (parsed.iso > today) {
+                                    nextErrors.paid_date = 'Tanggal bayar tidak boleh melebihi hari ini.';
+                                    invalidIds.push('paid-date');
+                                }
+                            }
+
+                            const paidAmountInput = form.querySelector<HTMLInputElement>('#paid-amount');
+                            const rawPaidAmount = payment.data.paid_amount.trim();
+                            const parsedAmount = Number(rawPaidAmount);
+                            if (paidAmountInput?.validity?.badInput) {
+                                nextErrors.paid_amount = 'Nominal dana masuk harus berupa angka yang valid.';
+                                invalidIds.push('paid-amount');
+                            } else if (rawPaidAmount === '') {
+                                nextErrors.paid_amount = 'Nominal dana masuk wajib diisi.';
+                                invalidIds.push('paid-amount');
+                            } else if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+                                nextErrors.paid_amount = 'Nominal dana masuk harus berupa angka nol atau lebih.';
+                                invalidIds.push('paid-amount');
+                            }
+
+                            if (payment.data.payment_reference.length > 120) {
+                                nextErrors.payment_reference = 'Referensi pembayaran maksimal 120 karakter.';
+                                invalidIds.push('payment-ref');
+                            }
+
+                            const optProofErr = validateProofFile(payment.data.payment_proof, false);
+                            if (optProofErr) {
+                                nextErrors.payment_proof = optProofErr;
+                                invalidIds.push('paid-proof');
+                            }
+
+                            setPaidClientErrors(nextErrors);
+                            if (invalidIds.length > 0) {
+                                focusFirstField(invalidIds);
+                                return;
+                            }
+
+                            payment.post(form.action, {
+                                forceFormData: true,
+                                preserveScroll: true,
+                                onSuccess: (page) => {
+                                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                                    if (!flash?.error) {
+                                        clearPaymentDraft();
+                                        form.reset();
+                                        payment.reset('payment_proof');
+                                        setPaidClientErrors({});
+                                        setPaidProofResetSignal((n) => n + 1);
+                                    }
+                                },
+                                onError: (errs) => {
+                                    const serverFocus: string[] = [];
+                                    if (errs.paid_date) serverFocus.push('paid-date');
+                                    if (errs.paid_amount) serverFocus.push('paid-amount');
+                                    if (errs.payment_reference) serverFocus.push('payment-ref');
+                                    if (errs.payment_proof) serverFocus.push('paid-proof');
+                                    focusFirstField(serverFocus);
+                                },
+                            });
+                        }}
+                    >
+                        <h3 id="paid-heading" className="font-semibold text-ink">Verifikasi Dana Masuk</h3>
+                        <p className="text-sm text-muted">Cocokkan dana masuk dengan total tagihan. Jika nominal berbeda, invoice tetap belum lunas.</p>
+                        <p className="text-xs text-muted">* Menandakan kolom wajib diisi.</p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <FormField htmlFor="paid-date" label="Tanggal bayar" required>
+                                <DateInput
+                                    id="paid-date"
+                                    name="paid_date"
+                                    required
+                                    max={today}
+                                    value={payment.data.paid_date}
+                                    aria-invalid={Boolean(paidDateError)}
+                                    aria-describedby={paidDateError ? 'paid-date-error' : undefined}
+                                    onChange={(iso) => {
+                                        payment.setData('paid_date', iso);
+                                        clearPaidFieldError('paid_date');
+                                    }}
+                                />
+                                {paidDateError && (
+                                    <p id="paid-date-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                        {paidDateError}
+                                    </p>
+                                )}
+                            </FormField>
+                            <FormField htmlFor="paid-amount" label="Dana masuk (Rp)" required>
+                                <TextInput
+                                    id="paid-amount"
+                                    name="paid_amount"
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    required
+                                    value={payment.data.paid_amount}
+                                    aria-invalid={Boolean(paidAmountError)}
+                                    aria-describedby={paidAmountError ? 'paid-amount-error' : undefined}
+                                    className={paidAmountError ? 'border-danger-text' : ''}
+                                    onChange={(event) => {
+                                        payment.setData('paid_amount', event.target.value);
+                                        clearPaidFieldError('paid_amount');
+                                    }}
+                                />
+                                {paidAmountError && (
+                                    <p id="paid-amount-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                        {paidAmountError}
+                                    </p>
+                                )}
+                            </FormField>
+                        </div>
+                        <FormField htmlFor="payment-ref" label="Referensi pembayaran (opsional)">
+                            <TextInput
+                                id="payment-ref"
+                                name="payment_reference"
+                                maxLength={120}
+                                value={payment.data.payment_reference}
+                                aria-invalid={Boolean(paidRefError)}
+                                aria-describedby={paidRefError ? 'payment-ref-error' : undefined}
+                                className={paidRefError ? 'border-danger-text' : ''}
+                                onChange={(event) => {
+                                    payment.setData('payment_reference', event.target.value);
+                                    clearPaidFieldError('payment_reference');
+                                }}
+                            />
+                            {paidRefError && (
+                                <p id="payment-ref-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                    {paidRefError}
+                                </p>
+                            )}
+                        </FormField>
+                        <ProofField
+                            id="paid-proof"
+                            required={false}
+                            error={paidProofError}
+                            resetSignal={paidProofResetSignal}
+                            onChange={(file) => {
+                                payment.setData('payment_proof', file);
+                                const fileErr = validateProofFile(file, false);
+                                setPaidClientErrors((prev) => {
+                                    if (!fileErr) {
+                                        if (!('payment_proof' in prev)) return prev;
+                                        const next = { ...prev };
+                                        delete next.payment_proof;
+                                        return next;
+                                    }
+                                    return { ...prev, payment_proof: fileErr };
+                                });
+                            }}
+                        />
+                        <Button type="submit" loading={payment.processing} disabled={proof.processing}>Verifikasi Pembayaran</Button>
+                    </form>
+                ) : (
+                    <div className="min-w-0 space-y-2 rounded-input border border-info-border bg-info-bg p-4 text-sm text-info-text">
+                        <h3 id="paid-heading" className="font-semibold">Verifikasi Dana Masuk</h3>
+                        <p>Tandai invoice sebagai Terkirim terlebih dahulu sebelum mencatat pelunasan.</p>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }
@@ -434,6 +749,43 @@ function PaymentPanel({ invoice, today }: Props) {
 
 function CorrectionForm({ invoice }: { invoice: Invoice }) {
     const [operationId, setOperationId] = useState(createOperationId);
+    const correction = useForm({
+        delta_amount: '',
+        reason: '',
+    });
+    const [clientErrors, setClientErrors] = useState<{ delta_amount?: string; reason?: string }>({});
+
+    const draftData = useMemo(
+        () => ({
+            delta_amount: correction.data.delta_amount,
+            reason: correction.data.reason,
+        }),
+        [correction.data.delta_amount, correction.data.reason],
+    );
+
+    const { clearDraft: clearCorrectionDraft, notice: correctionDraftNotice } = useFormDraft<
+        typeof draftData
+    >({
+        key: `monthly-invoice:correction:${invoice.id}`,
+        data: draftData,
+        dirty: correction.data.delta_amount !== '' || correction.data.reason !== '',
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            correction.setData({
+                delta_amount: typeof saved.delta_amount === 'string' ? saved.delta_amount : '',
+                reason: typeof saved.reason === 'string' ? saved.reason : '',
+            });
+        },
+        onDiscard: () => {
+            correction.setData({ delta_amount: '', reason: '' });
+            setClientErrors({});
+        },
+    });
+
+    const deltaError = clientErrors.delta_amount || correction.errors.delta_amount;
+    const reasonError = clientErrors.reason || correction.errors.reason;
 
     return (
         <Card className="space-y-3">
@@ -441,32 +793,130 @@ function CorrectionForm({ invoice }: { invoice: Invoice }) {
             <p id="delta-help" className="text-sm text-muted">
                 Masukkan angka positif (+) untuk menambah tagihan atau negatif (-) untuk menguranginya. Nilai koreksi tidak boleh nol.
             </p>
-            <Form
+            <p className="text-xs text-muted">* Menandakan kolom wajib diisi.</p>
+            {correctionDraftNotice}
+            <form
+                noValidate
                 method="post"
                 action={`/monthly-invoices/${invoice.id}/corrections`}
                 aria-labelledby="correction-heading"
-                resetOnSuccess
-                onSuccess={() => setOperationId(createOperationId())}
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    const nextErrors: { delta_amount?: string; reason?: string } = {};
+                    const invalidIds: string[] = [];
+
+                    const deltaInput = event.currentTarget.querySelector<HTMLInputElement>('#delta');
+                    const rawDelta = correction.data.delta_amount.trim();
+                    const parsedDelta = Number(rawDelta);
+
+                    if (deltaInput?.validity?.badInput) {
+                        nextErrors.delta_amount = 'Nominal koreksi harus berupa angka yang valid.';
+                        invalidIds.push('delta');
+                    } else if (rawDelta === '') {
+                        nextErrors.delta_amount = 'Nominal koreksi wajib diisi.';
+                        invalidIds.push('delta');
+                    } else if (!Number.isFinite(parsedDelta)) {
+                        nextErrors.delta_amount = 'Nominal koreksi harus berupa angka yang valid.';
+                        invalidIds.push('delta');
+                    } else if (parsedDelta === 0) {
+                        nextErrors.delta_amount = 'Nominal koreksi tidak boleh nol.';
+                        invalidIds.push('delta');
+                    }
+
+                    const trimmedReason = correction.data.reason.trim();
+                    if (trimmedReason.length < 3) {
+                        nextErrors.reason = 'Alasan koreksi wajib diisi minimal 3 karakter.';
+                        invalidIds.push('reason');
+                    } else if (trimmedReason.length > 500) {
+                        nextErrors.reason = 'Alasan koreksi maksimal 500 karakter.';
+                        invalidIds.push('reason');
+                    }
+
+                    setClientErrors(nextErrors);
+                    if (invalidIds.length > 0) {
+                        focusFirstField(invalidIds);
+                        return;
+                    }
+
+                    correction.transform((data) => ({
+                        ...data,
+                        operation_id: operationId,
+                    }));
+                    correction.post(`/monthly-invoices/${invoice.id}/corrections`, {
+                        preserveScroll: true,
+                        onSuccess: (page) => {
+                            const flash = (page.props as { flash?: { error?: string } }).flash;
+                            if (!flash?.error) {
+                                clearCorrectionDraft();
+                                correction.setData({ delta_amount: '', reason: '' });
+                                setClientErrors({});
+                                setOperationId(createOperationId());
+                            }
+                        },
+                        onError: (errs) => {
+                            const serverFocus: string[] = [];
+                            if (errs.delta_amount) serverFocus.push('delta');
+                            if (errs.reason) serverFocus.push('reason');
+                            focusFirstField(serverFocus);
+                        },
+                    });
+                }}
             >
-                {({ processing, errors }) => (
-                    <div className="grid items-end gap-4 lg:grid-cols-[1fr_2fr_auto]">
-                        <input type="hidden" name="operation_id" value={operationId} />
-                        <FormField htmlFor="delta" label="Nominal koreksi (Rp)" required error={errors.delta_amount}>
-                            <TextInput
-                                id="delta" name="delta_amount" type="number" step="0.01" required aria-describedby="delta-help"
-                                onInput={(event) => {
-                                    const input = event.currentTarget;
-                                    input.setCustomValidity(input.valueAsNumber === 0 ? 'Nominal koreksi tidak boleh nol.' : '');
-                                }}
-                            />
-                        </FormField>
-                        <FormField htmlFor="reason" label="Alasan koreksi" required error={errors.reason}>
-                            <TextareaInput id="reason" name="reason" required rows={2} minLength={3} maxLength={500} />
-                        </FormField>
-                        <Button type="submit" variant="outline" className="min-h-11" loading={processing}>Simpan Koreksi</Button>
-                    </div>
-                )}
-            </Form>
+                <div className="grid items-start gap-4 lg:grid-cols-[1fr_2fr_auto]">
+                    <FormField htmlFor="delta" label="Nominal koreksi (Rp)" required>
+                        <TextInput
+                            id="delta"
+                            name="delta_amount"
+                            type="number"
+                            step="0.01"
+                            required
+                            value={correction.data.delta_amount}
+                            aria-invalid={Boolean(deltaError)}
+                            aria-describedby={deltaError ? 'delta-help delta-error' : 'delta-help'}
+                            className={deltaError ? 'border-danger-text' : ''}
+                            onChange={(event) => {
+                                correction.setData('delta_amount', event.target.value);
+                                setClientErrors((prev) =>
+                                    prev.delta_amount ? { ...prev, delta_amount: undefined } : prev,
+                                );
+                            }}
+                        />
+                        {deltaError && (
+                            <p id="delta-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                {deltaError}
+                            </p>
+                        )}
+                    </FormField>
+                    <FormField htmlFor="reason" label="Alasan koreksi" required>
+                        <TextareaInput
+                            id="reason"
+                            name="reason"
+                            required
+                            rows={2}
+                            minLength={3}
+                            maxLength={500}
+                            value={correction.data.reason}
+                            aria-invalid={Boolean(reasonError)}
+                            aria-describedby={reasonError ? 'reason-error' : undefined}
+                            className={reasonError ? 'border-danger-text' : ''}
+                            onChange={(event) => {
+                                correction.setData('reason', event.target.value);
+                                setClientErrors((prev) =>
+                                    prev.reason ? { ...prev, reason: undefined } : prev,
+                                );
+                            }}
+                        />
+                        {reasonError && (
+                            <p id="reason-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                {reasonError}
+                            </p>
+                        )}
+                    </FormField>
+                    <Button type="submit" variant="outline" className="min-h-11 lg:mt-6" loading={correction.processing}>
+                        Simpan Koreksi
+                    </Button>
+                </div>
+            </form>
         </Card>
     );
 }
@@ -504,17 +954,27 @@ function AuditTrail({ events }: { events: MonthlyInvoiceAuditEvent[] }) {
     );
 }
 
-export default function MonthlyInvoiceShow({ invoice, today }: Props) {
+export default function MonthlyInvoiceShow({
+    invoice,
+    today,
+    backUrl,
+    backLabel = 'Kembali ke Daftar',
+    listUrl,
+    returnQuery = {},
+}: Props) {
     const { errors } = usePage().props;
     const activeStep = steps.indexOf(invoice.status);
     const draft = invoice.status === 'draft';
     const statusMeta = getMonthlyInvoiceStatus(invoice.status);
     const awaitingVerification = Boolean(invoice.awaiting_payment_verification ?? (invoice.has_payment_proof && !draft && invoice.status !== 'paid'));
     const hasMismatch = Boolean(invoice.has_payment_mismatch ?? (invoice.payment_check_note && invoice.status !== 'paid'));
-    const backToListHref = `/monthly-invoices?${new URLSearchParams({
+    const defaultListHref = `/monthly-invoices?${new URLSearchParams({
         customer_id: String(invoice.customer_id),
         billing_period: invoice.billing_period,
     }).toString()}`;
+    const resolvedBackHref = backUrl || defaultListHref;
+    const resolvedListHref = listUrl || defaultListHref;
+    const backRouteName = resolvedBackHref.includes('/supply-orders/') ? 'supply-orders.show' : 'monthly-invoices.index';
     const nextStepGuidance = (() => {
         if (draft) {
             return {
@@ -572,14 +1032,23 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                 subtitle={[invoice.customer_name, invoice.customer_address, invoice.customer_city].filter(Boolean).join(', ')}
                 actions={
                     <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" href={backToListHref} routeName="monthly-invoices.index">
-                            <Icon name="arrow-left" className="h-4 w-4" /> Kembali ke Daftar
+                        <Button variant="outline" href={resolvedBackHref} routeName={backRouteName}>
+                            <Icon name="arrow-left" className="h-4 w-4" /> {backLabel}
                         </Button>
+                        {backRouteName === 'supply-orders.show' && (
+                            <Button variant="outline" href={resolvedListHref} routeName="monthly-invoices.index">
+                                Daftar Invoice
+                            </Button>
+                        )}
                         <a href={invoice.pdf_url} target="_blank" rel="noreferrer"
-                            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="printer" className="h-4 w-4" /> Unduh PDF
                         </a>
-                        <Button href={`/admin/dashboard?period=${encodeURIComponent(invoice.billing_period)}`} routeName="admin.dashboard">
+                        <Button
+                            variant={invoice.status === 'paid' ? 'primary' : 'outline'}
+                            href={`/admin/dashboard?period=${encodeURIComponent(invoice.billing_period)}`}
+                            routeName="admin.dashboard"
+                        >
                             <span>Kembali ke Beranda</span>
                             <Icon name="arrow-right" className="h-4 w-4" />
                         </Button>
@@ -649,8 +1118,8 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                         <strong>Catatan internal Admin (tidak tercetak di PDF RS)</strong> {invoice.notes}
                     </p>
                 )}
-                <InvoiceActions invoice={invoice} today={today} />
-                <InvoiceOrders invoice={invoice} />
+                <InvoiceActions invoice={invoice} today={today} returnQuery={returnQuery} />
+                <InvoiceOrders invoice={invoice} returnQuery={returnQuery} />
                 {!draft && <PaymentPanel invoice={invoice} today={today} />}
                 {invoice.status !== 'paid' && <CorrectionForm invoice={invoice} />}
                 <AuditTrail events={invoice.audit_trail} />

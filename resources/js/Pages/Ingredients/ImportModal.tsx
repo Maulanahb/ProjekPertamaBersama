@@ -8,6 +8,7 @@ import {
     DialogTitle,
 } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
+import { useUnsavedChanges } from '@/lib/useFormDraft';
 
 export interface ImportModalProps {
     open: boolean;
@@ -20,6 +21,8 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
             csv: null,
             queue: false,
         });
+
+    useUnsavedChanges(Boolean(open && data.csv));
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -69,14 +72,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
                         <span className="block text-small font-medium text-ink">
                             Berkas CSV
                         </span>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-input border border-dashed border-line bg-canvas p-2.5 focus-within:ring-2 focus-within:ring-primary">
-                            <label
-                                htmlFor="ingredient_csv_file"
-                                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
-                            >
-                                <Icon name="inbox" className="h-3.5 w-3.5" />
-                                Pilih Berkas CSV
-                            </label>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-input border border-dashed border-outline bg-canvas p-2.5">
                             <input
                                 id="ingredient_csv_file"
                                 type="file"
@@ -89,8 +85,15 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
                                         event.target.files?.[0] ?? null,
                                     )
                                 }
-                                className="sr-only"
+                                className="peer sr-only"
                             />
+                            <label
+                                htmlFor="ingredient_csv_file"
+                                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-dark peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                            >
+                                <Icon name="inbox" className="h-3.5 w-3.5" />
+                                Pilih Berkas CSV
+                            </label>
                             <span role="status" className="min-w-0 break-all text-small text-muted">
                                 {data.csv?.name || 'Belum ada berkas dipilih'}
                             </span>
@@ -157,7 +160,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
                             type="button"
                             onClick={onClose}
                             disabled={processing}
-                            className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-slate-50 disabled:opacity-60"
+                            className="rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-slate-50 disabled:opacity-60"
                         >
                             Batal
                         </button>

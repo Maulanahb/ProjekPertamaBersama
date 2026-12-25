@@ -202,8 +202,9 @@ class HospitalSupplyCycleTest extends TestCase
             ->get(route('supply-orders.show', $order))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('navigation.isDropdownRole', false)
+                ->where('navigation.isDropdownRole', true)
                 ->where('navigation.groups', function ($groups): bool {
+                    $allDropdown = collect($groups)->every(fn ($g) => (bool) ($g['isDropdown'] ?? false));
                     $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
                     $activeLabels = collect($groups)
                         ->flatMap(fn ($g) => $g['items'])
@@ -212,21 +213,21 @@ class HospitalSupplyCycleTest extends TestCase
                         ->values()
                         ->all();
 
-                    return $labels === [
+                    return $allDropdown && $labels === [
                         'Beranda & Margin',
-                        'PO Masuk',
-                        'Belanja',
-                        'Timbang',
-                        'Nota Harian',
-                        'Invoice',
                         'Beranda Gudang',
+                        'PO Masuk',
+                        'Daftar Belanja',
+                        'Pembelian Vendor',
                         'Pembelian & Penerimaan',
                         'Kartu Stok',
-                        'Pembelian Vendor',
                         'Pemasok',
-                        'Harga Jual',
-                        'Katalog Bahan (SKU)',
+                        'Antrean Timbang',
+                        'Nota Harian',
+                        'Invoice',
                         'Rumah Sakit (Klien)',
+                        'Katalog Bahan (SKU)',
+                        'Harga Jual',
                         'Kelola Akun',
                         'Pengajuan Akun',
                         'Reset Kata Sandi',

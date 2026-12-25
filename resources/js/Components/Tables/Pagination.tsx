@@ -70,11 +70,12 @@ export default function Pagination<T>({ paginated }: PaginationProps<T>) {
                             href={link.url}
                             preserveScroll
                             preserveState
+                            aria-label={/^\d+$/.test(label) ? `Halaman ${label}` : undefined}
                             aria-current={link.active ? 'page' : undefined}
                             className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                                 link.active
                                     ? 'border-primary bg-primary text-white shadow-sm'
-                                    : 'border-line bg-white text-ink hover:border-primary hover:text-primary'
+                                    : 'border-outline bg-white text-ink hover:border-primary hover:text-primary'
                             }`}
                         >
                             {label}

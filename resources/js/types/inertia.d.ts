@@ -44,6 +44,7 @@ export interface NavigationItem {
 export interface NavigationGroup {
     title: string;
     isDropdown: boolean;
+    defaultOpen: boolean;
     active: boolean;
     items: NavigationItem[];
 }
@@ -64,6 +65,8 @@ export interface FlashMessages {
 export interface AdminFlowCounts {
     po_masuk: number;
     belanja: number;
+    pembelian_vendor?: number;
+    penerimaan?: number;
     timbang: number;
     nota: number;
     invoice: number;

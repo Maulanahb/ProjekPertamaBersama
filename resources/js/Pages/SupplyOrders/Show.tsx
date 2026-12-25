@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
-import { useRef, useState } from 'react';
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { parseDate, DateInput } from '@/Components/Forms/FormInputs';
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -11,7 +11,8 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getSupplyOrderStatus } from '@/lib/statuses';
-import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { SupplyOrderItemDetail } from '@/types/ptmas';
 
 interface CorrectionEntry {
@@ -26,11 +27,19 @@ interface CorrectionEntry {
 interface Props {
     corrections: CorrectionEntry[];
     backUrl?: string;
+    backLabel?: string;
+    originQuery?: Record<string, string | number>;
+    stockSufficiency?: {
+        is_sufficient: boolean;
+        shortfall_items_count: number;
+    };
+    shoppingListUrl?: string;
     revision?: {
         history?: { status: string }[];
     } | null;
     order: {
         id: number;
+        customer_id?: number;
         version: number;
         order_number: string;
         nota_category?: string | null;
@@ -114,8 +123,48 @@ function savedQtyForItem(item: SupplyOrderItemDetail, orderStatus: string): numb
     return null;
 }
 
+function validateWeightValue(
+    rawValue: string,
+    inputEl: HTMLInputElement | null,
+    mode: 'draft' | 'final',
+    itemName: string,
+): string | null {
+    if (inputEl?.validity?.badInput) {
+        return `Jumlah timbang ${itemName} harus berupa angka desimal tidak negatif tanpa notasi ilmiah.`;
+    }
+    const raw = rawValue.trim();
+    if (raw === '') {
+        if (mode === 'final') {
+            return `Jumlah timbang ${itemName} wajib diisi sebelum finalisasi (isi 0 jika tidak dikirim).`;
+        }
+        return null;
+    }
+    if (raw.startsWith('-')) {
+        return `Jumlah timbang ${itemName} tidak boleh negatif.`;
+    }
+    const match = /^(\d+)(?:\.(\d+))?$/.exec(raw);
+    if (!match) {
+        return `Jumlah timbang ${itemName} harus berupa angka desimal tidak negatif tanpa notasi ilmiah.`;
+    }
+    const maxDecimals = mode === 'final' ? 2 : 3;
+    const fraction = (match[2] ?? '').replace(/0+$/, '');
+    if (fraction.length > maxDecimals) {
+        return mode === 'final'
+            ? `Jumlah kirim final ${itemName} maksimal 2 angka desimal (contoh: 1,25).`
+            : `Draft timbang ${itemName} maksimal 3 angka desimal (contoh: 1,255).`;
+    }
+    return null;
+}
+
 export default function SupplyOrderShow(props: Props) {
-    return <SupplyOrderDetail key={`${props.order.id}:${props.order.version}`} {...props} />;
+    const restoreDraftFocusRef = useRef(false);
+    return (
+        <SupplyOrderDetail
+            key={`${props.order.id}:${props.order.version}`}
+            restoreDraftFocusRef={restoreDraftFocusRef}
+            {...props}
+        />
+    );
 }
 
 function SupplyOrderDetail({
@@ -123,18 +172,71 @@ function SupplyOrderDetail({
     corrections,
     revision,
     backUrl = '/supply-orders',
+    backLabel = 'Kembali',
+    originQuery = {},
+    stockSufficiency,
+    shoppingListUrl = '/shopping-list',
     canViewFinancials,
     canConfirm,
     canFulfill,
     fallbackLabel,
-}: Props) {
+    restoreDraftFocusRef,
+}: Props & { restoreDraftFocusRef: MutableRefObject<boolean> }) {
     const meta = getSupplyOrderStatus(order.status);
     const isCorrection = order.status === 'delivered';
+    const isActiveWeighing = order.status === 'confirmed' || order.status === 'preparing';
+    const isStockSufficient = Boolean(stockSufficiency?.is_sufficient);
+    const shortfallCount = stockSufficiency?.shortfall_items_count ?? 0;
     const isDraftNota = Boolean(
         order.has_draft_nota ??
             (Boolean(order.nota_number) && (order.status === 'confirmed' || order.status === 'preparing')),
     );
     const hasPendingRevision = Boolean(revision?.history?.some((entry) => entry.status === 'pending'));
+    const siblingQueryString = (() => {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(originQuery)) {
+            if (v !== '' && v !== null && v !== undefined) {
+                params.set(k, String(v));
+            }
+        }
+        const qs = params.toString();
+        return qs ? `?${qs}` : '';
+    })();
+    const realizationPeriod = (order.realization_date || order.delivery_date || '').slice(0, 7);
+    const hasValidRealizationPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(realizationPeriod);
+    const invoiceNextHref = order.monthly_invoice_id
+        ? `/monthly-invoices/${order.monthly_invoice_id}?from=supply-order&order_id=${order.id}`
+        : (() => {
+              const params = new URLSearchParams();
+              if (order.customer_id) {
+                  params.set('customer_id', String(order.customer_id));
+              }
+              if (hasValidRealizationPeriod) {
+                  params.set('billing_period', realizationPeriod);
+              }
+              const qs = params.toString();
+              return qs ? `/monthly-invoices?${qs}` : '/monthly-invoices';
+          })();
+    const invoiceNextLabel = order.monthly_invoice_id
+        ? `Buka Invoice ${order.invoice_number || ''}`.trim()
+        : hasValidRealizationPeriod
+          ? `Lanjut ke Invoice (${formatPeriodMonth(realizationPeriod)})`
+          : 'Lanjut ke Invoice';
+    const backRouteName = backUrl.includes('/shopping-list')
+        ? 'shopping-list.index'
+        : backUrl.includes('/gudang/dashboard')
+          ? 'gudang.dashboard'
+          : backUrl.includes('/order-intakes/')
+            ? 'order-intakes.review'
+            : backUrl.includes('/order-intakes')
+              ? 'order-intakes.index'
+              : backUrl.includes('/material-receipts/')
+                ? 'material-receipts.show'
+                : backUrl.includes('/monthly-invoices/')
+                  ? 'monthly-invoices.show'
+                  : backUrl.includes('/monthly-invoices')
+                    ? 'monthly-invoices.index'
+                    : 'supply-orders.index';
 
     const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
         const init: Record<number, string> = {};
@@ -147,14 +249,56 @@ function SupplyOrderDetail({
     const submittingRef = useRef(false);
     const [reviewOpen, setReviewOpen] = useState(false);
     const reviewButton = useRef<HTMLButtonElement>(null);
+    const saveDraftButton = useRef<HTMLButtonElement>(null);
     const reasonInput = useRef<HTMLInputElement>(null);
+    const confirmCheckboxRef = useRef<HTMLInputElement>(null);
+    const cancelReasonRef = useRef<HTMLInputElement>(null);
+    const formRef = useRef<HTMLFormElement>(null);
     const [weightError, setWeightError] = useState('');
+    const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+    const [confirmChecked, setConfirmChecked] = useState(false);
+    const [confirmError, setConfirmError] = useState('');
+    const [cancelReason, setCancelReason] = useState('');
+    const [cancelError, setCancelError] = useState('');
     const [reason, setReason] = useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
     const [shareOpen, setShareOpen] = useState(false);
     const [sharingWa, setSharingWa] = useState(false);
     const [copiedWa, setCopiedWa] = useState(false);
     const [shareNotice, setShareNotice] = useState('');
+
+    useEffect(() => {
+        if (!saving && restoreDraftFocusRef.current) {
+            restoreDraftFocusRef.current = false;
+            window.requestAnimationFrame(() => {
+                saveDraftButton.current?.focus();
+            });
+        }
+    }, [saving, restoreDraftFocusRef]);
+
+    const clearWeightFieldError = (key: string) => {
+        setFieldErrors((prev) => {
+            if (!(key in prev)) return prev;
+            const next = { ...prev };
+            delete next[key];
+            if (Object.keys(next).length === 0) {
+                setWeightError('');
+            }
+            return next;
+        });
+    };
+
+    const focusFirstField = (keys: string[]) => {
+        const first = keys[0];
+        if (!first) return;
+        window.requestAnimationFrame(() => {
+            const target = document.getElementById(first);
+            if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                target.focus();
+            }
+        });
+    };
 
     const resolveEffectiveQty = (item: SupplyOrderItemDetail): number | null => {
         if (!canFulfill) {
@@ -197,6 +341,60 @@ function SupplyOrderDetail({
         (edited ||
             reason.trim() !== '' ||
             (!isCorrection && realization !== (order.realization_date ?? order.today)));
+
+    const fulfillDraftData = useMemo(
+        () => ({
+            qtyMap,
+            reason,
+            realization,
+        }),
+        [qtyMap, reason, realization],
+    );
+
+    const { clearDraft: clearFulfillDraft, notice: fulfillDraftNotice } = useFormDraft<
+        typeof fulfillDraftData
+    >({
+        key: `supply-order:fulfill:${order.id}`,
+        data: fulfillDraftData,
+        dirty: isDirty,
+        enabled: canFulfill,
+        version: order.version,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            if (saved.qtyMap && typeof saved.qtyMap === 'object') {
+                const validItemIds = new Set(order.items.map((item) => item.id));
+                setQtyMap((prev) => {
+                    const next = { ...prev };
+                    for (const [idKey, value] of Object.entries(saved.qtyMap)) {
+                        const numericId = Number(idKey);
+                        if (validItemIds.has(numericId) && typeof value === 'string') {
+                            next[numericId] = value;
+                        }
+                    }
+                    return next;
+                });
+            }
+            if (typeof saved.reason === 'string') {
+                setReason(saved.reason);
+            }
+            if (!isCorrection && typeof saved.realization === 'string' && saved.realization !== '') {
+                setRealization(saved.realization);
+            }
+        },
+        onDiscard: () => {
+            const init: Record<number, string> = {};
+            for (const item of order.items) {
+                init[item.id] = initialQtyString(item, order.status);
+            }
+            setQtyMap(init);
+            setReason('');
+            setRealization(order.realization_date ?? order.today);
+            setWeightError('');
+            setFieldErrors({});
+        },
+    });
 
     const amountLabel = isCorrection ? (edited ? 'Pratinjau koreksi' : 'Tagihan final') : 'Estimasi timbang';
     const orderedSubtotal = (item: SupplyOrderItemDetail) =>
@@ -364,6 +562,15 @@ function SupplyOrderDetail({
 
     const handleFillEmptyMatchesPo = () => {
         setWeightError('');
+        setFieldErrors((prev) => {
+            const next = { ...prev };
+            for (const item of order.items) {
+                if ((qtyMap[item.id] ?? '').trim() === '') {
+                    delete next[`weight-${item.id}`];
+                }
+            }
+            return next;
+        });
         setQtyMap((prev) => {
             const next = { ...prev };
             for (const item of order.items) {
@@ -377,16 +584,19 @@ function SupplyOrderDetail({
 
     const handleSetSingleItemPo = (item: SupplyOrderItemDetail) => {
         setWeightError('');
+        clearWeightFieldError(`weight-${item.id}`);
         setQtyMap((prev) => ({ ...prev, [item.id]: String(item.quantity) }));
     };
 
-    const handleFulfill = (nextStatus: 'preparing' | 'delivered') => {
+    const handleFulfill = (nextStatus: 'preparing' | 'delivered', fromSaveDraft = false) => {
         if (submittingRef.current || saving) return;
         if (nextStatus === 'delivered' && !allQuantitiesPresentAndValid) return;
 
         submittingRef.current = true;
+        restoreDraftFocusRef.current = fromSaveDraft;
         setReviewOpen(false);
         setWeightError('');
+        setFieldErrors({});
         setSaving(true);
 
         router.post(
@@ -407,10 +617,39 @@ function SupplyOrderDetail({
             },
             {
                 preserveScroll: true,
-                onError: (errors) => setWeightError(Object.values(errors).flat().join(' ')),
+                onError: (errors) => {
+                    restoreDraftFocusRef.current = false;
+                    const mapped: Record<string, string> = {};
+                    const focusOrder: string[] = [];
+                    for (const [key, value] of Object.entries(errors)) {
+                        const msg = Array.isArray(value) ? value.join(' ') : String(value ?? '');
+                        if (!msg) continue;
+                        if (key === 'reason') {
+                            mapped.correction_reason = msg;
+                            focusOrder.push('correction_reason');
+                        } else if (key === 'realization_date') {
+                            mapped.realization_date = msg;
+                            focusOrder.push('realization_date');
+                        } else {
+                            const itemMatch = /^items\.(\d+)\.delivered_quantity$/.exec(key);
+                            if (itemMatch) {
+                                const targetItem = order.items[Number(itemMatch[1])];
+                                if (targetItem) {
+                                    const domId = `weight-${targetItem.id}`;
+                                    mapped[domId] = msg;
+                                    focusOrder.push(domId);
+                                }
+                            }
+                        }
+                    }
+                    setFieldErrors(mapped);
+                    setWeightError(Object.values(errors).flat().join(' '));
+                    focusFirstField(focusOrder);
+                },
                 onSuccess: (page) => {
                     const flash = (page.props as { flash?: { error?: string } }).flash;
                     if (!flash?.error) {
+                        clearFulfillDraft();
                         if (nextStatus === 'delivered') {
                             setReason('');
                             setShareNotice('');
@@ -429,32 +668,48 @@ function SupplyOrderDetail({
     const handleSaveDraftClick = (formEl: HTMLFormElement | null) => {
         if (!formEl || submittingRef.current || saving) return;
         setWeightError('');
-
-        const inputs = Array.from(formEl.querySelectorAll<HTMLInputElement>('input[name="weight"]'));
+        const nextErrors: Record<string, string> = {};
+        const invalidIds: string[] = [];
         let hasFilledValue = false;
 
-        for (const input of inputs) {
-            input.setCustomValidity('');
-            const raw = input.value.trim();
-            if (raw === '') {
-                continue;
+        for (const item of order.items) {
+            const domId = `weight-${item.id}`;
+            const input = formEl.querySelector<HTMLInputElement>(`#${domId}`);
+            const raw = qtyMap[item.id] ?? '';
+            const itemName = item.ingredient_name || item.raw_item_name;
+            if (raw.trim() !== '' || input?.validity?.badInput) {
+                hasFilledValue = true;
             }
-            hasFilledValue = true;
-            if (!input.checkValidity()) {
-                input.reportValidity();
-                return;
+            const err = validateWeightValue(raw, input, 'draft', itemName);
+            if (err) {
+                nextErrors[domId] = err;
+                invalidIds.push(domId);
             }
         }
 
-        if (!hasFilledValue && savedDraftCount === 0) {
-            setWeightError(
-                'Isi minimal satu jumlah timbang (termasuk 0 jika tidak dikirim) atau klik Sesuai PO sebelum menyimpan draf.',
-            );
-            inputs[0]?.focus();
+        if (invalidIds.length > 0) {
+            setFieldErrors(nextErrors);
+            setWeightError(invalidIds.map((id) => nextErrors[id]).join(' '));
+            focusFirstField(invalidIds);
             return;
         }
 
-        handleFulfill('preparing');
+        if (!hasFilledValue && savedDraftCount === 0) {
+            const msg =
+                'Isi minimal satu jumlah timbang (termasuk 0 jika tidak dikirim) atau klik Sesuai PO sebelum menyimpan draf.';
+            const firstItem = order.items[0];
+            if (firstItem) {
+                const firstId = `weight-${firstItem.id}`;
+                setFieldErrors({ [firstId]: msg });
+                setWeightError(msg);
+                focusFirstField([firstId]);
+            } else {
+                setWeightError(msg);
+            }
+            return;
+        }
+
+        handleFulfill('preparing', true);
     };
 
     const guardDirtyNavigation = (event: { preventDefault: () => void }, message: string) => {
@@ -476,9 +731,9 @@ function SupplyOrderDetail({
                             {order.sibling_orders.map((sibling) => (
                                 <AppLink
                                     key={sibling.id}
-                                    href={`/supply-orders/${sibling.id}`}
+                                    href={`/supply-orders/${sibling.id}${siblingQueryString}`}
                                     routeName="supply-orders.show"
-                                    className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                                    className="inline-flex items-center gap-1 rounded-full border border-primary bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
                                 >
                                     {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
                                 </AppLink>
@@ -499,6 +754,14 @@ function SupplyOrderDetail({
                                 {`Konfirmasi pesanan sekaligus menyetujui ${fallbackLabel}.`}
                             </p>
                         )}
+                        <AppLink
+                            href={backUrl}
+                            routeName={backRouteName}
+                            className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                        >
+                            <Icon name="arrow-left" className="h-3.5 w-3.5" />
+                            {backLabel}
+                        </AppLink>
                         {canConfirm && (
                             <button
                                 type="button"
@@ -510,9 +773,41 @@ function SupplyOrderDetail({
                                 Konfirmasi &amp; Buat Draf Nota
                             </button>
                         )}
+                        {isActiveWeighing && (
+                            <AppLink
+                                href={shoppingListUrl}
+                                routeName="shopping-list.index"
+                                className={
+                                    !isStockSufficient
+                                        ? 'inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
+                                        : 'inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
+                                }
+                            >
+                                <span>{!isStockSufficient ? 'Lanjut ke Daftar Belanja' : 'Lihat di Daftar Belanja'}</span>
+                                <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                            </AppLink>
+                        )}
+                        {isActiveWeighing && isStockSufficient && canFulfill && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const firstEmpty = formRef.current?.querySelector<HTMLInputElement>(
+                                        'input[name="weight"]:placeholder-shown',
+                                    );
+                                    const target =
+                                        firstEmpty ?? formRef.current?.querySelector<HTMLInputElement>('input[name="weight"]');
+                                    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    target?.focus();
+                                }}
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                            >
+                                <Icon name="truck" className="h-4 w-4" />
+                                <span>Mulai Timbang</span>
+                            </button>
+                        )}
                         {order.nota_pdf_url && order.status === 'delivered' && (
                             <Button
-                                variant="secondary"
+                                variant="outline"
                                 size="sm"
                                 onClick={() => {
                                     setShareNotice('');
@@ -538,39 +833,23 @@ function SupplyOrderDetail({
                                         );
                                     }
                                 }}
-                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                className={
+                                    !canViewFinancials && order.status === 'delivered'
+                                        ? 'inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
+                                        : 'inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
+                                }
                             >
                                 <Icon name="printer" className="h-4 w-4" />
                                 {pdfButtonLabel}
                             </a>
                         )}
-                        <AppLink
-                            href={backUrl}
-                            routeName="supply-orders.index"
-                            onClick={(event) =>
-                                guardDirtyNavigation(
-                                    event,
-                                    'Perubahan timbang belum disimpan. Tetap kembali ke daftar pesanan?',
-                                )
-                            }
-                            className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                        >
-                            <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali
-                        </AppLink>
                         {canViewFinancials && order.status === 'delivered' && (
                             <AppLink
-                                href="/monthly-invoices"
-                                routeName="monthly-invoices.index"
-                                onClick={(event) =>
-                                    guardDirtyNavigation(
-                                        event,
-                                        'Perubahan timbang belum disimpan. Tetap lanjut ke langkah berikutnya?',
-                                    )
-                                }
-                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                href={invoiceNextHref}
+                                routeName={order.monthly_invoice_id ? 'monthly-invoices.show' : 'monthly-invoices.index'}
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
-                                <span>Lanjut ke Invoice</span>
+                                <span>{invoiceNextLabel}</span>
                                 <Icon name="arrow-right" className="h-3.5 w-3.5" />
                             </AppLink>
                         )}
@@ -590,7 +869,7 @@ function SupplyOrderDetail({
                     </span>
                     <a
                         href="#revisi-pesanan"
-                        className="inline-flex min-h-8 items-center rounded-full border border-amber-400 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100"
                     >
                         Lihat Revisi
                     </a>
@@ -720,36 +999,102 @@ function SupplyOrderDetail({
                 </div>
             )}
 
+            {isActiveWeighing && stockSufficiency && (
+                <div
+                    role="status"
+                    className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs ${
+                        isStockSufficient
+                            ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                            : 'border-amber-200 bg-amber-50/80 text-amber-950'
+                    }`}
+                >
+                    <span className="font-medium">
+                        {isStockSufficient
+                            ? 'Stok tersedia mencukupi seluruh kebutuhan pesanan ini. Anda dapat langsung menimbang dan memfinalisasi pengiriman.'
+                            : `${shortfallCount} barang pada pesanan ini belum mencukupi dari stok tersedia. Lengkapi lewat Daftar Belanja & Penerimaan sebelum finalisasi timbang.`}
+                    </span>
+                    <AppLink
+                        href={shoppingListUrl}
+                        routeName="shopping-list.index"
+                        className={`inline-flex min-h-8 items-center gap-1 rounded-full border bg-white px-3 py-1 font-semibold hover:bg-slate-50 ${
+                            isStockSufficient ? 'border-emerald-700' : 'border-amber-700'
+                        }`}
+                    >
+                        <span>{isStockSufficient ? 'Lihat di Daftar Belanja' : 'Buka Daftar Belanja (PO ini)'}</span>
+                        <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                    </AppLink>
+                </div>
+            )}
+
+            {fulfillDraftNotice}
+
             <form
+                ref={formRef}
+                noValidate
                 onSubmit={(event) => {
                     event.preventDefault();
                     setWeightError('');
+                    const nextErrors: Record<string, string> = {};
+                    const invalidIds: string[] = [];
 
-                    if (isCorrection && reason.trim() === '') {
-                        if (reasonInput.current) {
-                            reasonInput.current.setCustomValidity('Alasan koreksi nota final wajib diisi.');
-                            reasonInput.current.reportValidity();
-                            reasonInput.current.setCustomValidity('');
+                    if (isCorrection) {
+                        if (reason.trim() === '') {
+                            nextErrors.correction_reason = 'Alasan koreksi nota final wajib diisi.';
+                            invalidIds.push('correction_reason');
+                        } else if (reason.length > 500) {
+                            nextErrors.correction_reason = 'Alasan koreksi maksimal 500 karakter.';
+                            invalidIds.push('correction_reason');
                         }
+                    }
+
+                    if (!isCorrection && !order.realization_date) {
+                        const dateInput = event.currentTarget.querySelector<HTMLInputElement>('#realization_date');
+                        if (dateInput) {
+                            const rawDate = dateInput.value.trim();
+                            if (rawDate === '') {
+                                nextErrors.realization_date = 'Tanggal realisasi kirim wajib diisi.';
+                                invalidIds.push('realization_date');
+                            } else {
+                                const parsed = parseDate(rawDate);
+                                if (parsed.error) {
+                                    nextErrors.realization_date = 'Format tanggal realisasi tidak valid. Gunakan format hh/bb/tttt.';
+                                    invalidIds.push('realization_date');
+                                } else if (parsed.iso > order.today) {
+                                    nextErrors.realization_date = 'Tanggal realisasi kirim tidak boleh melebihi hari ini.';
+                                    invalidIds.push('realization_date');
+                                }
+                            }
+                        }
+                    }
+
+                    for (const item of order.items) {
+                        const domId = `weight-${item.id}`;
+                        const input = event.currentTarget.querySelector<HTMLInputElement>(`#${domId}`);
+                        const raw = qtyMap[item.id] ?? '';
+                        const itemName = item.ingredient_name || item.raw_item_name;
+                        const err = validateWeightValue(raw, input, 'final', itemName);
+                        if (err) {
+                            nextErrors[domId] = err;
+                            invalidIds.push(domId);
+                        }
+                    }
+
+                    setFieldErrors(nextErrors);
+                    if (invalidIds.length > 0) {
+                        setWeightError(invalidIds.map((id) => nextErrors[id]).join(' '));
+                        focusFirstField(invalidIds);
                         return;
                     }
 
-                    for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[name="weight"]')) {
-                        input.setCustomValidity('');
-                        if (hasMoreThanTwoDecimals(input.value)) {
-                            input.setCustomValidity('Periksa kembali hasil timbang. Stok hanya mendukung dua angka desimal.');
-                            input.reportValidity();
-                            input.setCustomValidity('');
-                            return;
-                        }
-                    }
-
+                    setConfirmChecked(false);
+                    setConfirmError('');
                     setReviewOpen(true);
                 }}
                 className="overflow-hidden rounded-xl border border-line bg-white"
             >
                 {canFulfill && isCorrection && (
                     <div className="border-b border-line bg-amber-50/40 p-4 text-sm">
+                        <p className="mb-2 text-xs text-muted">* Menandakan kolom wajib diisi.</p>
                         <label htmlFor="correction_reason" className="block font-semibold text-ink">
                             Alasan koreksi nota final <span className="text-danger-text">*</span>
                         </label>
@@ -758,11 +1103,21 @@ function SupplyOrderDetail({
                             ref={reasonInput}
                             required
                             maxLength={500}
+                            aria-invalid={Boolean(fieldErrors.correction_reason)}
+                            aria-describedby={fieldErrors.correction_reason ? 'correction_reason-error' : undefined}
                             placeholder="Contoh: Timbang ulang di penerimaan RS atau retur sebagian barang"
-                            className="mt-1.5 block w-full max-w-xl rounded-lg border border-line bg-white px-3 py-2 text-sm"
+                            className="mt-1.5 block w-full max-w-xl rounded-lg border border-outline bg-white px-3 py-2 text-sm"
                             value={reason}
-                            onChange={(e) => setReason(e.target.value)}
+                            onChange={(e) => {
+                                setReason(e.target.value);
+                                clearWeightFieldError('correction_reason');
+                            }}
                         />
+                        {fieldErrors.correction_reason && (
+                            <p id="correction_reason-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                {fieldErrors.correction_reason}
+                            </p>
+                        )}
                     </div>
                 )}
 
@@ -778,22 +1133,35 @@ function SupplyOrderDetail({
                 ) : (
                     canFulfill && (
                         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-[#F8FAFC] p-4 text-sm">
-                            <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
-                                <span>Tanggal realisasi kirim</span>
-                                <DateInput
-                                    required
-                                    max={order.today}
-                                    value={realization}
-                                    onChange={setRealization}
-                                    className="w-44"
-                                />
-                            </label>
+                            <div>
+                                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
+                                    <label htmlFor="realization_date">Tanggal realisasi kirim</label>
+                                    <DateInput
+                                        id="realization_date"
+                                        aria-invalid={Boolean(fieldErrors.realization_date)}
+                                        required
+                                        max={order.today}
+                                        value={realization}
+                                        aria-describedby={fieldErrors.realization_date ? 'realization_date-error' : undefined}
+                                        onChange={(iso) => {
+                                            setRealization(iso);
+                                            clearWeightFieldError('realization_date');
+                                        }}
+                                        className="w-44"
+                                    />
+                                </div>
+                                {fieldErrors.realization_date && (
+                                    <p id="realization_date-error" className="mt-1 text-xs font-medium text-danger-text">
+                                        {fieldErrors.realization_date}
+                                    </p>
+                                )}
+                            </div>
                             <div className="flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
                                     disabled={saving || uncheckedCount === 0}
                                     onClick={handleFillEmptyMatchesPo}
-                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-white px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <Icon name="check" className="h-3.5 w-3.5" />
                                     {uncheckedCount === order.items.length
@@ -803,9 +1171,9 @@ function SupplyOrderDetail({
                                           : 'Semua Baris Terisi'}
                                 </button>
                                 <AppLink
-                                    href="/shopping-list"
+                                    href={shoppingListUrl}
                                     routeName="shopping-list.index"
-                                    className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-100"
+                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-100"
                                 >
                                     Periksa Daftar Belanja
                                 </AppLink>
@@ -922,9 +1290,15 @@ function SupplyOrderDetail({
                                                 <div className="flex flex-col items-end gap-1">
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <input
+                                                            id={`weight-${item.id}`}
                                                             type="number"
                                                             name="weight"
-                                                            aria-describedby="weight-precision"
+                                                            aria-invalid={Boolean(fieldErrors[`weight-${item.id}`])}
+                                                            aria-describedby={
+                                                                fieldErrors[`weight-${item.id}`]
+                                                                    ? `weight-precision weight-${item.id}-error`
+                                                                    : 'weight-precision'
+                                                            }
                                                             required
                                                             disabled={saving}
                                                             aria-label={`Jumlah timbang ${itemName}`}
@@ -935,9 +1309,12 @@ function SupplyOrderDetail({
                                                             value={rawVal}
                                                             onChange={(e) => {
                                                                 setWeightError('');
+                                                                clearWeightFieldError(`weight-${item.id}`);
                                                                 setQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }));
                                                             }}
-                                                            className="min-h-8 w-24 rounded-lg border border-line px-2.5 py-1 text-right font-mono text-xs tabular-nums focus:ring-2 focus:ring-primary"
+                                                            className={`min-h-8 w-24 rounded-lg border px-2.5 py-1 text-right font-mono text-xs tabular-nums focus:ring-2 focus:ring-primary ${
+                                                                fieldErrors[`weight-${item.id}`] ? 'border-danger-text bg-danger-bg/30' : 'border-line'
+                                                            }`}
                                                         />
                                                         {!isCorrection && (
                                                             <button
@@ -945,12 +1322,20 @@ function SupplyOrderDetail({
                                                                 disabled={saving}
                                                                 aria-label={`Sesuai PO untuk ${itemName}`}
                                                                 onClick={() => handleSetSingleItemPo(item)}
-                                                                className="min-h-8 shrink-0 rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/5 disabled:opacity-50"
+                                                                className="min-h-8 shrink-0 rounded-lg border border-primary bg-white px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/5 disabled:opacity-50"
                                                             >
                                                                 Sesuai PO
                                                             </button>
                                                         )}
                                                     </div>
+                                                    {fieldErrors[`weight-${item.id}`] && (
+                                                        <p
+                                                            id={`weight-${item.id}-error`}
+                                                            className="text-right text-[11px] font-medium text-danger-text"
+                                                        >
+                                                            {fieldErrors[`weight-${item.id}`]}
+                                                        </p>
+                                                    )}
                                                     <div className="flex flex-wrap justify-end gap-1">
                                                         <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${rowStateTone}`}>
                                                             {rowStateLabel}
@@ -1026,7 +1411,10 @@ function SupplyOrderDetail({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                onClick={() => router.reload()}
+                                onClick={() => {
+                                    clearFulfillDraft();
+                                    router.reload();
+                                }}
                             >
                                 Muat Ulang Pesanan Terbaru
                             </Button>
@@ -1046,10 +1434,12 @@ function SupplyOrderDetail({
                         <div className="flex flex-wrap items-center gap-2.5">
                             {!isCorrection && (
                                 <button
+                                    ref={saveDraftButton}
                                     type="button"
                                     onClick={(event) => handleSaveDraftClick(event.currentTarget.form)}
                                     disabled={saving}
-                                    className="min-h-8 min-w-8 rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+                                    aria-busy={saving || undefined}
+                                    className="min-h-8 min-w-8 rounded-lg border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
                                 >
                                     {saving ? 'Menyimpan...' : 'Simpan Draf Timbang'}
                                 </button>
@@ -1107,25 +1497,59 @@ function SupplyOrderDetail({
                         <summary className="cursor-pointer font-semibold text-red-700">Batalkan pesanan</summary>
                         <form
                             className="mt-3 space-y-3"
+                            noValidate
                             onSubmit={(e) => {
                                 e.preventDefault();
+                                const trimmed = cancelReason.trim();
+                                if (trimmed === '') {
+                                    setCancelError('Alasan pembatalan pesanan wajib diisi.');
+                                    cancelReasonRef.current?.focus();
+                                    return;
+                                }
+                                if (trimmed.length > 500) {
+                                    setCancelError('Alasan pembatalan maksimal 500 karakter.');
+                                    cancelReasonRef.current?.focus();
+                                    return;
+                                }
+                                setCancelError('');
                                 router.post('/supply-orders/' + order.id + '/cancel', {
-                                    reason: String(new FormData(e.currentTarget).get('reason')),
+                                    reason: trimmed,
+                                }, {
+                                    onError: (errs) => {
+                                        if (errs.reason) {
+                                            setCancelError(String(errs.reason));
+                                            cancelReasonRef.current?.focus();
+                                        }
+                                    },
                                 });
                             }}
                         >
                             <p className="text-xs text-muted">
                                 Pesanan akan keluar dari daftar belanja dan seluruh cadangannya dilepas. Transaksi pembelian tetap tercatat.
                             </p>
-                            <label className="block text-xs font-semibold text-ink">
+                            <label htmlFor="cancel_reason" className="block text-xs font-semibold text-ink">
                                 Alasan pembatalan
                                 <input
+                                    id="cancel_reason"
+                                    ref={cancelReasonRef}
                                     required
                                     maxLength={500}
                                     name="reason"
+                                    value={cancelReason}
+                                    aria-invalid={Boolean(cancelError)}
+                                    aria-describedby={cancelError ? 'cancel_reason-error' : undefined}
+                                    onChange={(e) => {
+                                        setCancelReason(e.target.value);
+                                        if (cancelError) setCancelError('');
+                                    }}
                                     className="mt-1 block w-full max-w-md rounded-lg border border-line px-3 py-2 text-sm"
                                 />
                             </label>
+                            {cancelError && (
+                                <p id="cancel_reason-error" role="alert" className="text-xs font-medium text-danger-text">
+                                    {cancelError}
+                                </p>
+                            )}
                             <button
                                 type="submit"
                                 className="rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800"
@@ -1137,8 +1561,16 @@ function SupplyOrderDetail({
                 )}
             </div>
 
-            <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+            <Dialog
+                open={reviewOpen}
+                onOpenChange={(next) => {
+                    setReviewOpen(next);
+                    setConfirmChecked(false);
+                    setConfirmError('');
+                }}
+            >
                 <DialogContent
+                    aria-modal="true"
                     onCloseAutoFocus={(event) => {
                         event.preventDefault();
                         reviewButton.current?.focus();
@@ -1193,19 +1625,40 @@ function SupplyOrderDetail({
                     )}
                     <form
                         key={reviewOpen ? 'open' : 'closed'}
+                        noValidate
                         onSubmit={(event) => {
                             event.preventDefault();
+                            if (!confirmChecked) {
+                                setConfirmError('Centang konfirmasi pemeriksaan hasil timbang seluruh barang terlebih dahulu.');
+                                confirmCheckboxRef.current?.focus();
+                                return;
+                            }
+                            setConfirmError('');
                             handleFulfill('delivered');
                         }}
                     >
-                        <label className="flex items-start gap-2 text-sm">
+                        <label htmlFor="confirm_weigh_checked" className="flex items-start gap-2 text-sm">
                             <input
+                                id="confirm_weigh_checked"
+                                ref={confirmCheckboxRef}
                                 type="checkbox"
                                 required
+                                checked={confirmChecked}
+                                aria-invalid={Boolean(confirmError)}
+                                aria-describedby={confirmError ? 'confirm-weigh-error' : undefined}
+                                onChange={(event) => {
+                                    setConfirmChecked(event.target.checked);
+                                    if (confirmError) setConfirmError('');
+                                }}
                                 className="mt-0.5 rounded border-line text-primary focus:ring-primary"
                             />
                             Saya sudah memeriksa hasil timbang seluruh barang.
                         </label>
+                        {confirmError && (
+                            <p id="confirm-weigh-error" role="alert" className="mt-2 text-xs font-medium text-danger-text">
+                                {confirmError}
+                            </p>
+                        )}
                         <div className="mt-5 flex flex-wrap justify-end gap-2">
                             <DialogClose asChild>
                                 <button type="button" className="px-3 py-2 text-sm font-semibold">
@@ -1221,7 +1674,7 @@ function SupplyOrderDetail({
             </Dialog>
 
             <Dialog open={shareOpen} onOpenChange={setShareOpen}>
-                <DialogContent aria-describedby="nota-share-desc">
+                <DialogContent aria-modal="true" aria-describedby="nota-share-desc">
                     <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success-bg text-success-text">
@@ -1307,7 +1760,7 @@ function SupplyOrderDetail({
                                 <a
                                     href={notaDownloadUrl}
                                     download={`${order.nota_number || order.order_number}.pdf`}
-                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="file" className="h-4 w-4 text-primary" />
                                     <span>{canViewFinancials ? 'Unduh Nota Final PDF' : 'Unduh Surat Jalan PDF'}</span>
@@ -1319,7 +1772,7 @@ function SupplyOrderDetail({
                                     href={order.nota_pdf_url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="printer" className="h-4 w-4 text-muted" />
                                     <span>{canViewFinancials ? 'Cetak Nota Final' : 'Surat Jalan'}</span>
@@ -1332,11 +1785,32 @@ function SupplyOrderDetail({
                                 <Icon name="clipboard" className="h-3.5 w-3.5" />
                                 <span>{copiedWa ? 'Teks WA Tersalin' : 'Salin Teks Ringkasan WA'}</span>
                             </Button>
-                            <DialogClose asChild>
-                                <Button variant="outline" size="sm">
-                                    Tutup
-                                </Button>
-                            </DialogClose>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {canViewFinancials ? (
+                                    <AppLink
+                                        href={invoiceNextHref}
+                                        routeName={order.monthly_invoice_id ? 'monthly-invoices.show' : 'monthly-invoices.index'}
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <span>{invoiceNextLabel}</span>
+                                        <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                                    </AppLink>
+                                ) : (
+                                    <AppLink
+                                        href={backUrl}
+                                        routeName={backRouteName}
+                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <Icon name="arrow-left" className="h-3.5 w-3.5" />
+                                        <span>{backLabel}</span>
+                                    </AppLink>
+                                )}
+                                <DialogClose asChild>
+                                    <Button variant="outline" size="sm">
+                                        Tutup
+                                    </Button>
+                                </DialogClose>
+                            </div>
                         </div>
                     </div>
                 </DialogContent>

@@ -106,7 +106,7 @@ class CustomerPortalIsolationTest extends TestCase
                 $line + ['source_index' => 2, 'po_unit_price' => 11000],
                 $line + ['source_index' => null],
             ],
-        ])->assertRedirect(route('portal.dashboard'));
+        ])->assertRedirect(route('portal.intakes.review', $draft));
         $payload = $draft->refresh()->parsed_payload;
         $this->assertSame('2026-01-30', $payload['order_date']);
         $this->assertFalse($payload['verified_items'][0]['price_discrepancy']);
@@ -343,7 +343,7 @@ class CustomerPortalIsolationTest extends TestCase
             ->assertOk();
         $reviewRes->assertDontSee('35000');
 
-        // 4. RS A merevisi qty (8.5 -> 11.5) dan konfirmasi kirim ke PT MAS
+        // 4. RS A merevisi qty (8.5 -> 11.5) dan konfirmasi kirim ke PT MAS -> redirect ke halaman status PO baru
         $this->actingAs($userA)->post(route('portal.intakes.submit', $draft), [
             'delivery_date' => $deliveryDate,
             'notes' => 'Sudah saya revisi jumlah ayam dari 8,5 jadi 11,5 kg',
@@ -356,7 +356,7 @@ class CustomerPortalIsolationTest extends TestCase
                     'notes' => 'potong dadu',
                 ],
             ],
-        ])->assertRedirect(route('portal.dashboard'));
+        ])->assertRedirect(route('portal.intakes.review', $draft));
 
         $draft->refresh();
         $this->assertSame('needs_review', $draft->status);
@@ -490,5 +490,117 @@ class CustomerPortalIsolationTest extends TestCase
         $rs->update(['is_active' => true]);
         $customerUser->update(['status' => UserStatus::TidakAktif]);
         $this->actingAs($customerUser)->get(route('order-intakes.file', $pdfIntake))->assertRedirect(route('login'));
+    }
+
+    public function test_portal_submit_redirects_to_intake_status_ignores_open_redirect_and_isolates_history_and_badges(): void
+    {
+        $rsA = Customer::factory()->create(['name' => 'RS Alur A', 'is_active' => true]);
+        $rsB = Customer::factory()->create(['name' => 'RS Alur B', 'is_active' => true]);
+        $userA = User::factory()->customer($rsA->id)->create();
+        $userB = User::factory()->customer($rsB->id)->create();
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Alur', 'unit' => 'kg', 'standard_price' => 31000, 'selling_price' => 42000, 'is_active' => true]);
+        $this->publishTestPrices([$ayam->id => 42000]);
+
+        $deliveryDate = now()->addDay()->toDateString();
+        $draftA = OrderIntake::query()->create([
+            'customer_id' => $rsA->id,
+            'uploaded_by' => $userA->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-ALUR-A1',
+            'delivery_date' => $deliveryDate,
+            'status' => 'customer_draft',
+            'parsed_payload' => [
+                'po_number' => 'PO-ALUR-A1',
+                'items' => [['raw_name' => 'Ayam Alur', 'quantity' => 5, 'unit' => 'kg']],
+            ],
+        ]);
+        $draftB = OrderIntake::query()->create([
+            'customer_id' => $rsB->id,
+            'uploaded_by' => $userB->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-ALUR-B1',
+            'delivery_date' => $deliveryDate,
+            'status' => 'customer_draft',
+            'parsed_payload' => [
+                'po_number' => 'PO-ALUR-B1',
+                'items' => [['raw_name' => 'Ayam Alur', 'quantity' => 3, 'unit' => 'kg']],
+            ],
+        ]);
+        MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-ALUR-A1',
+            'customer_id' => $rsA->id,
+            'billing_period' => now()->format('Y-m'),
+            'issue_date' => now()->toDateString(),
+            'due_date' => now()->addDays(14)->toDateString(),
+            'status' => MonthlyInvoice::STATUS_ISSUED,
+            'total_amount' => 210000,
+            'nota_count' => 1,
+        ]);
+
+        // Saat masih customer_draft: menu Kirim Pesanan aktif, badge hanya milik RS A
+        $this->actingAs($userA)
+            ->get(route('portal.intakes.review', $draftA))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('intake.status', 'customer_draft')
+                ->where('navigation.groups.0.items.2.label', 'Kirim Pesanan')
+                ->where('navigation.groups.0.items.2.active', true)
+                ->where('navigation.groups.0.items.3.active', false)
+                ->where('navBadges', [
+                    'portal.orders.create' => 1,
+                    'portal.invoices.index' => 1,
+                ])
+            );
+
+        // Submit dengan parameter open-redirect berbahaya -> tetap redirect ketat ke status PO milik sendiri
+        $this->actingAs($userA)
+            ->post(route('portal.intakes.submit', $draftA), [
+                'delivery_date' => $deliveryDate,
+                'return' => 'https://evil.example/phish',
+                'redirect' => '//evil.example/phish',
+                'next' => 'https://evil.example/phish',
+                'items' => [
+                    ['raw_name' => 'Ayam Alur', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 5],
+                ],
+            ])
+            ->assertRedirect(route('portal.intakes.review', $draftA));
+
+        // Halaman status PO pasca-submit: status needs_review, submitted_at tersedia, Riwayat & Nota aktif, bebas cost_price
+        $this->actingAs($userA)
+            ->get(route('portal.intakes.review', $draftA))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('intake.status', 'needs_review')
+                ->where('intake.po_number', 'PO-ALUR-A1')
+                ->where('intake.submitted_at', fn ($val): bool => is_string($val) && $val !== '')
+                ->missing('matchedItems.0.cost_price')
+                ->where('navigation.groups.0.items.2.active', false)
+                ->where('navigation.groups.0.items.3.label', 'Riwayat & Nota')
+                ->where('navigation.groups.0.items.3.active', true)
+                ->where('navBadges', ['portal.invoices.index' => 1])
+            );
+
+        // Riwayat & Nota menampilkan PO baru RS A yang menunggu verifikasi, terisolasi dari RS B
+        $this->actingAs($userA)
+            ->get(route('portal.orders.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('pendingIntakes', 1)
+                ->where('pendingIntakes.0.id', $draftA->id)
+                ->where('pendingIntakes.0.external_po_number', 'PO-ALUR-A1')
+                ->has('draftIntakes', 0)
+            );
+
+        $this->actingAs($userB)
+            ->get(route('portal.orders.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('pendingIntakes', 0)
+                ->has('draftIntakes', 1)
+                ->where('draftIntakes.0.id', $draftB->id)
+                ->where('navBadges', ['portal.orders.create' => 1])
+            );
+
+        $this->actingAs($userB)->get(route('portal.intakes.review', $draftA))->assertForbidden();
     }
 }

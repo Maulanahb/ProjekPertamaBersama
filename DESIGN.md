@@ -29,6 +29,8 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 | Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
 | Ink | `ink` | `#0F172A` | Teks utama & judul |
 | Muted | `muted` | `#475569` | Label sekunder & metadata (kontras >=7:1 pada `#F8FAFC`/`#FFFFFF`) |
+| Batas kontrol | `--control-border` | `#6B7B8F` | Input dan tombol sekunder di permukaan terang. Garis pemisah tabel dan kartu tetap halus. |
+| Petunjuk isian | `--placeholder-color` | `#526074` | Contoh format pada kolom kosong. Label tetap terlihat saat kolom terisi. |
 | Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
 | Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
 | Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
@@ -64,8 +66,8 @@ Aplikasi menggunakan **Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3**
 
 - **Shell Terautentikasi**: [ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx)
   - Sidebar kiri tetap (desktop) & drawer responsif (mobile/tablet) dengan navigasi berbasis role (`admin`, `gudang`, `customer` Portal RS).
-  - Sidebar dan menu HP Admin memuat PO Masuk, Belanja, Timbang, Nota Harian dan Invoice. Kelompok Gudang & Pengadaan membuka akses ke beranda Gudang, penerimaan, kartu stok, pembelian vendor dan pemasok. Tampilkan status aktif sesuai tab, termasuk saat pengguna mencari pesanan.
-  - **Navigasi Alur Admin**: Beranda Admin ([PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)) menampilkan 5 kartu navigasi Prioritas Hari Ini (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) dalam satu baris desktop tepat di atas tabel antrean prioritas tanpa bar tab tambahan di atas judul. Halaman operasional Admin (`OrderIntakes`, `ShoppingList`, `SupplyOrders`, `MonthlyInvoices`) menampilkan compact horizontal stepper ([AdminFlowTabs.tsx](resources/js/Components/Navigation/AdminFlowTabs.tsx)) tepat di bawah judul halaman dengan nomor tahap, penghubung ringan, angka `data-flow-count`, sorotan biru pada tahap aktif, dan gulir horizontal responsif pada layar kecil.
+  - Di desktop dan HP, setiap judul grup adalah tombol dengan chevron, fokus terlihat, `aria-expanded` dan `aria-controls`. Buka grup alur utama dan grup aktif saat pengguna masuk. Saat grup ditutup, tampilkan jumlah pekerjaan pada judul. Di HP, Escape menutup menu dan mengembalikan fokus ke tombol pembuka.
+  - Beranda Admin mempertahankan lima kartu prioritas dan tabel antrean. Di halaman operasional, [indikator tahap](resources/js/Components/Navigation/AdminFlowTabs.tsx) mengikuti urutan menu sesuai peran, menandai halaman aktif dengan `aria-current` dan bisa digulir mendatar pada layar kecil. Admin melihat delapan tahap dan Gudang melihat empat tahap.
   - Topbar menampilkan tanggal lokal (`id-ID`), tombol *Command Palette* (`Ctrl+K` melalui [CommandPalette.tsx](resources/js/Components/Navigation/CommandPalette.tsx)), serta identitas pengguna & aksi logout.
   - Flash notification terpusat via [FlashAlert.tsx](resources/js/Components/Feedback/FlashAlert.tsx).
 - **Shell Tamu / Auth**: [GuestLayout.tsx](resources/js/Layouts/GuestLayout.tsx) untuk login, lupa kata sandi, 2FA challenge, dan pengajuan akun.

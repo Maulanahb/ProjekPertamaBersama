@@ -8,7 +8,7 @@ import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-[20px] border border-line bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+    'block w-full rounded-[20px] border border-outline bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
 export const FORM_LABEL_CLASS =
     'mb-1.5 block text-label uppercase text-muted';
@@ -32,13 +32,28 @@ export function FormField({
         <div>
             <label htmlFor={htmlFor} className={FORM_LABEL_CLASS}>
                 {label}{' '}
-                {required && <span className="text-danger-text">*</span>}
+                {required && (
+                    <>
+                        <span aria-hidden="true" className="text-danger-text">*</span>
+                        <span className="sr-only"> (wajib diisi)</span>
+                    </>
+                )}
             </label>
             {children}
             {error && (
                 <p className="mt-1 text-small text-danger-text">{error}</p>
             )}
         </div>
+    );
+}
+
+export function RequiredFieldsLegend() {
+    return (
+        <p className="text-xs text-muted">
+            Kolom bertanda{' '}
+            <span aria-hidden="true" className="font-semibold text-danger-text">*</span>{' '}
+            wajib diisi.
+        </p>
     );
 }
 
@@ -79,6 +94,7 @@ export interface DateInputProps extends MonthInputProps {
     autoFocus?: boolean;
     placeholder?: string;
     'aria-describedby'?: string;
+    'aria-invalid'?: boolean;
 }
 
 function useCalendarField<T extends HTMLInputElement | HTMLSelectElement>(
@@ -111,7 +127,7 @@ function displayDate(iso: string) {
     return iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 }
 
-function parseDate(text: string, min?: string, max?: string) {
+export function parseDate(text: string, min?: string, max?: string) {
     if (!text) return { iso: '', error: '' };
     const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
     if (!match) return { iso: '', error: 'Lengkapi tanggal dengan format hh/bb/tttt.' };

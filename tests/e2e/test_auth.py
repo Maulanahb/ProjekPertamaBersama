@@ -25,6 +25,10 @@ def test_invalid_credentials(page: Page, submit_login):
 
 def test_spa_navigation_and_logout(page: Page, login_as):
     login_as("admin", fresh=True)
+    master_data = page.locator("#erp-sidebar").get_by_role("button", name="Master Data")
+    expect(master_data).to_have_attribute("aria-expanded", "false")
+    master_data.click()
+    expect(master_data).to_have_attribute("aria-expanded", "true")
     with page.expect_response("**/ingredients") as navigation:
         page.get_by_role("link", name="Katalog Bahan (SKU)").click()
     assert navigation.value.request.headers.get("x-inertia") == "true"

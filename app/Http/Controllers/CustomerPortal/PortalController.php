@@ -228,9 +228,48 @@ class PortalController extends Controller
             ->values()
             ->all();
 
+        $draftIntakes = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', 'customer_draft')
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
+            ->map(static fn (OrderIntake $it): array => [
+                'id' => $it->id,
+                'source_type' => $it->source_type,
+                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: sprintf('PO-%06d', $it->id),
+                'delivery_date' => $it->delivery_date?->toDateString(),
+                'original_filename' => $it->original_filename,
+                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
+                'created_at' => $it->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
+        $pendingIntakes = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', 'needs_review')
+            ->latest('id')
+            ->limit(10)
+            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
+            ->map(static fn (OrderIntake $it): array => [
+                'id' => $it->id,
+                'source_type' => $it->source_type,
+                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: sprintf('PO-%06d', $it->id),
+                'delivery_date' => $it->delivery_date?->toDateString(),
+                'original_filename' => $it->original_filename,
+                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
+                'submitted_at' => is_string($it->parsed_payload['submitted_at'] ?? null) ? $it->parsed_payload['submitted_at'] : null,
+                'created_at' => $it->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
         return Inertia::render('CustomerPortal/OrdersIndex', [
             'customerName' => $customer->name,
             'orders' => $orders,
+            'draftIntakes' => $draftIntakes,
+            'pendingIntakes' => $pendingIntakes,
         ]);
     }
 
@@ -254,6 +293,22 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
         $poNumber = OrderIntake::poNumber($customer);
+        $draftIntakes = OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', 'customer_draft')
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
+            ->map(static fn (OrderIntake $it): array => [
+                'id' => $it->id,
+                'source_type' => $it->source_type,
+                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: sprintf('PO-%06d', $it->id),
+                'delivery_date' => $it->delivery_date?->toDateString(),
+                'original_filename' => $it->original_filename,
+                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
+            ])
+            ->values()
+            ->all();
 
         return Inertia::render('CustomerPortal/CreateOrder', [
             'poNumber' => $poNumber,
@@ -265,6 +320,7 @@ class PortalController extends Controller
                 'nota_categories' => $customer->nota_categories ?? [],
                 'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
             ],
+            'draftIntakes' => $draftIntakes,
             'apiEndpoint' => url('/api/v1/supply-orders'),
         ]);
     }
@@ -508,6 +564,9 @@ class PortalController extends Controller
                 'is_duplicate' => (bool) $orderIntake->is_duplicate,
                 'raw_text' => $orderIntake->raw_text,
                 'status' => $orderIntake->status,
+                'submitted_at' => is_string($orderIntake->parsed_payload['submitted_at'] ?? null)
+                    ? $orderIntake->parsed_payload['submitted_at']
+                    : null,
                 'supply_order_id' => $orderIntake->supply_order_id,
                 'split_orders' => $approvedOrders->map(static fn (SupplyOrder $so): array => [
                     'id' => $so->id,
@@ -677,7 +736,7 @@ class PortalController extends Controller
         $isDuplicate = $result['is_duplicate'];
 
         return redirect()
-            ->route('portal.dashboard')
+            ->route('portal.intakes.review', $orderIntake)
             ->with(
                 $isDuplicate ? 'warning' : 'success',
                 $isDuplicate

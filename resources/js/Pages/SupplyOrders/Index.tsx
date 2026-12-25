@@ -1,9 +1,8 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
-import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
@@ -47,6 +46,10 @@ export default function SupplyOrdersIndex({
 
     const totalOrders = pagination?.total ?? orders.length;
     const todayLabel = today ? formatCompactDate(today) : 'Hari ini';
+    const currentBillingPeriod = today && /^\d{4}-\d{2}/.test(today) ? today.slice(0, 7) : '';
+    const invoiceIndexHref = currentBillingPeriod
+        ? `/monthly-invoices?billing_period=${encodeURIComponent(currentBillingPeriod)}`
+        : '/monthly-invoices';
 
     function applyFilters(nextStatus: string, nextSearch: string, nextTab = activeTab) {
         const params: Record<string, string> = {};
@@ -117,19 +120,31 @@ export default function SupplyOrdersIndex({
         },
     ];
 
+    const pageTitle =
+        activeTab === 'timbang'
+            ? 'Antrean Timbang & Pengiriman RS'
+            : activeTab === 'nota'
+              ? `Nota Harian (${todayLabel})`
+              : canViewFinancials
+                ? 'Pesanan & Nota Pengiriman Rumah Sakit'
+                : 'Antrean Persiapan & Pengiriman RS';
+
+    const formatPaginationLabel = (rawLabel: string): string => {
+        const cleaned = rawLabel
+            .replace(/&laquo;/g, '«')
+            .replace(/&raquo;/g, '»')
+            .replace(/&amp;/g, '&')
+            .trim();
+        if (cleaned.toLowerCase().includes('previous')) return '« Sebelumnya';
+        if (cleaned.toLowerCase().includes('next')) return 'Berikutnya »';
+        return cleaned;
+    };
+
     return (
-        <ErpLayout title={canViewFinancials ? 'Pesanan & Nota Kirim RS' : 'Antrean Kirim RS'}>
+        <ErpLayout title={pageTitle}>
             <PageHeader
                 eyebrow={canViewFinancials ? 'Database Pesanan Terpadu PT MAS' : 'Pengiriman Gudang PT MAS'}
-                title={
-                    activeTab === 'timbang'
-                        ? 'Antrean Timbang & Pengiriman RS'
-                        : activeTab === 'nota'
-                          ? `Nota Harian (${todayLabel})`
-                          : canViewFinancials
-                            ? 'Pesanan & Nota Pengiriman Rumah Sakit'
-                            : 'Antrean Persiapan & Pengiriman RS'
-                }
+                title={pageTitle}
                 subtitle={
                     canViewFinancials
                         ? 'Kelola timbang aktual, draf nota, dan nota final rumah sakit sebelum direkap ke Invoice Bulanan.'
@@ -142,7 +157,7 @@ export default function SupplyOrdersIndex({
                                 <AppLink
                                     href="/order-intakes"
                                     routeName="order-intakes.index"
-                                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="inbox" className="h-4 w-4" />
                                     Buka Intake PO
@@ -158,7 +173,7 @@ export default function SupplyOrdersIndex({
                                     </AppLink>
                                 ) : activeTab === 'nota' ? (
                                     <AppLink
-                                        href="/monthly-invoices"
+                                        href={invoiceIndexHref}
                                         routeName="monthly-invoices.index"
                                         className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                     >
@@ -167,7 +182,7 @@ export default function SupplyOrdersIndex({
                                     </AppLink>
                                 ) : (
                                     <AppLink
-                                        href="/monthly-invoices"
+                                        href={invoiceIndexHref}
                                         routeName="monthly-invoices.index"
                                         className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                     >
@@ -180,10 +195,10 @@ export default function SupplyOrdersIndex({
                             <AppLink
                                 href="/shopping-list"
                                 routeName="shopping-list.index"
-                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
                                 <Icon name="clipboard" className="h-4 w-4" />
-                                Buka Daftar Belanja
+                                Daftar Belanja
                             </AppLink>
                         )}
                     </div>
@@ -225,7 +240,7 @@ export default function SupplyOrdersIndex({
                     <AppLink
                         href="/supply-orders?status=pending"
                         routeName="supply-orders.index"
-                        className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
                     >
                         Lihat Menunggu Konfirmasi
                     </AppLink>
@@ -245,7 +260,7 @@ export default function SupplyOrdersIndex({
                         className={`inline-flex min-h-9 shrink-0 items-center rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
                             scope.active
                                 ? 'border-primary bg-primary text-white shadow-sm'
-                                : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                : 'border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                         }`}
                     >
                         {scope.label}
@@ -262,14 +277,14 @@ export default function SupplyOrdersIndex({
                         <AppLink
                             href={`/supply-orders?status=delivered${archiveSearchSuffix}`}
                             routeName="supply-orders.index"
-                            className="inline-flex min-h-8 items-center rounded-full border border-line bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200"
+                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200"
                         >
                             Buka Arsip Nota
                         </AppLink>
                         <AppLink
                             href={`/supply-orders${allSearchSuffix}`}
                             routeName="supply-orders.index"
-                            className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3 py-1 font-semibold text-ink hover:bg-[#F5F7FA]"
+                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3 py-1 font-semibold text-ink hover:bg-[#F5F7FA]"
                         >
                             Semua Pesanan
                         </AppLink>
@@ -408,7 +423,7 @@ export default function SupplyOrdersIndex({
                                                 <AppLink
                                                     href={`/supply-orders?status=delivered${archiveSearchSuffix}`}
                                                     routeName="supply-orders.index"
-                                                    className="inline-flex min-h-8 items-center rounded-full border border-line bg-[#F5F7FA] px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-200"
+                                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F5F7FA] px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-200"
                                                 >
                                                     Cari di Arsip Nota
                                                 </AppLink>
@@ -559,7 +574,7 @@ export default function SupplyOrdersIndex({
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                     >
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                                         {pdfLabel}
@@ -574,7 +589,52 @@ export default function SupplyOrdersIndex({
                     </table>
                 </div>
 
-                {pagination && <Pagination paginated={{ ...pagination, data: orders }} />}
+                {pagination && pagination.last_page > 1 && (
+                    <nav
+                        role="navigation"
+                        aria-label="Navigasi halaman"
+                        className="flex flex-col items-center justify-between gap-3 border-t border-line bg-primary/5 px-6 py-4 sm:flex-row"
+                    >
+                        <p className="text-small text-muted">
+                            Menampilkan <span className="font-semibold text-ink">{pagination.from ?? 0}</span> sampai{' '}
+                            <span className="font-semibold text-ink">{pagination.to ?? 0}</span> dari{' '}
+                            <span className="font-semibold text-ink">{pagination.total}</span> data
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1">
+                            {pagination.links.map((link, index) => {
+                                const label = formatPaginationLabel(link.label);
+                                const pageAriaLabel = /^\d+$/.test(label) ? `Halaman ${label}` : undefined;
+                                if (!link.url) {
+                                    return (
+                                        <span
+                                            key={`${index}-${label}`}
+                                            className="inline-flex cursor-not-allowed items-center rounded-lg border border-line bg-white/60 px-3 py-1.5 text-xs font-medium text-muted"
+                                        >
+                                            {label}
+                                        </span>
+                                    );
+                                }
+                                return (
+                                    <Link
+                                        key={`${index}-${label}`}
+                                        href={link.url}
+                                        preserveScroll
+                                        preserveState
+                                        aria-label={pageAriaLabel}
+                                        aria-current={link.active ? 'page' : undefined}
+                                        className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                                            link.active
+                                                ? 'border-primary bg-primary text-white shadow-sm'
+                                                : 'border-outline bg-white text-ink hover:border-primary hover:text-primary'
+                                        }`}
+                                    >
+                                        {label}
+                                    </Link>
+                                );
+                            })}
+                        </div>
+                    </nav>
+                )}
             </div>
         </ErpLayout>
     );

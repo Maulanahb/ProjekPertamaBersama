@@ -61,7 +61,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota Final PDF'}</span>
                             </a>
                         )}
-                        {order.invoice_pdf_url && (
+                        {order.invoice_pdf_url ? (
                             <a
                                 href={order.invoice_pdf_url}
                                 target="_blank"
@@ -71,11 +71,20 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 <Icon name="file" className="h-4 w-4" />
                                 <span>{`Unduh Invoice (${order.invoice_number})`}</span>
                             </a>
+                        ) : (
+                            <AppLink
+                                href="/portal/invoices"
+                                routeName="portal.invoices.index"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            >
+                                <Icon name="clipboard" className="h-3.5 w-3.5 text-slate-500" />
+                                <span>Invoice Bulanan</span>
+                            </AppLink>
                         )}
                         <AppLink
                             href="/portal/orders"
                             routeName="portal.orders.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali ke Pesanan

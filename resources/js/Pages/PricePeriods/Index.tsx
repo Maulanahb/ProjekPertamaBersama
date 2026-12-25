@@ -15,6 +15,7 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type {
     PreviousMonthPurchaseReferenceItem,
     PreviousMonthPurchaseReferenceResponse,
@@ -203,6 +204,11 @@ export default function Index({
     const [draftFilter, setDraftFilter] = useState<DraftRowFilter>('all');
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
+    const [createScope, setCreateScope] = useState<string>(() => {
+        const initial = resolveCustomerFilter(selectedCustomerId, customers);
+        return initial === 'global' ? 'all' : initial;
+    });
+    const [initialFormSnapshot, setInitialFormSnapshot] = useState('');
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
     const errors = usePage().props.errors;
 
@@ -292,7 +298,7 @@ export default function Index({
         draftHeadingRef.current?.focus({ preventScroll: true });
     }, [isDraftOpen, draftSessionKey]);
 
-    function openDraft(period?: Period, edit = false) {
+    function buildDraftBaseline(period?: Period, edit = false) {
         const referencePeriod =
             edit && period ? findPreviousPublished(period, periods) ?? period : period ?? latestPublished;
 
@@ -319,6 +325,16 @@ export default function Index({
                   : '';
         }
 
+        const label = referencePeriod
+            ? `${referencePeriod.customer_name ? `Khusus RS · ${referencePeriod.customer_name} · ` : 'Umum (Semua RS) · '}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
+            : 'Harga dasar katalog';
+
+        return { prices, baseline, label };
+    }
+
+    function openDraft(period?: Period, edit = false) {
+        const { prices, baseline, label } = buildDraftBaseline(period, edit);
+
         const defaultCustomerId =
             period?.customer_id != null
                 ? String(period.customer_id)
@@ -326,27 +342,118 @@ export default function Index({
                   ? selectedCustomerFilter
                   : '';
 
-        inlineRefAbortRef.current?.abort();
-        setInlineRefById({});
-        setInlineRefMeta(null);
-        setInlineRefError('');
-        setBase(baseline);
-        setBaseLabel(
-            referencePeriod
-                ? `${referencePeriod.customer_name ? `Khusus RS · ${referencePeriod.customer_name} · ` : 'Umum (Semua RS) · '}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
-                : 'Harga dasar katalog',
-        );
-        setSearch('');
-        setDraftFilter('all');
-        setDraftSessionKey((k) => k + 1);
-        form.setData({
+        const nextDraft: Draft = {
             id: edit && period ? period.id : null,
             customer_id: defaultCustomerId,
             starts_on: edit && period ? period.starts_on : '',
             ends_on: edit && period ? period.ends_on : '',
             prices,
-        });
+        };
+
+        if (!(edit && period)) {
+            setCreateScope(
+                selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global'
+                    ? selectedCustomerFilter
+                    : 'all',
+            );
+        }
+
+        inlineRefAbortRef.current?.abort();
+        setInlineRefById({});
+        setInlineRefMeta(null);
+        setInlineRefError('');
+        setBase(baseline);
+        setBaseLabel(label);
+        setSearch('');
+        setDraftFilter('all');
+        setInitialFormSnapshot(JSON.stringify(nextDraft));
+        setDraftSessionKey((k) => k + 1);
+        form.setData(nextDraft);
     }
+
+    const formSerialized = useMemo(() => JSON.stringify(form.data), [form.data]);
+    const isFormDirty = isDraftOpen && initialFormSnapshot !== '' && formSerialized !== initialFormSnapshot;
+
+    const createDraft = useFormDraft<Draft>({
+        key: `price-period:create:${createScope}`,
+        data: form.data,
+        dirty: isFormDirty && form.data.id === null,
+        enabled: !isDraftOpen || form.data.id === null,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
+            const restoredDraft: Draft = {
+                id: null,
+                customer_id: typeof saved.customer_id === 'string' ? saved.customer_id : '',
+                starts_on: typeof saved.starts_on === 'string' ? saved.starts_on : '',
+                ends_on: typeof saved.ends_on === 'string' ? saved.ends_on : '',
+                prices:
+                    saved.prices && typeof saved.prices === 'object'
+                        ? { ...defaultPrices, ...saved.prices }
+                        : defaultPrices,
+            };
+            const baselineDraft: Draft = {
+                id: null,
+                customer_id: createScope === 'all' ? '' : createScope,
+                starts_on: '',
+                ends_on: '',
+                prices: defaultPrices,
+            };
+            setBase(baseline);
+            setBaseLabel(label);
+            setInitialFormSnapshot(JSON.stringify(baselineDraft));
+            setDraftSessionKey((k) => k + 1);
+            form.setData(restoredDraft);
+        },
+        onDiscard: () => {
+            const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
+            const resetDraft: Draft = {
+                id: null,
+                customer_id: createScope === 'all' ? '' : createScope,
+                starts_on: '',
+                ends_on: '',
+                prices: defaultPrices,
+            };
+            setBase(baseline);
+            setBaseLabel(label);
+            setInitialFormSnapshot(JSON.stringify(resetDraft));
+            form.setData(resetDraft);
+        },
+    });
+
+    const editDraft = useFormDraft<Draft>({
+        key: `price-period:edit:${form.data.id ?? 0}`,
+        data: form.data,
+        dirty: isFormDirty && form.data.id !== null,
+        enabled: isDraftOpen && form.data.id !== null,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object' || form.data.id === null) {
+                return;
+            }
+            form.setData((prev) => ({
+                ...prev,
+                customer_id: typeof saved.customer_id === 'string' ? saved.customer_id : prev.customer_id,
+                starts_on: typeof saved.starts_on === 'string' ? saved.starts_on : prev.starts_on,
+                ends_on: typeof saved.ends_on === 'string' ? saved.ends_on : prev.ends_on,
+                prices:
+                    saved.prices && typeof saved.prices === 'object'
+                        ? { ...prev.prices, ...saved.prices }
+                        : prev.prices,
+            }));
+        },
+        onDiscard: () => {
+            const target = periods.find((p) => p.id === form.data.id);
+            if (!target) {
+                setBase({});
+                return;
+            }
+            openDraft(target, true);
+        },
+    });
+
+    const activeDraftNotice = form.data.id !== null ? editDraft.notice : createDraft.notice;
 
     const activeDraftCustomerLabel = useMemo(() => {
         if (!form.data.customer_id) {
@@ -615,12 +722,20 @@ export default function Index({
         if (!publishTarget || publishing) {
             return;
         }
+        const publishedId = publishTarget.id;
         setPublishing(true);
         router.post(
-            `/admin/price-periods/${publishTarget.id}/publish`,
+            `/admin/price-periods/${publishedId}/publish`,
             {},
             {
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error && form.data.id === publishedId) {
+                        editDraft.clearDraft();
+                        setBase({});
+                    }
+                },
                 onFinish: () => {
                     setPublishing(false);
                     setPublishTargetId(null);
@@ -659,12 +774,26 @@ export default function Index({
                     <form
                         ref={draftSectionRef}
                         aria-labelledby="draft-period-heading"
-                        className="space-y-4 rounded-[20px] border-2 border-primary/40 bg-white p-5 shadow-sm ring-2 ring-primary/10"
+                        className="space-y-4 rounded-[20px] border-2 border-primary bg-white p-5 shadow-sm ring-2 ring-primary/10"
                         onSubmit={(e) => {
                             e.preventDefault();
-                            form.post('/admin/price-periods', { onSuccess: () => setBase({}) });
+                            const editingPeriod = form.data.id !== null;
+                            form.post('/admin/price-periods', {
+                                onSuccess: (page) => {
+                                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                                    if (!flash?.error) {
+                                        if (editingPeriod) {
+                                            editDraft.clearDraft();
+                                        } else {
+                                            createDraft.clearDraft();
+                                        }
+                                        setBase({});
+                                    }
+                                },
+                            });
                         }}
                     >
+                        {activeDraftNotice}
                         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -829,7 +958,7 @@ export default function Index({
                                             className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                 active
                                                     ? 'bg-primary text-white'
-                                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                                    : 'border border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                                             }`}
                                         >
                                             {label}
@@ -927,7 +1056,7 @@ export default function Index({
                                                                             <DialogTrigger asChild>
                                                                                 <button
                                                                                     type="button"
-                                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                                                 >
                                                                                     <span>Tren &amp; Transaksi</span>
                                                                                 </button>
@@ -949,7 +1078,7 @@ export default function Index({
                                                                 type="button"
                                                                 disabled={inlineRefLoading}
                                                                 onClick={() => void loadInlineReference([x.id])}
-                                                                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                                                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
                                                             >
                                                                 <Icon name="bar" className="h-3 w-3" />
                                                                 <span>Cek acuan</span>
@@ -1063,7 +1192,7 @@ export default function Index({
                                 className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
                                     selectedCustomerFilter === 'all'
                                         ? 'bg-primary text-white'
-                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                        : 'border border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                                 }`}
                             >
                                 {`Semua (${periods.length})`}
@@ -1075,7 +1204,7 @@ export default function Index({
                                 className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
                                     selectedCustomerFilter === 'global'
                                         ? 'bg-primary text-white'
-                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                        : 'border border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                                 }`}
                             >
                                 {`Harga Umum (${globalPeriods.length})`}
@@ -1092,7 +1221,7 @@ export default function Index({
                                         className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
                                             active
                                                 ? 'bg-primary text-white'
-                                                : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                                : 'border border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                                         }`}
                                     >
                                         <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
@@ -1231,7 +1360,7 @@ export default function Index({
                                         size="sm"
                                         className="shrink-0 whitespace-nowrap"
                                         aria-expanded={isViewing}
-                                        aria-controls={`prices-${period.id}`}
+                                        aria-controls={isViewing ? `prices-${period.id}` : undefined}
                                         onClick={() => {
                                             if (isViewing) {
                                                 setViewing(null);
@@ -1247,7 +1376,7 @@ export default function Index({
                                     </Button>
 
                                     <a
-                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                         href={`/admin/price-periods/${period.id}/export?format=xlsx`}
                                     >
                                         <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
@@ -1266,7 +1395,7 @@ export default function Index({
                                                 Salin Periode
                                             </Button>
                                             <a
-                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                 href={`/admin/price-periods/${period.id}/pdf`}
                                             >
                                                 <Icon name="file" className="h-3.5 w-3.5 text-primary" />

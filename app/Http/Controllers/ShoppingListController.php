@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
@@ -36,12 +37,23 @@ class ShoppingListController extends Controller
 
     public function index(Request $request): Response
     {
-        $filter = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from', 'all' => 'sometimes|boolean', 'overdue' => 'sometimes|boolean']);
+        $filter = $request->validate([
+            'from' => 'sometimes|date_format:Y-m-d',
+            'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from',
+            'all' => 'sometimes|boolean',
+            'overdue' => 'sometimes|boolean',
+            'search' => 'nullable|string|max:120',
+            'focus_order' => 'nullable|integer|min:1',
+            'focus_intake' => 'nullable|integer|min:1',
+        ]);
         $today = today()->toDateString();
         $from = $filter['from'] ?? $today;
         $to = $filter['to'] ?? $today;
         $all = $request->boolean('all');
         $overdue = $request->boolean('overdue');
+        $initialSearch = trim((string) ($filter['search'] ?? ''));
+        $focusOrderId = isset($filter['focus_order']) ? (int) $filter['focus_order'] : null;
+        $focusIntakeId = isset($filter['focus_intake']) ? (int) $filter['focus_intake'] : null;
         $admin = $request->user()->isAdmin();
         $orders = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
             ->when($overdue, fn ($q) => $q->whereDate('delivery_date', '<', $today))
@@ -51,6 +63,7 @@ class ShoppingListController extends Controller
         $overdueCount = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
             ->whereDate('delivery_date', '<', $today)
             ->count();
+        $pendingReceiptsCount = MaterialReceipt::query()->pendingConfirmation()->count();
         $items = $orders->pluck('items')->flatten();
         $lineIds = $items->pluck('id')->flip();
         $ids = $items->pluck('ingredient_id')->filter()->unique()->all();
@@ -64,12 +77,30 @@ class ShoppingListController extends Controller
             $history = $revisions->get($order->id);
             $changes = $history ? json_decode($history->first()->changes, true, 512, JSON_THROW_ON_ERROR) : [];
             $lines = [];
+            $skuNeedMilli = [];
+            $skuOrderReservedMilli = [];
+            $skuStockMilli = [];
+            $incompatibleCount = 0;
+            $remainingBuyLinesCount = 0;
             foreach ($order->items as $item) {
                 $ingredient = $item->ingredient;
                 $unit = UnitNormalizer::normalize($item->unit);
                 $compatible = $ingredient?->is_active && $unit !== '' && $unit === UnitNormalizer::normalize($ingredient->unit);
                 $needMilli = (int) round(((float) $item->quantity) * 1000);
                 $reservedMilli = (int) round(((float) $item->reserved_quantity) * 1000);
+                if ($needMilli > $reservedMilli) {
+                    $remainingBuyLinesCount++;
+                }
+                if (! $compatible || $item->ingredient_id === null) {
+                    $incompatibleCount++;
+                } else {
+                    $ingId = (int) $item->ingredient_id;
+                    $skuNeedMilli[$ingId] = ($skuNeedMilli[$ingId] ?? 0) + $needMilli;
+                    $skuOrderReservedMilli[$ingId] = ($skuOrderReservedMilli[$ingId] ?? 0) + $reservedMilli;
+                    if (! array_key_exists($ingId, $skuStockMilli)) {
+                        $skuStockMilli[$ingId] = (int) round(((float) $ingredient->current_stock) * 1000);
+                    }
+                }
                 $lines[] = [
                     'id' => $item->id,
                     'sku' => $item->ingredient_id,
@@ -82,9 +113,22 @@ class ShoppingListController extends Controller
                     'incoming' => $incoming[$item->ingredient_id] ?? null,
                 ];
             }
+            $stockSufficient = count($lines) > 0 && $incompatibleCount === 0;
+            if ($stockSufficient) {
+                foreach ($skuNeedMilli as $ingId => $needTotalMilli) {
+                    $totalReservedAllMilli = (int) round(((float) ($reserved[$ingId] ?? 0)) * 1000);
+                    $reservedElsewhereMilli = max(0, $totalReservedAllMilli - ($skuOrderReservedMilli[$ingId] ?? 0));
+                    $availableForOrderMilli = max(0, ($skuStockMilli[$ingId] ?? 0) - $reservedElsewhereMilli);
+                    if ($needTotalMilli > $availableForOrderMilli) {
+                        $stockSufficient = false;
+                        break;
+                    }
+                }
+            }
             usort($lines, static fn (array $a, array $b): int => [strtolower((string) $a['name']), (string) $a['unit'], (int) $a['id']] <=> [strtolower((string) $b['name']), (string) $b['unit'], (int) $b['id']]);
             $rows[] = [
                 'id' => $order->id,
+                'intake_id' => $order->intake_id,
                 'customer_id' => $order->customer_id,
                 'selected' => $order->shopping_selected === null || (bool) $order->shopping_selected,
                 'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
@@ -94,6 +138,9 @@ class ShoppingListController extends Controller
                 'order_url' => route('supply-orders.show', $order),
                 'rs' => $order->customer?->name ?? '-',
                 'date' => $order->delivery_date->toDateString(),
+                'stock_sufficient' => $stockSufficient,
+                'remaining_buy_lines_count' => $remainingBuyLinesCount,
+                'ready_to_weigh' => $stockSufficient && $remainingBuyLinesCount === 0,
                 'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes),
                 'lines' => $lines,
             ];
@@ -237,7 +284,7 @@ class ShoppingListController extends Controller
             }
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
+        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'pendingReceiptsCount', 'initialSearch', 'focusOrderId', 'focusIntakeId', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

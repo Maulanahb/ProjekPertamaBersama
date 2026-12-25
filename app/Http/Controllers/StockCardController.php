@@ -133,7 +133,44 @@ class StockCardController extends Controller
                 ->keyBy('id')
             : collect();
 
+        $receiptContext = null;
+        $orderContext = null;
+        if ($request->query('from') === 'material-receipt') {
+            $receiptId = $request->integer('receipt_id');
+            if ($receiptId > 0) {
+                $rc = MaterialReceipt::query()->find($receiptId, ['id', 'receipt_number']);
+                if ($rc instanceof MaterialReceipt) {
+                    $receiptContext = [
+                        'id' => $rc->id,
+                        'receipt_number' => $rc->receipt_number,
+                        'url' => route('material-receipts.show', $rc),
+                    ];
+                }
+            }
+            $orderId = $request->integer('order_id');
+            if ($orderId > 0) {
+                $so = SupplyOrder::query()
+                    ->whereKey($orderId)
+                    ->whereIn('status', ['confirmed', 'preparing'])
+                    ->first(['id', 'order_number']);
+                if ($so instanceof SupplyOrder) {
+                    $orderParams = ['supplyOrder' => $so->id];
+                    if ($receiptContext !== null) {
+                        $orderParams['from'] = 'material-receipt';
+                        $orderParams['receipt_id'] = $receiptContext['id'];
+                    }
+                    $orderContext = [
+                        'id' => $so->id,
+                        'order_number' => $so->order_number,
+                        'url' => route('supply-orders.show', $orderParams),
+                    ];
+                }
+            }
+        }
+
         return Inertia::render('StockCards/Index', [
+            'receiptContext' => $receiptContext,
+            'orderContext' => $orderContext,
             'transactions' => $transactions->through(fn (IngredientStockTransaction $tx): array => [
                 'id' => $tx->id,
                 'transaction_date' => $tx->transaction_date?->format('d/m/Y'),

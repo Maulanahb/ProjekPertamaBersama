@@ -1,5 +1,5 @@
 ﻿import { router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -7,6 +7,7 @@ import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft } from '@/lib/useFormDraft';
 
 type Line = {
     id: number;
@@ -23,6 +24,7 @@ type Line = {
 type Order = {
     selected: boolean;
     id: number;
+    intake_id?: number | null;
     customer_id: number | null;
     po: string;
     number: string;
@@ -31,6 +33,9 @@ type Order = {
     order_url?: string;
     rs: string | null;
     date: string;
+    stock_sufficient?: boolean;
+    remaining_buy_lines_count?: number;
+    ready_to_weigh?: boolean;
     lines: Line[];
     changes: { name: string; delta: number; unit: string }[];
 };
@@ -56,6 +61,10 @@ type Props = {
     all: boolean;
     overdue?: boolean;
     overdueCount?: number;
+    pendingReceiptsCount?: number;
+    initialSearch?: string;
+    focusOrderId?: number | null;
+    focusIntakeId?: number | null;
     sources: Source[];
     admin: boolean;
 };
@@ -71,6 +80,7 @@ type CombinedOrigin = {
     number: string;
     notaCategory: string | null;
     orderUrl: string;
+    readyToWeigh: boolean;
     need: number;
     reserved: number;
     remaining: number;
@@ -98,7 +108,7 @@ type DateHospitalGroup = {
 };
 
 const pillBtn =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-outline bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
 const pillActive =
     'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
 
@@ -225,6 +235,7 @@ function aggregateCombinedItems(ordersList: Order[]): CombinedItem[] {
                 number: order.number,
                 notaCategory: order.nota_category ?? null,
                 orderUrl: order.order_url ?? `/supply-orders/${order.id}`,
+                readyToWeigh: Boolean(order.ready_to_weigh),
                 need: fromMilli(needMilli),
                 reserved: fromMilli(reservedMilli),
                 remaining: fromMilli(needMilli - reservedMilli),
@@ -518,27 +529,102 @@ export default function ShoppingList({
     all,
     overdue = false,
     overdueCount = 0,
+    pendingReceiptsCount = 0,
+    initialSearch = '',
+    focusOrderId = null,
+    focusIntakeId = null,
     sources,
     admin,
 }: Props) {
     const [viewMode, setViewMode] = useState<ViewMode>('per_rs');
+    const viewTabRefs = useRef<Partial<Record<ViewMode, HTMLButtonElement | null>>>({});
+    const viewModes: readonly ViewMode[] = ['per_rs', 'gabungan'];
+
+    const handleViewModeKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+        let nextIndex: number | null = null;
+        if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % viewModes.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + viewModes.length) % viewModes.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = viewModes.length - 1;
+
+        if (nextIndex !== null) {
+            event.preventDefault();
+            const nextMode = viewModes[nextIndex];
+            setViewMode(nextMode);
+            viewTabRefs.current[nextMode]?.focus();
+        }
+    };
     const [showDatePicker, setShowDatePicker] = useState(
         !all && !overdue && (from !== today || to !== today) && (from !== tomorrow || to !== tomorrow),
     );
     const [showPoPicker, setShowPoPicker] = useState(false);
     const [showAllocation, setShowAllocation] = useState(false);
-    const [query, setQuery] = useState('');
+    const [query, setQuery] = useState(initialSearch);
+    const [activeFocusOrderId, setActiveFocusOrderId] = useState<number | null>(focusOrderId);
+    const [activeFocusIntakeId, setActiveFocusIntakeId] = useState<number | null>(focusIntakeId);
     const [selected, setSelected] = useState<number[]>(() => rows.filter((o) => o.selected).map((o) => o.id));
     const [savingSelection, setSavingSelection] = useState(false);
 
     const rowsSignature = `${from}|${to}|${all ? 1 : 0}|${overdue ? 1 : 0}|${rows.map((r) => `${r.id}:${r.selected ? 1 : 0}`).join(',')}`;
+    const prevRowsSignatureRef = useRef(rowsSignature);
     useEffect(() => {
-        setSelected(rows.filter((o) => o.selected).map((o) => o.id));
-    }, [rowsSignature]);
+        if (prevRowsSignatureRef.current !== rowsSignature) {
+            prevRowsSignatureRef.current = rowsSignature;
+            setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+        }
+    }, [rowsSignature, rows]);
+
+    const draftContextKey = overdue ? 'overdue' : all ? 'all' : `${from}:${to}`;
+    const validOrderIds = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
+    const selectionDraftData = useMemo(() => ({ selectedIds: selected }), [selected]);
+    const allRowsSelectionDirty = rows.some((o) => selected.includes(o.id) !== o.selected);
+
+    const { clearDraft: clearSelectionDraft, notice: selectionDraftNotice } = useFormDraft<{
+        selectedIds: number[];
+    }>({
+        key: `shopping-list:selection:${draftContextKey}`,
+        data: selectionDraftData,
+        dirty: allRowsSelectionDirty,
+        version: rowsSignature,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object' || !Array.isArray(saved.selectedIds)) {
+                return;
+            }
+            const nextIds = Array.from(
+                new Set(
+                    saved.selectedIds.filter(
+                        (id): id is number => typeof id === 'number' && validOrderIds.has(id),
+                    ),
+                ),
+            );
+            setSelected(nextIds);
+        },
+        onDiscard: () => {
+            setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+        },
+    });
+
+    useEffect(() => {
+        setQuery(initialSearch);
+        setActiveFocusOrderId(focusOrderId);
+        setActiveFocusIntakeId(focusIntakeId);
+    }, [initialSearch, focusOrderId, focusIntakeId, from, to, all, overdue]);
 
     const sortedRows = sortOrders(rows);
+    const hasFocusedMatch =
+        (activeFocusIntakeId !== null && sortedRows.some((o) => o.intake_id === activeFocusIntakeId)) ||
+        (activeFocusOrderId !== null && sortedRows.some((o) => o.id === activeFocusOrderId));
     const q = query.trim().toLowerCase();
     const matches = sortedRows.filter((o) => {
+        if (hasFocusedMatch) {
+            if (activeFocusIntakeId !== null && o.intake_id === activeFocusIntakeId) {
+                return true;
+            }
+            if (activeFocusOrderId !== null && o.id === activeFocusOrderId) {
+                return true;
+            }
+            return false;
+        }
         if (!q) return true;
         return (
             (o.rs ?? '').toLowerCase().includes(q) ||
@@ -550,11 +636,67 @@ export default function ShoppingList({
 
     const chosen = matches.filter((o) => selected.includes(o.id));
     const unselectedMatches = matches.filter((o) => !selected.includes(o.id));
+    const selectionDirty = matches.some((o) => selected.includes(o.id) !== o.selected);
 
     const dateRsGroups = groupOrdersByDateAndCustomer(matches);
     const chosenDateRsGroups = groupOrdersByDateAndCustomer(chosen);
     const combinedItems = aggregateCombinedItems(chosen);
     const openSourcesCount = sources.filter((s) => s.remaining > 0).length;
+
+    const chosenAllReadyToWeigh =
+        chosen.length > 0 &&
+        combinedItems.length > 0 &&
+        combinedItems.every((item) => item.remaining <= 0) &&
+        chosen.every((order) => Boolean(order.ready_to_weigh));
+    const chosenHasRemainingBuy = chosen.length > 0 && !chosenAllReadyToWeigh;
+
+    const buildShoppingReturnParams = (targetOrderId?: number): URLSearchParams => {
+        const params = new URLSearchParams({ from: 'shopping-list' });
+        if (overdue) {
+            params.set('sl_overdue', '1');
+        } else if (all) {
+            params.set('sl_all', '1');
+        } else {
+            params.set('sl_from', from);
+            params.set('sl_to', to);
+        }
+        if (query.trim() !== '') {
+            params.set('sl_search', query.trim().slice(0, 120));
+        }
+        const effectiveOrderId = targetOrderId ?? activeFocusOrderId ?? (chosen.length === 1 ? chosen[0].id : null);
+        if (effectiveOrderId) {
+            params.set('sl_focus_order', String(effectiveOrderId));
+        }
+        if (activeFocusIntakeId) {
+            params.set('sl_focus_intake', String(activeFocusIntakeId));
+        }
+        return params;
+    };
+
+    const buildOrderShowHref = (orderId: number): string => {
+        const params = buildShoppingReturnParams(activeFocusOrderId ?? undefined);
+        return `/supply-orders/${orderId}?${params.toString()}`;
+    };
+
+    const buildCreateReceiptHref = (targetOrderId?: number): string => {
+        const params = buildShoppingReturnParams(targetOrderId);
+        return `/material-receipts/create?${params.toString()}`;
+    };
+
+    const buildReceiptsHref = (targetOrderId?: number): string => {
+        const params = buildShoppingReturnParams(targetOrderId);
+        if (pendingReceiptsCount > 0) {
+            params.set('status', 'pending_confirmation');
+        }
+        return `/material-receipts?${params.toString()}`;
+    };
+
+    const isOrderHighlighted = (order: Order): boolean =>
+        (activeFocusIntakeId !== null && order.intake_id === activeFocusIntakeId) ||
+        (activeFocusOrderId !== null && order.id === activeFocusOrderId);
+
+    const primaryHeaderBtnClass =
+        'inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
     const modeLabel = viewMode === 'per_rs' ? 'Per RS' : 'Gabungan';
     const periodLabel = overdue
@@ -585,6 +727,12 @@ export default function ShoppingList({
             {
                 preserveScroll: true,
                 preserveState: false,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearSelectionDraft();
+                    }
+                },
                 onFinish: () => setSavingSelection(false),
             },
         );
@@ -669,37 +817,54 @@ export default function ShoppingList({
                         {admin ? (
                             <>
                                 <AppLink
-                                    href="/material-receipts/create"
+                                    href={buildCreateReceiptHref()}
                                     routeName="material-receipts.create"
-                                    className={pillBtn}
+                                    className={chosenHasRemainingBuy ? primaryHeaderBtnClass : pillBtn}
                                 >
                                     <Icon name="plus" className="h-3.5 w-3.5" />
                                     Catat Pembelian
                                 </AppLink>
                                 <AppLink
-                                    href="/material-receipts"
+                                    href={buildReceiptsHref()}
                                     routeName="material-receipts.index"
                                     className={pillBtn}
                                 >
-                                    Penerimaan
+                                    {pendingReceiptsCount > 0 ? `Penerimaan (${pendingReceiptsCount})` : 'Penerimaan'}
                                 </AppLink>
                                 <AppLink
-                                    href="/supply-orders?tab=timbang"
-                                    routeName="supply-orders.index"
-                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    href={
+                                        chosenAllReadyToWeigh && chosen.length === 1
+                                            ? buildOrderShowHref(chosen[0].id)
+                                            : '/supply-orders?tab=timbang'
+                                    }
+                                    routeName={
+                                        chosenAllReadyToWeigh && chosen.length === 1
+                                            ? 'supply-orders.show'
+                                            : 'supply-orders.index'
+                                    }
+                                    className={chosenAllReadyToWeigh ? primaryHeaderBtnClass : pillBtn}
                                 >
-                                    <span>Lanjut ke Timbang</span>
+                                    <span>
+                                        {chosenAllReadyToWeigh && chosen.length === 1
+                                            ? `Timbang ${chosen[0].number}`
+                                            : 'Lanjut ke Timbang'}
+                                    </span>
                                     <Icon name="arrow-right" className="h-3.5 w-3.5" />
                                 </AppLink>
                             </>
                         ) : (
                             <>
                                 <AppLink
-                                    href="/material-receipts"
+                                    href={buildReceiptsHref()}
                                     routeName="material-receipts.index"
-                                    className={pillBtn}
+                                    className={chosenHasRemainingBuy ? primaryHeaderBtnClass : pillBtn}
                                 >
-                                    Penerimaan Bahan
+                                    <span>
+                                        {pendingReceiptsCount > 0
+                                            ? `Penerimaan (${pendingReceiptsCount})`
+                                            : 'Penerimaan'}
+                                    </span>
+                                    {chosenHasRemainingBuy && <Icon name="arrow-right" className="h-3.5 w-3.5" />}
                                 </AppLink>
                                 <AppLink
                                     href="/stock-cards"
@@ -709,11 +874,23 @@ export default function ShoppingList({
                                     Kartu Stok
                                 </AppLink>
                                 <AppLink
-                                    href="/supply-orders?tab=timbang"
-                                    routeName="supply-orders.index"
-                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    href={
+                                        chosenAllReadyToWeigh && chosen.length === 1
+                                            ? buildOrderShowHref(chosen[0].id)
+                                            : '/supply-orders?tab=timbang'
+                                    }
+                                    routeName={
+                                        chosenAllReadyToWeigh && chosen.length === 1
+                                            ? 'supply-orders.show'
+                                            : 'supply-orders.index'
+                                    }
+                                    className={chosenAllReadyToWeigh ? primaryHeaderBtnClass : pillBtn}
                                 >
-                                    <span>Antrean Timbang</span>
+                                    <span>
+                                        {chosenAllReadyToWeigh && chosen.length === 1
+                                            ? `Timbang ${chosen[0].number}`
+                                            : 'Antrean Timbang'}
+                                    </span>
                                     <Icon name="arrow-right" className="h-3.5 w-3.5" />
                                 </AppLink>
                             </>
@@ -724,6 +901,28 @@ export default function ShoppingList({
 
             <AdminFlowTabs />
 
+            {hasFocusedMatch && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-[#EEF4FF] px-4 py-3 text-xs text-ink print:hidden"
+                >
+                    <span className="font-semibold">
+                        {`Menyorot ${matches.length} PO terkait pada ${periodLabel}.`}
+                    </span>
+                    <button
+                        type="button"
+                        className="inline-flex min-h-8 items-center rounded-full border border-primary bg-white px-3.5 py-1 font-semibold text-primary hover:bg-blue-50"
+                        onClick={() => {
+                            setActiveFocusOrderId(null);
+                            setActiveFocusIntakeId(null);
+                            setQuery('');
+                        }}
+                    >
+                        {`Tampilkan Semua PO (${sortedRows.length})`}
+                    </button>
+                </div>
+            )}
+
             {overdue ? (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
                     <span className="font-semibold">
@@ -731,7 +930,7 @@ export default function ShoppingList({
                     </span>
                     <button
                         type="button"
-                        className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
                         onClick={() => router.get('/shopping-list')}
                     >
                         Kembali ke Hari ini
@@ -745,7 +944,7 @@ export default function ShoppingList({
                         </span>
                         <button
                             type="button"
-                            className="inline-flex min-h-8 items-center rounded-full border border-danger-border bg-white px-3.5 py-1 font-semibold text-danger-text hover:bg-red-50"
+                            className="inline-flex min-h-8 items-center rounded-full border border-danger-text bg-white px-3.5 py-1 font-semibold text-danger-text hover:bg-red-50"
                             onClick={() => router.get('/shopping-list', { overdue: 1 })}
                         >
                             Lihat PO Terlambat
@@ -794,28 +993,35 @@ export default function ShoppingList({
                             aria-label="Mode tampilan daftar belanja"
                             className="inline-flex w-full rounded-full border border-line bg-[#F5F7FA] p-1 sm:w-auto"
                         >
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={viewMode === 'per_rs'}
-                                onClick={() => setViewMode('per_rs')}
-                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-                                    viewMode === 'per_rs' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Per RS
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={viewMode === 'gabungan'}
-                                onClick={() => setViewMode('gabungan')}
-                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-                                    viewMode === 'gabungan' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Gabungan
-                            </button>
+                            {([
+                                ['per_rs', 'Per RS', 'shopping-tab-per-rs', 'shopping-panel-per-rs'],
+                                ['gabungan', 'Gabungan', 'shopping-tab-gabungan', 'shopping-panel-gabungan'],
+                            ] as const).map(([mode, label, tabId, panelId], index) => {
+                                const selected = viewMode === mode;
+                                return (
+                                    <button
+                                        key={mode}
+                                        ref={(el) => {
+                                            viewTabRefs.current[mode] = el;
+                                        }}
+                                        id={tabId}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={selected}
+                                        aria-controls={panelId}
+                                        tabIndex={selected ? 0 : -1}
+                                        onClick={() => setViewMode(mode)}
+                                        onKeyDown={(event) => handleViewModeKeyDown(event, index)}
+                                        className={`flex-1 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-none ${
+                                            selected
+                                                ? 'border-primary bg-white text-primary shadow-sm'
+                                                : 'border-transparent text-muted hover:text-ink'
+                                        }`}
+                                    >
+                                        {label}
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         {matches.length > 0 && (
@@ -890,7 +1096,11 @@ export default function ShoppingList({
                         aria-label="Cari RS, nomor PO, atau peruntukan"
                         placeholder="Cari nama RS, nomor PO, atau peruntukan..."
                         value={query}
-                        onChange={(e) => setQuery(e.target.value)}
+                        onChange={(e) => {
+                            setActiveFocusOrderId(null);
+                            setActiveFocusIntakeId(null);
+                            setQuery(e.target.value);
+                        }}
                         className="w-full rounded-full border border-line bg-[#F8FAFC] px-4 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />
                 </search>
@@ -969,14 +1179,65 @@ export default function ShoppingList({
                 )}
             </section>
 
-            {/* Daftar Utama: Per RS (Tanggal -> RS -> PO -> Barang) atau Gabungan */}
-            {!matches.length ? (
-                <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
-                    {rows.length === 0
-                        ? 'Tidak ada pesanan berstatus Siap Disiapkan atau Sedang Disiapkan pada periode ini.'
-                        : 'Tidak ada RS, nomor PO, atau peruntukan yang cocok dengan pencarian.'}
+            <div className="print:hidden">{selectionDraftNotice}</div>
+
+            {selectionDirty && matches.length > 0 && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-xs text-warning-text print:hidden"
+                >
+                    <span className="font-semibold">
+                        {admin
+                            ? `Perubahan pilihan PO belum disimpan untuk Gudang (${chosen.length}/${matches.length} PO terpilih).`
+                            : `Pilihan centang diubah sementara (${chosen.length}/${matches.length} PO) untuk tampilan, cetak, dan TXT ini.`}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {admin && (
+                            <button
+                                type="button"
+                                disabled={savingSelection}
+                                onClick={handleSaveSelection}
+                                className="inline-flex min-h-8 items-center rounded-full bg-primary px-3.5 py-1 font-semibold text-white hover:bg-primary-dark disabled:opacity-50"
+                            >
+                                {savingSelection
+                                    ? 'Menyimpan...'
+                                    : `Simpan pilihan untuk Gudang (${chosen.length} PO)`}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setSelected(rows.filter((o) => o.selected).map((o) => o.id))}
+                            className="inline-flex min-h-8 items-center rounded-full border border-warning-text bg-white px-3 py-1 font-semibold text-ink hover:bg-slate-50"
+                        >
+                            Batalkan Perubahan
+                        </button>
+                    </div>
                 </div>
-            ) : viewMode === 'per_rs' ? (
+            )}
+
+            {/* Daftar Utama: Per RS (Tanggal -> RS -> PO -> Barang) atau Gabungan */}
+            {(() => {
+                const hasDateHeading = dateRsGroups.length > 1 || all || overdue;
+                const HospitalHeading = hasDateHeading ? 'h3' : 'h2';
+                const emptyText =
+                    rows.length === 0
+                        ? 'Tidak ada pesanan berstatus Siap Disiapkan atau Sedang Disiapkan pada periode ini.'
+                        : 'Tidak ada RS, nomor PO, atau peruntukan yang cocok dengan pencarian.';
+
+                return (
+                    <>
+                        <div
+                            id="shopping-panel-per-rs"
+                            role="tabpanel"
+                            aria-labelledby="shopping-tab-per-rs"
+                            hidden={viewMode !== 'per_rs'}
+                            tabIndex={viewMode === 'per_rs' && !matches.length ? 0 : undefined}
+                        >
+                            {!matches.length ? (
+                                <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
+                                    {emptyText}
+                                </div>
+                            ) : (
                 <div className="space-y-5">
                     {unselectedMatches.length > 0 && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
@@ -989,7 +1250,7 @@ export default function ShoppingList({
 
                     {dateRsGroups.map((dateGroup) => (
                         <div key={dateGroup.date} className="space-y-3">
-                            {(dateRsGroups.length > 1 || all || overdue) && (
+                            {hasDateHeading && (
                                 <div className="flex items-center justify-between gap-2 px-1">
                                     <h2 className="text-xs font-bold uppercase tracking-wider text-muted">
                                         {`Tanggal Kirim ${formatDate(dateGroup.date)}${dateGroup.date < today ? ' · Terlambat' : ''}`}
@@ -1004,7 +1265,7 @@ export default function ShoppingList({
                                 >
                                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-[#F8FAFC] px-4 py-3">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="text-base font-bold text-ink">{hospital.rsName}</h3>
+                                            <HospitalHeading className="text-base font-bold text-ink">{hospital.rsName}</HospitalHeading>
                                             <span className="rounded-full bg-[#E4EDF9] px-2.5 py-0.5 text-xs font-semibold text-[#24457A] tabular-nums">
                                                 {`${hospital.orders.length} PO`}
                                             </span>
@@ -1017,12 +1278,24 @@ export default function ShoppingList({
                                     <div className="divide-y divide-line">
                                         {hospital.orders.map((order) => {
                                             const isSelected = selected.includes(order.id);
-                                            const orderUrl = order.order_url ?? `/supply-orders/${order.id}`;
+                                            const orderUrl = buildOrderShowHref(order.id);
+                                            const orderReadyToWeigh = Boolean(order.ready_to_weigh);
+                                            const orderStockSufficient = Boolean(order.stock_sufficient);
+                                            const orderRemainingLines =
+                                                order.remaining_buy_lines_count ??
+                                                order.lines.filter((line) => leftQty(line) > 0).length;
+                                            const highlighted = isOrderHighlighted(order);
 
                                             return (
                                                 <div
                                                     key={order.id}
-                                                    className={`p-4 ${!isSelected ? 'bg-slate-50/80 opacity-80 print:hidden' : ''}`}
+                                                    className={`p-4 ${
+                                                        !isSelected
+                                                            ? 'bg-slate-50/80 opacity-80 print:hidden'
+                                                            : highlighted
+                                                              ? 'bg-blue-50/35 ring-2 ring-inset ring-primary/35'
+                                                              : ''
+                                                    }`}
                                                 >
                                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                                         <div className="flex min-w-0 items-start gap-2.5">
@@ -1043,10 +1316,22 @@ export default function ShoppingList({
                                                                     <span className="text-muted">
                                                                         {`Kirim ${formatDate(order.date)}`}
                                                                     </span>
+                                                                    {highlighted && (
+                                                                        <Badge variant="info">PO Disorot</Badge>
+                                                                    )}
                                                                     {order.nota_category && (
                                                                         <Badge variant="info">
                                                                             {`Peruntukan: ${order.nota_category}`}
                                                                         </Badge>
+                                                                    )}
+                                                                    {orderReadyToWeigh ? (
+                                                                        <Badge variant="success">Siap Timbang</Badge>
+                                                                    ) : orderRemainingLines > 0 && orderStockSufficient ? (
+                                                                        <Badge variant="info">Stok bebas cukup (belum dicadangkan)</Badge>
+                                                                    ) : orderRemainingLines > 0 ? (
+                                                                        <Badge variant="warning">{`${orderRemainingLines} barang perlu beli/terima`}</Badge>
+                                                                    ) : (
+                                                                        <Badge variant="warning">Stok fisik kurang</Badge>
                                                                     )}
                                                                     {order.date < today && (
                                                                         <Badge variant="danger">Terlambat</Badge>
@@ -1059,14 +1344,45 @@ export default function ShoppingList({
                                                         </div>
 
                                                         <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
-                                                            <AppLink
-                                                                href={orderUrl}
-                                                                routeName="supply-orders.show"
-                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/30 bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
-                                                            >
-                                                                <Icon name="truck" className="h-3.5 w-3.5" />
-                                                                Timbang
-                                                            </AppLink>
+                                                            {orderReadyToWeigh ? (
+                                                                <AppLink
+                                                                    href={orderUrl}
+                                                                    routeName="supply-orders.show"
+                                                                    className="inline-flex min-h-8 items-center gap-1 rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-white hover:bg-primary-dark"
+                                                                >
+                                                                    <Icon name="truck" className="h-3.5 w-3.5" />
+                                                                    Timbang
+                                                                </AppLink>
+                                                            ) : (
+                                                                <>
+                                                                    {admin ? (
+                                                                        <AppLink
+                                                                            href={buildCreateReceiptHref(order.id)}
+                                                                            routeName="material-receipts.create"
+                                                                            className="inline-flex min-h-8 items-center gap-1 rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-white hover:bg-primary-dark"
+                                                                        >
+                                                                            <Icon name="plus" className="h-3.5 w-3.5" />
+                                                                            Catat Pembelian
+                                                                        </AppLink>
+                                                                    ) : (
+                                                                        <AppLink
+                                                                            href={buildReceiptsHref(order.id)}
+                                                                            routeName="material-receipts.index"
+                                                                            className="inline-flex min-h-8 items-center gap-1 rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-white hover:bg-primary-dark"
+                                                                        >
+                                                                            <Icon name="inbox" className="h-3.5 w-3.5" />
+                                                                            Pembelian &amp; Penerimaan
+                                                                        </AppLink>
+                                                                    )}
+                                                                    <AppLink
+                                                                        href={orderUrl}
+                                                                        routeName="supply-orders.show"
+                                                                        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                                    >
+                                                                        Detail / Timbang
+                                                                    </AppLink>
+                                                                </>
+                                                            )}
                                                         </div>
                                                     </div>
 
@@ -1161,7 +1477,20 @@ export default function ShoppingList({
                         </div>
                     ))}
                 </div>
-            ) : (
+                            )}
+                        </div>
+                        <div
+                            id="shopping-panel-gabungan"
+                            role="tabpanel"
+                            aria-labelledby="shopping-tab-gabungan"
+                            hidden={viewMode !== 'gabungan'}
+                            tabIndex={viewMode === 'gabungan' && (!matches.length || !combinedItems.length) ? 0 : undefined}
+                        >
+                            {!matches.length ? (
+                                <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
+                                    {emptyText}
+                                </div>
+                            ) : (
                 <div className="space-y-3">
                     {unselectedMatches.length > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
@@ -1173,7 +1502,7 @@ export default function ShoppingList({
                             </span>
                             <button
                                 type="button"
-                                className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100 print:hidden"
+                                className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100 print:hidden"
                                 onClick={() => setShowPoPicker(true)}
                             >
                                 Ubah Pilihan PO
@@ -1198,9 +1527,9 @@ export default function ShoppingList({
                                     <article key={item.key} className="break-inside-avoid p-4 text-sm">
                                         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7.5rem] sm:items-baseline">
                                             <div className="min-w-0">
-                                                <h3 className="break-words font-semibold text-ink">
+                                                <h2 className="break-words font-semibold text-ink">
                                                     {formatItemUnit(item.name, item.unit)}
-                                                </h3>
+                                                </h2>
                                                 <p className="text-xs text-muted">
                                                     {`Kirim ${formatDate(item.day)}${item.day < today ? ' · Terlambat' : ''}`}
                                                 </p>
@@ -1255,13 +1584,42 @@ export default function ShoppingList({
                                                                 {`Beli ${fmt(origin.remaining)} ${item.unit}`}
                                                             </strong>
                                                         </span>
-                                                        <AppLink
-                                                            href={origin.orderUrl}
-                                                            routeName="supply-orders.show"
-                                                            className="font-semibold text-primary hover:underline print:hidden"
-                                                        >
-                                                            Timbang
-                                                        </AppLink>
+                                                        {origin.readyToWeigh ? (
+                                                            <AppLink
+                                                                href={buildOrderShowHref(origin.orderId)}
+                                                                routeName="supply-orders.show"
+                                                                className="font-semibold text-primary hover:underline print:hidden"
+                                                            >
+                                                                Timbang
+                                                            </AppLink>
+                                                        ) : (
+                                                            <span className="inline-flex items-center gap-2 print:hidden">
+                                                                {admin ? (
+                                                                    <AppLink
+                                                                        href={buildCreateReceiptHref(origin.orderId)}
+                                                                        routeName="material-receipts.create"
+                                                                        className="font-semibold text-primary hover:underline"
+                                                                    >
+                                                                        Catat Pembelian
+                                                                    </AppLink>
+                                                                ) : (
+                                                                    <AppLink
+                                                                        href={buildReceiptsHref(origin.orderId)}
+                                                                        routeName="material-receipts.index"
+                                                                        className="font-semibold text-primary hover:underline"
+                                                                    >
+                                                                        Pembelian &amp; Penerimaan
+                                                                    </AppLink>
+                                                                )}
+                                                                <AppLink
+                                                                    href={buildOrderShowHref(origin.orderId)}
+                                                                    routeName="supply-orders.show"
+                                                                    className="text-muted hover:text-ink hover:underline"
+                                                                >
+                                                                    Detail
+                                                                </AppLink>
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </li>
                                             ))}
@@ -1272,7 +1630,11 @@ export default function ShoppingList({
                         </div>
                     )}
                 </div>
-            )}
+                            )}
+                        </div>
+                    </>
+                );
+            })()}
         </ErpLayout>
     );
 }

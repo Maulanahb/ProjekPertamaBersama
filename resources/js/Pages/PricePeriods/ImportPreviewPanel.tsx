@@ -14,6 +14,7 @@ import {
 import Icon from '@/Components/Ui/Icon';
 import { getCsrfToken } from '@/lib/navigation';
 import { formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 
 export type CatalogItem = {
     id: number;
@@ -245,6 +246,8 @@ export default function ImportPreviewPanel({
     const [skuQuery, setSkuQuery] = useState('');
     const [confirmClearBad, setConfirmClearBad] = useState(false);
 
+    const clearImportDraftRef = useRef<() => void>(() => {});
+
     const cancelActiveRequest = () => {
         requestIdRef.current += 1;
         if (abortRef.current) {
@@ -282,6 +285,7 @@ export default function ImportPreviewPanel({
             const hadPreview = hasPreviewRef.current || loadingRef.current;
             cancelActiveRequest();
             setLoading(false);
+            clearImportDraftRef.current();
             clearPreviewData(
                 hadPreview
                     ? 'Rumah sakit berubah, sehingga pratinjau sebelumnya dibersihkan untuk mencegah pencampuran data. Klik Muat Pratinjau untuk membaca ulang.'
@@ -478,13 +482,76 @@ export default function ImportPreviewPanel({
         };
     }, [catalog, skuQuery]);
 
+    const importDraftData = useMemo(
+        () => ({
+            sheets,
+            selectedSheet,
+            rows,
+            previewContext,
+            replaceUnlisted,
+            search,
+            statusFilter,
+        }),
+        [sheets, selectedSheet, rows, previewContext, replaceUnlisted, search, statusFilter],
+    );
+
+    const importDraftDirty = rows.length > 0 || previewContext !== null;
+
+    const { clearDraft: clearImportDraft, notice: importDraftNotice } = useFormDraft<
+        typeof importDraftData
+    >({
+        key: `price-period:import:${customerId || 'all'}`,
+        data: importDraftData,
+        dirty: importDraftDirty,
+        hasFiles: true,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            if (Array.isArray(saved.sheets)) {
+                setSheets(saved.sheets);
+            }
+            if (typeof saved.selectedSheet === 'number') {
+                setSelectedSheet(saved.selectedSheet);
+            }
+            if (Array.isArray(saved.rows)) {
+                setRows(saved.rows);
+            }
+            if (saved.previewContext && typeof saved.previewContext === 'object') {
+                setPreviewContext(saved.previewContext);
+                hasPreviewRef.current = true;
+            }
+            if (typeof saved.replaceUnlisted === 'boolean') {
+                setReplaceUnlisted(saved.replaceUnlisted);
+            }
+            if (typeof saved.search === 'string') {
+                setSearch(saved.search);
+            }
+            if (typeof saved.statusFilter === 'string') {
+                setStatusFilter(saved.statusFilter as RowFilter);
+            }
+        },
+        onDiscard: () => {
+            cancelActiveRequest();
+            setLoading(false);
+            setSelectedFile(null);
+            if (fileInputRef.current) {
+                fileInputRef.current.value = '';
+            }
+            clearPreviewData('');
+        },
+    });
+    clearImportDraftRef.current = clearImportDraft;
+
     const currentFileKey = selectedFile ? getFileKey(selectedFile) : '';
+    const fileMismatch =
+        selectedFile !== null && previewContext !== null && previewContext.fileKey !== currentFileKey;
     const isStale =
         previewContext !== null &&
         (previewContext.customer_id !== customerId ||
             previewContext.starts_on !== startsOn ||
             previewContext.ends_on !== endsOn ||
-            previewContext.fileKey !== currentFileKey);
+            fileMismatch);
 
     const validatePreviewPrerequisites = (file: File | null): string | null => {
         if (!customerId) {
@@ -638,6 +705,7 @@ export default function ImportPreviewPanel({
         if (fileInputRef.current) {
             fileInputRef.current.value = '';
         }
+        clearImportDraft();
         clearPreviewData('');
     };
 
@@ -743,6 +811,9 @@ export default function ImportPreviewPanel({
             entries,
             replaceUnlisted,
         });
+        if (result.ok) {
+            clearImportDraft();
+        }
         setApplyFeedback(result);
     };
 
@@ -778,27 +849,29 @@ export default function ImportPreviewPanel({
                 )}
             </div>
 
+            {importDraftNotice}
+
             <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end">
                 <div className="min-w-0 flex-1">
                     <span className="mb-1 block text-xs font-semibold text-ink">
                         Berkas Daftar Harga (.xlsx atau .csv)
                     </span>
-                    <div className="flex min-h-10 flex-wrap items-center gap-2 rounded-[14px] border border-dashed border-line bg-white px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-primary">
-                        <label
-                            htmlFor={fileInputId}
-                            className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink transition-colors hover:bg-surface-low"
-                        >
-                            <Icon name="inbox" className="h-3.5 w-3.5 shrink-0" />
-                            <span>Pilih Berkas</span>
-                        </label>
+                    <div className="flex min-h-10 flex-wrap items-center gap-2 rounded-[14px] border border-dashed border-outline bg-white px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-primary">
                         <input
                             ref={fileInputRef}
                             id={fileInputId}
                             type="file"
                             accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                             onChange={handleFileChange}
-                            className="sr-only"
+                            className="peer sr-only"
                         />
+                        <label
+                            htmlFor={fileInputId}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-outline bg-canvas px-3 py-1 text-xs font-semibold text-ink transition-colors hover:bg-surface-low peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                        >
+                            <Icon name="inbox" className="h-3.5 w-3.5 shrink-0" />
+                            <span>Pilih Berkas</span>
+                        </label>
                         <span role="status" className="min-w-0 flex-1 truncate text-xs text-muted" title={selectedFile?.name}>
                             {selectedFile ? selectedFile.name : 'Belum ada berkas dipilih'}
                         </span>
@@ -987,7 +1060,7 @@ export default function ImportPreviewPanel({
                                         className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                             active
                                                 ? 'bg-primary text-white'
-                                                : 'border border-line bg-white text-ink hover:bg-surface-low'
+                                                : 'border border-outline bg-white text-ink hover:bg-surface-low'
                                         }`}
                                     >
                                         {label}
@@ -1114,8 +1187,8 @@ export default function ImportPreviewPanel({
                                                         aria-label={`Pilih SKU untuk baris ${item.row} ${item.name || 'tanpa nama'}`}
                                                         className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                             item.sku && item.duplicateRows.length === 0
-                                                                ? 'border-line bg-white text-ink hover:border-primary/50'
-                                                                : 'border-danger-border bg-white text-danger-text hover:border-danger-text'
+                                                                ? 'border-outline bg-white text-ink hover:border-primary'
+                                                                : 'border-danger-text bg-white text-danger-text hover:border-danger-text'
                                                         }`}
                                                     >
                                                         <span className="min-w-0 truncate font-medium">
@@ -1165,7 +1238,7 @@ export default function ImportPreviewPanel({
                                                             onClick={() =>
                                                                 updateRow(item.uid, { unit: item.sku!.unit })
                                                             }
-                                                            className="mt-1 inline-flex min-h-7 items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-dark hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                            className="mt-1 inline-flex min-h-7 items-center gap-1 rounded-md border border-primary bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-dark hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                         >
                                                             {`Samakan: ${item.sku.unit}`}
                                                         </button>
@@ -1231,7 +1304,7 @@ export default function ImportPreviewPanel({
                                                         type="button"
                                                         onClick={() => removeRow(item.uid)}
                                                         aria-label={`Hapus baris ${item.row} ${item.name || 'tanpa nama'}`}
-                                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-danger-border bg-white px-2.5 py-1 text-[11px] font-semibold text-danger-text transition-colors hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-danger-text bg-white px-2.5 py-1 text-[11px] font-semibold text-danger-text transition-colors hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         <Icon name="trash" className="h-3.5 w-3.5" />
                                                         <span>Hapus</span>
@@ -1254,7 +1327,7 @@ export default function ImportPreviewPanel({
                                     disabled={currentPage <= 1}
                                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                                     aria-label="Halaman pratinjau sebelumnya"
-                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-outline bg-white px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <Icon name="chevron-left" className="h-3.5 w-3.5" />
                                     <span>Sebelumnya</span>
@@ -1267,7 +1340,7 @@ export default function ImportPreviewPanel({
                                     disabled={currentPage >= totalPages}
                                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                                     aria-label="Halaman pratinjau berikutnya"
-                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-outline bg-white px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <span>Berikutnya</span>
                                     <Icon name="chevron-right" className="h-3.5 w-3.5" />
@@ -1324,7 +1397,7 @@ export default function ImportPreviewPanel({
                         </div>
                         <DialogClose
                             aria-label="Tutup dialog pilih SKU"
-                            className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-muted transition-colors hover:bg-surface-low hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-outline bg-white text-muted transition-colors hover:bg-surface-low hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="close" className="h-4 w-4" />
                         </DialogClose>

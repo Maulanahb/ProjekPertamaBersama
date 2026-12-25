@@ -180,11 +180,11 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                 <form aria-labelledby="purchase-risk-title" onSubmit={applyFilters} className="my-4 flex flex-wrap items-end gap-3">
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-query" className="mb-1 block text-xs font-semibold text-ink">Nama komoditas</label>
-                        <input id="purchase-query" name="query" type="search" autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" />
+                        <input id="purchase-query" name="query" type="search" autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-outline text-sm focus-visible:ring-2 focus-visible:ring-primary" />
                     </div>
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-indicator" className="mb-1 block text-xs font-semibold text-ink">Indikator risiko</label>
-                        <select id="purchase-indicator" name="indicator" defaultValue={defaultFilters.indicator} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary">
+                        <select id="purchase-indicator" name="indicator" defaultValue={defaultFilters.indicator} className="w-full rounded-lg border-outline text-sm focus-visible:ring-2 focus-visible:ring-primary">
                             <option value="attention">Perlu Perhatian (Risiko &amp; Belum Pasti)</option>
                             <option value="">Semua ({analytics.items.length} barang)</option>
                             {Array.from(indicators, ([code, label]) => <option key={code} value={code}>{label}</option>)}

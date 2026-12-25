@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\MaterialReceipt;
 use App\Models\MonthlyInvoice;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\PtMas\OrderRevisionService;
+use App\Services\PtMas\UnitNormalizer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -173,8 +176,8 @@ class SupplyOrderController extends Controller
         // Read the version before the lines so a concurrent approval cannot label stale quantities as current.
         $version = $revisions->version($supplyOrder);
         $supplyOrder->load($canViewFinancials
-            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number', 'intake:id,parsed_payload,created_at']
-            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock', 'intake:id,parsed_payload,created_at']);
+            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock,is_active', 'monthlyInvoice:id,invoice_number', 'intake:id,parsed_payload,created_at']
+            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock,is_active', 'intake:id,parsed_payload,created_at']);
 
         $reservedElsewhere = SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id);
         $sources = DB::table('receipt_allocations as a')
@@ -279,6 +282,262 @@ class SupplyOrderController extends Controller
             $orderPayload['margin_amount'] = $orderComplete ? round($sell - $cost, 2) : null;
         }
 
+        $stockSufficiency = $this->evaluateOrderStockSufficiency($supplyOrder, $reservedElsewhere);
+        $shoppingListParams = [
+            'from' => $supplyOrder->delivery_date->toDateString(),
+            'to' => $supplyOrder->delivery_date->toDateString(),
+        ];
+        if ($supplyOrder->intake_id !== null && count($orderPayload['sibling_orders']) > 0) {
+            $shoppingListParams['focus_intake'] = $supplyOrder->intake_id;
+            $poSearch = trim((string) ($supplyOrder->external_po_number ?? ''));
+            if ($poSearch !== '') {
+                $shoppingListParams['search'] = mb_substr($poSearch, 0, 120);
+            }
+        } else {
+            $shoppingListParams['focus_order'] = $supplyOrder->id;
+            $poSearch = trim((string) ($supplyOrder->external_po_number ?: $supplyOrder->order_number));
+            if ($poSearch !== '') {
+                $shoppingListParams['search'] = mb_substr($poSearch, 0, 120);
+            }
+        }
+        $shoppingListUrl = route('shopping-list.index', $shoppingListParams);
+
+        [$backUrl, $backLabel, $originQuery] = $this->resolveBackContext($request, $user);
+
+        return Inertia::render('SupplyOrders/Show', [
+            'revision' => $revisionView,
+            'order' => $orderPayload,
+            'backUrl' => $backUrl,
+            'backLabel' => $backLabel,
+            'originQuery' => $originQuery,
+            'stockSufficiency' => $stockSufficiency,
+            'shoppingListUrl' => $shoppingListUrl,
+            'canViewFinancials' => $canViewFinancials,
+            'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
+            'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
+            'canFulfill' => ($user->isGudang() || $user->isAdmin())
+                && $supplyOrder->monthly_invoice_id === null
+                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isAdmin() && $supplyOrder->status === 'delivered')),
+            'corrections' => $user->isAdmin()
+                ? DB::table('delivery_corrections as dc')
+                    ->leftJoin('users as u', 'u.id', '=', 'dc.actor_id')
+                    ->where('dc.supply_order_id', $supplyOrder->id)
+                    ->latest('dc.id')
+                    ->get(['dc.id', 'dc.reason', 'dc.actor_id', 'u.name as actor_name', 'dc.created_at', 'dc.changes'])
+                : [],
+        ]);
+    }
+
+    /**
+     * Evaluasi kecukupan stok fisik bebas (termasuk cadangan pesanan ini) terhadap total kebutuhan tiap SKU pada pesanan.
+     *
+     * @param  array<int, float>  $reservedElsewhere
+     * @return array{is_sufficient: bool, shortfall_items_count: int}
+     */
+    private function evaluateOrderStockSufficiency(SupplyOrder $supplyOrder, array $reservedElsewhere): array
+    {
+        if ($supplyOrder->items->isEmpty()) {
+            return ['is_sufficient' => false, 'shortfall_items_count' => 0];
+        }
+
+        $skuNeedMilli = [];
+        $skuAvailableMilli = [];
+        $incompatibleCount = 0;
+
+        foreach ($supplyOrder->items as $item) {
+            $ingredient = $item->ingredient;
+            $itemUnit = UnitNormalizer::normalize((string) $item->unit);
+            $ingUnit = $ingredient ? UnitNormalizer::normalize((string) $ingredient->unit) : '';
+            $compatible = $item->ingredient_id !== null
+                && $ingredient instanceof Ingredient
+                && (bool) $ingredient->is_active
+                && $itemUnit !== ''
+                && $itemUnit === $ingUnit;
+
+            if (! $compatible) {
+                $incompatibleCount++;
+
+                continue;
+            }
+
+            $ingId = (int) $item->ingredient_id;
+            $skuNeedMilli[$ingId] = ($skuNeedMilli[$ingId] ?? 0) + (int) round(((float) $item->quantity) * 1000);
+            if (! array_key_exists($ingId, $skuAvailableMilli)) {
+                $available = max(0.0, round((float) ($ingredient->current_stock ?? 0) - ($reservedElsewhere[$ingId] ?? 0.0), 3));
+                $skuAvailableMilli[$ingId] = (int) round($available * 1000);
+            }
+        }
+
+        $shortfallSkus = 0;
+        foreach ($skuNeedMilli as $ingId => $needMilli) {
+            if ($needMilli > ($skuAvailableMilli[$ingId] ?? 0)) {
+                $shortfallSkus++;
+            }
+        }
+
+        $totalShortfall = $incompatibleCount + $shortfallSkus;
+
+        return [
+            'is_sufficient' => $totalShortfall === 0,
+            'shortfall_items_count' => $totalShortfall,
+        ];
+    }
+
+    /**
+     * Validasi konteks asal navigasi secara ketat (whitelist enum + parameter terbatas, tanpa open redirect atau lintas peran).
+     *
+     * @return array{0: string, 1: string, 2: array<string, int|string>}
+     */
+    private function resolveBackContext(Request $request, User $user): array
+    {
+        $from = trim((string) $request->query('from', ''));
+
+        if ($from === 'gudang-dashboard') {
+            return [route('gudang.dashboard'), 'Kembali ke Beranda Gudang', ['from' => 'gudang-dashboard']];
+        }
+
+        if ($from === 'shopping-list') {
+            $slParams = [];
+            $origin = ['from' => 'shopping-list'];
+
+            if ($request->boolean('sl_overdue')) {
+                $slParams['overdue'] = 1;
+                $origin['sl_overdue'] = 1;
+            } elseif ($request->boolean('sl_all')) {
+                $slParams['all'] = 1;
+                $origin['sl_all'] = 1;
+            } else {
+                $slFrom = trim((string) $request->query('sl_from', ''));
+                $slTo = trim((string) $request->query('sl_to', ''));
+                if ($this->isIsoDate($slFrom) && $this->isIsoDate($slTo) && $slFrom <= $slTo) {
+                    $slParams['from'] = $slFrom;
+                    $slParams['to'] = $slTo;
+                    $origin['sl_from'] = $slFrom;
+                    $origin['sl_to'] = $slTo;
+                }
+            }
+
+            $slSearch = trim((string) $request->query('sl_search', ''));
+            if ($slSearch !== '') {
+                $slSearch = mb_substr($slSearch, 0, 120);
+                $slParams['search'] = $slSearch;
+                $origin['sl_search'] = $slSearch;
+            }
+
+            $slFocusOrder = $request->integer('sl_focus_order');
+            if ($slFocusOrder > 0) {
+                $slParams['focus_order'] = $slFocusOrder;
+                $origin['sl_focus_order'] = $slFocusOrder;
+            }
+
+            $slFocusIntake = $request->integer('sl_focus_intake');
+            if ($slFocusIntake > 0) {
+                $slParams['focus_intake'] = $slFocusIntake;
+                $origin['sl_focus_intake'] = $slFocusIntake;
+            }
+
+            return [route('shopping-list.index', $slParams), 'Kembali ke Belanja', $origin];
+        }
+
+        if ($from === 'material-receipt') {
+            $receiptId = $request->integer('receipt_id');
+            if ($receiptId > 0 && MaterialReceipt::query()->whereKey($receiptId)->exists()) {
+                return [
+                    route('material-receipts.show', $receiptId),
+                    'Kembali ke Penerimaan',
+                    ['from' => 'material-receipt', 'receipt_id' => $receiptId],
+                ];
+            }
+        }
+
+        if ($user->isAdmin() && $from === 'order-intakes') {
+            $oiParams = [];
+            $origin = ['from' => 'order-intakes'];
+            $oiStatus = trim((string) $request->query('oi_status', ''));
+            if (in_array($oiStatus, ['all', 'needs_review', 'approved', 'rejected'], true)) {
+                $oiParams['status'] = $oiStatus;
+                $origin['oi_status'] = $oiStatus;
+            }
+            if ($request->boolean('oi_overdue')) {
+                $oiParams['overdue'] = 1;
+                $origin['oi_overdue'] = 1;
+            }
+            $oiSearch = trim((string) $request->query('oi_search', ''));
+            if ($oiSearch !== '') {
+                $oiSearch = mb_substr($oiSearch, 0, 120);
+                $oiParams['search'] = $oiSearch;
+                $origin['oi_search'] = $oiSearch;
+            }
+            $oiCustomer = $request->integer('oi_customer_id');
+            if ($oiCustomer > 0) {
+                $oiParams['customer_id'] = $oiCustomer;
+                $origin['oi_customer_id'] = $oiCustomer;
+            }
+            $oiSort = trim((string) $request->query('oi_sort', ''));
+            if (in_array($oiSort, ['latest', 'delivery_date', 'customer', 'status'], true)) {
+                $oiParams['sort'] = $oiSort;
+                $origin['oi_sort'] = $oiSort;
+            }
+            $oiDir = strtolower(trim((string) $request->query('oi_dir', '')));
+            if (in_array($oiDir, ['asc', 'desc'], true)) {
+                $oiParams['dir'] = $oiDir;
+                $origin['oi_dir'] = $oiDir;
+            }
+            $oiPage = $request->integer('oi_page');
+            if ($oiPage > 1) {
+                $oiParams['page'] = $oiPage;
+                $origin['oi_page'] = $oiPage;
+            }
+
+            return [route('order-intakes.index', $oiParams), 'Kembali ke Antrean PO', $origin];
+        }
+
+        if ($user->isAdmin() && $from === 'order-intake-review') {
+            $intakeId = $request->integer('intake_id');
+            if ($intakeId > 0 && OrderIntake::query()->whereKey($intakeId)->where('status', '!=', 'customer_draft')->exists()) {
+                return [
+                    route('order-intakes.review', $intakeId),
+                    'Kembali ke Tinjauan PO',
+                    ['from' => 'order-intake-review', 'intake_id' => $intakeId],
+                ];
+            }
+        }
+
+        if ($user->isAdmin() && ($from === 'monthly-invoices' || $from === 'monthly-invoice')) {
+            $miParams = [];
+            $origin = ['from' => $from];
+            $miCustomer = $request->integer('mi_customer_id');
+            if ($miCustomer > 0) {
+                $miParams['customer_id'] = $miCustomer;
+                $origin['mi_customer_id'] = $miCustomer;
+            }
+            $miPeriod = trim((string) $request->query('mi_period', ''));
+            if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $miPeriod) === 1) {
+                $miParams['billing_period'] = $miPeriod;
+                $origin['mi_period'] = $miPeriod;
+            }
+            $miStatus = trim((string) $request->query('mi_status', ''));
+            if (in_array($miStatus, ['draft', 'issued', 'sent', 'paid', 'overdue', 'awaiting_verification'], true)) {
+                $miParams['status'] = $miStatus;
+                $origin['mi_status'] = $miStatus;
+            }
+
+            if ($from === 'monthly-invoice') {
+                $invoiceId = $request->integer('invoice_id');
+                if ($invoiceId > 0 && MonthlyInvoice::query()->whereKey($invoiceId)->exists()) {
+                    $origin['invoice_id'] = $invoiceId;
+
+                    return [
+                        route('monthly-invoices.show', ['monthlyInvoice' => $invoiceId, ...$miParams]),
+                        'Kembali ke Invoice',
+                        $origin,
+                    ];
+                }
+            } else {
+                return [route('monthly-invoices.index', $miParams), 'Kembali ke Daftar Invoice', $origin];
+            }
+        }
+
         $backParams = [];
         $returnStatus = (string) $request->query('status', '');
         $returnTab = (string) $request->query('tab', '');
@@ -297,24 +556,18 @@ class SupplyOrderController extends Controller
             $backParams['page'] = $returnPage;
         }
 
-        return Inertia::render('SupplyOrders/Show', [
-            'revision' => $revisionView,
-            'order' => $orderPayload,
-            'backUrl' => route('supply-orders.index', $backParams),
-            'canViewFinancials' => $canViewFinancials,
-            'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
-            'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
-            'canFulfill' => ($user->isGudang() || $user->isAdmin())
-                && $supplyOrder->monthly_invoice_id === null
-                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isAdmin() && $supplyOrder->status === 'delivered')),
-            'corrections' => $user->isAdmin()
-                ? DB::table('delivery_corrections as dc')
-                    ->leftJoin('users as u', 'u.id', '=', 'dc.actor_id')
-                    ->where('dc.supply_order_id', $supplyOrder->id)
-                    ->latest('dc.id')
-                    ->get(['dc.id', 'dc.reason', 'dc.actor_id', 'u.name as actor_name', 'dc.created_at', 'dc.changes'])
-                : [],
-        ]);
+        return [route('supply-orders.index', $backParams), 'Kembali', $backParams];
+    }
+
+    private function isIsoDate(string $value): bool
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            return false;
+        }
+
+        [$year, $month, $day] = array_map('intval', explode('-', $value));
+
+        return checkdate($month, $day, $year);
     }
 
     public function confirm(Request $request, SupplyOrder $supplyOrder): RedirectResponse

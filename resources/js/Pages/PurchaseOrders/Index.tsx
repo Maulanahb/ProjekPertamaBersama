@@ -92,6 +92,22 @@ export default function Index({
     };
 
     const tabs = [{ label: 'Semua', value: '' }, ...statuses];
+    const showHref = (orderId: number) => {
+        const params: Record<string, string | number> = {
+            ...buildParams({
+                search: filters.search ?? '',
+                order_date: filters.order_date ?? '',
+                status,
+            }),
+        };
+        if (orders.current_page > 1) {
+            params.page = orders.current_page;
+        }
+        return route('purchase-orders.show', {
+            purchaseOrder: orderId,
+            ...params,
+        });
+    };
 
     return (
         <ErpLayout title="Daftar Pesanan Pembelian (PO Vendor)">
@@ -100,15 +116,24 @@ export default function Index({
                 title="Daftar Pesanan Pembelian (PO Vendor)"
                 subtitle="Kelola seluruh pesanan pembelian (PO) bahan baku ke vendor."
                 actions={
-                    canManagePo && (
+                    <div className="flex flex-wrap items-center gap-2">
                         <Button
-                            href={route('purchase-orders.create')}
-                            routeName="purchase-orders.create"
+                            variant="outline"
+                            href={route('material-receipts.index')}
+                            routeName="material-receipts.index"
                         >
-                            <Icon name="plus" className="h-4 w-4" />
-                            Buat PO Baru
+                            Pembelian &amp; Penerimaan
                         </Button>
-                    )
+                        {canManagePo && (
+                            <Button
+                                href={route('purchase-orders.create')}
+                                routeName="purchase-orders.create"
+                            >
+                                <Icon name="plus" className="h-4 w-4" />
+                                Buat PO Baru
+                            </Button>
+                        )}
+                    </div>
                 }
             />
 
@@ -291,10 +316,7 @@ export default function Index({
                                         >
                                             <td className="whitespace-nowrap px-4 py-4 xl:px-6">
                                                 <AppLink
-                                                    href={route(
-                                                        'purchase-orders.show',
-                                                        order.id,
-                                                    )}
+                                                    href={showHref(order.id)}
                                                     routeName="purchase-orders.show"
                                                     className="font-medium text-primary transition hover:text-primary-dark"
                                                 >
@@ -338,10 +360,7 @@ export default function Index({
                                                         icon="eye"
                                                         label={`Detail ${order.order_number}`}
                                                         tone="neutral"
-                                                        href={route(
-                                                            'purchase-orders.show',
-                                                            order.id,
-                                                        )}
+                                                        href={showHref(order.id)}
                                                         routeName="purchase-orders.show"
                                                     />
                                                 </div>
