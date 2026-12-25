@@ -290,16 +290,39 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
                 ->where('orders.0.order_number', 'SO-ISO-01')
             );
 
+        $gudangTabNota = $this->actingAs($gudang)
+            ->get(route('supply-orders.index', ['tab' => 'nota']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('SupplyOrders/Index')
+                ->where('canViewFinancials', false)
+                ->where('filters.tab', 'nota')
+                ->missing('stats.unbilled_nota')
+                ->missing('orders.0.monthly_invoice_id')
+                ->missing('orders.0.invoice_number')
+                ->missing('orders.0.total_sell_amount')
+                ->missing('orders.0.total_cost_amount')
+                ->missing('orders.0.margin_amount')
+            );
+        $this->assertStringNotContainsString('margin_amount', json_encode($gudangTabNota->viewData('page')['props'], JSON_THROW_ON_ERROR));
+
         $this->actingAs($gudang)
             ->get(route('supply-orders.show', $order))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('SupplyOrders/Show')
                 ->where('canViewFinancials', false)
+                ->where('order.items.0.unit_sell_price', 20000)
                 ->missing('order.monthly_invoice_id')
                 ->missing('order.invoice_number')
+                ->missing('order.total_sell_amount')
+                ->missing('order.total_cost_amount')
+                ->missing('order.margin_amount')
                 ->missing('order.items.0.po_unit_price')
                 ->missing('order.items.0.has_price_discrepancy')
+                ->missing('order.items.0.subtotal_sell')
+                ->missing('order.items.0.unit_cost_price')
+                ->missing('order.items.0.subtotal_cost')
             );
 
         $receipt = MaterialReceipt::query()->create([
@@ -333,7 +356,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
                 ->where('receipt.notes', null)
                 ->where('receipt.confirmation_notes', 'Barang diterima segar')
                 ->where('receipt.details.0.notes', null)
-                ->where('receipt.details.0.unit_price', null)
+                ->missing('receipt.details.0.unit_price')
             );
 
         $this->actingAs($gudang)

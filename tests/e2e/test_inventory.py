@@ -1,12 +1,43 @@
 from playwright.sync_api import Page, expect
 
+FORBIDDEN_PRICE_KEYS = {
+    "standard_price",
+    "selling_price",
+    "unit_price",
+    "cost_price",
+    "unit_cost_price",
+    "subtotal_cost",
+    "total_cost_amount",
+    "total_sell_amount",
+    "total_amount",
+    "margin_amount",
+    "po_unit_price",
+    "has_price_discrepancy",
+    "monthly_invoice_id",
+    "invoice_number",
+    "unbilled_nota",
+}
+
+
+def assert_no_forbidden_keys(node, forbidden: set[str], path: str = "props") -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            assert key not in forbidden, f"Kunci khusus Admin '{key}' bocor di {path}.{key}"
+            assert_no_forbidden_keys(value, forbidden, f"{path}.{key}")
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            assert_no_forbidden_keys(item, forbidden, f"{path}[{idx}]")
+
 
 def test_admin_catalog_import(page: Page, login_as):
     login_as("admin")
-    page.goto("/ingredients")
+    with page.expect_response("**/ingredients") as catalog:
+        page.goto("/ingredients")
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
     expect(page.get_by_title("Impor bahan baku dari berkas CSV")).to_be_visible()
     assert page.request.get("/ingredients/import/template").status == 200
+    body = catalog.value.text()
+    assert "standard_price" in body
 
 
 def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
@@ -16,9 +47,13 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
         menu.get_by_role("link", name="Stok Bahan Baku").click()
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
     expect(page.get_by_title("Impor bahan baku dari berkas CSV")).to_be_hidden()
-    ingredients = catalog.value.json()["props"]["ingredients"]["data"]
+    catalog_props = catalog.value.json()["props"]
+    ingredients = catalog_props["ingredients"]["data"]
     assert ingredients, "Siapkan katalog uji yang berisi bahan dengan harga beli."
-    assert all(row.get("standard_price") in (None, 0) for row in ingredients)
+    for row in ingredients:
+        assert "standard_price" not in row
+        assert "selling_price" not in row
+    assert_no_forbidden_keys(catalog_props, FORBIDDEN_PRICE_KEYS)
     assert page.request.get("/ingredients/import/template").status == 403
 
     menu.get_by_role("link", name="Kartu Stok").click()
@@ -30,14 +65,29 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     assert page.request.get("/material-receipts/create").status == 403
 
     response = receipts.value.json()
+    assert_no_forbidden_keys(response["props"], FORBIDDEN_PRICE_KEYS)
     for order in response["props"]["pendingPurchaseOrders"]:
-        assert order.get("total_amount") in (None, 0)
+        assert "total_amount" not in order
     rows = response["props"]["receipts"]["data"]
-    if rows:
-        headers = {"X-Inertia": "true", "X-Inertia-Version": response["version"] or ""}
-        detail = page.request.get(
-            f"/material-receipts/{rows[0]['id']}", headers=headers
-        ).json()["props"]
-        assert detail["canViewPrices"] is False
-        assert detail["receipt"]["details"]
-        assert all(item.get("unit_price") is None for item in detail["receipt"]["details"])
+    assert rows, "Siapkan minimal satu penerimaan bahan untuk verifikasi detail Gudang."
+    headers = {"X-Inertia": "true", "X-Inertia-Version": response["version"] or ""}
+    detail = page.request.get(
+        f"/material-receipts/{rows[0]['id']}", headers=headers
+    ).json()["props"]
+    assert detail["canViewPrices"] is False
+    assert detail["receipt"]["details"]
+    for item in detail["receipt"]["details"]:
+        assert "unit_price" not in item
+    assert_no_forbidden_keys(detail, FORBIDDEN_PRICE_KEYS)
+
+    # Tab nota tetap dapat diakses Gudang (200) tanpa nilai finansial apa pun
+    nota_res = page.request.get("/supply-orders?tab=nota", headers=headers)
+    assert nota_res.status == 200
+    assert_no_forbidden_keys(nota_res.json()["props"], FORBIDDEN_PRICE_KEYS)
+
+    # Lookup bahan cepat tidak boleh mengirim harga beli maupun harga jual ke Gudang
+    lookup_res = page.request.get("/lookup/ingredients?q=a")
+    assert lookup_res.status == 200
+    for row in lookup_res.json()["data"]:
+        assert "standard_price" not in row
+        assert "selling_price" not in row

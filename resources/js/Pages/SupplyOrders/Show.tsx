@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import OrderRevision from '@/Components/Forms/OrderRevision';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -577,6 +578,8 @@ function SupplyOrderDetail({
                 }
             />
 
+            <AdminFlowTabs />
+
             {hasPendingRevision && (
                 <div
                     role="status"
@@ -904,7 +907,7 @@ function SupplyOrderDetail({
                                                     {`Catatan: ${item.notes}`}
                                                 </div>
                                             )}
-                                            {item.has_price_discrepancy && canViewFinancials && item.po_unit_price !== null && (
+                                            {item.has_price_discrepancy && canViewFinancials && item.po_unit_price != null && (
                                                 <div className="mt-0.5 text-[11px] font-semibold text-amber-700">
                                                     {`Selisih harga PO (${formatRupiah(item.po_unit_price)}) — memakai harga kontrak`}
                                                 </div>

@@ -12,6 +12,7 @@ import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, MonthInput } from '@/Components/Forms/FormInputs';
+import { buildFlowTabs } from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
@@ -313,7 +314,7 @@ export default function PtMasAdminDashboard({
     volatileOptions,
 }: Props) {
     const { url, props: pageProps } = usePage();
-    const { errors, adminFlowCounts } = pageProps;
+    const { errors, app, adminFlowCounts } = pageProps;
     const comparisonCustomerId = contractComparison?.customer_id ? String(contractComparison.customer_id) : '';
     const applyDashboardFilters = (nextPeriod: string, nextComparisonCustomerId: string) => {
         const params: Record<string, string> = { period: nextPeriod };
@@ -648,20 +649,22 @@ export default function PtMasAdminDashboard({
     const operatingProfit = summary.operating_profit === undefined ? summary.net_profit : summary.operating_profit;
     const operatingMargin = summary.operating_margin_pct === undefined ? summary.net_margin_pct : summary.operating_margin_pct;
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
+    const todayLabel = today ? formatCompactDate(today) : app.operationalDateShort;
+    const operationalPeriodFull = app.operationalPeriodFull ?? app.operationalPeriodLabel ?? 'bulan berjalan';
+    const periodLabel = formatPeriodMonth(period);
 
     return (
-        <ErpLayout title="Beranda Margin & Analitik PT MAS">
+        <ErpLayout title="Beranda Admin">
             <PageHeader
-                eyebrow={`Operasional & Analitik Pemilik · ${today ? formatCompactDate(today) : formatPeriodMonth(period)}`}
-                title="Beranda Margin & Analitik PT MAS"
-                subtitle="Selesaikan antrean operasional hari ini di atas, lalu pantau kinerja omzet, estimasi HPP, margin, dan risiko harga beli per bulan laporan."
+                title="Beranda Admin"
+                subtitle="Pantau antrean operasional hari ini serta ringkasan omzet, estimasi HPP, dan margin bulanan."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <AppLink href="/gudang/dashboard" routeName="gudang.dashboard" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="grid" className="h-3.5 w-3.5" />
                             <span>Beranda Gudang</span>
                         </AppLink>
-                        <Button variant="outline" size="sm" href="/admin/price-periods">Periode Harga</Button>
+                        <Button variant="outline" size="sm" href="/admin/price-periods" routeName="admin.price-periods.index">Periode Harga</Button>
                     </div>
                 }
             />
@@ -676,68 +679,128 @@ export default function PtMasAdminDashboard({
                 const belanjaHariIniCount = adminFlowCounts?.belanja ?? summary.today_shopping_orders_count ?? 0;
                 const timbangCount = adminFlowCounts?.timbang ?? summary.active_fulfillment_count ?? 0;
                 const notaHariIniCount = adminFlowCounts?.nota ?? 0;
+                const invoiceBulanBerjalanCount = adminFlowCounts?.invoice ?? 0;
                 const overdueIntakesCount = summary.overdue_intakes_count ?? 0;
                 const overdueOrdersCount = summary.overdue_orders_count ?? 0;
                 const hasOverdueWork = overdueIntakesCount > 0 || overdueOrdersCount > 0;
-                const todayLabel = today ? formatCompactDate(today) : 'Hari Ini';
                 const hospitalRows = ownerReport?.by_hospital ?? [];
                 const activeHospitalsCount = summary.active_customers_count ?? 0;
                 const transactingHospitalsCount = summary.transacting_customers_count ?? hospitalRows.length;
-                const periodLabel = formatPeriodMonth(period);
                 const selectedAllocations = selectedHospital && ownerReport
                     ? getHospitalAllocations(selectedHospital, ownerReport.by_item)
                     : [];
                 const selectedHospitalCorrection = selectedHospital
                     ? formatInvoiceAdjustment(selectedHospital.invoice_adjustment)
                     : null;
+                const priorityCards = buildFlowTabs(todayLabel, app.operationalPeriod, operationalPeriodFull).map((step) => {
+                    switch (step.key) {
+                        case 'po_masuk':
+                            return {
+                                ...step,
+                                count: poPerluTinjauCount,
+                                countClass: poPerluTinjauCount > 0 ? 'text-warning-text' : 'text-ink',
+                                caption: `Semua perlu ditinjau · ${poBaruHariIniCount} baru ${todayLabel}`,
+                            };
+                        case 'belanja':
+                            return {
+                                ...step,
+                                count: belanjaHariIniCount,
+                                countClass: belanjaHariIniCount > 0 ? 'text-primary' : 'text-ink',
+                                caption:
+                                    overdueOrdersCount > 0
+                                        ? `Jadwal ${todayLabel} · +${overdueOrdersCount} terlewat`
+                                        : `Jadwal kirim ${todayLabel}`,
+                            };
+                        case 'timbang':
+                            return {
+                                ...step,
+                                count: timbangCount,
+                                countClass: 'text-ink',
+                                caption: 'Semua menunggu timbang & kirim',
+                            };
+                        case 'nota':
+                            return {
+                                ...step,
+                                count: notaHariIniCount,
+                                countClass: notaHariIniCount > 0 ? 'text-secondary' : 'text-ink',
+                                caption: `Realisasi terkirim ${todayLabel}`,
+                            };
+                        case 'invoice':
+                            return {
+                                ...step,
+                                count: invoiceBulanBerjalanCount,
+                                countClass: invoiceBulanBerjalanCount > 0 ? 'text-primary-dark' : 'text-ink',
+                                caption: `Nota siap ditagih RS aktif · ${operationalPeriodFull}`,
+                            };
+                    }
+                });
 
                 return (
                     <>
                         {/* ZONA 1: OPERASIONAL HARI INI (Independen dari periode bulan laporan) */}
                         <section
-                            aria-label="Prioritas operasional hari ini"
-                            className="mb-6 space-y-4 rounded-[20px] border-2 border-primary/20 bg-gradient-to-br from-[#F4F8FF] to-white p-4 shadow-sm sm:p-5"
+                            aria-labelledby="prioritas-hari-ini-heading"
+                            className="mb-6 space-y-3.5 rounded-[20px] border border-primary/20 bg-gradient-to-br from-[#F4F8FF] to-white p-4 sm:p-5"
                         >
-                            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                                <div className="min-w-0 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
-                                            <Icon name="inbox" className="h-3.5 w-3.5" />
-                                            <span>{`Prioritas Hari Ini · ${todayLabel}`}</span>
-                                        </span>
-                                        {hasOverdueWork && (
-                                            <Badge variant="danger">
-                                                {`${overdueIntakesCount + overdueOrdersCount} antrean terlambat`}
-                                            </Badge>
-                                        )}
-                                    </div>
-                                    <h2 className="text-lg font-bold text-ink">
-                                        Pekerjaan Operasional Menunggu Tindakan
-                                    </h2>
-                                    <p className="text-xs text-muted">
-                                        Antrean operasional selalu menampilkan kondisi terkini dan tidak dipengaruhi filter bulan laporan di bawah.
-                                    </p>
-                                </div>
-
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <Button href="/order-intakes?status=needs_review" routeName="order-intakes.index">
-                                        <Icon name="inbox" className="h-4 w-4" />
-                                        <span>{`Tinjau PO Masuk (${poPerluTinjauCount})`}</span>
-                                    </Button>
-                                    <Button variant="outline" href="/shopping-list" routeName="shopping-list.index">
-                                        <Icon name="cart" className="h-4 w-4" />
-                                        <span>{`Belanja Hari Ini (${belanjaHariIniCount})`}</span>
-                                    </Button>
-                                    <Button variant="outline" href="/supply-orders?tab=timbang" routeName="supply-orders.index">
-                                        <Icon name="package" className="h-4 w-4" />
-                                        <span>{`Timbang (${timbangCount})`}</span>
-                                    </Button>
-                                    <Button variant="outline" href="/supply-orders?tab=nota" routeName="supply-orders.index">
-                                        <Icon name="file" className="h-4 w-4" />
-                                        <span>{`Nota Hari Ini (${notaHariIniCount})`}</span>
-                                    </Button>
+                                    <h2 id="prioritas-hari-ini-heading" className="text-base font-bold text-ink">
+                                        {`Prioritas Hari Ini · ${todayLabel}`}
+                                    </h2>
+                                    {hasOverdueWork && (
+                                        <Badge variant="danger">
+                                            {`${overdueIntakesCount + overdueOrdersCount} antrean terlambat`}
+                                        </Badge>
+                                    )}
                                 </div>
+                                <p className="text-xs text-muted">
+                                    Kondisi terkini dan tidak dipengaruhi filter bulan laporan.
+                                </p>
                             </div>
+
+                            <nav aria-label="Tahap operasional hari ini">
+                                <ol className="grid grid-cols-2 gap-2.5 lg:grid-cols-5 lg:gap-3">
+                                    {priorityCards.map((card, index) => (
+                                        <li
+                                            key={card.key}
+                                            className={`flex ${index === priorityCards.length - 1 ? 'col-span-2 lg:col-span-1' : ''}`}
+                                        >
+                                            <AppLink
+                                                href={card.href}
+                                                routeName={card.routeName}
+                                                title={card.scopeTitle}
+                                                data-dashboard-flow-card={card.key}
+                                                className="group flex h-full w-full flex-col rounded-xl border border-line bg-white p-3 transition-colors duration-150 hover:border-primary/50 hover:bg-[#F8FBFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 xl:p-3.5"
+                                            >
+                                                <div className="flex items-center gap-1.5">
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-low text-[11px] font-bold text-muted tabular-nums transition-colors duration-150 group-hover:bg-primary-soft group-hover:text-primary-dark"
+                                                    >
+                                                        {card.step}
+                                                    </span>
+                                                    <span className="min-w-0 truncate text-xs font-semibold text-ink group-hover:text-primary-dark">
+                                                        {card.label}
+                                                    </span>
+                                                    <Icon
+                                                        name="arrow-right"
+                                                        className="ml-auto h-3.5 w-3.5 shrink-0 text-muted/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary"
+                                                    />
+                                                </div>
+                                                <span
+                                                    data-flow-count={card.key}
+                                                    className={`mt-2.5 block text-2xl font-bold leading-none tracking-tight tabular-nums ${card.countClass}`}
+                                                >
+                                                    {card.count}
+                                                </span>
+                                                <span className="mt-2 block text-[11px] leading-snug text-muted tabular-nums">
+                                                    {card.caption}
+                                                </span>
+                                            </AppLink>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </nav>
 
                             {hasOverdueWork && (
                                 <Alert role="status" className="border-danger-border bg-danger-bg text-danger-text">
@@ -765,33 +828,6 @@ export default function PtMasAdminDashboard({
                                     </AlertDescription>
                                 </Alert>
                             )}
-
-                            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                                <div className="rounded-xl border border-line bg-white p-3.5">
-                                    <dt className="text-xs font-semibold text-muted">PO Perlu Ditinjau (Semua)</dt>
-                                    <dd className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{poPerluTinjauCount}</dd>
-                                    <dd className="mt-0.5 text-[11px] text-muted tabular-nums">
-                                        {`${poBaruHariIniCount} PO baru masuk ${todayLabel}`}
-                                    </dd>
-                                </div>
-                                <div className="rounded-xl border border-line bg-white p-3.5">
-                                    <dt className="text-xs font-semibold text-muted">{`Belanja · ${todayLabel}`}</dt>
-                                    <dd className="mt-1 text-2xl font-bold text-primary tabular-nums">{belanjaHariIniCount}</dd>
-                                    <dd className="mt-0.5 text-[11px] text-muted">
-                                        {overdueOrdersCount > 0 ? `+ ${overdueOrdersCount} PO jadwal terlewat` : 'PO terjadwal kirim hari ini'}
-                                    </dd>
-                                </div>
-                                <div className="rounded-xl border border-line bg-white p-3.5">
-                                    <dt className="text-xs font-semibold text-muted">Antrean Timbang (Semua)</dt>
-                                    <dd className="mt-1 text-2xl font-bold text-ink tabular-nums">{timbangCount}</dd>
-                                    <dd className="mt-0.5 text-[11px] text-muted">Pesanan siap &amp; sedang disiapkan</dd>
-                                </div>
-                                <div className="rounded-xl border border-line bg-white p-3.5">
-                                    <dt className="text-xs font-semibold text-muted">{`Nota Terkirim · ${todayLabel}`}</dt>
-                                    <dd className="mt-1 text-2xl font-bold text-[#276C55] tabular-nums">{notaHariIniCount}</dd>
-                                    <dd className="mt-0.5 text-[11px] text-muted">Realisasi selesai hari ini</dd>
-                                </div>
-                            </dl>
 
                             {/* Antrean PO Perlu Ditinjau dengan Tombol Tinjau per Baris (di atas grafik & laporan) */}
                             <div className="overflow-hidden rounded-2xl border border-line bg-white">

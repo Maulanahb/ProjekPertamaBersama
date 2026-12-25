@@ -449,16 +449,23 @@ class MaterialReceiptController extends Controller
                 'rejecter_name' => $materialReceipt->rejecter?->name,
                 'canceller_name' => $materialReceipt->canceller?->name,
                 'receiver_name' => $materialReceipt->receiver?->name,
-                'details' => $materialReceipt->details->map(fn (MaterialReceiptDetail $detail): array => [
-                    'id' => $detail->id,
-                    'ingredient_name' => $detail->resolvedIngredientName(),
-                    'quantity' => (float) $detail->quantity,
-                    'unit' => $detail->unit,
-                    'unit_price' => $canViewPrices && $detail->unit_price !== null ? (float) $detail->unit_price : null,
-                    'condition_label' => $detail->condition->label(),
-                    'accepted' => $detail->condition->isAccepted(),
-                    'notes' => $canViewPrices ? $detail->notes : null,
-                ])->all(),
+                'details' => $materialReceipt->details->map(static function (MaterialReceiptDetail $detail) use ($canViewPrices): array {
+                    $row = [
+                        'id' => $detail->id,
+                        'ingredient_name' => $detail->resolvedIngredientName(),
+                        'quantity' => (float) $detail->quantity,
+                        'unit' => $detail->unit,
+                        'condition_label' => $detail->condition->label(),
+                        'accepted' => $detail->condition->isAccepted(),
+                        'notes' => $canViewPrices ? $detail->notes : null,
+                    ];
+
+                    if ($canViewPrices) {
+                        $row['unit_price'] = $detail->unit_price !== null ? (float) $detail->unit_price : null;
+                    }
+
+                    return $row;
+                })->all(),
             ],
         ]);
     }

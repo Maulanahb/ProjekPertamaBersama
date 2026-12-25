@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import ItemNote from '@/Components/Forms/ItemNote';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -88,9 +89,71 @@ interface IntakeDetail {
 interface Props {
     geminiEnabled: boolean;
     periodPricing: boolean;
+    backUrl?: string;
     intake: IntakeDetail;
     matchedItems: MatchedIntakeItem[];
     catalog: CatalogSkuOption[];
+}
+
+const ALLOWED_QUEUE_STATUSES = new Set(['all', 'needs_review', 'approved', 'rejected']);
+const ALLOWED_QUEUE_SORTS = new Set(['latest', 'delivery_date', 'customer', 'status']);
+const ALLOWED_QUEUE_DIRS = new Set(['asc', 'desc']);
+
+function parseSafeQueueUrl(rawBackUrl?: string): {
+    backHref: string;
+    querySuffix: string;
+    queryParams: Record<string, string>;
+} {
+    const fallback = { backHref: '/order-intakes', querySuffix: '', queryParams: {} };
+    if (!rawBackUrl) {
+        return fallback;
+    }
+
+    try {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+        const parsed = new URL(rawBackUrl, origin);
+        if (parsed.origin !== origin || parsed.pathname !== '/order-intakes') {
+            return fallback;
+        }
+
+        const clean = new URLSearchParams();
+        const status = parsed.searchParams.get('status');
+        if (status && ALLOWED_QUEUE_STATUSES.has(status)) {
+            clean.set('status', status);
+        }
+        const search = parsed.searchParams.get('search')?.trim();
+        if (search) {
+            clean.set('search', search.slice(0, 120));
+        }
+        const customerId = parsed.searchParams.get('customer_id')?.trim();
+        if (customerId && /^\d+$/.test(customerId) && Number(customerId) > 0) {
+            clean.set('customer_id', customerId);
+        }
+        const rawSort = parsed.searchParams.get('sort');
+        const sort = rawSort && ALLOWED_QUEUE_SORTS.has(rawSort) ? rawSort : null;
+        const rawDir = parsed.searchParams.get('dir')?.toLowerCase() ?? null;
+        const dir = rawDir && ALLOWED_QUEUE_DIRS.has(rawDir) ? rawDir : null;
+        const defaultDir = (sort ?? 'latest') === 'customer' ? 'asc' : 'desc';
+        if (sort && (sort !== 'latest' || (dir && dir !== 'desc'))) {
+            clean.set('sort', sort);
+        }
+        if (dir && (dir !== defaultDir || clean.has('sort'))) {
+            clean.set('dir', dir);
+        }
+        const page = parsed.searchParams.get('page')?.trim();
+        if (page && /^\d+$/.test(page) && Number(page) > 1) {
+            clean.set('page', String(Number(page)));
+        }
+
+        const qs = clean.toString();
+        return {
+            backHref: qs ? `/order-intakes?${qs}` : '/order-intakes',
+            querySuffix: qs ? `?${qs}` : '',
+            queryParams: Object.fromEntries(clean),
+        };
+    } catch {
+        return fallback;
+    }
 }
 
 interface EditableRow {
@@ -174,7 +237,12 @@ export default function OrderIntakeReview({
     catalog: originalCatalog,
     periodPricing,
     geminiEnabled,
+    backUrl,
 }: Props) {
+    const { backHref, querySuffix, queryParams } = useMemo(
+        () => parseSafeQueueUrl(backUrl),
+        [backUrl],
+    );
     const baseOrderDate = intake.order_date;
     const originalOrderDate = intake.document_order_date || baseOrderDate;
     const initialDraft = intake.status === 'needs_review' ? intake.review_draft ?? null : null;
@@ -358,7 +426,7 @@ export default function OrderIntakeReview({
             ...data,
             review_version: loadedVersion,
         }));
-        gemini.post(`/order-intakes/${intake.id}/gemini`, {
+        gemini.post(`/order-intakes/${intake.id}/gemini${querySuffix}`, {
             preserveState: true,
             preserveScroll: true,
             onSuccess: ({ props }) => {
@@ -581,7 +649,7 @@ export default function OrderIntakeReview({
     const handleReloadLatest = () => {
         router.get(
             `/order-intakes/${intake.id}/review`,
-            {},
+            queryParams,
             {
                 preserveState: false,
                 preserveScroll: false,
@@ -605,7 +673,7 @@ export default function OrderIntakeReview({
         setSavingDraft(true);
         setDraftSavedNotice(null);
         router.post(
-            `/order-intakes/${intake.id}/draft`,
+            `/order-intakes/${intake.id}/draft${querySuffix}`,
             {
                 review_version: loadedVersion,
                 external_po_number:
@@ -702,7 +770,7 @@ export default function OrderIntakeReview({
         if (isLocked || busyReason || conflictReason) return;
         setSubmitting(true);
         router.post(
-            `/order-intakes/${intake.id}/reject`,
+            `/order-intakes/${intake.id}/reject${querySuffix}`,
             {
                 review_version: loadedVersion,
                 notes: notes || 'Ditolak pada layar review split-screen',
@@ -826,7 +894,7 @@ export default function OrderIntakeReview({
     const saveIngredient = (event: FormEvent) => {
         event.preventDefault();
         if (editing === null || ingredient.processing) return;
-        ingredient.post(`/order-intakes/${intake.id}/ingredient`, {
+        ingredient.post(`/order-intakes/${intake.id}/ingredient${querySuffix}`, {
             preserveScroll: true,
             onSuccess: ({ props }) => {
                 const sku = (props as unknown as Props).catalog.find(
@@ -894,7 +962,7 @@ export default function OrderIntakeReview({
                             <span>{sourceOpen ? 'Ciutkan Sumber Asli' : 'Tampilkan Sumber Asli'}</span>
                         </Button>
                         <AppLink
-                            href="/order-intakes"
+                            href={backHref}
                             routeName="order-intakes.index"
                             onClick={(e) => {
                                 if (
@@ -932,6 +1000,8 @@ export default function OrderIntakeReview({
                     </div>
                 }
             />
+
+            <AdminFlowTabs />
 
             {/* Ringkasan Atas: Nominal, Sumber Harga (Kontrak Khusus RS vs Umum), 4 Tanggal, Jejak Petugas & Status Masalah */}
             <div className="mb-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/70 px-5 py-4 text-blue-950">

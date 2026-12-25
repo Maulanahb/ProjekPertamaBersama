@@ -181,18 +181,21 @@ class ActiveAccessAndOrderSearchTest extends TestCase
                 ->assertOk();
         }
 
-        // Perilaku lama lookup.ingredients tetap utuh: Admin dapat standard_price, Gudang tidak.
+        // lookup.ingredients: Admin mendapat harga beli & jual, Gudang tidak menerima keduanya.
         $adminIng = $this->actingAs($admin)
             ->getJson(route('lookup.ingredients', ['q' => 'Ayam Fillet Uji']))
             ->assertOk();
         $this->assertArrayHasKey('standard_price', $adminIng->json('data.0'));
+        $this->assertArrayHasKey('selling_price', $adminIng->json('data.0'));
 
         $gudangIng = $this->actingAs($gudang)
             ->getJson(route('lookup.ingredients', ['q' => 'Ayam Fillet Uji']))
             ->assertOk();
         $this->assertSame('Ayam Fillet Uji', $gudangIng->json('data.0.name'));
         $this->assertArrayNotHasKey('standard_price', $gudangIng->json('data.0'));
+        $this->assertArrayNotHasKey('selling_price', $gudangIng->json('data.0'));
         $this->assertStringNotContainsString('31000', (string) $gudangIng->getContent());
+        $this->assertStringNotContainsString('45000', (string) $gudangIng->getContent());
     }
 
     public function test_order_search_enforces_min_length_wildcard_escaping_and_result_limit(): void

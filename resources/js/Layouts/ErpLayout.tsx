@@ -3,7 +3,6 @@ import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import LogoutDialog from '@/Components/Feedback/LogoutDialog';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import CommandPalette from '@/Components/Navigation/CommandPalette';
 import Icon from '@/Components/Ui/Icon';
@@ -97,7 +96,7 @@ function SidebarGroup({
                                 ) : (
                                     badgeCount > 0 && (
                                         <span
-                                            data-nav-badge={item.routeName ?? ''}
+                                            data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
                                             aria-label={`${badgeCount} menunggu tindakan`}
                                             className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
                                                 item.active
@@ -459,7 +458,6 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     </header>
 
                     <main className="min-w-0 flex-1 p-4 sm:p-6">
-                        <AdminFlowTabs />
                         {children}
                     </main>
                 </div>

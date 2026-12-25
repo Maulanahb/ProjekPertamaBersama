@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
@@ -189,6 +190,8 @@ export default function SupplyOrdersIndex({
                 }
             />
 
+            <AdminFlowTabs />
+
             <div className={`mb-5 grid gap-4 sm:grid-cols-2 ${canViewFinancials ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
                 <div className="rounded-[20px] border border-line bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Konfirmasi</p>
@@ -298,16 +301,19 @@ export default function SupplyOrdersIndex({
                                 event.preventDefault();
                                 applyFilters(activeStatus, search, activeTab);
                             }}
-                            className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
+                            className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center"
                         >
                             <TextInput
                                 type="search"
                                 name="search"
                                 aria-label="Cari nomor pesanan, PO, atau rumah sakit"
-                                placeholder="Cari pesanan (SO), nota (NT), PO, atau RS"
+                                placeholder="Cari SO, nota, PO, atau RS"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
-                                className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal"
+                                className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal sm:w-64 sm:min-w-[14rem]"
                             />
                             <select
                                 aria-label="Status pesanan"

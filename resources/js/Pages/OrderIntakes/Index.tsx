@@ -1,6 +1,7 @@
 ﻿import { router, useForm } from '@inertiajs/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
@@ -101,6 +102,38 @@ export default function OrderIntakesIndex({
     }, [filters.search]);
 
     const currentSortKey = `${filters.sort || 'latest'}:${filters.dir || (filters.sort === 'customer' ? 'asc' : 'desc')}`;
+
+    const reviewHref = (intakeId: number): string => {
+        const params = new URLSearchParams();
+        const allowedStatuses = new Set(['all', 'needs_review', 'approved', 'rejected']);
+        const allowedSorts = new Set(['latest', 'delivery_date', 'customer', 'status']);
+        const allowedDirs = new Set(['asc', 'desc']);
+
+        if (filters.status && allowedStatuses.has(filters.status)) {
+            params.set('status', filters.status);
+        }
+        const search = (filters.search ?? '').trim();
+        if (search !== '') {
+            params.set('search', search.slice(0, 120));
+        }
+        const customerId = (filters.customer_id ?? '').trim();
+        if (/^\d+$/.test(customerId) && Number(customerId) > 0) {
+            params.set('customer_id', customerId);
+        }
+        const sort = filters.sort && allowedSorts.has(filters.sort) ? filters.sort : 'latest';
+        const defaultDir = sort === 'customer' ? 'asc' : 'desc';
+        const dir = filters.dir && allowedDirs.has(filters.dir) ? filters.dir : defaultDir;
+        if (sort !== 'latest' || dir !== 'desc') {
+            params.set('sort', sort);
+            params.set('dir', dir);
+        }
+        if (pagination && pagination.current_page > 1) {
+            params.set('page', String(pagination.current_page));
+        }
+
+        const qs = params.toString();
+        return qs ? `/order-intakes/${intakeId}/review?${qs}` : `/order-intakes/${intakeId}/review`;
+    };
 
     const applyFilters = (patch: Partial<{ status: string; search: string; customer_id: string; sort: string; dir: string }>) => {
         const nextStatus = patch.status ?? filters.status ?? 'needs_review';
@@ -246,6 +279,8 @@ export default function OrderIntakesIndex({
                     </div>
                 </div>
             </div>
+
+            <AdminFlowTabs />
 
             {/* Daftar Antrean Pesanan (Prioritas Utama) */}
             <div className="overflow-hidden rounded-[20px] border border-line bg-white">
@@ -501,7 +536,7 @@ export default function OrderIntakesIndex({
                                                     </AppLink>
                                                 ) : (
                                                     <AppLink
-                                                        href={`/order-intakes/${row.id}/review`}
+                                                        href={reviewHref(row.id)}
                                                         routeName="order-intakes.review"
                                                         className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
@@ -577,7 +612,7 @@ export default function OrderIntakesIndex({
                                             </AppLink>
                                         ) : (
                                             <AppLink
-                                                href={`/order-intakes/${row.id}/review`}
+                                                href={reviewHref(row.id)}
                                                 routeName="order-intakes.review"
                                                 className="inline-flex min-h-9 w-full items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >

@@ -305,16 +305,47 @@ class PtMasMarginAndSecurityTest extends TestCase
             'condition' => MaterialCondition::Baik,
         ]);
 
-        // Gudang tidak boleh menerima unit_price di halaman detail maupun laporan cetak
+        // Gudang tidak boleh menerima kunci unit_price di halaman detail maupun laporan cetak
         $gudangShow = $this->actingAs($gudang)
             ->get(route('material-receipts.show', $receipt))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('MaterialReceipts/Show')
                 ->where('canViewPrices', false)
-                ->where('receipt.details.0.unit_price', null)
+                ->missing('receipt.details.0.unit_price')
             );
         $gudangShow->assertDontSee('36543');
+        $this->assertNoForbiddenKeys(
+            $gudangShow->viewData('page')['props'],
+            ['standard_price', 'selling_price', 'unit_price', 'cost_price', 'unit_cost_price', 'subtotal_cost', 'total_cost_amount', 'total_sell_amount', 'margin_amount', 'po_unit_price', 'has_price_discrepancy', 'monthly_invoice_id', 'invoice_number', 'unbilled_nota'],
+        );
+
+        // Gudang tidak boleh menerima kunci harga beli/jual pada katalog /ingredients maupun detail bahan
+        $gudangIngredients = $this->actingAs($gudang)
+            ->get(route('ingredients.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Index')
+                ->missing('ingredients.data.0.standard_price')
+                ->missing('ingredients.data.0.selling_price')
+            );
+        $this->assertNoForbiddenKeys(
+            $gudangIngredients->viewData('page')['props'],
+            ['standard_price', 'selling_price', 'unit_price', 'cost_price', 'margin_amount'],
+        );
+
+        $gudangIngredientShow = $this->actingAs($gudang)
+            ->get(route('ingredients.show', $ayam))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Show')
+                ->missing('ingredient.standard_price')
+                ->missing('ingredient.selling_price')
+            );
+        $this->assertNoForbiddenKeys(
+            $gudangIngredientShow->viewData('page')['props'],
+            ['standard_price', 'selling_price', 'unit_price', 'cost_price', 'margin_amount'],
+        );
 
         $gudangPrint = $this->actingAs($gudang)
             ->get(route('reports.material-receipts', ['from_date' => '2026-12-01', 'to_date' => '2026-12-31']))
@@ -322,7 +353,7 @@ class PtMasMarginAndSecurityTest extends TestCase
         $gudangPrint->assertDontSee('365.430');
         $gudangPrint->assertDontSee('Nilai (Rp)');
 
-        // Admin tetap melihat harga pembelian penuh
+        // Admin tetap melihat harga pembelian & harga katalog penuh
         $this->actingAs($admin)
             ->get(route('material-receipts.show', $receipt))
             ->assertOk()
@@ -330,6 +361,44 @@ class PtMasMarginAndSecurityTest extends TestCase
                 ->where('canViewPrices', true)
                 ->where('receipt.details.0.unit_price', 36543)
             );
+        $this->actingAs($admin)
+            ->get(route('ingredients.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('ingredients.data.0.standard_price', 36543)
+                ->where('ingredients.data.0.selling_price', 42500)
+            );
+        $this->actingAs($admin)
+            ->get(route('ingredients.show', $ayam))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('ingredient.standard_price', 36543)
+                ->where('ingredient.selling_price', 42500)
+            );
+
+        // Customer dilarang mengakses katalog & penerimaan internal
+        $rs = Customer::query()->create(['name' => 'RS Isolasi', 'email' => 'iso@rs.test', 'city' => 'Malang', 'is_active' => true]);
+        $customer = User::factory()->customer($rs->id)->create();
+        $this->actingAs($customer)->get(route('ingredients.index'))->assertForbidden();
+        $this->actingAs($customer)->get(route('ingredients.show', $ayam))->assertForbidden();
+        $this->actingAs($customer)->get(route('material-receipts.index'))->assertForbidden();
+        $this->actingAs($customer)->get(route('material-receipts.show', $receipt))->assertForbidden();
+    }
+
+    /**
+     * @param  array<mixed>  $data
+     * @param  list<string>  $forbiddenKeys
+     */
+    private function assertNoForbiddenKeys(array $data, array $forbiddenKeys, string $path = 'props'): void
+    {
+        foreach ($data as $key => $value) {
+            if (is_string($key) && in_array($key, $forbiddenKeys, true)) {
+                $this->fail("Kunci khusus Admin '{$key}' masih ada di {$path}.{$key}");
+            }
+            if (is_array($value)) {
+                $this->assertNoForbiddenKeys($value, $forbiddenKeys, "{$path}.{$key}");
+            }
+        }
     }
 
     public function test_margin_dashboard_separates_realized_revenue_from_pipeline_and_handles_month_rollover(): void

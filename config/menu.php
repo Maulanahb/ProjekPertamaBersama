@@ -17,7 +17,7 @@ return [
             ['label' => 'PO Masuk', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Belanja', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
             ['label' => 'Timbang', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'timbang'], 'badgeKey' => 'supply-orders.index', 'icon' => 'package'],
-            ['label' => 'Nota Harian', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => null, 'icon' => 'file'],
+            ['label' => 'Nota Harian', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'supply-orders.nota', 'icon' => 'file'],
             ['label' => 'Invoice', 'route' => ['monthly-invoices.index'], 'badgeKey' => 'monthly-invoices.index', 'icon' => 'clipboard'],
         ]],
         ['title' => 'Gudang & Pengadaan', 'collapsible' => true, 'items' => [

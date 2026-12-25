@@ -458,8 +458,8 @@ class IngredientController extends Controller
      *     unit: string,
      *     current_stock: float,
      *     minimum_stock: float,
-     *     standard_price: float,
-     *     selling_price: float,
+     *     standard_price?: float,
+     *     selling_price?: float,
      *     notes: string|null,
      *     is_active: bool,
      *     is_out_of_stock: bool,
@@ -472,7 +472,7 @@ class IngredientController extends Controller
     {
         $isAdmin = (bool) auth()->user()?->isAdmin();
 
-        return [
+        $data = [
             'id' => (int) $ingredient->getKey(),
             'name' => $ingredient->name,
             'category' => $ingredient->category,
@@ -480,8 +480,6 @@ class IngredientController extends Controller
             'unit' => $ingredient->unit,
             'current_stock' => (float) ($ingredient->current_stock ?? 0),
             'minimum_stock' => (float) ($ingredient->minimum_stock ?? 0),
-            'standard_price' => $isAdmin ? (float) ($ingredient->standard_price ?? 0) : 0.0,
-            'selling_price' => $isAdmin ? (float) ($ingredient->selling_price ?? 0) : 0.0,
             'notes' => $ingredient->notes,
             'is_active' => $ingredient->isActive(),
             'is_out_of_stock' => $ingredient->isOutOfStock(),
@@ -489,5 +487,12 @@ class IngredientController extends Controller
             'stock_deficit' => (float) $ingredient->getStockDeficit(),
             'created_at_formatted' => $ingredient->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
         ];
+
+        if ($isAdmin) {
+            $data['standard_price'] = (float) ($ingredient->standard_price ?? 0);
+            $data['selling_price'] = (float) ($ingredient->selling_price ?? 0);
+        }
+
+        return $data;
     }
 }

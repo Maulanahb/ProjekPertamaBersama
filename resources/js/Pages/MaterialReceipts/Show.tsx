@@ -443,7 +443,7 @@ export default function Show({
                                         </td>
                                         {showPriceColumn && (
                                             <td className="whitespace-nowrap text-right tabular-nums">
-                                                {item.unit_price === null ? '-' : formatRupiah(item.unit_price)}
+                                                {item.unit_price == null ? '-' : formatRupiah(item.unit_price)}
                                             </td>
                                         )}
                                         <td className="whitespace-pre-wrap text-small text-muted">

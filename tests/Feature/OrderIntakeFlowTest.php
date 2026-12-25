@@ -485,4 +485,96 @@ class OrderIntakeFlowTest extends TestCase
         $this->assertSame('PO-MANUAL-KEEP', $order->external_po_number);
         $this->assertEquals(168000.0, (float) $order->total_sell_amount);
     }
+
+    public function test_review_propagates_whitelisted_queue_query_and_rejects_external_or_unknown_params(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rsA = Customer::factory()->create(['name' => 'RS Query A', 'nota_code' => 'RQA1', 'is_active' => true]);
+        $rsB = Customer::factory()->create(['name' => 'RS Query B', 'nota_code' => 'RQB1', 'is_active' => true]);
+
+        $targetIntake = null;
+        for ($i = 1; $i <= 51; $i++) {
+            $intake = OrderIntake::query()->create([
+                'customer_id' => $i <= 30 ? $rsA->id : $rsB->id,
+                'uploaded_by' => $admin->id,
+                'source_type' => 'text',
+                'external_po_number' => sprintf('TEST-R4-02-PO-%03d', $i),
+                'delivery_date' => now()->addDays($i % 7)->toDateString(),
+                'status' => 'needs_review',
+                'parsed_payload' => ['items' => [['raw_name' => 'Ayam', 'quantity' => 1, 'unit' => 'kg']]],
+            ]);
+            if ($i === 7) {
+                $targetIntake = $intake;
+            }
+        }
+        $this->assertNotNull($targetIntake);
+
+        $query = [
+            'status' => 'needs_review',
+            'search' => 'TEST-R4-02-PO-',
+            'customer_id' => $rsA->id,
+            'sort' => 'delivery_date',
+            'dir' => 'asc',
+            'page' => 2,
+        ];
+        $expectedBack = route('order-intakes.index', $query, false);
+
+        // 1. Query valid dipropagasikan, parameter asing / URL eksternal dibuang
+        $this->actingAs($admin)
+            ->get(route('order-intakes.review', [
+                'orderIntake' => $targetIntake,
+                ...$query,
+                'return' => 'https://evil.example/phish',
+                'next' => '//evil.example/phish',
+                'foo' => 'bar',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('OrderIntakes/Review')
+                ->where('backUrl', $expectedBack)
+            );
+
+        // 2. Simpan draf mempertahankan query pada redirect kembali ke review
+        $draftUrl = route('order-intakes.draft', ['orderIntake' => $targetIntake, ...$query, 'return' => 'https://evil.example']);
+        $this->actingAs($admin)
+            ->post($draftUrl, [
+                'review_version' => 1,
+                'delivery_date' => $targetIntake->delivery_date?->toDateString(),
+                'notes' => 'Catatan estafet R4-02',
+                'items' => [['raw_name' => 'Ayam', 'ingredient_id' => null, 'unit' => 'kg', 'quantity' => 1]],
+            ])
+            ->assertRedirect(route('order-intakes.review', ['orderIntake' => $targetIntake, ...$query]));
+
+        // 3. Akses langsung tanpa query fallback ke /order-intakes polos
+        $this->actingAs($admin)
+            ->get(route('order-intakes.review', $targetIntake))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('backUrl', '/order-intakes')
+            );
+
+        // 4. Nilai invalid / URL eksternal di parameter whitelist ditolak atau disanitasi ke /order-intakes
+        $this->actingAs($admin)
+            ->get(route('order-intakes.review', [
+                'orderIntake' => $targetIntake,
+                'status' => 'https://evil.example',
+                'customer_id' => 'abc',
+                'sort' => 'malicious',
+                'dir' => 'sideways',
+                'page' => 1,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('backUrl', '/order-intakes')
+            );
+
+        // 5. Pencarian + status sama (TEST-R4-02-PO-007) tetap terjaga saat tolak draf
+        $singleQuery = ['status' => 'needs_review', 'search' => 'TEST-R4-02-PO-007'];
+        $this->actingAs($admin)
+            ->post(route('order-intakes.reject', ['orderIntake' => $targetIntake, ...$singleQuery]), [
+                'review_version' => 2,
+                'notes' => 'Tolak uji R4-02',
+            ])
+            ->assertRedirect(route('order-intakes.index', $singleQuery));
+    }
 }

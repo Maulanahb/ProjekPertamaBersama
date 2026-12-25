@@ -1,6 +1,7 @@
 ﻿import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
@@ -720,6 +721,8 @@ export default function ShoppingList({
                     </div>
                 }
             />
+
+            <AdminFlowTabs />
 
             {overdue ? (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">

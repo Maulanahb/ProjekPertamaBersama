@@ -43,7 +43,7 @@ export interface ReceiptDetail extends ReceiptHeader {
         ingredient_name: string;
         quantity: number;
         unit: string;
-        unit_price: number | null;
+        unit_price?: number | null;
         condition_label: string;
         accepted: boolean;
         notes: string | null;

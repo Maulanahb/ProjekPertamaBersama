@@ -24,7 +24,7 @@ def test_invalid_credentials(page: Page, submit_login):
 
 
 def test_spa_navigation_and_logout(page: Page, login_as):
-    login_as("admin")
+    login_as("admin", fresh=True)
     with page.expect_response("**/ingredients") as navigation:
         page.get_by_role("link", name="Katalog Bahan (SKU)").click()
     assert navigation.value.request.headers.get("x-inertia") == "true"

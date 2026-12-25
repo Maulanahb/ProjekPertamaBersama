@@ -2,6 +2,7 @@ import { Form, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -386,6 +387,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                     </Button>
                 }
             />
+            <AdminFlowTabs />
             <div className="space-y-5">
                 <ErrorSummary errors={errors} />
                 <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">

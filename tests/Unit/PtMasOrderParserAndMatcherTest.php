@@ -210,6 +210,31 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertEquals(18500.0, $matched[1]['cost_price']);
     }
 
+    public function test_ambiguous_sawi_excludes_unrelated_serai_candidate(): void
+    {
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $sawiHijau = Ingredient::factory()->create(['name' => 'sawi hijau', 'unit' => 'kg', 'is_active' => true]);
+        $sawiPutih = Ingredient::factory()->create(['name' => 'sawi putih', 'unit' => 'kg', 'is_active' => true]);
+        Ingredient::factory()->create(['name' => 'serai', 'unit' => 'kg', 'is_active' => true]);
+
+        $matcher = new OrderItemMatcherService;
+        $ambiguous = $matcher->matchItems($customer->id, [
+            ['raw_name' => 'sawi', 'quantity' => 5.0, 'unit' => 'kg'],
+            ['raw_name' => 'sawi', 'quantity' => 2.0, 'unit' => 'ikat'],
+            ['raw_name' => 'sawi hiju', 'quantity' => 3.0, 'unit' => 'kg'],
+        ]);
+
+        foreach ([0, 1] as $idx) {
+            $this->assertSame('fuzzy', $ambiguous[$idx]['match_status']);
+            $candidateNames = array_column($ambiguous[$idx]['candidates'], 'name');
+            $this->assertEqualsCanonicalizing([$sawiHijau->name, $sawiPutih->name], $candidateNames);
+            $this->assertNotContains('serai', $candidateNames);
+        }
+
+        // Typo tanpa kecocokan token penuh tetap memakai fallback fuzzy.
+        $this->assertSame($sawiHijau->id, $ambiguous[2]['ingredient_id']);
+    }
+
     public function test_contracts_apply_from_their_period_and_never_fall_back_to_cost(): void
     {
         $customer = Customer::factory()->create();

@@ -439,6 +439,58 @@ class OrderIntakeController extends Controller
                 ->exists());
     }
 
+    /**
+     * Ekstrak hanya parameter filter/paginasi antrean PO yang diizinkan untuk propagasi tautan kembali.
+     *
+     * @return array<string, int|string>
+     */
+    private function extractQueueQuery(Request $request): array
+    {
+        $params = [];
+        $status = $request->query('status');
+        if (is_string($status) && in_array($status, ['all', 'needs_review', 'approved', 'rejected'], true)) {
+            $params['status'] = $status;
+        }
+
+        $search = $request->query('search');
+        if (is_string($search)) {
+            $trimmed = trim($search);
+            if ($trimmed !== '') {
+                $params['search'] = mb_substr($trimmed, 0, 120);
+            }
+        }
+
+        $customerId = $request->query('customer_id');
+        if ((is_string($customerId) || is_int($customerId)) && ctype_digit((string) $customerId) && (int) $customerId > 0) {
+            $params['customer_id'] = (int) $customerId;
+        }
+
+        $sort = $request->query('sort');
+        $validSort = is_string($sort) && in_array($sort, ['latest', 'delivery_date', 'customer', 'status'], true)
+            ? $sort
+            : null;
+        $rawDir = $request->query('dir');
+        $validDir = is_string($rawDir) && in_array(strtolower($rawDir), ['asc', 'desc'], true)
+            ? strtolower($rawDir)
+            : null;
+
+        if ($validSort !== null && ($validSort !== 'latest' || ($validDir !== null && $validDir !== 'desc'))) {
+            $params['sort'] = $validSort;
+        }
+
+        $defaultDir = ($validSort ?? 'latest') === 'customer' ? 'asc' : 'desc';
+        if ($validDir !== null && ($validDir !== $defaultDir || isset($params['sort']))) {
+            $params['dir'] = $validDir;
+        }
+
+        $rawPage = $request->query('page');
+        if ((is_string($rawPage) || is_int($rawPage)) && ctype_digit((string) $rawPage) && (int) $rawPage > 1) {
+            $params['page'] = (int) $rawPage;
+        }
+
+        return $params;
+    }
+
     public function addIngredient(Request $request, OrderIntake $orderIntake): RedirectResponse
     {
         if (isset($orderIntake->parsed_payload['po_number'])) {
@@ -470,7 +522,7 @@ class OrderIntakeController extends Controller
             }
         });
 
-        return redirect()->route('order-intakes.review', $orderIntake);
+        return redirect()->route('order-intakes.review', ['orderIntake' => $orderIntake, ...$this->extractQueueQuery($request)]);
     }
 
     public function fillWithGemini(Request $request, OrderIntake $orderIntake, GeminiOrderParser $gemini): RedirectResponse
@@ -558,7 +610,7 @@ class OrderIntakeController extends Controller
             ]);
         });
 
-        return redirect()->route('order-intakes.review', $orderIntake);
+        return redirect()->route('order-intakes.review', ['orderIntake' => $orderIntake, ...$this->extractQueueQuery($request)]);
     }
 
     public function saveDraft(SaveOrderIntakeDraftRequest $request, OrderIntake $orderIntake): RedirectResponse
@@ -572,7 +624,7 @@ class OrderIntakeController extends Controller
         $saved = $this->approvalService->saveReviewDraft($orderIntake, $request->validated(), $actor);
 
         return redirect()
-            ->route('order-intakes.review', $saved)
+            ->route('order-intakes.review', ['orderIntake' => $saved, ...$this->extractQueueQuery($request)])
             ->with('success', "Draf tinjauan PO tersimpan (v{$saved->reviewVersion()}). PO belum disetujui dan stok belum berubah.");
     }
 
@@ -581,7 +633,7 @@ class OrderIntakeController extends Controller
         return $intake->effectiveOrderDate();
     }
 
-    public function review(OrderIntake $orderIntake): InertiaResponse
+    public function review(Request $request, OrderIntake $orderIntake): InertiaResponse
     {
         if ($orderIntake->status === 'customer_draft') {
             abort(404, 'Draft PO ini masih dalam tahap crosscheck oleh pihak rumah sakit.');
@@ -789,6 +841,7 @@ class OrderIntakeController extends Controller
 
         return Inertia::render('OrderIntakes/Review', [
             'geminiEnabled' => GeminiOrderParser::isConfigured(),
+            'backUrl' => route('order-intakes.index', $this->extractQueueQuery($request), false),
             'intake' => [
                 'id' => $orderIntake->id,
                 'customer_id' => $orderIntake->customer_id,
@@ -960,7 +1013,7 @@ class OrderIntakeController extends Controller
                 $this->approvalService->assertReviewVersionMatches($lockedIntake, $expectedVersion);
             } elseif ($lockedIntake->status !== 'needs_review') {
                 return redirect()
-                    ->route('order-intakes.review', $lockedIntake)
+                    ->route('order-intakes.review', ['orderIntake' => $lockedIntake, ...$this->extractQueueQuery($request)])
                     ->with('warning', 'Hanya PO yang menunggu verifikasi Admin yang dapat ditolak.');
             }
 
@@ -971,7 +1024,7 @@ class OrderIntakeController extends Controller
             ]);
 
             return redirect()
-                ->route('order-intakes.index')
+                ->route('order-intakes.index', $this->extractQueueQuery($request))
                 ->with('info', 'Draft intake ditolak dan diarsipkan.');
         });
     }

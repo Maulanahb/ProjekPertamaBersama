@@ -21,8 +21,9 @@ class LookupController extends Controller
         $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
         $isAdmin = (bool) $request->user()?->isAdmin();
 
-        $columns = ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock', 'selling_price'];
+        $columns = ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock'];
         if ($isAdmin) {
+            $columns[] = 'selling_price';
             $columns[] = 'standard_price';
         }
 

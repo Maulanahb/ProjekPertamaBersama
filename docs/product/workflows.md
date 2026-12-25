@@ -62,7 +62,7 @@ Pilih **Tinjau Hasil Timbang**. Cocokkan RS, peruntukan, tanggal realisasi, juml
 
 Sebelum pengiriman, Admin dapat membuka **Lihat Draf Nota**. Setelah pengiriman dikonfirmasi, tersedia **Cetak Nota Final** dan **Lanjut ke Invoice**. Cetak dan bagikan menggunakan versi terakhir yang tersimpan. Pencarian di Timbang dan Nota Hari Ini tetap mengikuti antrean yang dipilih. Gunakan Arsip Nota untuk tanggal sebelumnya.
 
-Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang dapat membaca harga jual satuan pada detail pesanan. Harga beli dan margin tetap tersembunyi.
+Admin melihat estimasi PO dan hasil timbang dengan harga kontrak yang sama. Untuk PO 1 kg pada Rp40.000/kg, estimasi tetap Rp40.000 saat realisasi 1,5 kg menghasilkan tagihan final Rp60.000. Gudang hanya boleh membaca harga jual satuan (`unit_sell_price`) pada detail pesanan (`/supply-orders/{id}`); tab operasional Nota Harian (`/supply-orders?tab=nota`) tetap dapat diakses Gudang (HTTP 200) tanpa nilai finansial/invoice, sedangkan PDF surat jalan (`/supply-orders/{id}/nota-pdf`), katalog bahan (`/ingredients`, `/ingredients/{id}`, `/lookup/ingredients`), serta detail penerimaan (`/material-receipts/{id}`) tidak mengirim kunci harga beli, harga jual, biaya, maupun margin.
 
 Jumlah aktual boleh lebih kecil atau lebih besar dari PO selama stok bebas mencukupi. Untuk PO 1 kg seharga Rp40.000/kg, pengiriman 1,03 kg mengurangi stok 1,03 kg dan menghasilkan nota Rp41.200. Jika stok kurang, lengkapi penerimaan atau sesuaikan jumlah yang benar-benar dikirim. Jangan mengubah harga kontrak.
 
@@ -77,13 +77,13 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 | Dashboard Margin & Analitik BI (`/admin/margin`) | Penuh | Tidak | Tidak |
 | Manajemen Pengguna, Reset Password & Pengajuan Akun | Penuh | Tidak | Tidak |
 | Master Rumah Sakit & Harga Kontrak (`/customers`) | Penuh | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
-| Master Bahan Baku / SKU (`/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat katalog dan stok (**tanpa harga beli & tanpa impor CSV**) | Tidak |
+| Master Bahan Baku / SKU (`/ingredients`, `/lookup/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat katalog dan stok (**kunci `standard_price` & `selling_price` dihilangkan dari respons; tanpa impor CSV**) | Tidak |
 | Master Vendor / Pasar (`/suppliers`) | Penuh | Lihat daftar & detail | Tidak |
 | Purchase Order Vendor (`/purchase-orders`) | Penuh | Tidak | Tidak |
-| Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal draft + lihat | Konfirmasi / Tolak penerimaan fisik (**tanpa harga beli**) | Tidak |
+| Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal draft + lihat | Konfirmasi / Tolak penerimaan fisik (**kunci `unit_price` dihilangkan dari `details[]`; tanpa catatan internal pembelian**) | Tidak |
 | Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
-| Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
-| Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat, tandai kirim, unduh surat jalan tanpa harga | Lihat pesanan sendiri + unduh Nota PDF sendiri |
+| Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review (query antrean `status`/`search`/`customer_id`/`sort`/`dir`/`page` terjaga saat kembali & simpan draf), approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
+| Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat antrean termasuk `?tab=nota` (HTTP 200 tanpa nilai finansial/invoice), baca `unit_sell_price` hanya di detail pesanan, tandai kirim, unduh surat jalan tanpa harga (`showPrices=false`) | Lihat pesanan sendiri + unduh Nota PDF sendiri |
 | Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Seleksi nota, siapkan/rekap ulang draf, terbitkan, tandai terkirim, koreksi audit, verifikasi pelunasan & bukti privat, tandai nota berselisih | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
 | Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
 
@@ -183,7 +183,7 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
    - Customer dari RS aktif hanya dapat melihat dan mengunduh PDF invoice berstatus final (`issued`, `sent`, `paid`) milik RS sendiri melalui `/portal/invoices` dan `/monthly-invoices/{id}/pdf`.
 ### Dashboard Margin & Analitik BI (FR-08)
 
-Beranda menempatkan antrean pemeriksaan di atas laporan. Angka PO baru hari ini berbeda dari seluruh PO yang masih perlu ditinjau. Belanja memakai tanggal kirim hari ini, Nota memakai tanggal realisasi hari ini, dan indikator Invoice menghitung nota siap ditagih untuk RS aktif pada bulan berjalan. Filter bulan laporan digunakan untuk membaca kinerja usaha.
+Beranda Admin memusatkan 5 kartu navigasi Prioritas Hari Ini (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) dan tabel antrean pemeriksaan di atas laporan bulanan, tanpa bar tab berulang di atas judul. Angka PO baru hari ini dibedakan dari seluruh PO yang masih perlu ditinjau. Belanja memakai tanggal kirim hari ini, Nota Harian memakai tanggal realisasi hari ini, dan Invoice menghitung nota siap ditagih untuk RS aktif pada bulan berjalan. Halaman operasional Admin (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) menyediakan stepper horizontal ringkas di bawah judul halaman untuk berpindah tahap. Filter bulan laporan digunakan untuk membaca kinerja usaha.
 3. **Dashboard Margin & Analitik BI** (`/admin/margin` & `/admin/dashboard`):
    - **Riwayat & Indikator Risiko Harga (`FR-08.01`, `FR-08.02`)**: Menghitung harga beli terakhir, minimum, maksimum, rata-rata tertimbang periode, dan jumlah transaksi dari `material_receipts` terkonfirmasi terhadap harga jual terbit pada akhir bulan terpilih (atau hari ini bila lebih awal). Seluruh transaksi di hari yang sama dipertahankan, dan bila harga pada tanggal beli terakhir berbeda, sistem menahan harga terakhir serta indikator margin sampai urutannya jelas. Panel tren harga beli aktual vs kontrak dan ringkasan kontribusi RS memakai ambang risiko PRD seragam (`15% / 10% / 0%` berbasis nilai mentah sebelum pembulatan, serta membedakan harga jual kosong vs nol).
    - **Biaya Operasional (`FR-08.03`)**: Kategori `shipping` (ongkir), `manpower`, `waste`, `transport`, dan `other` dicatat di tingkat usaha menurut `expense_date` tanpa dibagi ke RS/barang.

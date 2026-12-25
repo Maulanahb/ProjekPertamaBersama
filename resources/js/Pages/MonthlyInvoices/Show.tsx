@@ -3,6 +3,7 @@ import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
 import Badge from '@/Components/Ui/Badge';
@@ -585,6 +586,7 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
                     </div>
                 }
             />
+            <AdminFlowTabs />
             <div className="space-y-5 text-ink">
                 <ErrorSummary errors={errors} />
                 <div>

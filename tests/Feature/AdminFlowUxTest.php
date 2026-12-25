@@ -8,6 +8,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\NavigationMenuService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -177,6 +178,7 @@ class AdminFlowUxTest extends TestCase
                 ->where('navigation.groups.1.items.1.label', 'Belanja')
                 ->where('navigation.groups.1.items.2.label', 'Timbang')
                 ->where('navigation.groups.1.items.3.label', 'Nota Harian')
+                ->where('navigation.groups.1.items.3.badgeKey', 'supply-orders.nota')
                 ->where('navigation.groups.1.items.4.label', 'Invoice')
                 ->where('navigation.groups.1.items.4.href', route('monthly-invoices.index', ['billing_period' => $currentMonth]))
                 ->has('navigation.groups.1.items', 5)
@@ -223,6 +225,18 @@ class AdminFlowUxTest extends TestCase
                 ->where('stats.overdue_fulfillment_count', 1)
                 ->where('stats.delivered_today', 3)
             );
+
+        // Verify sidebar pending badges expose Nota Harian count for Admin only
+        $menuService = app(NavigationMenuService::class);
+        $adminBadges = $menuService->pendingBadgesForUser($admin);
+        $this->assertSame(1, $adminBadges['order-intakes.index'] ?? null);
+        $this->assertSame(1, $adminBadges['shopping-list.index'] ?? null);
+        $this->assertSame(3, $adminBadges['supply-orders.index'] ?? null);
+        $this->assertSame(3, $adminBadges['supply-orders.nota'] ?? null);
+        $this->assertSame(1, $adminBadges['monthly-invoices.index'] ?? null);
+
+        $gudangBadges = $menuService->pendingBadgesForUser($gudang);
+        $this->assertArrayNotHasKey('supply-orders.nota', $gudangBadges);
 
         // Role isolation: Gudang and Customer do not receive adminFlowCounts or Admin-only menus
         $this->actingAs($gudang)

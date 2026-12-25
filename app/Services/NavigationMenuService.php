@@ -138,6 +138,8 @@ class NavigationMenuService
         $tomorrow = $now->copy()->addDay()->toDateString();
 
         if ($role === 'admin') {
+            $todayStart = $now->copy()->startOfDay()->toDateTimeString();
+            $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
             $monthStartDate = $now->copy()->startOfMonth()->toDateString();
             $nextMonthStartDate = $now->copy()->startOfMonth()->addMonth()->toDateString();
             $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
@@ -152,11 +154,12 @@ class NavigationMenuService
                     (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
                     (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS shopping_today,
                     (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS fulfillment_orders,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota_today,
                     (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS unbilled_current_month",
                 array_merge(
                     [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
                     $receiptPendingVals,
-                    [true, $today, $tomorrow, true, $monthStartTs, $nextMonthStartTs, $monthStartDate, $nextMonthStartDate],
+                    [true, $today, $tomorrow, $todayStart, $tomorrowStart, $today, $tomorrow, true, $monthStartTs, $nextMonthStartTs, $monthStartDate, $nextMonthStartDate],
                 ),
             );
 
@@ -168,6 +171,7 @@ class NavigationMenuService
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
                 'shopping-list.index' => (int) ($row->shopping_today ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
+                'supply-orders.nota' => (int) ($row->nota_today ?? 0),
                 'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
