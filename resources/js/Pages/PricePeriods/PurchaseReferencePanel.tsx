@@ -30,6 +30,7 @@ import type { CatalogItem } from './ImportPreviewPanel';
 interface PurchaseReferencePanelProps {
     catalog: CatalogItem[];
     startsOn: string;
+    onReferenceLoaded?: (data: PreviousMonthPurchaseReferenceResponse | null) => void;
 }
 
 const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';
@@ -40,7 +41,7 @@ function formatPrice(value: number | null): string {
     return value === null ? 'Belum tersedia' : formatRupiah(value);
 }
 
-function previewPreviousCalendarMonth(startsOn: string): {
+export function previewPreviousCalendarMonth(startsOn: string): {
     label: string;
     start: string;
     end: string;
@@ -73,7 +74,7 @@ function formatDayTick(yearMonthPrefix: string, rawDay: number): string {
     return formatCompactDate(`${yearMonthPrefix}-${day}`).replace(/\s+\d{4}$/, '');
 }
 
-function ReferenceTransactionsDialog({
+export function ReferenceTransactionsDialog({
     item,
     periodLabel,
     referenceStart,
@@ -392,6 +393,7 @@ function ReferenceTransactionsDialog({
 export default function PurchaseReferencePanel({
     catalog,
     startsOn,
+    onReferenceLoaded,
 }: PurchaseReferencePanelProps) {
     const searchInputId = useId();
     const tableCaptionId = useId();
@@ -553,7 +555,9 @@ export default function PurchaseReferencePanel({
             }
 
             hasDataRef.current = true;
-            setData(payload as PreviousMonthPurchaseReferenceResponse);
+            const parsed = payload as PreviousMonthPurchaseReferenceResponse;
+            setData(parsed);
+            onReferenceLoaded?.(parsed);
         } catch (err) {
             if ((err as { name?: string })?.name === 'AbortError' || requestId !== requestIdRef.current) {
                 return;

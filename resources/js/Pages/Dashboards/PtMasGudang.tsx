@@ -1,4 +1,5 @@
 import AppLink from '@/Components/Navigation/AppLink';
+import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
@@ -11,6 +12,8 @@ interface Props {
     today?: string;
     stats: {
         ready_to_fulfill: number;
+        shopping_today_count?: number;
+        overdue_fulfillment_count?: number;
         delivered_today: number;
         pending_receipts: number;
         low_stock_count: number;
@@ -49,127 +52,206 @@ export default function PtMasGudangDashboard({
     pendingReceipts,
     lowStockItems,
 }: Props) {
+    const shoppingToday = stats.shopping_today_count ?? 0;
+    const overdueCount = stats.overdue_fulfillment_count ?? 0;
+    const dateLabel = formatCompactDate(today ?? todayFormatted);
+
     return (
         <ErpLayout title="Beranda Gudang PT MAS">
             <PageHeader
-                eyebrow={`Operasional Gudang & Pengiriman · ${formatCompactDate(today ?? todayFormatted)}`}
+                eyebrow={`Operasional Gudang & Pengiriman · ${dateLabel}`}
                 title="Beranda Gudang PT MAS"
-                subtitle="Siapkan pesanan RS, catat timbang aktual, dan konfirmasi penerimaan barang vendor."
+                subtitle="Siapkan daftar belanja hari ini, catat timbang aktual pesanan RS, dan konfirmasi penerimaan barang vendor."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <AppLink
-                            href="/supply-orders"
+                            href="/shopping-list"
+                            routeName="shopping-list.index"
+                            className="min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                        >
+                            <Icon name="cart" className="h-4 w-4" />
+                            <span>{`Daftar Belanja Hari Ini (${shoppingToday})`}</span>
+                        </AppLink>
+                        <AppLink
+                            href="/supply-orders?tab=timbang"
                             routeName="supply-orders.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                            className="min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="truck" className="h-4 w-4" />
-                            <span>{`Buka Antrean Kirim RS (${stats.ready_to_fulfill})`}</span>
+                            <span>{`Antrean Kirim RS (${stats.ready_to_fulfill})`}</span>
                         </AppLink>
                         <AppLink
                             href="/material-receipts"
                             routeName="material-receipts.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="min-h-9 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="inbox" className="h-4 w-4" />
-                            <span>{`Buka Penerimaan Vendor (${stats.pending_receipts})`}</span>
+                            <span>{`Penerimaan Vendor (${stats.pending_receipts})`}</span>
                         </AppLink>
                     </div>
                 }
             />
 
-            {/* KPI Gudang */}
-            <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="cursor-default rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Kirim RS</p>
-                    <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.ready_to_fulfill}</p>
-                    <p className="mt-0.5 text-xs text-muted">Menunggu timbang &amp; pengiriman</p>
+            {overdueCount > 0 && (
+                <Alert role="status" className="mb-5 border-danger-border bg-danger-bg text-danger-text">
+                    <AlertTitle>{`${overdueCount} pesanan melewati jadwal kirim`}</AlertTitle>
+                    <AlertDescription>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>Periksa kebutuhan barang yang tertunda sebelum menyiapkan kiriman hari ini.</span>
+                            <AppLink
+                                href="/shopping-list?overdue=1"
+                                routeName="shopping-list.index"
+                                className="inline-flex min-h-8 items-center font-semibold underline"
+                            >
+                                Lihat Belanja Terlambat
+                            </AppLink>
+                        </div>
+                    </AlertDescription>
+                </Alert>
+            )}
+
+            {/* KPI Gudang dengan cakupan tanggal/status yang jelas */}
+            <dl className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="rounded-xl border border-line bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{`Belanja · ${dateLabel}`}</dt>
+                    <dd className="mt-1 text-2xl font-bold text-primary tabular-nums">{shoppingToday}</dd>
+                    <dd className="mt-0.5 text-xs text-muted">PO terjadwal kirim hari ini</dd>
                 </div>
-                <div className="cursor-default rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Terkirim Hari Ini</p>
-                    <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered_today}</p>
-                    <p className="mt-0.5 text-xs text-muted">Pesanan RS selesai dikirim</p>
+                <div className="rounded-xl border border-line bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Kirim RS (Semua)</dt>
+                    <dd className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.ready_to_fulfill}</dd>
+                    <dd className="mt-0.5 text-xs text-muted">Menunggu timbang &amp; pengiriman</dd>
                 </div>
-                <div className="cursor-default rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Penerimaan Vendor</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_receipts}</p>
-                    <p className="mt-0.5 text-xs text-muted">Menunggu cek fisik &amp; retur</p>
+                <div className="rounded-xl border border-line bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{`Terkirim · ${dateLabel}`}</dt>
+                    <dd className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered_today}</dd>
+                    <dd className="mt-0.5 text-xs text-muted">Realisasi selesai hari ini</dd>
                 </div>
-                <div className="cursor-default rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Bahan Stok Kritis</p>
-                    <p className="mt-1 text-2xl font-bold text-red-600 tabular-nums">{stats.low_stock_count}</p>
-                    <p className="mt-0.5 text-xs text-muted">Di bawah batas minimum stok</p>
+                <div className="rounded-xl border border-line bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Penerimaan Vendor</dt>
+                    <dd className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_receipts}</dd>
+                    <dd className="mt-0.5 text-xs text-muted">Menunggu cek fisik &amp; retur</dd>
                 </div>
-            </div>
+                <div className="rounded-xl border border-line bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Bahan Stok Kritis</dt>
+                    <dd className="mt-1 text-2xl font-bold text-red-600 tabular-nums">{stats.low_stock_count}</dd>
+                    <dd className="mt-0.5 text-xs text-muted">Di bawah batas minimum stok</dd>
+                </div>
+            </dl>
 
             {/* Antrean Kirim RS */}
-            <div className="mb-6 rounded-xl border border-line bg-white overflow-x-auto">
-                <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-                    <h2 className="text-sm font-bold text-ink">Antrean Persiapan &amp; Pengiriman Rumah Sakit</h2>
+            <div className="mb-6 overflow-hidden rounded-xl border border-line bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+                    <h2 id="gudang-queue-heading" className="text-sm font-bold text-ink">
+                        {`Antrean Persiapan & Pengiriman Rumah Sakit (${stats.ready_to_fulfill})`}
+                    </h2>
                     <AppLink
-                        href="/supply-orders"
+                        href="/supply-orders?tab=timbang"
                         routeName="supply-orders.index"
                         className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline"
                     >
                         Lihat Semua Pesanan
                     </AppLink>
                 </div>
-                <table className="w-full min-w-[680px] text-left text-sm">
-                    <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
-                        <tr>
-                            <th className="px-4 py-3">Pesanan &amp; Surat Jalan</th>
-                            <th className="px-4 py-3">Rumah Sakit</th>
-                            <th className="px-4 py-3">Tgl Kirim</th>
-                            <th className="px-4 py-3 text-right">Jumlah Item</th>
-                            <th className="px-4 py-3">Status</th>
-                            <th className="px-4 py-3 text-right">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                        {fulfillmentQueue.length === 0 ? (
-                            <tr>
-                                <td colSpan={6} className="px-4 py-8 text-center text-xs text-muted">
-                                    Tidak ada antrean kirim RS yang menunggu saat ini.
-                                </td>
-                            </tr>
-                        ) : (
-                            fulfillmentQueue.map((row) => {
+
+                {fulfillmentQueue.length === 0 ? (
+                    <p className="px-4 py-8 text-center text-xs text-muted">
+                        Tidak ada antrean kirim RS yang menunggu saat ini.
+                    </p>
+                ) : (
+                    <>
+                        {/* Mobile cards: tombol Timbang & Siapkan langsung terlihat tanpa geser tabel */}
+                        <div className="divide-y divide-line md:hidden">
+                            {fulfillmentQueue.map((row) => {
                                 const meta = getSupplyOrderStatus(row.status);
                                 const overdue = daysOverdue(row.delivery_date, today);
                                 return (
-                                    <tr key={row.id} className="hover:bg-slate-50/70">
-                                        <td className="px-4 py-3">
-                                            <div className="font-mono text-xs font-bold text-ink">{row.order_number}</div>
-                                            {row.nota_number && (
-                                                <div className="font-mono text-[11px] text-blue-700">{row.nota_number}</div>
-                                            )}
-                                        </td>
-                                        <td className="px-4 py-3">
-                                            <div className="font-semibold text-ink">{row.customer_name}</div>
-                                            {row.customer_city && <div className="text-xs text-muted">{row.customer_city}</div>}
-                                        </td>
-                                        <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(row.delivery_date)}</td>
-                                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.items_count}</td>
-                                        <td className="px-4 py-3">
-                                            <div className="flex flex-wrap gap-1">
-                                                <Badge variant={meta.variant}>{meta.label}</Badge>
-                                                {overdue > 0 && <Badge variant="danger">{`Lewat ${overdue} hari`}</Badge>}
+                                    <div key={row.id} className="space-y-2.5 p-4 text-xs">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-ink">{row.customer_name}</p>
+                                                <p className="font-mono text-ink">{row.order_number}</p>
+                                                {row.nota_number && (
+                                                    <p className="font-mono text-[11px] text-blue-700">{row.nota_number}</p>
+                                                )}
                                             </div>
-                                        </td>
-                                        <td className="px-4 py-3 text-right">
                                             <AppLink
                                                 href={`/supply-orders/${row.id}`}
                                                 routeName="supply-orders.show"
-                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex whitespace-nowrap items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
+                                                className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >
                                                 Timbang &amp; Siapkan
                                             </AppLink>
-                                        </td>
-                                    </tr>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            <Badge variant={meta.variant}>{meta.label}</Badge>
+                                            {overdue > 0 && <Badge variant="danger">{`Lewat ${overdue} hari`}</Badge>}
+                                            <span className="text-muted tabular-nums">{`Kirim ${formatCompactDate(row.delivery_date)} · ${row.items_count} item`}</span>
+                                        </div>
+                                    </div>
                                 );
-                            })
-                        )}
-                    </tbody>
-                </table>
+                            })}
+                        </div>
+
+                        {/* Desktop table */}
+                        <div
+                            role="region"
+                            tabIndex={0}
+                            aria-labelledby="gudang-queue-heading"
+                            className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:block"
+                        >
+                            <table className="w-full min-w-[680px] text-left text-sm">
+                                <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
+                                    <tr>
+                                        <th scope="col" className="px-4 py-3">Pesanan &amp; Surat Jalan</th>
+                                        <th scope="col" className="px-4 py-3">Rumah Sakit</th>
+                                        <th scope="col" className="px-4 py-3">Tgl Kirim</th>
+                                        <th scope="col" className="px-4 py-3 text-right">Jumlah Item</th>
+                                        <th scope="col" className="px-4 py-3">Status</th>
+                                        <th scope="col" className="px-4 py-3 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-line">
+                                    {fulfillmentQueue.map((row) => {
+                                        const meta = getSupplyOrderStatus(row.status);
+                                        const overdue = daysOverdue(row.delivery_date, today);
+                                        return (
+                                            <tr key={row.id} className="hover:bg-slate-50/70">
+                                                <td className="px-4 py-3">
+                                                    <div className="font-mono text-xs font-bold text-ink">{row.order_number}</div>
+                                                    {row.nota_number && (
+                                                        <div className="font-mono text-[11px] text-blue-700">{row.nota_number}</div>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <div className="font-semibold text-ink">{row.customer_name}</div>
+                                                    {row.customer_city && <div className="text-xs text-muted">{row.customer_city}</div>}
+                                                </td>
+                                                <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(row.delivery_date)}</td>
+                                                <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.items_count}</td>
+                                                <td className="px-4 py-3">
+                                                    <div className="flex flex-wrap gap-1">
+                                                        <Badge variant={meta.variant}>{meta.label}</Badge>
+                                                        {overdue > 0 && <Badge variant="danger">{`Lewat ${overdue} hari`}</Badge>}
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-3 text-right">
+                                                    <AppLink
+                                                        href={`/supply-orders/${row.id}`}
+                                                        routeName="supply-orders.show"
+                                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex whitespace-nowrap items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
+                                                    >
+                                                        Timbang &amp; Siapkan
+                                                    </AppLink>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
+                )}
             </div>
 
             {/* Penerimaan Vendor & Stok Kritis */}
@@ -215,9 +297,9 @@ export default function PtMasGudangDashboard({
                     ) : (
                         <div className="space-y-2">
                             {lowStockItems.map((it) => (
-                                <div key={it.id} className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50/50 px-3.5 py-2 text-xs">
-                                    <span className="font-semibold text-ink">{it.name}</span>
-                                    <span className="font-mono font-bold text-red-700">
+                                <div key={it.id} className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/50 px-3.5 py-2 text-xs">
+                                    <span className="min-w-0 truncate font-semibold text-ink">{it.name}</span>
+                                    <span className="shrink-0 font-mono font-bold text-red-700 tabular-nums">
                                         {formatDecimal(it.current_stock, 3)} / min {formatDecimal(it.minimum_stock, 3)} {it.unit}
                                     </span>
                                 </div>

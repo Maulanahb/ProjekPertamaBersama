@@ -188,8 +188,8 @@ export default function Show({ ingredient }: IngredientShowProps) {
                                     Estimasi Harga Satuan
                                 </dt>
                                 <dd className="mt-1.5 text-body font-medium text-ink">
-                                    {ingredient.standard_price > 0 ? (
-                                        `${formatRupiah(ingredient.standard_price)} / ${ingredient.unit}`
+                                    {(ingredient.standard_price ?? 0) > 0 ? (
+                                        `${formatRupiah(ingredient.standard_price ?? 0)} / ${ingredient.unit}`
                                     ) : (
                                         <span className="text-muted">
                                             Belum ditetapkan (mengikuti PO)

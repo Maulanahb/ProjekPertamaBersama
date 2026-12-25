@@ -145,14 +145,28 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                 title="Buku Kartu Mutasi Stok Bahan Baku"
                 subtitle="Riwayat penerimaan vendor, pengeluaran pengiriman RS, dan penyesuaian fisik."
                 actions={
-                    auth.permissions['stock-adjustments.create'] && (
-                        <Button
-                            routeName="stock-adjustments.create"
-                            href={route('stock-adjustments.create', { ingredient_id: selected?.id })}
-                        >
-                            <Icon name="plus" className="h-4 w-4" /> Buat Penyesuaian Fisik
+                    <div className="flex flex-wrap items-center gap-2">
+                        {auth.permissions['stock-adjustments.create'] && (
+                            <Button
+                                routeName="stock-adjustments.create"
+                                href={route('stock-adjustments.create', { ingredient_id: selected?.id })}
+                            >
+                                <Icon name="plus" className="h-4 w-4" /> Buat Penyesuaian Fisik
+                            </Button>
+                        )}
+                        <Button variant="outline" routeName="shopping-list.index" href="/shopping-list">
+                            Daftar Belanja
                         </Button>
-                    )
+                        {auth.permissions['material-receipts.view'] && (
+                            <Button
+                                variant="outline"
+                                routeName="material-receipts.index"
+                                href={route('material-receipts.index')}
+                            >
+                                Pembelian &amp; Penerimaan
+                            </Button>
+                        )}
+                    </div>
                 }
             />
             <div className="space-y-5">

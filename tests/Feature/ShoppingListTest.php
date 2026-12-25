@@ -523,4 +523,178 @@ class ShoppingListTest extends TestCase
                 return $row !== null && $row['reserved'] == 0.1 && $row['remaining'] == 0.5;
             }));
     }
+
+    public function test_shopping_list_net_buy_origins_selection_toggle_two_categories_different_units_and_ordering(): void
+    {
+        $today = today()->toDateString();
+        $tomorrow = today()->addDay()->toDateString();
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+
+        // Sengaja buat RS B lebih dulu di DB untuk menguji urutan tanggal -> RS -> PO -> barang
+        $rsBeta = Customer::factory()->create(['name' => 'RS Beta Malang']);
+        $rsAlpha = Customer::factory()->create(['name' => 'RS Alpha Malang']);
+
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 20, 'is_active' => true]);
+        $sawiIkat = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'ikat', 'current_stock' => 10, 'is_active' => true]);
+        $sawiKg = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'kg', 'current_stock' => 10, 'is_active' => true]);
+
+        // RS Beta pesan 5 kg Ayam Fillet (hari ini)
+        $orderBeta = SupplyOrder::create([
+            'order_number' => 'SO-R4-BETA',
+            'external_po_number' => 'PO-BETA-01',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rsBeta->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $orderBeta->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 5,
+            'unit_sell_price' => 42000,
+            'subtotal_sell' => 210000,
+        ]);
+
+        // RS Alpha pesan 10 kg Ayam Fillet (cadangan 3 kg -> sisa beli 7 kg) + Sawi Hijau kg (Peruntukan Pasien)
+        $orderAlphaPasien = SupplyOrder::create([
+            'order_number' => 'SO-R4-A1',
+            'external_po_number' => 'PO-ALPHA-01',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rsAlpha->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $itemAlphaAyam = SupplyOrderItem::create([
+            'supply_order_id' => $orderAlphaPasien->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 10,
+            'unit_sell_price' => 42000,
+            'subtotal_sell' => 420000,
+        ]);
+        $itemAlphaAyam->forceFill(['reserved_quantity' => 3])->save();
+        SupplyOrderItem::create([
+            'supply_order_id' => $orderAlphaPasien->id,
+            'ingredient_id' => $sawiKg->id,
+            'raw_item_name' => 'Sawi Hijau',
+            'unit' => 'kg',
+            'quantity' => 4,
+            'unit_sell_price' => 18000,
+            'subtotal_sell' => 72000,
+        ]);
+
+        // RS Alpha peruntukan kedua (Dokter) dengan Sawi Hijau satuan ikat (tidak boleh bergabung dengan kg)
+        $orderAlphaDokter = SupplyOrder::create([
+            'order_number' => 'SO-R4-A2',
+            'external_po_number' => 'PO-ALPHA-02',
+            'nota_category' => 'Dokter',
+            'customer_id' => $rsAlpha->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'preparing',
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $orderAlphaDokter->id,
+            'ingredient_id' => $sawiIkat->id,
+            'raw_item_name' => 'Sawi Hijau',
+            'unit' => 'ikat',
+            'quantity' => 6,
+            'unit_sell_price' => 12000,
+            'subtotal_sell' => 72000,
+        ]);
+
+        // Pesanan besok -> tidak masuk default hari ini
+        $orderTomorrow = SupplyOrder::create([
+            'order_number' => 'SO-R4-TMW',
+            'external_po_number' => 'PO-ALPHA-TMW',
+            'nota_category' => 'Karyawan',
+            'customer_id' => $rsAlpha->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $tomorrow,
+            'status' => 'confirmed',
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $orderTomorrow->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 8,
+            'unit_sell_price' => 42000,
+            'subtotal_sell' => 336000,
+        ]);
+
+        // Skenario 1: Kedua RS terpilih -> sisa beli 7 dan 5 kg = gabungan 12 kg; urutan tanggal -> RS -> PO -> barang; satuan berbeda terpisah
+        $this->actingAs($gudang)->get('/shopping-list')
+            ->assertOk()
+            ->assertInertia(function ($page) use ($today, $ayam, $sawiKg, $sawiIkat): void {
+                $page->component('ShoppingList/Index')
+                    ->has('rows', 3)
+                    ->where('rows.0.rs', 'RS Alpha Malang')
+                    ->where('rows.0.po', 'PO-ALPHA-01')
+                    ->where('rows.0.nota_category', 'Pasien')
+                    ->where('rows.0.lines.0.name', 'Ayam Fillet')
+                    ->where('rows.0.lines.0.remaining', 7)
+                    ->where('rows.0.lines.1.name', 'Sawi Hijau')
+                    ->where('rows.1.rs', 'RS Alpha Malang')
+                    ->where('rows.1.po', 'PO-ALPHA-02')
+                    ->where('rows.1.nota_category', 'Dokter')
+                    ->where('rows.2.rs', 'RS Beta Malang')
+                    ->where('rows.2.po', 'PO-BETA-01')
+                    ->where('rows.2.lines.0.remaining', 5)
+                    ->has('byHospital', 2)
+                    ->where('byHospital.0.orders_count', 2)
+                    ->has('combinedTotals', 3);
+
+                $combined = collect($page->toArray()['props']['combinedTotals'])->keyBy('key');
+                $ayamRow = $combined["{$today}:{$ayam->id}:kg"];
+                $this->assertEquals(15, $ayamRow['need']);
+                $this->assertEquals(3, $ayamRow['reserved']);
+                $this->assertEquals(12, $ayamRow['remaining']);
+                $this->assertCount(2, $ayamRow['origins']);
+                $this->assertSame('RS Alpha Malang', $ayamRow['origins'][0]['rs']);
+                $this->assertSame('PO-ALPHA-01', $ayamRow['origins'][0]['po']);
+                $this->assertSame('Pasien', $ayamRow['origins'][0]['nota_category']);
+                $this->assertEquals(7, $ayamRow['origins'][0]['remaining']);
+                $this->assertSame('RS Beta Malang', $ayamRow['origins'][1]['rs']);
+                $this->assertSame('PO-BETA-01', $ayamRow['origins'][1]['po']);
+                $this->assertEquals(5, $ayamRow['origins'][1]['remaining']);
+
+                // Satuan berbeda (kg vs ikat) tetap menjadi 2 baris terpisah
+                $this->assertTrue($combined->has("{$today}:{$sawiKg->id}:kg"));
+                $this->assertTrue($combined->has("{$today}:{$sawiIkat->id}:ikat"));
+                $this->assertEquals(4, $combined["{$today}:{$sawiKg->id}:kg"]['remaining']);
+                $this->assertEquals(6, $combined["{$today}:{$sawiIkat->id}:ikat"]['remaining']);
+            });
+
+        // Skenario 2: Keluarkan PO kedua (RS Beta) -> sisa beli gabungan Ayam Fillet langsung berubah 12 -> 7 kg
+        $this->actingAs($admin)->post('/shopping-list/selection', [
+            'scope' => [$orderAlphaPasien->id, $orderAlphaDokter->id, $orderBeta->id],
+            'selected' => [$orderAlphaPasien->id, $orderAlphaDokter->id],
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($gudang)->get('/shopping-list')
+            ->assertOk()
+            ->assertInertia(function ($page) use ($today, $ayam): void {
+                $combined = collect($page->toArray()['props']['combinedTotals'])->keyBy('key');
+                $ayamRow = $combined["{$today}:{$ayam->id}:kg"];
+                $this->assertEquals(10, $ayamRow['need']);
+                $this->assertEquals(3, $ayamRow['reserved']);
+                $this->assertEquals(7, $ayamRow['remaining']);
+                $this->assertCount(1, $ayamRow['origins']);
+                $this->assertSame('PO-ALPHA-01', $ayamRow['origins'][0]['po']);
+            });
+
+        // Stok bebas tidak berkurang hanya karena buka halaman atau ganti pilihan PO
+        $this->assertEquals(20.0, (float) $ayam->refresh()->current_stock);
+    }
 }

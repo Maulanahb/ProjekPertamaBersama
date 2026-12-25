@@ -43,6 +43,18 @@ Gunakan Python dengan `pytest`, `pytest-playwright` dan Chromium. Konfigurasi `p
 
 Akun bawaan di atas langsung cocok dengan `PtMasDemoSeeder` (password `password123`). Gunakan `E2E_CUSTOMER_EMAIL` dan `E2E_PASSWORD` melalui environment variable bila menggunakan akun uji lain, serta `--base-url` untuk menyesuaikan alamat server uji.
 
+Untuk menjalankan suite E2E lengkap (termasuk skenario paginasi 51 PO `R4-02` di `test_supply_layout.py`) pada basis data SQLite dan storage uji terisolasi tanpa mencemari `PtMasDemoSeeder`, jalankan:
+
+```powershell
+# Arahkan DB_DATABASE ke file SQLite temp baru & LARAVEL_STORAGE_PATH ke folder storage temp baru,
+# set AI_PROVIDER=gemini serta kosongkan GEMINI_API_KEY & ORCAROUTER_API_KEY, lalu verifikasi koneksi efektif.
+php artisan migrate --seed --seeder=PtMasDemoSeeder --no-interaction
+php artisan db:seed --class=PtMasE2eSeeder --no-interaction
+python -m pytest tests/e2e -v --base-url=http://127.0.0.1:8000
+```
+
+`PtMasE2eSeeder` hanya boleh berjalan pada `local`/`testing`, bersifat idempoten, tidak dipanggil oleh `DatabaseSeeder` maupun `PtMasDemoSeeder`, dan menyiapkan tepat 51 PO `needs_review` (`TEST-R4-02-PO-001` s.d. `TEST-R4-02-PO-051`, termasuk `007`). Fixture `login_as` pada `tests/e2e/conftest.py` menggunakan cache cookie sesi per peran agar rangkaian tes tidak memicu `throttle:login` (5/menit per email+IP) tanpa melonggarkan batas keamanan server.
+
 ```powershell
 python -m pytest --collect-only -q
 python -m pytest tests/e2e -v
@@ -50,7 +62,11 @@ python -m pytest tests/e2e -v
 
 `test_auth.py` memeriksa login gagal dan berhasil, pengalihan `/dashboard`, penolakan lintas peran, navigasi Inertia dan logout. `test_inventory.py` memeriksa katalog, hak impor, kartu stok, penerimaan dan data harga Gudang. Jika daftar penerimaan kosong, pemeriksaan harga detail tidak dijalankan. Lengkapi data dan ulangi sebelum menyetujui cakupan tersebut. Lindungi rekaman penelusuran dan tangkapan layar kegagalan karena dapat berisi data sesi.
 
+`python -m pytest tests/e2e/test_supply_layout.py -q` menguji alur PO, belanja, timbang, nota dan laporan. Gunakan data sintetis dengan PO menunggu pemeriksaan dan pesanan siap ditimbang. Periksa lebar halaman pada 1440, 1024, 768, 360 dan 390 px. Pencarian RS di Nota dan Timbang harus mempertahankan tab asal. Saat beralih antara Per RS dan Gabungan, pilihan tab dan isian pencarian harus tetap benar.
+
 ## Daftar penerimaan pengguna (UAT)
+
+Untuk menguji serah terima, jalankan `php vendor/bin/phpunit tests/Feature/OrderIntakeReviewDraftTest.php` dengan dua identitas Admin dari factory. Tes browser `test_review_draft_conflict_keeps_local_edits_until_reload` memakai dua tab dari sesi yang sama dan menyimpan perubahan pada PO uji. Pastikan hanya data sintetis yang dipakai. Lihat [skenario pengujian dan uji ulang Muse](prompt-muse-r4.md).
 
 Siapkan dua RS dengan harga kontrak berbeda untuk SKU yang sama. Catat saldo awal, jumlah pesanan, harga kontrak, dan biaya internal sebagai pembanding.
 

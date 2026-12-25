@@ -205,21 +205,33 @@ class HospitalSupplyCycleTest extends TestCase
                 ->where('navigation.isDropdownRole', false)
                 ->where('navigation.groups', function ($groups): bool {
                     $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
+                    $activeLabels = collect($groups)
+                        ->flatMap(fn ($g) => $g['items'])
+                        ->where('active', true)
+                        ->pluck('label')
+                        ->values()
+                        ->all();
 
                     return $labels === [
                         'Beranda & Margin',
                         'PO Masuk',
                         'Belanja',
                         'Timbang',
+                        'Nota Harian',
                         'Invoice',
+                        'Beranda Gudang',
+                        'Pembelian & Penerimaan',
+                        'Kartu Stok',
+                        'Pembelian Vendor',
+                        'Pemasok',
                         'Harga Jual',
                         'Katalog Bahan (SKU)',
                         'Rumah Sakit (Klien)',
                         'Kelola Akun',
+                        'Pengajuan Akun',
+                        'Reset Kata Sandi',
                         'Cetak Laporan',
-                    ] && collect($groups)
-                        ->flatMap(fn ($g) => $g['items'])
-                        ->where('active', true)->isEmpty();
+                    ] && $activeLabels === ['Nota Harian'];
                 })
                 ->where('order.customer_phone', '081234567890')
             );

@@ -64,7 +64,8 @@ Aplikasi menggunakan **Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3**
 
 - **Shell Terautentikasi**: [ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx)
   - Sidebar kiri tetap (desktop) & drawer responsif (mobile/tablet) dengan navigasi berbasis role (`admin`, `gudang`, `customer` Portal RS).
-  - Admin membuka PO Masuk, Belanja, Timbang dan Invoice dari sidebar. Nota tersedia di tab alur dan melalui tombol Lanjut ke Nota. Saat membuka nota terkirim, PO Masuk dan Timbang tidak disorot.
+  - Sidebar dan menu HP Admin memuat PO Masuk, Belanja, Timbang, Nota Harian dan Invoice. Kelompok Gudang & Pengadaan membuka akses ke beranda Gudang, penerimaan, kartu stok, pembelian vendor dan pemasok. Tampilkan status aktif sesuai tab, termasuk saat pengguna mencari pesanan.
+  - **Navigasi Alur Admin**: Beranda Admin ([PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)) menampilkan 5 kartu navigasi Prioritas Hari Ini (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) dalam satu baris desktop tepat di atas tabel antrean prioritas tanpa bar tab tambahan di atas judul. Halaman operasional Admin (`OrderIntakes`, `ShoppingList`, `SupplyOrders`, `MonthlyInvoices`) menampilkan compact horizontal stepper ([AdminFlowTabs.tsx](resources/js/Components/Navigation/AdminFlowTabs.tsx)) tepat di bawah judul halaman dengan nomor tahap, penghubung ringan, angka `data-flow-count`, sorotan biru pada tahap aktif, dan gulir horizontal responsif pada layar kecil.
   - Topbar menampilkan tanggal lokal (`id-ID`), tombol *Command Palette* (`Ctrl+K` melalui [CommandPalette.tsx](resources/js/Components/Navigation/CommandPalette.tsx)), serta identitas pengguna & aksi logout.
   - Flash notification terpusat via [FlashAlert.tsx](resources/js/Components/Feedback/FlashAlert.tsx).
 - **Shell Tamu / Auth**: [GuestLayout.tsx](resources/js/Layouts/GuestLayout.tsx) untuk login, lupa kata sandi, 2FA challenge, dan pengajuan akun.

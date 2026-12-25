@@ -54,7 +54,7 @@ type PreviewContext = {
     fileKey: string;
 };
 
-type RowFilter = 'all' | 'ready' | 'issues' | 'duplicates';
+type RowFilter = 'all' | 'ready' | 'issues' | 'duplicates' | 'missing_sku' | 'unit_mismatch';
 
 export type ApplyPreviewPayload = {
     customerId: string;
@@ -103,7 +103,7 @@ function isIsoDate(value: string): boolean {
 function parsePriceInput(raw: string): { normalized: string | null; error: string | null } {
     const trimmed = raw.trim();
     if (!trimmed) {
-        return { normalized: null, error: 'Harga wajib diisi.' };
+        return { normalized: null, error: 'Harga kosong — isi nominal > Rp0 atau hapus baris.' };
     }
 
     let candidate = trimmed;
@@ -119,8 +119,17 @@ function parsePriceInput(raw: string): { normalized: string | null; error: strin
     }
 
     const numeric = Number(candidate);
-    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > MAX_PRICE) {
-        return { normalized: null, error: 'Harga harus lebih dari 0 (maks. 999.999.999.999).' };
+    if (!Number.isFinite(numeric) || numeric > MAX_PRICE) {
+        return { normalized: null, error: 'Harga melebihi batas maksimum (999.999.999.999).' };
+    }
+    if (numeric === 0) {
+        return {
+            normalized: null,
+            error: 'Harga Rp0 ditahan saat impor — koreksi nominal > Rp0 atau hapus baris (kebijakan Rp0 menunggu keputusan mitra).',
+        };
+    }
+    if (numeric < 0) {
+        return { normalized: null, error: 'Harga harus lebih dari 0.' };
     }
 
     return { normalized: String(numeric), error: null };
@@ -426,6 +435,12 @@ export default function ImportPreviewPanel({
                 return false;
             }
             if (statusFilter === 'duplicates' && item.duplicateRows.length === 0) {
+                return false;
+            }
+            if (statusFilter === 'missing_sku' && !item.skuError) {
+                return false;
+            }
+            if (statusFilter === 'unit_mismatch' && !item.unitError) {
                 return false;
             }
             if (!query) {
@@ -955,6 +970,8 @@ export default function ImportPreviewPanel({
                                     ['ready', `Siap (${counts.ready})`],
                                     ['issues', `Bermasalah (${counts.withIssues})`],
                                     ['duplicates', `Duplikat (${counts.duplicates})`],
+                                    ['missing_sku', `Tanpa Pasangan (${counts.missingSku})`],
+                                    ['unit_mismatch', `Beda Satuan (${counts.unitMismatch})`],
                                 ] as Array<[RowFilter, string]>
                             ).map(([key, label]) => {
                                 const active = statusFilter === key;

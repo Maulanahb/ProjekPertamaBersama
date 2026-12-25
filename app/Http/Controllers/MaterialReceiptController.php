@@ -399,16 +399,45 @@ class MaterialReceiptController extends Controller
             'details.ingredient',
         ]);
 
+        $ingredientNamesById = $materialReceipt->details
+            ->mapWithKeys(static fn (MaterialReceiptDetail $detail): array => [(int) $detail->ingredient_id => $detail->resolvedIngredientName()]);
+
+        $purchaseReview = null;
+        if ($canViewPrices && is_array($materialReceipt->purchase_review)) {
+            $review = $materialReceipt->purchase_review;
+            if (isset($review['rows']) && is_array($review['rows'])) {
+                $review['rows'] = array_map(static function (array $row) use ($ingredientNamesById): array {
+                    $ingId = isset($row['ingredient_id']) ? (int) $row['ingredient_id'] : null;
+
+                    return [
+                        ...$row,
+                        'ingredient_name' => $ingId !== null ? ($ingredientNamesById[$ingId] ?? null) : null,
+                    ];
+                }, $review['rows']);
+            }
+            $purchaseReview = $review;
+        }
+
         return Inertia::render('MaterialReceipts/Show', [
             'canViewPrices' => $canViewPrices,
             'evidenceId' => $canViewPrices ? DB::table('operational_evidence')->where('kind', 'receipt')->where('record_id', $materialReceipt->id)->value('id') : null,
-            'purchaseReview' => $canViewPrices ? $materialReceipt->purchase_review : null,
+            'purchaseReview' => $purchaseReview,
             'allocations' => DB::table('receipt_allocations as a')
                 ->join('material_receipt_details as d', 'a.material_receipt_detail_id', '=', 'd.id')
                 ->join('supply_order_items as i', 'i.id', '=', 'a.supply_order_item_id')
                 ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                ->leftJoin('customers as c', 'c.id', '=', 'o.customer_id')
                 ->where('d.material_receipt_id', $materialReceipt->id)
-                ->get(['d.id as detail_id', 'd.ingredient_name_snapshot as name', 'd.unit', 'a.quantity', 'o.order_number']),
+                ->get([
+                    'd.id as detail_id',
+                    'd.ingredient_name_snapshot as name',
+                    'd.unit',
+                    'a.quantity',
+                    'o.id as order_id',
+                    'o.order_number',
+                    'o.nota_category',
+                    'c.name as customer_name',
+                ]),
             'receipt' => [
                 ...$this->receiptHeader($materialReceipt),
                 'notes' => $canViewPrices ? $materialReceipt->notes : null,
@@ -420,16 +449,23 @@ class MaterialReceiptController extends Controller
                 'rejecter_name' => $materialReceipt->rejecter?->name,
                 'canceller_name' => $materialReceipt->canceller?->name,
                 'receiver_name' => $materialReceipt->receiver?->name,
-                'details' => $materialReceipt->details->map(fn (MaterialReceiptDetail $detail): array => [
-                    'id' => $detail->id,
-                    'ingredient_name' => $detail->resolvedIngredientName(),
-                    'quantity' => (float) $detail->quantity,
-                    'unit' => $detail->unit,
-                    'unit_price' => $canViewPrices && $detail->unit_price !== null ? (float) $detail->unit_price : null,
-                    'condition_label' => $detail->condition->label(),
-                    'accepted' => $detail->condition->isAccepted(),
-                    'notes' => $canViewPrices ? $detail->notes : null,
-                ])->all(),
+                'details' => $materialReceipt->details->map(static function (MaterialReceiptDetail $detail) use ($canViewPrices): array {
+                    $row = [
+                        'id' => $detail->id,
+                        'ingredient_name' => $detail->resolvedIngredientName(),
+                        'quantity' => (float) $detail->quantity,
+                        'unit' => $detail->unit,
+                        'condition_label' => $detail->condition->label(),
+                        'accepted' => $detail->condition->isAccepted(),
+                        'notes' => $canViewPrices ? $detail->notes : null,
+                    ];
+
+                    if ($canViewPrices) {
+                        $row['unit_price'] = $detail->unit_price !== null ? (float) $detail->unit_price : null;
+                    }
+
+                    return $row;
+                })->all(),
             ],
         ]);
     }

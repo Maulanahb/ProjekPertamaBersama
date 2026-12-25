@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
+use App\Models\MonthlyInvoice;
 use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
@@ -124,6 +125,7 @@ class AdminDashboardR4Test extends TestCase
                 ->where('summary.active_customers_count', 3)
                 ->where('summary.transacting_customers_count', 1)
                 ->where('summary.new_intakes_today', 1)
+                ->where('summary.overdue_intakes_count', 1)
                 ->where('summary.pending_intakes', 2)
                 ->where('contractComparison.source', 'customer')
                 ->where('contractComparison.period_id', $periodA)
@@ -136,6 +138,20 @@ class AdminDashboardR4Test extends TestCase
                 ->where('reviewQueue.1.id', $submittedToday->id)
                 ->where('reviewQueue.1.is_new', true)
                 ->missing('reviewQueue.0.parsed_payload'));
+
+        // 1b) Ganti bulan laporan ke bulan sebelumnya: omzet periode jadi 0, tetapi antrean operasional & terlambat tetap live
+        $this->actingAs($admin)
+            ->get(route('admin.margin.index', ['period' => '2026-11']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('period', '2026-11')
+                ->where('summary.total_revenue', 0)
+                ->where('summary.transacting_customers_count', 0)
+                ->where('summary.active_customers_count', 3)
+                ->where('summary.pending_intakes', 2)
+                ->where('summary.overdue_intakes_count', 1)
+                ->has('reviewQueue', 2)
+            );
 
         // 2) RS B -> spread positif +5.000, sementara omzet/HPP/margin historis TIDAK berubah
         $this->actingAs($admin)
@@ -180,5 +196,91 @@ class AdminDashboardR4Test extends TestCase
                 ->where('contractComparison.source', 'customer')
                 ->where('contractComparison.period_id', $periodA)
                 ->where('purchasePriceAnalytics.items.0.active_sell_price', 25000));
+    }
+
+    public function test_hospital_drilldown_includes_invoice_corrections_and_operational_overdue_orders(): void
+    {
+        $this->travelTo('2026-12-15 10:00:00');
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Koreksi', 'is_active' => true]);
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Potong', 'unit' => 'kg', 'is_active' => true]);
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-CORR-01',
+            'nota_number' => 'NT-CORR-01',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-12-10',
+            'delivery_date' => '2026-12-11',
+            'delivered_at' => '2026-12-11 09:00:00',
+            'status' => 'delivered',
+            'total_sell_amount' => 500000,
+            'total_cost_amount' => 350000,
+            'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Potong',
+            'unit' => 'kg',
+            'quantity' => 10,
+            'delivered_quantity' => 10,
+            'unit_sell_price' => 50000,
+            'unit_cost_price' => 35000,
+            'unit_cost_snapshot' => 35000,
+            'subtotal_sell' => 500000,
+            'subtotal_cost' => 350000,
+            'is_cost_complete' => true,
+        ]);
+
+        // 1 overdue confirmed order & 1 today confirmed order for live operational metrics
+        SupplyOrder::create([
+            'order_number' => 'SO-LATE-01',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-12-12',
+            'delivery_date' => '2026-12-13',
+            'status' => 'confirmed',
+            'created_by' => $admin->id,
+        ]);
+        SupplyOrder::create([
+            'order_number' => 'SO-TODAY-01',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-12-14',
+            'delivery_date' => '2026-12-15',
+            'status' => 'preparing',
+            'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-12',
+        ])->assertRedirect();
+
+        $invoice = MonthlyInvoice::sole();
+        $this->actingAs($admin)->post(route('monthly-invoices.issue', $invoice), [
+            'issue_date' => '2026-12-15',
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('monthly-invoices.corrections.store', $invoice), [
+            'delta_amount' => -25000,
+            'reason' => 'Potongan klaim kualitas',
+            'operation_id' => 'dash-corr-1',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)
+            ->get(route('admin.dashboard', ['period' => '2026-12']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.overdue_orders_count', 1)
+                ->where('summary.today_shopping_orders_count', 1)
+                ->where('summary.active_fulfillment_count', 2)
+                ->where('ownerReport.by_hospital.0.invoice_adjustment', -25000)
+                ->has('ownerReport.by_hospital.0.invoice_corrections', 1)
+                ->where('ownerReport.by_hospital.0.invoice_corrections.0.invoice_number', $invoice->invoice_number)
+                ->where('ownerReport.by_hospital.0.invoice_corrections.0.adjustment_amount', -25000)
+                ->where('ownerReport.by_hospital.0.invoice_corrections.0.invoice_url', route('monthly-invoices.show', $invoice))
+                ->where('ownerReport.by_hospital.0.invoice_corrections.0.entries.0.reason', 'Potongan klaim kualitas')
+            );
     }
 }

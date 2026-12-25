@@ -2,6 +2,7 @@ import { Form, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -55,7 +56,56 @@ const categoryVariants: Record<BillingCandidateCategory, BadgeVariant> = {
     not_delivered: 'neutral',
 };
 
-const statuses = ['', 'draft', 'issued', 'sent', 'overdue', 'paid'];
+const statuses = ['', 'draft', 'issued', 'sent', 'overdue', 'awaiting_verification', 'paid'];
+
+function statusFilterLabel(status: string): string {
+    if (!status) return 'Semua';
+    if (status === 'overdue') return 'Lewat Jatuh Tempo';
+    if (status === 'awaiting_verification') return 'Menunggu Verifikasi Bukti';
+    return getMonthlyInvoiceStatus(status).label;
+}
+
+function getAdminInvoiceGuidance(inv: MonthlyInvoiceRow): { actionLabel: string; hint: string } {
+    if (inv.status === 'draft') {
+        return {
+            actionLabel: 'Tinjau & Terbitkan',
+            hint: 'Draf belum masuk piutang. Periksa nota lalu terbitkan.',
+        };
+    }
+    if (inv.status === 'issued') {
+        return {
+            actionLabel: 'Tandai Terkirim',
+            hint: inv.awaiting_payment_verification
+                ? 'Bukti tersimpan. Tandai terkirim sebelum verifikasi pelunasan.'
+                : 'Unduh PDF, kirim ke RS, lalu tandai Terkirim.',
+        };
+    }
+    if (inv.status === 'sent') {
+        if (inv.has_payment_mismatch) {
+            return {
+                actionLabel: 'Periksa Selisih',
+                hint: 'Dana masuk sebelumnya berbeda dari tagihan. Periksa selisih atau catat koreksi.',
+            };
+        }
+        if (inv.awaiting_payment_verification) {
+            return {
+                actionLabel: 'Verifikasi Bukti',
+                hint: 'Bukti transfer tersimpan; belum lunas sampai dana diverifikasi.',
+            };
+        }
+        return {
+            actionLabel: 'Catat Pembayaran',
+            hint: inv.is_overdue
+                ? 'Tagihan melewati jatuh tempo. Tindak lanjuti pembayaran RS.'
+                : 'Menunggu transfer & verifikasi dana masuk.',
+        };
+    }
+
+    return {
+        actionLabel: 'Lihat Detail',
+        hint: inv.paid_date ? `Lunas terverifikasi ${formatCompactDate(inv.paid_date)}.` : 'Invoice lunas.',
+    };
+}
 
 function DisputeForm({ order }: { order: BillingCandidateOrder }) {
     const disputed = Boolean(order.billing_dispute_reason);
@@ -72,7 +122,7 @@ function DisputeForm({ order }: { order: BillingCandidateOrder }) {
                 aria-label={`Selisih tagihan ${order.order_number}`}
                 options={{ preserveScroll: true }}
                 transform={(data) => ({ billing_dispute_reason: disputed ? null : data.billing_dispute_reason.trim() })}
-                className="mt-2 w-56 space-y-2"
+                className="mt-2 w-full max-w-xs space-y-2"
             >
                 {({ processing, errors }) => (
                     <>
@@ -163,7 +213,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                 {draft && (
                     <p className="rounded-input border border-info-border bg-info-bg p-3 text-sm text-info-text">
                         {`Draf ${draft.invoice_number} sudah memuat ${draft.nota_count} nota senilai ${formatRupiah(draft.total_amount)}.`}
-                        Nota baru yang siap ditagih akan ditambahkan ke draf ini.{' '}
+                        {' '}Nota baru yang siap ditagih akan ditambahkan ke draf ini.{' '}
                         <AppLink href={`/monthly-invoices/${draft.id}`} routeName="monthly-invoices.show" className="inline-flex min-h-8 items-center font-semibold underline focus-visible:ring-2 focus-visible:ring-primary">
                             Buka Draf
                         </AppLink>
@@ -195,7 +245,50 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                 </Form>
             </div>
 
-            <div className="table-region max-h-[60vh] overflow-x-auto border-y border-line" tabIndex={0} role="region" aria-labelledby="candidate-heading">
+            {/* Mobile stacked candidate cards */}
+            <div className="divide-y divide-line border-t border-line md:hidden">
+                {!selection.orders.length ? (
+                    <p className="px-4 py-6 text-center text-xs text-muted">Tidak ada pesanan untuk RS dan bulan realisasi ini.</p>
+                ) : (
+                    selection.orders.map((order) => (
+                        <div key={order.id} className="space-y-2 p-4 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p className="font-mono font-bold text-ink">{order.nota_number || order.order_number}</p>
+                                    {order.nota_number && <p className="font-mono text-[11px] text-muted">{order.order_number}</p>}
+                                    {order.external_po_number && <p className="text-[11px] text-muted">{`PO ${order.external_po_number}`}</p>}
+                                </div>
+                                <p className="shrink-0 font-bold text-ink tabular-nums">{formatRupiah(order.total_sell_amount)}</p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant={categoryVariants[order.category]}>{order.category_label}</Badge>
+                                {order.nota_category && <Badge variant="info">{order.nota_category}</Badge>}
+                                <span className="text-muted tabular-nums">
+                                    {order.realization_date
+                                        ? `Realisasi ${formatCompactDate(order.realization_date)}`
+                                        : `Jadwal ${formatCompactDate(order.scheduled_delivery_date)}`}
+                                </span>
+                            </div>
+                            <p className="text-muted">{order.reason}</p>
+                            {order.has_review_flag && (
+                                <p className="font-semibold text-warning-text">Tinjau selisih jumlah atau harga.</p>
+                            )}
+                            <div className="flex flex-wrap gap-3 pt-1 font-semibold text-primary">
+                                <AppLink href={order.order_url} routeName="supply-orders.show" className="inline-flex min-h-8 items-center hover:underline">Lihat Pesanan</AppLink>
+                                {order.intake_url && (
+                                    <AppLink href={order.intake_url} routeName="order-intakes.review" className="inline-flex min-h-8 items-center hover:underline">Lihat Sumber PO</AppLink>
+                                )}
+                            </div>
+                            {order.status === 'delivered' && (order.category === 'eligible' || order.category === 'disputed' || (order.category === 'already_billed' && order.invoice_status === 'draft')) && (
+                                <DisputeForm key={order.billing_dispute_reason ? 'disputed' : 'clear'} order={order} />
+                            )}
+                        </div>
+                    ))
+                )}
+            </div>
+
+            {/* Desktop table */}
+            <div className="table-region hidden max-h-[60vh] overflow-x-auto border-y border-line md:block" tabIndex={0} role="region" aria-labelledby="candidate-heading">
                 <table className="w-full min-w-[1120px] text-left text-small text-ink">
                     <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
                         <tr>
@@ -264,33 +357,45 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
               ),
           )
         : invoices;
+
+    const awaitingCount = billingSummary.awaiting_verification_count ?? 0;
+    const awaitingTotal = billingSummary.awaiting_verification_total ?? 0;
+    const mismatchCount = billingSummary.payment_mismatch_count ?? 0;
+
     const metrics = [
-        { label: 'Piutang Aktif', total: billingSummary.receivable_total, count: billingSummary.receivable_count, color: 'text-primary' },
-        { label: 'Lewat Jatuh Tempo', total: billingSummary.overdue_total, count: billingSummary.overdue_count, color: 'text-danger-text' },
-        { label: 'Draf', total: billingSummary.draft_total, count: billingSummary.draft_count, color: 'text-ink' },
-        { label: 'Lunas', total: billingSummary.paid_total, count: billingSummary.paid_count, color: 'text-success-text' },
+        { label: 'Piutang Aktif', total: billingSummary.receivable_total, count: `${billingSummary.receivable_count} invoice`, color: 'text-primary' },
+        { label: 'Lewat Jatuh Tempo', total: billingSummary.overdue_total, count: `${billingSummary.overdue_count} invoice`, color: 'text-danger-text' },
+        {
+            label: 'Menunggu Verifikasi Bukti',
+            total: awaitingTotal,
+            count: mismatchCount > 0 ? `${awaitingCount} bukti · ${mismatchCount} selisih bayar` : `${awaitingCount} invoice belum lunas`,
+            color: 'text-warning-text',
+        },
+        { label: 'Draf', total: billingSummary.draft_total, count: `${billingSummary.draft_count} invoice`, color: 'text-ink' },
+        { label: 'Lunas', total: billingSummary.paid_total, count: `${billingSummary.paid_count} invoice`, color: 'text-success-text' },
     ];
 
     return (
         <ErpLayout title="Invoice dan Pembayaran">
             <PageHeader
                 title="Invoice dan Pembayaran"
-                subtitle="Periksa nota pengiriman sebelum menyiapkan draf. Pantau piutang dan pelunasan melalui daftar invoice."
+                subtitle="Periksa kelayakan nota per RS dan bulan realisasi sebelum menyiapkan draf, lalu pantau piutang, verifikasi bukti transfer, dan pelunasan."
                 actions={
-                    <Button href="/admin/dashboard" routeName="admin.dashboard">
+                    <Button href={`/admin/dashboard?period=${encodeURIComponent(selection.billing_period)}`} routeName="admin.dashboard">
                         <span>Kembali ke Beranda</span>
                         <Icon name="arrow-right" className="h-4 w-4" />
                     </Button>
                 }
             />
+            <AdminFlowTabs />
             <div className="space-y-5">
                 <ErrorSummary errors={errors} />
-                <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     {metrics.map(({ label, total, count, color }) => (
                         <Card key={label} padding={false} className="p-4">
-                            <dt className="text-sm font-medium text-ink">{label}</dt>
-                            <dd className={`mt-2 break-words text-xl font-bold tabular-nums ${color}`}>{formatRupiah(total)}</dd>
-                            <dd className="mt-1 text-xs text-muted">{`${count} invoice`}</dd>
+                            <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</dt>
+                            <dd className={`mt-2 break-words text-lg font-bold tabular-nums ${color}`}>{formatRupiah(total)}</dd>
+                            <dd className="mt-1 text-xs text-muted">{count}</dd>
                         </Card>
                     ))}
                 </dl>
@@ -326,7 +431,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                     className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
                                         ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
                                 >
-                                    {!status ? 'Semua' : status === 'overdue' ? 'Lewat Jatuh Tempo' : getMonthlyInvoiceStatus(status).label}
+                                    {statusFilterLabel(status)}
                                 </AppLink>
                             ))}
                             <Button
@@ -335,7 +440,10 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                 onClick={() => {
                                     setInvoiceSearch('');
                                     if (filters.status) {
-                                        router.get('/monthly-invoices', {}, { preserveScroll: true });
+                                        router.get('/monthly-invoices', {
+                                            customer_id: filters.customer_id,
+                                            billing_period: filters.billing_period,
+                                        }, { preserveScroll: true });
                                     }
                                 }}
                             >
@@ -343,8 +451,60 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                             </Button>
                         </nav>
                     </div>
-                    <div className="table-region max-h-[65vh] overflow-x-auto" tabIndex={0} role="region" aria-labelledby="invoice-list">
-                        <table className="w-full min-w-[1100px] text-left text-small text-ink">
+
+                    {/* Mobile stacked invoice cards */}
+                    <div className="divide-y divide-line md:hidden">
+                        {!visibleInvoices.length ? (
+                            <p className="px-4 py-6 text-center text-xs text-muted">Tidak ada invoice yang sesuai filter.</p>
+                        ) : (
+                            visibleInvoices.map((inv) => {
+                                const guidance = getAdminInvoiceGuidance(inv);
+                                return (
+                                    <div key={inv.id} className="space-y-2.5 p-4 text-xs">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="font-mono font-bold text-ink">{inv.invoice_number}</p>
+                                                <p className="font-semibold text-ink">{inv.customer_name}</p>
+                                                <p className="text-muted tabular-nums">
+                                                    {`${formatPeriodMonth(inv.billing_period)} · ${inv.nota_count} nota · ${inv.status === 'draft' ? 'Est. jatuh tempo ' : 'Jatuh tempo '}${formatCompactDate(inv.due_date)}`}
+                                                </p>
+                                            </div>
+                                            <p className="shrink-0 text-sm font-bold text-primary tabular-nums">{formatRupiah(inv.total_amount)}</p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <Badge variant={getMonthlyInvoiceStatus(inv.status).variant}>{getMonthlyInvoiceStatus(inv.status).label}</Badge>
+                                            {inv.is_overdue && <Badge variant="danger">{`Lewat ${inv.overdue_days} hari`}</Badge>}
+                                            {inv.awaiting_payment_verification && <Badge variant="warning">Menunggu Verifikasi Bukti</Badge>}
+                                            {inv.has_payment_mismatch && <Badge variant="danger">Selisih Pembayaran</Badge>}
+                                        </div>
+                                        {inv.has_payment_mismatch && inv.payment_check_note && (
+                                            <p className="rounded-lg border border-warning-border bg-warning-bg px-2.5 py-1.5 text-[11px] text-warning-text">
+                                                {inv.payment_check_note}
+                                            </p>
+                                        )}
+                                        <p className="text-muted">{guidance.hint}</p>
+                                        <div className="flex flex-wrap gap-2 pt-1">
+                                            <Button size="sm" variant={inv.status === 'paid' ? 'outline' : 'primary'} href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show">
+                                                {guidance.actionLabel}
+                                            </Button>
+                                            <a
+                                                href={`/monthly-invoices/${inv.id}/pdf`}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                                Unduh PDF
+                                            </a>
+                                        </div>
+                                    </div>
+                                );
+                            })
+                        )}
+                    </div>
+
+                    {/* Desktop table */}
+                    <div className="table-region hidden max-h-[65vh] overflow-x-auto md:block" tabIndex={0} role="region" aria-labelledby="invoice-list">
+                        <table className="w-full min-w-[1140px] text-left text-small text-ink">
                             <thead className="sticky top-0 z-10 bg-white text-xs text-muted [&_th]:px-4 [&_th]:py-3">
                                 <tr>
                                     <th scope="col">No. Invoice</th>
@@ -354,7 +514,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                     <th scope="col" className="text-right">Jumlah Nota</th>
                                     <th scope="col" className="text-right">Koreksi</th>
                                     <th scope="col" className="text-right">Total Tagihan</th>
-                                    <th scope="col">Status</th>
+                                    <th scope="col">Status &amp; Langkah Berikutnya</th>
                                     <th scope="col">Aksi</th>
                                 </tr>
                             </thead>
@@ -362,33 +522,46 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                 {!visibleInvoices.length && (
                                     <tr><td colSpan={9} className="text-center text-muted">Tidak ada invoice yang sesuai filter.</td></tr>
                                 )}
-                                {visibleInvoices.map((inv) => (
-                                    <tr key={inv.id} className="hover:bg-canvas">
-                                        <th scope="row" className="px-4 py-3 font-mono text-xs">{inv.invoice_number}</th>
-                                        <td className="font-semibold">{inv.customer_name}</td>
-                                        <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
-                                        <td className="space-y-1 whitespace-nowrap tabular-nums">
-                                            <p className="text-xs text-muted">{`${inv.payment_term_days} hari sejak terbit`}</p>
-                                            <p>{inv.status === 'draft' && 'Estimasi '}{formatCompactDate(inv.due_date)}</p>
-                                            {inv.is_overdue && <Badge variant="danger">{`Lewat ${inv.overdue_days} hari`}</Badge>}
-                                        </td>
-                                        <td className="whitespace-nowrap text-right tabular-nums">{`${inv.nota_count} nota`}</td>
-                                        <td className="whitespace-nowrap text-right tabular-nums">{inv.adjustment_amount !== 0 ? formatRupiah(inv.adjustment_amount) : '-'}</td>
-                                        <td className="whitespace-nowrap text-right font-bold tabular-nums">{formatRupiah(inv.total_amount)}</td>
-                                        <td>
-                                            <Badge variant={getMonthlyInvoiceStatus(inv.status).variant}>{getMonthlyInvoiceStatus(inv.status).label}</Badge>
-                                        </td>
-                                        <td>
-                                            <div className="flex gap-2 whitespace-nowrap">
-                                                <Button variant="outline" size="sm" href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show">Lihat Detail</Button>
-                                                <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"
-                                                    className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
-                                                    Unduh PDF
-                                                </a>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
+                                {visibleInvoices.map((inv) => {
+                                    const guidance = getAdminInvoiceGuidance(inv);
+                                    return (
+                                        <tr key={inv.id} className="align-top hover:bg-canvas">
+                                            <th scope="row" className="px-4 py-3 font-mono text-xs">{inv.invoice_number}</th>
+                                            <td className="font-semibold">{inv.customer_name}</td>
+                                            <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
+                                            <td className="space-y-1 whitespace-nowrap tabular-nums">
+                                                <p className="text-xs text-muted">{`${inv.payment_term_days} hari sejak terbit`}</p>
+                                                <p>{inv.status === 'draft' && 'Estimasi '}{formatCompactDate(inv.due_date)}</p>
+                                                {inv.is_overdue && <Badge variant="danger">{`Lewat ${inv.overdue_days} hari`}</Badge>}
+                                            </td>
+                                            <td className="whitespace-nowrap text-right tabular-nums">{`${inv.nota_count} nota`}</td>
+                                            <td className="whitespace-nowrap text-right tabular-nums">{inv.adjustment_amount !== 0 ? formatRupiah(inv.adjustment_amount) : '-'}</td>
+                                            <td className="whitespace-nowrap text-right font-bold tabular-nums">{formatRupiah(inv.total_amount)}</td>
+                                            <td className="min-w-56 max-w-xs space-y-1.5">
+                                                <div className="flex flex-wrap gap-1">
+                                                    <Badge variant={getMonthlyInvoiceStatus(inv.status).variant}>{getMonthlyInvoiceStatus(inv.status).label}</Badge>
+                                                    {inv.awaiting_payment_verification && <Badge variant="warning">Menunggu Verifikasi Bukti</Badge>}
+                                                    {inv.has_payment_mismatch && <Badge variant="danger">Selisih Pembayaran</Badge>}
+                                                </div>
+                                                <p className="text-xs text-muted">{guidance.hint}</p>
+                                                {inv.has_payment_mismatch && inv.payment_check_note && (
+                                                    <p className="text-xs font-medium text-warning-text">{inv.payment_check_note}</p>
+                                                )}
+                                            </td>
+                                            <td>
+                                                <div className="flex gap-2 whitespace-nowrap">
+                                                    <Button variant={inv.status === 'paid' ? 'outline' : 'primary'} size="sm" href={`/monthly-invoices/${inv.id}`} routeName="monthly-invoices.show">
+                                                        {guidance.actionLabel}
+                                                    </Button>
+                                                    <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                                                        Unduh PDF
+                                                    </a>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>

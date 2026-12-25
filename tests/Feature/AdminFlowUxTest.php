@@ -8,6 +8,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\NavigationMenuService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -20,13 +21,16 @@ class AdminFlowUxTest extends TestCase
         $admin = User::factory()->admin()->create();
         $gudang = User::factory()->gudang()->create();
         $customer = Customer::factory()->create(['is_active' => true]);
+        $inactiveCustomer = Customer::factory()->create(['is_active' => false]);
         $portalUser = User::factory()->customer($customer->id)->create();
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
 
-        $today = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
-        $yesterday = now((string) config('app.timezone', 'Asia/Jakarta'))->subDay()->toDateString();
-        $tomorrow = now((string) config('app.timezone', 'Asia/Jakarta'))->addDay()->toDateString();
-        $lastMonth = now((string) config('app.timezone', 'Asia/Jakarta'))->subMonthNoOverflow()->startOfMonth()->addDays(5)->toDateString();
+        $now = now((string) config('app.timezone', 'Asia/Jakarta'));
+        $today = $now->toDateString();
+        $yesterday = $now->copy()->subDay()->toDateString();
+        $tomorrow = $now->copy()->addDay()->toDateString();
+        $currentMonth = $now->format('Y-m');
+        $lastMonth = $now->copy()->subMonthNoOverflow()->startOfMonth()->addDays(5)->toDateString();
 
         OrderIntake::create([
             'customer_id' => $customer->id,
@@ -41,7 +45,7 @@ class AdminFlowUxTest extends TestCase
             'uploaded_by' => $admin->id,
         ]);
 
-        // Overdue confirmed order with unreserved item -> counts in belanja & timbang
+        // Overdue confirmed order (yesterday) -> counts in timbang, NOT belanja (default shopping-list is today)
         $overdueOrder = SupplyOrder::create([
             'order_number' => 'SO-UX-0001',
             'nota_number' => 'NT-UX-0001',
@@ -63,10 +67,32 @@ class AdminFlowUxTest extends TestCase
             'subtotal_sell' => 50000,
         ]);
 
-        // Tomorrow preparing order -> counts in timbang, NOT belanja (delivery_date > today)
-        $tomorrowOrder = SupplyOrder::create([
+        // Today confirmed order (even when fully reserved) -> counts in belanja (1) & timbang
+        $todayOrder = SupplyOrder::create([
             'order_number' => 'SO-UX-0002',
             'nota_number' => 'NT-UX-0002',
+            'customer_id' => $customer->id,
+            'source_type' => 'portal',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'created_by' => $admin->id,
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $todayOrder->id,
+            'ingredient_id' => $ingredient->id,
+            'raw_item_name' => $ingredient->name,
+            'unit' => 'kg',
+            'quantity' => 4,
+            'reserved_quantity' => 4,
+            'unit_sell_price' => 10000,
+            'subtotal_sell' => 40000,
+        ]);
+
+        // Tomorrow preparing order -> counts in timbang, NOT belanja
+        $tomorrowOrder = SupplyOrder::create([
+            'order_number' => 'SO-UX-0003',
+            'nota_number' => 'NT-UX-0003',
             'customer_id' => $customer->id,
             'source_type' => 'portal',
             'order_date' => $today,
@@ -85,10 +111,10 @@ class AdminFlowUxTest extends TestCase
             'subtotal_sell' => 30000,
         ]);
 
-        // Delivered today (unbilled, current month) -> counts in nota, NOT invoice
+        // Delivered today (unbilled, active RS, current month) -> counts in nota & invoice
         SupplyOrder::create([
-            'order_number' => 'SO-UX-0003',
-            'nota_number' => 'NT-UX-0003',
+            'order_number' => 'SO-UX-0004',
+            'nota_number' => 'NT-UX-0004',
             'customer_id' => $customer->id,
             'source_type' => 'portal',
             'order_date' => $today,
@@ -98,10 +124,37 @@ class AdminFlowUxTest extends TestCase
             'created_by' => $admin->id,
         ]);
 
-        // Delivered last month (unbilled) -> counts in invoice, NOT nota
+        // Delivered today (disputed, active RS) -> counts in nota, NOT invoice
         SupplyOrder::create([
-            'order_number' => 'SO-UX-0004',
-            'nota_number' => 'NT-UX-0004',
+            'order_number' => 'SO-UX-0005',
+            'nota_number' => 'NT-UX-0005',
+            'customer_id' => $customer->id,
+            'source_type' => 'portal',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'delivered',
+            'delivered_at' => $today.' 10:30:00',
+            'billing_dispute_reason' => 'Selisih berat',
+            'created_by' => $admin->id,
+        ]);
+
+        // Delivered today (inactive RS) -> counts in nota, NOT invoice
+        SupplyOrder::create([
+            'order_number' => 'SO-UX-0006',
+            'nota_number' => 'NT-UX-0006',
+            'customer_id' => $inactiveCustomer->id,
+            'source_type' => 'portal',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'delivered',
+            'delivered_at' => $today.' 11:00:00',
+            'created_by' => $admin->id,
+        ]);
+
+        // Delivered last month (unbilled, active RS) -> counts in NEITHER nota NOR current-month invoice
+        SupplyOrder::create([
+            'order_number' => 'SO-UX-0007',
+            'nota_number' => 'NT-UX-0007',
             'customer_id' => $customer->id,
             'source_type' => 'portal',
             'order_date' => $lastMonth,
@@ -117,27 +170,103 @@ class AdminFlowUxTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->where('adminFlowCounts.po_masuk', 1)
                 ->where('adminFlowCounts.belanja', 1)
-                ->where('adminFlowCounts.timbang', 2)
-                ->where('adminFlowCounts.nota', 1)
+                ->where('adminFlowCounts.timbang', 3)
+                ->where('adminFlowCounts.nota', 3)
                 ->where('adminFlowCounts.invoice', 1)
+                ->where('app.operationalPeriod', $currentMonth)
                 ->where('navigation.groups.1.items.0.label', 'PO Masuk')
                 ->where('navigation.groups.1.items.1.label', 'Belanja')
                 ->where('navigation.groups.1.items.2.label', 'Timbang')
-                ->has('navigation.groups.1.items', 4)
-                ->where('navigation.groups.1.items.3.label', 'Invoice')
-                ->where('navigation.groups.2.items.0.label', 'Harga Jual')
+                ->where('navigation.groups.1.items.3.label', 'Nota Harian')
+                ->where('navigation.groups.1.items.3.badgeKey', 'supply-orders.nota')
+                ->where('navigation.groups.1.items.4.label', 'Invoice')
+                ->where('navigation.groups.1.items.4.href', route('monthly-invoices.index', ['billing_period' => $currentMonth]))
+                ->has('navigation.groups.1.items', 5)
+                ->where('navigation.groups.2.title', 'Gudang & Pengadaan')
+                ->where('navigation.groups.2.isDropdown', true)
+                ->where('navigation.groups.2.items.0.label', 'Beranda Gudang')
+                ->where('navigation.groups.2.items.1.label', 'Pembelian & Penerimaan')
+                ->where('navigation.groups.2.items.2.label', 'Kartu Stok')
+                ->where('navigation.groups.2.items.3.label', 'Pembelian Vendor')
+                ->where('navigation.groups.2.items.4.label', 'Pemasok')
+                ->where('navigation.groups.3.items.0.label', 'Harga Jual')
+                ->where('navigation.groups.3.items.4.label', 'Pengajuan Akun')
+                ->where('navigation.groups.3.items.5.label', 'Reset Kata Sandi')
             );
 
-        // Role isolation: Gudang and Customer do not receive adminFlowCounts
+        // Verify clicking each target route returns the exact count shown in adminFlowCounts
+        $this->actingAs($admin)
+            ->get('/shopping-list')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('rows', 1)
+                ->where('rows.0.number', 'SO-UX-0002')
+                ->where('overdueCount', 1)
+            );
+
+        $this->actingAs($admin)
+            ->get(route('monthly-invoices.index', ['billing_period' => $currentMonth]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.billing_period', $currentMonth)
+                ->where('selection.eligible_count', 1)
+            );
+
+        // Admin opening Gudang dashboard activates Gudang & Pengadaan collapsible group
+        $this->actingAs($admin)
+            ->get('/gudang/dashboard')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('navigation.groups.0.items.0.active', false)
+                ->where('navigation.groups.2.active', true)
+                ->where('navigation.groups.2.items.0.active', true)
+                ->where('stats.ready_to_fulfill', 3)
+                ->where('stats.shopping_today_count', 1)
+                ->where('stats.overdue_fulfillment_count', 1)
+                ->where('stats.delivered_today', 3)
+            );
+
+        // Verify sidebar pending badges expose Nota Harian count for Admin only
+        $menuService = app(NavigationMenuService::class);
+        $adminBadges = $menuService->pendingBadgesForUser($admin);
+        $this->assertSame(1, $adminBadges['order-intakes.index'] ?? null);
+        $this->assertSame(1, $adminBadges['shopping-list.index'] ?? null);
+        $this->assertSame(3, $adminBadges['supply-orders.index'] ?? null);
+        $this->assertSame(3, $adminBadges['supply-orders.nota'] ?? null);
+        $this->assertSame(1, $adminBadges['monthly-invoices.index'] ?? null);
+
+        $gudangBadges = $menuService->pendingBadgesForUser($gudang);
+        $this->assertArrayNotHasKey('supply-orders.nota', $gudangBadges);
+
+        // Role isolation: Gudang and Customer do not receive adminFlowCounts or Admin-only menus
         $this->actingAs($gudang)
             ->get('/gudang/dashboard')
             ->assertOk()
-            ->assertInertia(fn ($page) => $page->where('adminFlowCounts', null));
+            ->assertInertia(fn ($page) => $page
+                ->where('adminFlowCounts', null)
+                ->where('navigation.groups', function ($groups): bool {
+                    $routes = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('routeName'))->all();
+
+                    return ! in_array('order-intakes.index', $routes, true)
+                        && ! in_array('monthly-invoices.index', $routes, true)
+                        && ! in_array('purchase-orders.index', $routes, true)
+                        && ! in_array('admin.account-requests.index', $routes, true);
+                })
+            );
 
         $this->actingAs($portalUser)
             ->get('/portal/dashboard')
             ->assertOk()
-            ->assertInertia(fn ($page) => $page->where('adminFlowCounts', null));
+            ->assertInertia(fn ($page) => $page
+                ->where('adminFlowCounts', null)
+                ->where('navigation.groups', function ($groups): bool {
+                    $routes = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('routeName'))->all();
+
+                    return ! in_array('order-intakes.index', $routes, true)
+                        && ! in_array('monthly-invoices.index', $routes, true)
+                        && ! in_array('material-receipts.index', $routes, true);
+                })
+            );
     }
 
     public function test_shopping_list_and_supply_order_tabs_match_admin_flow_counts(): void
@@ -238,7 +367,7 @@ class AdminFlowUxTest extends TestCase
                 ->where('orders.0.order_number', 'SO-TAB-0001')
             );
 
-        // Nota tab: delivered today only
+        // Nota tab: delivered today only (Nota Harian active, PO Masuk & Timbang inactive)
         $this->actingAs($admin)
             ->get('/supply-orders?tab=nota')
             ->assertOk()
@@ -246,6 +375,7 @@ class AdminFlowUxTest extends TestCase
                 ->where('filters.tab', 'nota')
                 ->where('navigation.groups.1.items.0.active', false)
                 ->where('navigation.groups.1.items.2.active', false)
+                ->where('navigation.groups.1.items.3.active', true)
                 ->has('orders', 1)
                 ->where('orders.0.order_number', 'SO-TAB-0002')
             );

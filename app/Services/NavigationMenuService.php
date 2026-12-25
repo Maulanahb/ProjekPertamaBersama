@@ -60,6 +60,7 @@ class NavigationMenuService
         /** @var list<string> $migratedRoutes */
         $migratedRoutes = config('inertia_migration.migrated_routes', []);
         $dashboardRoute = $user->getDashboardRoute();
+        $currentBillingPeriod = now((string) config('app.timezone', 'Asia/Jakarta'))->format('Y-m');
 
         $groups = [];
 
@@ -71,6 +72,9 @@ class NavigationMenuService
             foreach (($group['items'] ?? []) as $rawItem) {
                 $resolvedRoute = $this->resolveFirstRoute($rawItem['route'] ?? []);
                 $query = is_array($rawItem['query'] ?? null) ? $rawItem['query'] : [];
+                if ($resolvedRoute === 'monthly-invoices.index' && ! isset($query['billing_period'])) {
+                    $query['billing_period'] = $currentBillingPeriod;
+                }
                 $active = $this->isRouteActive($resolvedRoute, $dashboardRoute, $request, $query);
 
                 if ($active) {
@@ -95,7 +99,9 @@ class NavigationMenuService
 
             $groups[] = [
                 'title' => $title,
-                'isDropdown' => $isDropdownRole && $title !== 'Utama',
+                'isDropdown' => array_key_exists('collapsible', $group)
+                    ? (bool) $group['collapsible']
+                    : ($isDropdownRole && $title !== 'Utama'),
                 'active' => $groupActive,
                 'items' => $items,
             ];
@@ -127,19 +133,33 @@ class NavigationMenuService
 
         $receiptPendingVals = MaterialReceiptStatus::pendingValues();
         $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
+        $now = now((string) config('app.timezone', 'Asia/Jakarta'));
+        $today = $now->toDateString();
+        $tomorrow = $now->copy()->addDay()->toDateString();
 
         if ($role === 'admin') {
+            $todayStart = $now->copy()->startOfDay()->toDateTimeString();
+            $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
+            $monthStartDate = $now->copy()->startOfMonth()->toDateString();
+            $nextMonthStartDate = $now->copy()->startOfMonth()->addMonth()->toDateString();
+            $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
+            $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
+
             $row = DB::selectOne(
                 "SELECT
                     (SELECT COUNT(*) FROM account_requests WHERE status = ?) AS account_requests,
                     (SELECT COUNT(*) FROM password_reset_requests WHERE status = ?) AS password_resets,
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
-                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes",
+                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS shopping_today,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS fulfillment_orders,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota_today,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS unbilled_current_month",
                 array_merge(
                     [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
                     $receiptPendingVals,
-                    [true],
+                    [true, $today, $tomorrow, $todayStart, $tomorrowStart, $today, $tomorrow, true, $monthStartTs, $nextMonthStartTs, $monthStartDate, $nextMonthStartDate],
                 ),
             );
 
@@ -149,6 +169,10 @@ class NavigationMenuService
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
+                'shopping-list.index' => (int) ($row->shopping_today ?? 0),
+                'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
+                'supply-orders.nota' => (int) ($row->nota_today ?? 0),
+                'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
 
@@ -157,13 +181,15 @@ class NavigationMenuService
                 "SELECT
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS shopping_today,
                     (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS fulfillment_orders",
-                array_merge($receiptPendingVals, [true]),
+                array_merge($receiptPendingVals, [true, $today, $tomorrow]),
             );
 
             return array_filter([
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+                'shopping-list.index' => (int) ($row->shopping_today ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
@@ -218,6 +244,10 @@ class NavigationMenuService
             return $request->routeIs('dashboard')
                 || $request->routeIs($dashboardRoute)
                 || $request->routeIs('admin.margin.index');
+        }
+
+        if ($routeName === 'stock-cards.index') {
+            return $request->routeIs('stock-cards.*', 'stock-adjustments.*');
         }
 
         if ($routeName === 'portal.dashboard' || $routeName === 'portal.catalog') {

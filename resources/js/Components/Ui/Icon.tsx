@@ -97,6 +97,7 @@ const ICONS: Record<string, LucideIcon> = {
     eye: Eye,
     'eye-off': EyeOff,
     arrow: ArrowRight,
+    'arrow-right': ArrowRight,
     'arrow-left': ArrowLeft,
     'arrow-up': ArrowUp,
     'arrow-down': ArrowDown,

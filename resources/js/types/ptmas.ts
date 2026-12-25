@@ -25,11 +25,17 @@ export interface OrderIntakeRow {
     is_duplicate: boolean;
     items_count: number;
     status: 'needs_review' | 'approved' | 'rejected' | string;
+    review_version?: number;
+    has_review_draft?: boolean;
     supply_order_id?: number | null;
     split_orders_count?: number;
     order_number?: string | null;
     nota_number?: string | null;
     uploader_name: string;
+    reviewer_name?: string | null;
+    reviewed_at?: string | null;
+    approver_name?: string | null;
+    approved_at?: string | null;
     created_at?: string | null;
 }
 
@@ -72,6 +78,7 @@ export interface SupplyOrderSummaryRow {
     order_number: string;
     nota_number: string | null;
     nota_category?: string | null;
+    has_draft_nota?: boolean;
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
@@ -79,8 +86,10 @@ export interface SupplyOrderSummaryRow {
     source_type: string;
     order_date: string;
     delivery_date: string;
+    realization_date?: string | null;
     status: 'pending' | 'confirmed' | 'preparing' | 'delivered' | 'cancelled' | string;
     items_count: number;
+    weighed_items_count?: number;
     is_cost_complete?: boolean;
     total_sell_amount?: number;
     total_cost_amount?: number | null;
@@ -138,6 +147,9 @@ export interface MonthlyInvoiceRow {
     nota_count: number;
     is_overdue: boolean;
     overdue_days: number;
+    awaiting_payment_verification?: boolean;
+    has_payment_mismatch?: boolean;
+    payment_check_note?: string | null;
     paid_at?: string | null;
     paid_date?: string | null;
     paid_amount?: number | null;
@@ -151,6 +163,10 @@ export interface MonthlyInvoiceBillingSummary {
     receivable_total: number;
     overdue_count: number;
     overdue_total: number;
+    awaiting_verification_count?: number;
+    awaiting_verification_total?: number;
+    payment_mismatch_count?: number;
+    payment_mismatch_total?: number;
     paid_count: number;
     paid_total: number;
 }
@@ -288,6 +304,23 @@ export interface OwnerReportHeaderOnlyOrder {
     order_url: string;
 }
 
+export interface OwnerReportInvoiceCorrectionEntry {
+    at: string;
+    actor_name: string;
+    delta_amount: number | null;
+    reason: string;
+}
+
+export interface OwnerReportInvoiceCorrection {
+    invoice_id: number;
+    invoice_number: string;
+    invoice_status: string;
+    billing_period: string;
+    adjustment_amount: number;
+    invoice_url: string;
+    entries: OwnerReportInvoiceCorrectionEntry[];
+}
+
 export interface OwnerReportHospitalRow {
     customer_id: number;
     customer_name: string;
@@ -304,6 +337,7 @@ export interface OwnerReportHospitalRow {
     incomplete_lines_count: number;
     items: OwnerReportHospitalItemBreakdown[];
     notas: OwnerReportNotaTrace[];
+    invoice_corrections?: OwnerReportInvoiceCorrection[];
     purchase_sources?: OwnerReportPurchaseSource[];
 }
 

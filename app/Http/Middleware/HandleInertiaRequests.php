@@ -175,7 +175,7 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * Metadata aplikasi & tanggal operasional Indonesia untuk Topbar.
+     * Metadata aplikasi & tanggal operasional Indonesia untuk Topbar dan konteks angka alur.
      *
      * @return array{
      *     name: string,
@@ -183,20 +183,29 @@ class HandleInertiaRequests extends Middleware
      *     timezone: string,
      *     operationalDate: string,
      *     operationalDateShort: string,
+     *     operationalDateIso: string,
+     *     operationalPeriod: string,
+     *     operationalPeriodLabel: string,
+     *     operationalPeriodFull: string,
      *     dashboardRoute: string|null,
      *     logoUrl: string|null
      * }
      */
     private function resolveAppMetadata(?User $user): array
     {
-        $now = now()->locale('id');
+        $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+        $now = now($timezone)->locale('id');
 
         return [
             'name' => 'PT MAS Supply',
             'locale' => app()->getLocale(),
-            'timezone' => (string) config('app.timezone', 'Asia/Jakarta'),
+            'timezone' => $timezone,
             'operationalDate' => $now->translatedFormat('l, d F Y'),
             'operationalDateShort' => $now->translatedFormat('d M Y'),
+            'operationalDateIso' => $now->toDateString(),
+            'operationalPeriod' => $now->format('Y-m'),
+            'operationalPeriodLabel' => $now->translatedFormat('M Y'),
+            'operationalPeriodFull' => $now->translatedFormat('F Y'),
             'dashboardRoute' => $user instanceof User ? $user->getDashboardRoute() : null,
             'logoUrl' => null,
         ];
@@ -253,6 +262,7 @@ class HandleInertiaRequests extends Middleware
 
     /**
      * Hitung ringkasan tugas tersisa pada 5 tab alur kerja Admin dalam satu query konsolidasi.
+     * Setiap angka disamakan dengan cakupan default halaman tujuan.
      *
      * @return array{po_masuk: int, belanja: int, timbang: int, nota: int, invoice: int}
      */
@@ -260,19 +270,34 @@ class HandleInertiaRequests extends Middleware
     {
         $now = now((string) config('app.timezone', 'Asia/Jakarta'));
         $today = $now->toDateString();
+        $tomorrow = $now->copy()->addDay()->toDateString();
         $todayStart = $now->copy()->startOfDay()->toDateTimeString();
         $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
-        $startOfMonth = $now->copy()->startOfMonth()->toDateString();
-        $monthStart = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
+        $monthStartDate = $now->copy()->startOfMonth()->toDateString();
+        $nextMonthStartDate = $now->copy()->startOfMonth()->addMonth()->toDateString();
+        $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
+        $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
 
         $row = DB::selectOne(
             "SELECT
                 (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date <= ? AND EXISTS (SELECT 1 FROM supply_order_items WHERE supply_order_items.supply_order_id = supply_orders.id AND supply_order_items.quantity > supply_order_items.reserved_quantity)) AS belanja,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
                 (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,
                 (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND ((delivered_at IS NOT NULL AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date < ?))) AS invoice",
-            [$today, $todayStart, $tomorrowStart, $today, $now->copy()->addDay()->toDateString(), $monthStart, $startOfMonth],
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
+            [
+                $today,
+                $tomorrow,
+                $todayStart,
+                $tomorrowStart,
+                $today,
+                $tomorrow,
+                true,
+                $monthStartTs,
+                $nextMonthStartTs,
+                $monthStartDate,
+                $nextMonthStartDate,
+            ],
         );
 
         return [

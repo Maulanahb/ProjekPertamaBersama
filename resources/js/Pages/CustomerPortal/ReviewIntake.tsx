@@ -1,12 +1,13 @@
-import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
-import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
+import { DateInput } from '@/Components/Forms/FormInputs';
+import ItemNote from '@/Components/Forms/ItemNote';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
 import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
@@ -91,6 +92,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const [submitting, setSubmitting] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [sourceOpen, setSourceOpen] = useState(true);
+    const rowElementsRef = useRef<Array<HTMLTableSectionElement | null>>([]);
 
     const catalogById = useMemo(() => {
         const map = new Map<number, CatalogSkuOption>();
@@ -169,7 +172,14 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     };
 
     type PriceMap = Record<number, { unit: string; price: number }>;
-    const [quote, setQuote] = useState<{ date: string; prices: PriceMap; notice?: string; error?: string }>();
+    const [quote, setQuote] = useState<{
+        date: string;
+        prices: PriceMap;
+        scope?: 'customer' | 'global';
+        period?: string;
+        notice?: string;
+        error?: string;
+    }>();
     useEffect(() => {
         if (!periodPricing || !orderDate) return;
         const controller = new AbortController();
@@ -183,8 +193,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             if (!response.ok) throw new Error();
             const prices: PriceMap = await response.json();
             const source = response.headers.get('X-Price-Source');
-            const notice = source?.startsWith('period-') ? `Estimasi memakai harga periode ${response.headers.get('X-Price-Period')}. Menunggu konfirmasi Admin.` : undefined;
-            if (!controller.signal.aborted) setQuote({ date: orderDate, prices, notice });
+            const periodHeader = response.headers.get('X-Price-Period') ?? undefined;
+            const scopeHeader = response.headers.get('X-Price-Scope') === 'customer' ? 'customer' : 'global';
+            const notice = source?.startsWith('period-') ? `Estimasi memakai harga periode ${periodHeader}. Menunggu konfirmasi Admin.` : undefined;
+            if (!controller.signal.aborted) {
+                setQuote({ date: orderDate, prices, scope: scopeHeader, period: periodHeader, notice });
+            }
         }).catch(() => {
             if (!controller.signal.aborted) setQuote({ date: orderDate, prices: {}, error: 'Harga gagal dimuat. Muat ulang halaman.' });
         });
@@ -218,6 +232,32 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const [reviewRows, setReviewRows] = useState<Set<number> | null>(null);
     const missingUnits = rows.filter(row => !row.unit.trim()).length;
     const unmapped = rows.filter(row => !row.ingredient_id).length;
+    const invalidQty = rows.filter(row => !(Number(row.quantity) > 0)).length;
+    const firstIssueIdx = rows.findIndex(
+        row => !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(Number(row.quantity) > 0),
+    );
+
+    const distinctSplitCategories = useMemo(() => {
+        const groups = new Map<string, { label: string; count: number }>();
+        for (const row of rows) {
+            const eff = row.nota_category.trim() || notaCategory.trim();
+            const key = eff ? `category:${eff.toLowerCase()}` : 'null:';
+            const existing = groups.get(key) ?? { label: eff || 'Umum', count: 0 };
+            existing.count += 1;
+            groups.set(key, existing);
+        }
+        return Array.from(groups.values());
+    }, [rows, notaCategory]);
+
+    const jumpToFirstPortalIssue = () => {
+        if (firstIssueIdx === -1) return;
+        setTimeout(() => {
+            const tbody = rowElementsRef.current[firstIssueIdx];
+            tbody?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const target = tbody?.querySelector<HTMLElement>('input[aria-invalid="true"], input:not([disabled]), button[role="combobox"]');
+            target?.focus();
+        }, 0);
+    };
 
     const toggleReview = () => {
         setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
@@ -275,14 +315,27 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 title="Periksa Ulang dan Perbaiki Tabel Pesanan"
                 subtitle="Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah."
                 actions={
-                    <AppLink
-                        href={route('portal.dashboard')}
-                        routeName="portal.dashboard"
-                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
-                    >
-                        <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                        Kembali ke Ringkasan
-                    </AppLink>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-expanded={sourceOpen}
+                            aria-controls="portal-source-panel"
+                            onClick={() => setSourceOpen((prev) => !prev)}
+                        >
+                            <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
+                            <span>{sourceOpen ? 'Ciutkan Sumber Asli' : 'Tampilkan Sumber Asli'}</span>
+                        </Button>
+                        <AppLink
+                            href={route('portal.dashboard')}
+                            routeName="portal.dashboard"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="arrow-left" className="h-3.5 w-3.5" />
+                            Kembali ke Ringkasan
+                        </AppLink>
+                    </div>
                 }
             />
 
@@ -292,7 +345,15 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             </div>
 
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900">
-                <div><p className="text-xs font-semibold">Estimasi total harga kontrak</p>
+                <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-semibold">Estimasi total harga kontrak</p>
+                        {quote?.date === orderDate && quote.scope && (
+                            <Badge variant={quote.scope === 'customer' ? 'info' : 'neutral'}>
+                                {quote.scope === 'customer' ? 'Kontrak Khusus RS' : 'Harga Umum'}
+                            </Badge>
+                        )}
+                    </div>
                     <p className="text-2xl font-bold tabular-nums" aria-live="polite">{!rows.length || linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
                 </div>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
@@ -368,13 +429,23 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Panel Kiri: Sumber Asli PO untuk pembanding visual */}
-                <div className="min-w-0 space-y-4 lg:col-span-4">
+                {sourceOpen && (
+                <aside id="portal-source-panel" aria-label="Dokumen dan pesan asli PO" className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:col-span-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto">
                     <div className="rounded-xl border border-line bg-white p-4">
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                             <h2 className="text-sm font-bold text-ink">Dokumen / Pesan Asli</h2>
-                            <Badge variant="neutral">
-                                {PARSER_LABEL[intake.parser_engine ?? ''] ?? formatSourceType(intake.source_type)}
-                            </Badge>
+                            <div className="flex items-center gap-1.5">
+                                <Badge variant="neutral">
+                                    {PARSER_LABEL[intake.parser_engine ?? ''] ?? formatSourceType(intake.source_type)}
+                                </Badge>
+                                <button
+                                    type="button"
+                                    onClick={() => setSourceOpen(false)}
+                                    className="inline-flex min-h-7 items-center rounded-md border border-line px-2 py-0.5 text-[11px] font-medium text-muted hover:bg-slate-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    Ciutkan
+                                </button>
+                            </div>
                         </div>
 
                         {intake.original_filename && (
@@ -424,10 +495,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             </div>
                         )}
                     </div>
-                </div>
+                </aside>
+                )}
 
                 {/* Panel Kanan: Tabel Hasil Ekstraksi yang Dapat Direvisi */}
-                <form onSubmit={handleSubmit} className="min-w-0 space-y-4 lg:col-span-8">
+                <form onSubmit={handleSubmit} className={`min-w-0 space-y-4 ${sourceOpen ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
                     <div className="rounded-xl border border-line bg-white p-5">
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div>
@@ -515,15 +587,29 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 <h2 className="text-sm font-bold text-ink">
                                     Tabel Item Hasil Baca ({rows.length} baris)
                                 </h2>
-                                {isEditable && (missingUnits > 0 || unmapped > 0 || reviewRows) && (
-                                    <div className="mt-2 space-y-1 text-xs">
-                                        <div role="status">
-                                            {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {formatDecimal(missingUnits)} barang sebelum mengirim.</p>}
-                                            {unmapped > 0 && <p>{formatDecimal(unmapped)} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
+                                {isEditable && (missingUnits > 0 || unmapped > 0 || invalidQty > 0 || reviewRows) && (
+                                    <div className="mt-2 space-y-1.5 text-xs">
+                                        <div role="status" className="flex flex-wrap items-center gap-1.5">
+                                            {missingUnits > 0 && <Badge variant="danger">{`${formatDecimal(missingUnits)} satuan kosong`}</Badge>}
+                                            {invalidQty > 0 && <Badge variant="warning">{`${formatDecimal(invalidQty)} jumlah belum valid`}</Badge>}
+                                            {unmapped > 0 && <Badge variant="warning">{`${formatDecimal(unmapped)} belum terpetakan`}</Badge>}
                                         </div>
-                                        <button type="button" onClick={toggleReview} className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 font-semibold text-blue-700 underline">
-                                            {reviewRows ? 'Tampilkan semua' : 'Tampilkan yang perlu diperiksa'}
-                                        </button>
+                                        {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {formatDecimal(missingUnits)} barang sebelum mengirim.</p>}
+                                        {unmapped > 0 && <p className="text-muted">{formatDecimal(unmapped)} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <button type="button" onClick={toggleReview} className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 font-semibold text-blue-700 underline">
+                                                {reviewRows ? 'Tampilkan semua' : 'Tampilkan yang perlu diperiksa'}
+                                            </button>
+                                            {firstIssueIdx !== -1 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={jumpToFirstPortalIssue}
+                                                    className="inline-flex min-h-8 items-center gap-1 font-semibold text-amber-900 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                >
+                                                    <span>Ke baris bermasalah pertama</span>
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -561,7 +647,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     if (reviewRows && !reviewRows.has(idx)) return null;
                                     const suggestedUnit = row.ingredient_id ? catalogById.get(row.ingredient_id)?.unit : null;
                                     return (
-                                        <tbody key={idx} className="border-b border-line last:border-0">
+                                        <tbody
+                                            key={idx}
+                                            ref={(el) => {
+                                                rowElementsRef.current[idx] = el;
+                                            }}
+                                            className="border-b border-line last:border-0"
+                                        >
                                             <tr
                                                 className={isEditable && !row.unit.trim() ? 'bg-amber-50/50' : ''}
                                             >
@@ -682,6 +774,18 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 })}
                             </table>
                         </div>
+
+                        {isEditable && distinctSplitCategories.length > 1 && (
+                            <div className="border-t border-blue-200 bg-blue-50/70 px-5 py-3 text-xs text-blue-950">
+                                <p className="font-semibold">
+                                    {`PO campuran terdeteksi (${distinctSplitCategories.length} peruntukan): `}
+                                    {distinctSplitCategories.map((g) => `${g.label} (${g.count} barang)`).join(', ')}.
+                                </p>
+                                <p className="mt-0.5 text-blue-900/80">
+                                    Saat disetujui Admin PT MAS, pesanan akan dipisah otomatis menjadi nota tersendiri per peruntukan.
+                                </p>
+                            </div>
+                        )}
 
                         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-slate-50/70 px-5 py-4">
 

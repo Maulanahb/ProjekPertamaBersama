@@ -41,6 +41,8 @@ class DashboardController extends Controller
     public function gudang(): InertiaResponse
     {
         $today = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
+        $todayDate = $today->toDateString();
+        $tomorrowDate = $today->copy()->addDay()->toDateString();
 
         $fulfillmentQueue = SupplyOrder::query()
             ->with('customer:id,name,city')
@@ -63,9 +65,18 @@ class DashboardController extends Controller
             ->values()
             ->all();
 
+        $queueCounts = SupplyOrder::query()
+            ->selectRaw(
+                "SUM(CASE WHEN status IN ('confirmed', 'preparing') THEN 1 ELSE 0 END) AS ready_to_fulfill,
+                SUM(CASE WHEN status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN 1 ELSE 0 END) AS shopping_today_count,
+                SUM(CASE WHEN status IN ('confirmed', 'preparing') AND delivery_date < ? THEN 1 ELSE 0 END) AS overdue_fulfillment_count",
+                [$todayDate, $tomorrowDate, $todayDate],
+            )
+            ->first();
+
         $deliveredToday = SupplyOrder::query()
             ->where('status', 'delivered')
-            ->whereDate('delivered_at', $today->toDateString())
+            ->realizedInPeriod($todayDate, $todayDate)
             ->count();
 
         $pendingReceiptCount = MaterialReceipt::query()->pendingConfirmation()->count();
@@ -107,10 +118,12 @@ class DashboardController extends Controller
         $lowStockCount = Ingredient::query()->active()->lowStock()->count();
 
         return Inertia::render('Dashboards/PtMasGudang', [
-            'today' => $today->toDateString(),
+            'today' => $todayDate,
             'todayFormatted' => $today->locale('id')->translatedFormat('d M Y'),
             'stats' => [
-                'ready_to_fulfill' => count($fulfillmentQueue),
+                'ready_to_fulfill' => (int) ($queueCounts?->ready_to_fulfill ?? 0),
+                'shopping_today_count' => (int) ($queueCounts?->shopping_today_count ?? 0),
+                'overdue_fulfillment_count' => (int) ($queueCounts?->overdue_fulfillment_count ?? 0),
                 'delivered_today' => $deliveredToday,
                 'pending_receipts' => $pendingReceiptCount,
                 'low_stock_count' => $lowStockCount,

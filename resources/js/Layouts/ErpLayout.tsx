@@ -1,9 +1,8 @@
 import { Head, usePage } from '@inertiajs/react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import LogoutDialog from '@/Components/Feedback/LogoutDialog';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import CommandPalette from '@/Components/Navigation/CommandPalette';
 import Icon from '@/Components/Ui/Icon';
@@ -35,6 +34,7 @@ function SidebarGroup({
     onNavigate: () => void;
 }) {
     const [open, setOpen] = useState(group.active);
+    const listId = useId();
 
     useEffect(() => {
         if (group.active) {
@@ -42,14 +42,14 @@ function SidebarGroup({
         }
     }, [group.active]);
 
-    const groupBadgeTotal = group.items.reduce(
-        (sum, item) =>
-            sum + (item.routeName ? (badges[item.routeName] ?? 0) : 0),
-        0,
-    );
+    const groupBadgeTotal = group.items.reduce((sum, item) => {
+        const badgeLookup = item.badgeKey === undefined ? item.routeName : item.badgeKey;
+
+        return sum + (badgeLookup ? (badges[badgeLookup] ?? 0) : 0);
+    }, 0);
 
     const renderItems = () => (
-        <ul className={group.isDropdown ? 'mt-1 space-y-0.5' : 'space-y-0.5'}>
+        <ul id={listId} className={group.isDropdown ? 'mt-1 space-y-0.5' : 'space-y-0.5'}>
             {group.items.map((item) => {
                 const badgeLookup = item.badgeKey === undefined ? item.routeName : item.badgeKey;
                 const badgeCount = badgeLookup
@@ -96,7 +96,7 @@ function SidebarGroup({
                                 ) : (
                                     badgeCount > 0 && (
                                         <span
-                                            data-nav-badge={item.routeName ?? ''}
+                                            data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
                                             aria-label={`${badgeCount} menunggu tindakan`}
                                             className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
                                                 item.active
@@ -139,6 +139,7 @@ function SidebarGroup({
                     type="button"
                     onClick={() => setOpen((prev) => !prev)}
                     aria-expanded={open}
+                    aria-controls={listId}
                     data-sidebar-toggle="true"
                     className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                 >
@@ -247,6 +248,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
             <div className="flex min-h-screen">
                 {/* Sidebar Gelap */}
                 <aside
+                    id="erp-sidebar"
                     className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
@@ -388,6 +390,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                 className="rounded-lg p-2 text-ink hover:bg-slate-100 lg:hidden"
                                 onClick={() => setSidebarOpen(true)}
                                 aria-label="Buka menu"
+                                aria-expanded={sidebarOpen}
+                                aria-controls="erp-sidebar"
                             >
                                 <Icon name="menu" className="h-5 w-5" />
                             </button>
@@ -454,7 +458,6 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     </header>
 
                     <main className="min-w-0 flex-1 p-4 sm:p-6">
-                        <AdminFlowTabs />
                         {children}
                     </main>
                 </div>

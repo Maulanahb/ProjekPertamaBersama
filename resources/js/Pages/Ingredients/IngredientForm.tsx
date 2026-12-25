@@ -92,7 +92,7 @@ export default function IngredientForm({
         minimum_stock: isEdit ? String(ingredient.minimum_stock) : '10.00',
         current_stock: isEdit ? String(ingredient.current_stock) : '0.00',
         standard_price:
-            isEdit && ingredient.standard_price > 0
+            isEdit && (ingredient.standard_price ?? 0) > 0
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',

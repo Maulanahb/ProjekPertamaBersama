@@ -1,23 +1,35 @@
-﻿import { DateInput } from '@/Components/Forms/FormInputs';
-import { router, useForm } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+﻿import { router, useForm } from '@inertiajs/react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { DateInput } from '@/Components/Forms/FormInputs';
+import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
+import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
-import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getOrderIntakeStatus } from '@/lib/statuses';
 import { formatCompactDate, formatCompactDateTime } from '@/lib/units';
+import type { Paginated } from '@/types/pagination';
 import type { OrderIntakeRow, PtMasCustomerOption } from '@/types/ptmas';
 
+type IntakePagination = Omit<Paginated<OrderIntakeRow>, 'data'>;
+
 interface Props {
+    today?: string;
     intakes: OrderIntakeRow[];
+    pagination?: IntakePagination;
     customers: PtMasCustomerOption[];
     geminiEnabled: boolean;
     demoPresetsEnabled?: boolean;
-    filters: { status: string };
+    filters: {
+        status: string;
+        search?: string;
+        customer_id?: string;
+        sort?: string;
+        dir?: string;
+    };
     stats: {
         needs_review: number;
         approved: number;
@@ -33,7 +45,17 @@ const SOURCE_LABELS: Record<string, string> = {
     csv: 'CSV',
     portal: 'Portal RS',
     api: 'API RS',
+    manual: 'Manual',
 };
+
+const SORT_OPTIONS = [
+    { value: 'latest:desc', label: 'Terbaru masuk' },
+    { value: 'latest:asc', label: 'Terlama masuk' },
+    { value: 'delivery_date:asc', label: 'Jadwal kirim terdekat' },
+    { value: 'delivery_date:desc', label: 'Jadwal kirim terjauh' },
+    { value: 'customer:asc', label: 'Rumah sakit (A-Z)' },
+    { value: 'status:asc', label: 'Status' },
+];
 
 const DEMO_PRESETS = [
     {
@@ -64,6 +86,7 @@ const DEMO_PRESETS = [
 
 export default function OrderIntakesIndex({
     intakes,
+    pagination,
     customers,
     geminiEnabled,
     demoPresetsEnabled = false,
@@ -72,20 +95,92 @@ export default function OrderIntakesIndex({
 }: Props) {
     const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
+    const [searchInput, setSearchInput] = useState(filters.search ?? '');
+
+    useEffect(() => {
+        setSearchInput(filters.search ?? '');
+    }, [filters.search]);
+
+    const currentSortKey = `${filters.sort || 'latest'}:${filters.dir || (filters.sort === 'customer' ? 'asc' : 'desc')}`;
+
+    const reviewHref = (intakeId: number): string => {
+        const params = new URLSearchParams();
+        const allowedStatuses = new Set(['all', 'needs_review', 'approved', 'rejected']);
+        const allowedSorts = new Set(['latest', 'delivery_date', 'customer', 'status']);
+        const allowedDirs = new Set(['asc', 'desc']);
+
+        if (filters.status && allowedStatuses.has(filters.status)) {
+            params.set('status', filters.status);
+        }
+        const search = (filters.search ?? '').trim();
+        if (search !== '') {
+            params.set('search', search.slice(0, 120));
+        }
+        const customerId = (filters.customer_id ?? '').trim();
+        if (/^\d+$/.test(customerId) && Number(customerId) > 0) {
+            params.set('customer_id', customerId);
+        }
+        const sort = filters.sort && allowedSorts.has(filters.sort) ? filters.sort : 'latest';
+        const defaultDir = sort === 'customer' ? 'asc' : 'desc';
+        const dir = filters.dir && allowedDirs.has(filters.dir) ? filters.dir : defaultDir;
+        if (sort !== 'latest' || dir !== 'desc') {
+            params.set('sort', sort);
+            params.set('dir', dir);
+        }
+        if (pagination && pagination.current_page > 1) {
+            params.set('page', String(pagination.current_page));
+        }
+
+        const qs = params.toString();
+        return qs ? `/order-intakes/${intakeId}/review?${qs}` : `/order-intakes/${intakeId}/review`;
+    };
+
+    const applyFilters = (patch: Partial<{ status: string; search: string; customer_id: string; sort: string; dir: string }>) => {
+        const nextStatus = patch.status ?? filters.status ?? 'needs_review';
+        const nextSearch = (patch.search ?? searchInput).trim();
+        const nextCustomer = patch.customer_id ?? filters.customer_id ?? '';
+        const nextSort = patch.sort ?? filters.sort ?? 'latest';
+        const nextDir = patch.dir ?? filters.dir ?? (nextSort === 'customer' ? 'asc' : 'desc');
+
+        const query: Record<string, string> = { status: nextStatus };
+        if (nextSearch !== '') query.search = nextSearch;
+        if (nextCustomer !== '') query.customer_id = nextCustomer;
+        if (nextSort !== 'latest' || nextDir !== 'desc') {
+            query.sort = nextSort;
+            query.dir = nextDir;
+        }
+
+        router.get('/order-intakes', query, { preserveState: true, preserveScroll: true });
+    };
+
+    const handleSearchSubmit = (e: FormEvent) => {
+        e.preventDefault();
+        applyFilters({ search: searchInput });
+    };
+
+    const hasActiveExtraFilters =
+        Boolean((filters.search ?? '').trim()) ||
+        Boolean(filters.customer_id) ||
+        (filters.sort && filters.sort !== 'latest') ||
+        (filters.dir && filters.dir !== 'desc');
 
     const form = useForm<{
         customer_id: string;
         source_type: string;
+        document_order_date: string;
         delivery_date: string;
         external_po_number: string;
+        nota_category: string;
         raw_text: string;
         file: File | null;
         notes: string;
     }>({
         customer_id: '',
         source_type: 'excel',
+        document_order_date: '',
         delivery_date: '',
         external_po_number: '',
+        nota_category: '',
         raw_text: '',
         file: null,
         notes: '',
@@ -102,17 +197,28 @@ export default function OrderIntakesIndex({
     };
 
     const mode = form.data.source_type === 'text' ? 'text' : 'file';
-    const manualReason = form.processing ? 'PO sedang diproses.'
-        : !customers.length ? 'Belum ada rumah sakit aktif.'
-        : !form.data.customer_id ? 'Pilih rumah sakit pengirim terlebih dahulu.' : '';
-    const processReason = manualReason || (mode === 'file'
-        ? !form.data.file && 'Pilih berkas PO untuk diproses.'
-        : !form.data.raw_text.trim() && 'Tempel pesan WhatsApp untuk diproses.');
+    const manualReason = form.processing
+        ? 'PO sedang diproses.'
+        : !customers.length
+          ? 'Belum ada rumah sakit aktif.'
+          : !form.data.customer_id
+            ? 'Pilih rumah sakit pengirim terlebih dahulu.'
+            : '';
+    const processReason =
+        manualReason ||
+        (mode === 'file'
+            ? !form.data.file && 'Pilih berkas PO untuk diproses.'
+            : !form.data.raw_text.trim() && 'Tempel pesan WhatsApp untuk diproses.');
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (processReason) return;
-        form.transform(data => ({ ...data, raw_text: mode === 'text' ? data.raw_text : '' }));
+        form.transform((data) => ({
+            ...data,
+            raw_text: mode === 'text' ? data.raw_text : '',
+            document_order_date: data.document_order_date || null,
+            nota_category: data.nota_category.trim() || null,
+        }));
         form.post('/order-intakes', {
             forceFormData: true,
         });
@@ -126,6 +232,10 @@ export default function OrderIntakesIndex({
             { onFinish: () => setLoadingPreset(null) },
         );
     };
+
+    const paginatedData: Paginated<OrderIntakeRow> | null = pagination
+        ? { ...pagination, data: intakes }
+        : null;
 
     return (
         <ErpLayout title="Antrean Pesanan Masuk">
@@ -144,24 +254,24 @@ export default function OrderIntakesIndex({
                 </div>
 
                 <div className="flex flex-wrap items-stretch gap-3 lg:shrink-0 lg:justify-end">
-                    <div className="grid grid-cols-3 gap-2.5">
-                        <div className="min-w-[104px] rounded-xl border border-line bg-white px-3.5 py-2.5">
+                    <div className="grid w-full grid-cols-3 gap-2.5 sm:w-auto">
+                        <div className="min-w-0 rounded-xl border border-line bg-white px-3 py-2.5 sm:min-w-[104px] sm:px-3.5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Ditinjau</p>
-                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                            <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
                                 <span className="text-xl font-bold text-amber-600 tabular-nums">{stats.needs_review}</span>
                                 <span className="text-[11px] text-muted">siap proses</span>
                             </div>
                         </div>
-                        <div className="min-w-[104px] rounded-xl border border-line bg-white px-3.5 py-2.5">
+                        <div className="min-w-0 rounded-xl border border-line bg-white px-3 py-2.5 sm:min-w-[104px] sm:px-3.5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Pesanan</p>
-                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                            <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
                                 <span className="text-xl font-bold text-emerald-600 tabular-nums">{stats.approved}</span>
                                 <span className="text-[11px] text-muted">nota dibuat</span>
                             </div>
                         </div>
-                        <div className="min-w-[104px] rounded-xl border border-line bg-white px-3.5 py-2.5">
+                        <div className="min-w-0 rounded-xl border border-line bg-white px-3 py-2.5 sm:min-w-[104px] sm:px-3.5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Ditolak</p>
-                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                            <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
                                 <span className="text-xl font-bold text-slate-600 tabular-nums">{stats.rejected}</span>
                                 <span className="text-[11px] text-muted">arsip duplikat</span>
                             </div>
@@ -170,17 +280,41 @@ export default function OrderIntakesIndex({
                 </div>
             </div>
 
+            <AdminFlowTabs />
+
             {/* Daftar Antrean Pesanan (Prioritas Utama) */}
-            <div className="rounded-[20px] border border-line bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <h2 className="text-base font-bold text-ink">Antrean Pesanan</h2>
-                        <Badge variant={geminiEnabled ? 'success' : 'info'}>
-                            <Icon name="activity" className="h-3.5 w-3.5" />
-                            {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
-                        </Badge>
+            <div className="overflow-hidden rounded-[20px] border border-line bg-white">
+                <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:px-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h2 className="text-base font-bold text-ink">Antrean Pesanan</h2>
+                            <Badge variant={geminiEnabled ? 'success' : 'info'}>
+                                <Icon name="activity" className="h-3.5 w-3.5" />
+                                {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
+                            </Badge>
+                            {pagination && (
+                                <span className="text-xs text-muted tabular-nums">
+                                    {`${pagination.total} PO`}
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                                <Icon name="plus" className="h-3.5 w-3.5" />
+                                <span>Tambah Pesanan</span>
+                            </Button>
+                            <AppLink
+                                href="/shopping-list"
+                                routeName="shopping-list.index"
+                                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                                <span>Lanjut ke Belanja</span>
+                                <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                            </AppLink>
+                        </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter status antrean PO">
                         {[
                             { value: 'all', label: 'Semua' },
                             { value: 'needs_review', label: 'Perlu Ditinjau' },
@@ -193,10 +327,8 @@ export default function OrderIntakesIndex({
                                     key={item.value}
                                     type="button"
                                     aria-pressed={active}
-                                    onClick={() =>
-                                        router.get('/order-intakes', { status: item.value }, { preserveState: true })
-                                    }
-                                    className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                                    onClick={() => applyFilters({ status: item.value })}
+                                    className={`min-h-8 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                         active
                                             ? 'bg-[#E4EDF9] text-[#24457A]'
                                             : 'border border-line bg-white text-muted hover:bg-[#F5F7FA] hover:text-ink'
@@ -206,39 +338,125 @@ export default function OrderIntakesIndex({
                                 </button>
                             );
                         })}
-                        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                            <Icon name="plus" className="h-3.5 w-3.5" />
-                            <span>Tambah Pesanan</span>
-                        </Button>
-                        <AppLink
-                            href="/shopping-list"
-                            routeName="shopping-list.index"
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                            <span>Lanjut ke Belanja</span>
-                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
-                        </AppLink>
                     </div>
+
+                    <search>
+                        <form
+                            onSubmit={handleSearchSubmit}
+                            className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-12"
+                            aria-label="Pencarian dan penyaringan antrean PO"
+                        >
+                            <div className="relative lg:col-span-5">
+                                <label htmlFor="intake-search" className="sr-only">
+                                    Cari nomor PO, rumah sakit, berkas, atau peruntukan
+                                </label>
+                                <Icon
+                                    name="search"
+                                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                                />
+                                <input
+                                    id="intake-search"
+                                    type="search"
+                                    value={searchInput}
+                                    onChange={(e) => setSearchInput(e.target.value)}
+                                    autoCorrect="off"
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    placeholder="Cari No. PO, rumah sakit, nota, atau berkas..."
+                                    className="min-h-9 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-xs text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                            </div>
+                            <div className="lg:col-span-3">
+                                <label htmlFor="intake-filter-customer" className="sr-only">
+                                    Filter rumah sakit
+                                </label>
+                                <select
+                                    id="intake-filter-customer"
+                                    value={filters.customer_id ?? ''}
+                                    onChange={(e) => applyFilters({ customer_id: e.target.value })}
+                                    className="min-h-9 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <option value="">Semua Rumah Sakit</option>
+                                    {customers.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="lg:col-span-2">
+                                <label htmlFor="intake-sort" className="sr-only">
+                                    Urutkan daftar PO
+                                </label>
+                                <select
+                                    id="intake-sort"
+                                    value={currentSortKey}
+                                    onChange={(e) => {
+                                        const [nextSort, nextDir] = e.target.value.split(':');
+                                        applyFilters({ sort: nextSort, dir: nextDir });
+                                    }}
+                                    className="min-h-9 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    {SORT_OPTIONS.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="flex items-center gap-2 lg:col-span-2 lg:justify-end">
+                                <Button type="submit" variant="secondary" size="sm" className="min-h-9 flex-1 lg:flex-initial">
+                                    Cari
+                                </Button>
+                                {hasActiveExtraFilters && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="min-h-9"
+                                        onClick={() => {
+                                            setSearchInput('');
+                                            router.get(
+                                                '/order-intakes',
+                                                { status: filters.status || 'needs_review' },
+                                                { preserveState: true, preserveScroll: true },
+                                            );
+                                        }}
+                                    >
+                                        Reset
+                                    </Button>
+                                )}
+                            </div>
+                        </form>
+                    </search>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Desktop Table */}
+                <div
+                    role="region"
+                    aria-label="Daftar antrean pesanan masuk"
+                    tabIndex={0}
+                    className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:block"
+                >
                     <table className="w-full min-w-[780px] text-left text-sm">
                         <thead>
                             <tr>
-                                <th className="px-4 py-3">Rumah Sakit</th>
-                                <th className="px-4 py-3">Format &amp; Sumber</th>
-                                <th className="px-4 py-3">No. PO RS</th>
-                                <th className="px-4 py-3">Tgl Kirim</th>
-                                <th className="px-4 py-3 text-right">Baris</th>
-                                <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3 text-right">Aksi</th>
+                                <th scope="col" className="px-4 py-3">Rumah Sakit</th>
+                                <th scope="col" className="px-4 py-3">Format &amp; Sumber</th>
+                                <th scope="col" className="px-4 py-3">No. PO &amp; Peruntukan</th>
+                                <th scope="col" className="px-4 py-3">Tgl Kirim</th>
+                                <th scope="col" className="px-4 py-3 text-right">Baris</th>
+                                <th scope="col" className="px-4 py-3">Status</th>
+                                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
                             {intakes.length === 0 ? (
                                 <tr>
                                     <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted">
-                                        Belum ada PO di antrean ini. Unggah berkas PO atau tempel pesan WhatsApp.
+                                        {hasActiveExtraFilters
+                                            ? 'Tidak ada PO yang cocok dengan pencarian atau filter aktif.'
+                                            : 'Belum ada PO di antrean ini. Unggah berkas PO atau tempel pesan WhatsApp.'}
                                     </td>
                                 </tr>
                             ) : (
@@ -248,28 +466,61 @@ export default function OrderIntakesIndex({
                                         <tr key={row.id} className="hover:bg-slate-50/70">
                                             <td className="px-4 py-3">
                                                 <div className="font-semibold text-ink">{row.customer_name}</div>
-                                                <div className="text-xs text-muted">{formatCompactDateTime(row.created_at)} · oleh {row.uploader_name}</div>
+                                                <div className="text-xs text-muted">
+                                                    Diunggah: {formatCompactDateTime(row.created_at)} · {row.uploader_name}
+                                                </div>
+                                                {row.has_review_draft && row.reviewer_name && (
+                                                    <div className="mt-0.5 text-[11px] font-medium text-blue-700">
+                                                        {`Draf disimpan: ${formatCompactDateTime(row.reviewed_at)} · ${row.reviewer_name}`}
+                                                    </div>
+                                                )}
+                                                {row.status === 'approved' && row.approver_name && (
+                                                    <div className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                                                        {`Disetujui: ${formatCompactDateTime(row.approved_at)} · ${row.approver_name}`}
+                                                    </div>
+                                                )}
                                             </td>
                                             <td className="px-4 py-3">
                                                 <Badge variant="info">{SOURCE_LABELS[row.source_type] ?? row.source_type}</Badge>
                                                 {row.original_filename && (
-                                                    <div className="mt-1 max-w-[180px] truncate font-mono text-[11px] text-muted">
+                                                    <div className="mt-1 max-w-[180px] truncate font-mono text-[11px] text-muted" title={row.original_filename}>
                                                         {row.original_filename}
                                                     </div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 font-mono text-xs text-ink">
-                                                {row.external_po_number || '-'}
-                                                {row.is_duplicate && (
-                                                    <div className="mt-1">
+                                                <div>{row.external_po_number || row.po_number || '-'}</div>
+                                                {row.external_po_number && row.po_number && row.po_number !== row.external_po_number && (
+                                                    <div className="text-[11px] text-muted">{row.po_number}</div>
+                                                )}
+                                                <div className="mt-1 flex flex-wrap gap-1 font-sans">
+                                                    {row.nota_category && (
+                                                        <Badge variant="neutral">{row.nota_category}</Badge>
+                                                    )}
+                                                    {(row.split_orders_count ?? 0) > 1 && (
+                                                        <Badge variant="info">{`${row.split_orders_count} nota`}</Badge>
+                                                    )}
+                                                    {row.is_duplicate && (
                                                         <Badge variant="danger">Indikasi Duplikat</Badge>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3 text-xs text-ink tabular-nums">
+                                                <div>{formatCompactDate(row.delivery_date)}</div>
+                                                {row.document_order_date && (
+                                                    <div className="text-[11px] text-muted">
+                                                        {`Dok: ${formatCompactDate(row.document_order_date)}`}
                                                     </div>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3 text-xs text-ink tabular-nums">{formatCompactDate(row.delivery_date)}</td>
                                             <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.items_count}</td>
                                             <td className="px-4 py-3">
-                                                <Badge variant={meta.variant}>{meta.label}</Badge>
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                    <Badge variant={meta.variant}>{meta.label}</Badge>
+                                                    {row.status === 'needs_review' && row.has_review_draft && (
+                                                        <Badge variant="info">{`Draf v${row.review_version ?? 1}`}</Badge>
+                                                    )}
+                                                </div>
                                                 {row.order_number && (
                                                     <div className="mt-1 font-mono text-[11px] text-blue-700">{row.order_number}</div>
                                                 )}
@@ -279,15 +530,15 @@ export default function OrderIntakesIndex({
                                                     <AppLink
                                                         href={`/supply-orders/${row.supply_order_id}`}
                                                         routeName="supply-orders.show"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         Lihat Pesanan &amp; Nota
                                                     </AppLink>
                                                 ) : (
                                                     <AppLink
-                                                        href={`/order-intakes/${row.id}/review`}
+                                                        href={reviewHref(row.id)}
                                                         routeName="order-intakes.review"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         Tinjau Pesanan
                                                     </AppLink>
@@ -300,9 +551,90 @@ export default function OrderIntakesIndex({
                         </tbody>
                     </table>
                 </div>
+
+                {/* Mobile Stacked List (Direct action without horizontal table scrolling) */}
+                <div className="divide-y divide-line md:hidden">
+                    {intakes.length === 0 ? (
+                        <div className="px-4 py-8 text-center text-sm text-muted">
+                            {hasActiveExtraFilters
+                                ? 'Tidak ada PO yang cocok dengan pencarian atau filter aktif.'
+                                : 'Belum ada PO di antrean ini. Unggah berkas PO atau tempel pesan WhatsApp.'}
+                        </div>
+                    ) : (
+                        intakes.map((row) => {
+                            const meta = getOrderIntakeStatus(row.status);
+                            return (
+                                <article key={row.id} className="space-y-2.5 p-4">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="font-semibold text-ink">{row.customer_name}</p>
+                                            <p className="font-mono text-xs text-muted">
+                                                {row.external_po_number || row.po_number || `#${row.id}`}
+                                            </p>
+                                        </div>
+                                        <Badge variant={meta.variant} className="shrink-0">
+                                            {meta.label}
+                                        </Badge>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                        <Badge variant="info">{SOURCE_LABELS[row.source_type] ?? row.source_type}</Badge>
+                                        {row.status === 'needs_review' && row.has_review_draft && (
+                                            <Badge variant="info">{`Draf v${row.review_version ?? 1}`}</Badge>
+                                        )}
+                                        {row.nota_category && <Badge variant="neutral">{row.nota_category}</Badge>}
+                                        {row.is_duplicate && <Badge variant="danger">Indikasi Duplikat</Badge>}
+                                        <span className="text-muted tabular-nums">{`${row.items_count} baris`}</span>
+                                    </div>
+                                    <div className="space-y-0.5 text-xs text-muted tabular-nums">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span>{`Kirim: ${formatCompactDate(row.delivery_date)}`}</span>
+                                            <span>{`Diunggah: ${row.uploader_name} · ${formatCompactDateTime(row.created_at)}`}</span>
+                                        </div>
+                                        {row.has_review_draft && row.reviewer_name && (
+                                            <p className="text-[11px] font-medium text-blue-700">
+                                                {`Draf disimpan: ${row.reviewer_name} · ${formatCompactDateTime(row.reviewed_at)}`}
+                                            </p>
+                                        )}
+                                        {row.status === 'approved' && row.approver_name && (
+                                            <p className="text-[11px] font-medium text-emerald-700">
+                                                {`Disetujui: ${row.approver_name} · ${formatCompactDateTime(row.approved_at)}`}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="pt-1">
+                                        {row.status === 'approved' && row.supply_order_id ? (
+                                            <AppLink
+                                                href={`/supply-orders/${row.supply_order_id}`}
+                                                routeName="supply-orders.show"
+                                                className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                                Lihat Pesanan &amp; Nota
+                                            </AppLink>
+                                        ) : (
+                                            <AppLink
+                                                href={reviewHref(row.id)}
+                                                routeName="order-intakes.review"
+                                                className="inline-flex min-h-9 w-full items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                                Tinjau Pesanan
+                                            </AppLink>
+                                        )}
+                                    </div>
+                                </article>
+                            );
+                        })
+                    )}
+                </div>
+
+                {paginatedData && <Pagination paginated={paginatedData} />}
             </div>
 
-            <Dialog open={createOpen} onOpenChange={(open) => { if (!form.processing) setCreateOpen(open); }}>
+            <Dialog
+                open={createOpen}
+                onOpenChange={(open) => {
+                    if (!form.processing) setCreateOpen(open);
+                }}
+            >
                 <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
                     <DialogTitle>Tambah Pesanan Baru</DialogTitle>
                     <DialogDescription className="mt-1">
@@ -311,22 +643,24 @@ export default function OrderIntakesIndex({
 
                     <div className="mt-4 inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
                         <button
-                            type="button" aria-pressed={mode === 'file'}
+                            type="button"
+                            aria-pressed={mode === 'file'}
                             onClick={() => {
                                 if (form.data.source_type === 'text') form.setData('source_type', 'excel');
                             }}
-                            className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                            className={`min-h-8 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary ${
                                 mode === 'file' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
                             }`}
                         >
                             Unggah PDF / Foto / Excel
                         </button>
                         <button
-                            type="button" aria-pressed={mode === 'text'}
+                            type="button"
+                            aria-pressed={mode === 'text'}
                             onClick={() => {
                                 form.setData({ ...form.data, source_type: 'text', file: null });
                             }}
-                            className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                            className={`min-h-8 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary ${
                                 mode === 'text' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
                             }`}
                         >
@@ -337,8 +671,11 @@ export default function OrderIntakesIndex({
                     <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">Rumah Sakit Pengirim</label>
-                                <select id="po-customer"
+                                <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">
+                                    Rumah Sakit Pengirim
+                                </label>
+                                <select
+                                    id="po-customer"
                                     value={form.data.customer_id}
                                     onChange={(e) => form.setData('customer_id', e.target.value)}
                                     className="w-full rounded-[20px] border border-line bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
@@ -356,10 +693,45 @@ export default function OrderIntakesIndex({
                                 )}
                             </div>
                             <div>
-                                <label htmlFor="po-delivery" className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
-                                <DateInput id="po-delivery"
+                                <label htmlFor="po-delivery" className="mb-1 block text-xs font-semibold text-ink">
+                                    Tanggal Pengiriman
+                                </label>
+                                <DateInput
+                                    id="po-delivery"
                                     value={form.data.delivery_date}
                                     onChange={(iso) => form.setData('delivery_date', iso)}
+                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div>
+                                <label htmlFor="po-doc-date" className="mb-1 block text-xs font-semibold text-ink">
+                                    Tanggal Dokumen PO <span className="font-normal text-muted">(opsional, acuan kontrak)</span>
+                                </label>
+                                <DateInput
+                                    id="po-doc-date"
+                                    max={form.data.delivery_date || undefined}
+                                    value={form.data.document_order_date}
+                                    onChange={(iso) => form.setData('document_order_date', iso)}
+                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                                {form.errors.document_order_date && (
+                                    <p className="mt-1 text-xs text-red-600">{form.errors.document_order_date}</p>
+                                )}
+                            </div>
+                            <div>
+                                <label htmlFor="po-nota-category" className="mb-1 block text-xs font-semibold text-ink">
+                                    Peruntukan Nota <span className="font-normal text-muted">(opsional)</span>
+                                </label>
+                                <input
+                                    id="po-nota-category"
+                                    type="text"
+                                    maxLength={40}
+                                    value={form.data.nota_category}
+                                    onChange={(e) => form.setData('nota_category', e.target.value)}
+                                    placeholder="Pasien, Dokter, Karyawan, dll."
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                             </div>
@@ -370,7 +742,8 @@ export default function OrderIntakesIndex({
                                 <label htmlFor="po-number" className="mb-1 block text-xs font-semibold text-ink">
                                     Nomor PO Eksternal RS <span className="font-normal text-muted">(opsional, auto-baca)</span>
                                 </label>
-                                <input id="po-number"
+                                <input
+                                    id="po-number"
                                     type="text"
                                     value={form.data.external_po_number}
                                     onChange={(e) => form.setData('external_po_number', e.target.value)}
@@ -379,12 +752,19 @@ export default function OrderIntakesIndex({
                                 />
                             </div>
                             <div>
-                                <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">Jenis Format Sumber</label>
-                                <select id="po-source"
+                                <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">
+                                    Jenis Format Sumber
+                                </label>
+                                <select
+                                    id="po-source"
                                     value={form.data.source_type}
                                     onChange={(e) => {
                                         const source = e.target.value;
-                                        form.setData({ ...form.data, source_type: source, file: source === 'text' ? null : form.data.file });
+                                        form.setData({
+                                            ...form.data,
+                                            source_type: source,
+                                            file: source === 'text' ? null : form.data.file,
+                                        });
                                     }}
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 >
@@ -400,31 +780,42 @@ export default function OrderIntakesIndex({
                         {mode === 'file' ? (
                             <div>
                                 <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-line bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
-                                    <label htmlFor="po-file" className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9]">
+                                    <label
+                                        htmlFor="po-file"
+                                        className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9]"
+                                    >
                                         Pilih Berkas PO
                                     </label>
-                                    <input id="po-file" type="file" className="sr-only" aria-describedby="po-formats"
+                                    <input
+                                        id="po-file"
+                                        type="file"
+                                        className="sr-only"
+                                        aria-describedby="po-formats"
                                         accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
-                                        onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)} />
+                                        onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
+                                    />
                                     <span role="status" className="min-w-0 break-all text-sm text-muted">
                                         {form.data.file?.name || 'Belum ada berkas dipilih'}
                                     </span>
                                 </div>
-                                <p id="po-formats" className="mt-1 text-xs text-muted">PDF, Excel, CSV, JPG, PNG, atau WebP.</p>
-                                {form.errors.file && (
-                                    <p className="mt-1 text-xs text-red-600">{form.errors.file}</p>
-                                )}
+                                <p id="po-formats" className="mt-1 text-xs text-muted">
+                                    PDF, Excel, CSV, JPG, PNG, atau WebP.
+                                </p>
+                                {form.errors.file && <p className="mt-1 text-xs text-red-600">{form.errors.file}</p>}
                             </div>
                         ) : (
                             <div>
                                 <label htmlFor="po-message" className="mb-1 block text-xs font-semibold text-ink">
                                     Tempel Daftar Belanja / Pesan WA
                                 </label>
-                                <textarea id="po-message"
+                                <textarea
+                                    id="po-message"
                                     rows={5}
                                     value={form.data.raw_text}
                                     onChange={(e) => form.setData('raw_text', e.target.value)}
-                                    placeholder={"PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"}
+                                    placeholder={
+                                        'PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500'
+                                    }
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                                 {form.errors.raw_text && (
@@ -434,24 +825,51 @@ export default function OrderIntakesIndex({
                         )}
 
                         <div className="flex flex-wrap justify-end gap-3 pt-2">
-                            <Button type="button" variant="outline" disabled={form.processing} onClick={() => setCreateOpen(false)}>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={form.processing}
+                                onClick={() => setCreateOpen(false)}
+                            >
                                 Batal
                             </Button>
-                            <Button type="button" variant="outline" disabled={!!manualReason} aria-describedby={manualReason ? 'po-reason' : undefined}
-                                onClick={(event) => event.currentTarget.form?.reportValidity() && router.post('/order-intakes', {
-                                    customer_id: form.data.customer_id, source_type: 'manual',
-                                    delivery_date: form.data.delivery_date || null,
-                                    external_po_number: form.data.external_po_number || null,
-                                })}
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={!!manualReason}
+                                aria-describedby={manualReason ? 'po-reason' : undefined}
+                                onClick={(event) =>
+                                    event.currentTarget.form?.reportValidity() &&
+                                    router.post('/order-intakes', {
+                                        customer_id: form.data.customer_id,
+                                        source_type: 'manual',
+                                        document_order_date: form.data.document_order_date || null,
+                                        delivery_date: form.data.delivery_date || null,
+                                        external_po_number: form.data.external_po_number || null,
+                                        nota_category: form.data.nota_category.trim() || null,
+                                    })
+                                }
                             >
                                 Input manual atau pesan WA
                             </Button>
-                            <Button type="submit" disabled={!!processReason} aria-describedby={processReason ? 'po-reason' : undefined}>
+                            <Button
+                                type="submit"
+                                disabled={!!processReason}
+                                aria-describedby={processReason ? 'po-reason' : undefined}
+                            >
                                 <Icon name="send" className="h-4 w-4" />
-                                {form.processing ? 'Mengekstrak PO...' : geminiEnabled && ['image', 'pdf', 'text'].includes(form.data.source_type) ? 'Baca dengan Gemini' : 'Proses & Buka Layar Tinjau'}
+                                {form.processing
+                                    ? 'Mengekstrak PO...'
+                                    : geminiEnabled && ['image', 'pdf', 'text'].includes(form.data.source_type)
+                                      ? 'Baca dengan Gemini'
+                                      : 'Proses & Buka Layar Tinjau'}
                             </Button>
                         </div>
-                        {processReason && <p id="po-reason" role="status" className="text-sm text-muted sm:text-right">{processReason}</p>}
+                        {processReason && (
+                            <p id="po-reason" role="status" className="text-sm text-muted sm:text-right">
+                                {processReason}
+                            </p>
+                        )}
                     </form>
 
                     {demoPresetsEnabled && (
@@ -461,7 +879,11 @@ export default function OrderIntakesIndex({
                                 <h3 className="text-xs font-bold text-ink">Simulasi Cepat 4 Format RS (Siap Demo)</h3>
                             </div>
                             <div className="space-y-2">
-                                {loadingPreset && <p id="preset-reason" role="status" className="text-xs text-muted">Tunggu hingga simulasi PO selesai diproses.</p>}
+                                {loadingPreset && (
+                                    <p id="preset-reason" role="status" className="text-xs text-muted">
+                                        Tunggu hingga simulasi PO selesai diproses.
+                                    </p>
+                                )}
                                 {DEMO_PRESETS.map((preset) => (
                                     <button
                                         key={preset.key}
@@ -469,7 +891,7 @@ export default function OrderIntakesIndex({
                                         disabled={loadingPreset !== null}
                                         aria-describedby={loadingPreset ? 'preset-reason' : undefined}
                                         onClick={() => runDemoPreset(preset.key)}
-                                        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg border border-line bg-white p-2.5 focus-visible:ring-2 focus-visible:ring-primary text-left transition hover:border-blue-400 hover:bg-blue-50/50 disabled:opacity-60"
+                                        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg border border-line bg-white p-2.5 text-left transition hover:border-blue-400 hover:bg-blue-50/50 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
                                     >
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2">

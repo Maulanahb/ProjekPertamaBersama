@@ -177,13 +177,20 @@ export default function CommandPalette({
             navigation.groups.flatMap((group) =>
                 group.items
                     .filter((item) => item.available && item.href)
-                    .map((item) => ({
-                        ...item,
-                        groupTitle: group.title,
-                        badge: item.routeName
-                            ? (navBadges?.[item.routeName] ?? 0)
-                            : 0,
-                    })),
+                    .map((item) => {
+                        const badgeLookup =
+                            item.badgeKey === undefined
+                                ? item.routeName
+                                : item.badgeKey;
+
+                        return {
+                            ...item,
+                            groupTitle: group.title,
+                            badge: badgeLookup
+                                ? (navBadges?.[badgeLookup] ?? 0)
+                                : 0,
+                        };
+                    }),
             ),
         [navigation.groups, navBadges],
     );

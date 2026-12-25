@@ -26,10 +26,12 @@ class MonthlyInvoiceController extends Controller
 
     public function index(Request $request): InertiaResponse
     {
+        $now = now((string) config('app.timezone', 'Asia/Jakarta'));
+        $defaultPeriod = $now->format('Y-m');
         $rawPeriod = trim((string) $request->query('billing_period', ''));
         $selectedPeriod = preg_match(MonthlyInvoiceService::PERIOD_PATTERN, $rawPeriod)
             ? $rawPeriod
-            : now()->format('Y-m');
+            : $defaultPeriod;
         $rawStatus = trim((string) $request->query('status', ''));
         $allowedStatuses = [
             MonthlyInvoice::STATUS_DRAFT,
@@ -37,9 +39,10 @@ class MonthlyInvoiceController extends Controller
             MonthlyInvoice::STATUS_SENT,
             MonthlyInvoice::STATUS_PAID,
             'overdue',
+            'awaiting_verification',
         ];
         $statusFilter = in_array($rawStatus, $allowedStatuses, true) ? $rawStatus : '';
-        $today = today();
+        $today = $now->copy()->startOfDay();
 
         $invoiceQuery = MonthlyInvoice::query()
             ->with('customer:id,name,city,payment_term_days')
@@ -49,6 +52,11 @@ class MonthlyInvoiceController extends Controller
             $invoiceQuery
                 ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
                 ->where('due_date', '<', $today->toDateString());
+        } elseif ($statusFilter === 'awaiting_verification') {
+            $invoiceQuery
+                ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
+                ->whereNotNull('payment_proof_path')
+                ->where('payment_proof_path', '!=', '');
         } elseif ($statusFilter !== '') {
             $invoiceQuery->where('status', $statusFilter);
         }
@@ -120,7 +128,7 @@ class MonthlyInvoiceController extends Controller
         return Inertia::render('MonthlyInvoices/Index', [
             'invoices' => $invoices,
             'customers' => $customers,
-            'defaultPeriod' => now()->format('Y-m'),
+            'defaultPeriod' => $defaultPeriod,
             'filters' => [
                 'customer_id' => $selectedCustomerId > 0 ? (string) $selectedCustomerId : '',
                 'billing_period' => $selectedPeriod,
@@ -226,6 +234,8 @@ class MonthlyInvoiceController extends Controller
                 'paid_by_name' => $monthlyInvoice->payer?->name,
                 'payment_reference' => $monthlyInvoice->payment_reference,
                 'has_payment_proof' => $hasPaymentProof,
+                'awaiting_payment_verification' => ! $monthlyInvoice->isPaid() && $monthlyInvoice->isFinal() && $hasPaymentProof,
+                'has_payment_mismatch' => ! $monthlyInvoice->isPaid() && trim((string) ($monthlyInvoice->payment_check_note ?? '')) !== '',
                 'payment_proof_name' => $hasPaymentProof ? $monthlyInvoice->payment_proof_name : null,
                 'payment_proof_url' => $hasPaymentProof ? route('monthly-invoices.payment-proof', $monthlyInvoice) : null,
                 'payment_check_note' => $monthlyInvoice->payment_check_note,
@@ -477,6 +487,12 @@ class MonthlyInvoiceController extends Controller
      */
     public static function serializeInvoiceRow(MonthlyInvoice $inv, ?Carbon $today = null, bool $includeNotes = true): array
     {
+        $awaitingVerification = ! $inv->isPaid()
+            && $inv->isFinal()
+            && trim((string) ($inv->payment_proof_path ?? '')) !== '';
+        $hasPaymentMismatch = ! $inv->isPaid()
+            && trim((string) ($inv->payment_check_note ?? '')) !== '';
+
         $row = [
             'id' => $inv->id,
             'invoice_number' => $inv->invoice_number,
@@ -495,6 +511,9 @@ class MonthlyInvoiceController extends Controller
             'nota_count' => (int) $inv->nota_count,
             'is_overdue' => $inv->isOverdue($today),
             'overdue_days' => $inv->overdueDays($today),
+            'awaiting_payment_verification' => $awaitingVerification,
+            'has_payment_mismatch' => $hasPaymentMismatch,
+            'payment_check_note' => $hasPaymentMismatch ? $inv->payment_check_note : null,
             'paid_at' => $inv->paid_at?->toDateTimeString(),
             'paid_date' => $inv->paid_date?->toDateString(),
             'paid_amount' => $inv->paid_amount !== null ? round((float) $inv->paid_amount, 2) : null,

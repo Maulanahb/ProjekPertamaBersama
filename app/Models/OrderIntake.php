@@ -11,9 +11,17 @@ use Illuminate\Support\Str;
 
 class OrderIntake extends Model
 {
+    protected $attributes = [
+        'review_version' => 1,
+    ];
+
     protected $fillable = [
         'customer_id',
         'uploaded_by',
+        'reviewed_by',
+        'reviewed_at',
+        'approved_by',
+        'approved_at',
         'source_type',
         'parser_engine',
         'external_po_number',
@@ -26,7 +34,9 @@ class OrderIntake extends Model
         'is_duplicate',
         'raw_text',
         'parsed_payload',
+        'review_draft',
         'status',
+        'review_version',
         'supply_order_id',
         'notes',
     ];
@@ -57,7 +67,21 @@ class OrderIntake extends Model
             'delivery_date' => 'date',
             'is_duplicate' => 'boolean',
             'parsed_payload' => 'array',
+            'review_draft' => 'array',
+            'reviewed_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'review_version' => 'integer',
         ];
+    }
+
+    public function hasReviewDraft(): bool
+    {
+        return is_array($this->review_draft) && $this->reviewed_at !== null;
+    }
+
+    public function reviewVersion(): int
+    {
+        return max(1, (int) ($this->review_version ?? 1));
     }
 
     public static function validIsoDate(mixed $value): ?string
@@ -165,6 +189,16 @@ class OrderIntake extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     public function supplyOrder(): BelongsTo
