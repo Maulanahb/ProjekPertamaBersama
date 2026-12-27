@@ -77,6 +77,8 @@ class ReceiptAllocationController extends Controller
 
     public function interpret(Request $request): JsonResponse
     {
+        abort_unless($request->user()?->isAdmin(), 403);
+
         $validated = $request->validate([
             'document' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:8192', 'required_without:raw_text'],
             'raw_text' => ['nullable', 'string', 'max:10000', 'required_without:document'],
