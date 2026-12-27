@@ -312,6 +312,7 @@ class ShoppingListController extends Controller
 
         $validated = $request->validate([
             'mode' => ['required', 'in:draft,finalize'],
+            'post_action' => ['nullable', 'in:save,whatsapp,print'],
             'version' => ['required', 'integer', 'min:1'],
             'submission_id' => ['nullable', 'string', 'max:120'],
             'purchase_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
@@ -619,9 +620,18 @@ class ShoppingListController extends Controller
                 ->with('info', 'Pesanan ini sudah difinalisasi sebelumnya (klik ganda dicegah).');
         }
 
+        $postAction = (string) ($validated['post_action'] ?? 'save');
+        $redirectParams = [
+            'supplyOrder' => $result['order_id'],
+            'from_packing' => 1,
+        ];
+        if (in_array($postAction, ['whatsapp', 'print'], true)) {
+            $redirectParams['post_action'] = $postAction;
+        }
+
         return redirect()
-            ->route('supply-orders.show', ['supplyOrder' => $result['order_id'], 'from_packing' => 1])
-            ->with('success', 'Belanja & packing selesai. Nota final siap dicetak atau dikirim via WhatsApp.');
+            ->route('supply-orders.show', $redirectParams)
+            ->with('success', 'Nota final berhasil disimpan. Lanjutkan ke Invoice Bulanan atau kerjakan pesanan berikutnya.');
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

@@ -2,7 +2,7 @@ import { usePage } from '@inertiajs/react';
 import AppLink from '@/Components/Navigation/AppLink';
 
 interface Props {
-    active: 'nota' | 'invoice';
+    active: 'belanja' | 'nota' | 'invoice';
     customerId?: string | number | null;
     billingPeriod?: string | null;
 }
@@ -11,6 +11,10 @@ export default function NotaInvoiceTabs({ active, customerId, billingPeriod }: P
     const { app, adminFlowCounts } = usePage().props;
     const cid = customerId ? String(customerId).trim() : '';
     const period = billingPeriod || app.operationalPeriod || '';
+
+    const belanjaHref = cid
+        ? `/shopping-list?customer_id=${encodeURIComponent(cid)}`
+        : '/shopping-list';
 
     const notaParams = new URLSearchParams({ tab: 'nota' });
     if (cid) {
@@ -26,6 +30,13 @@ export default function NotaInvoiceTabs({ active, customerId, billingPeriod }: P
     }
 
     const tabs = [
+        {
+            key: 'belanja' as const,
+            label: 'Belanja & Packing',
+            href: belanjaHref,
+            routeName: 'shopping-list.index',
+            count: adminFlowCounts?.belanja ?? null,
+        },
         {
             key: 'nota' as const,
             label: 'Nota Harian',
@@ -46,8 +57,8 @@ export default function NotaInvoiceTabs({ active, customerId, billingPeriod }: P
 
     return (
         <nav
-            aria-label="Tab Nota Harian dan Invoice Bulanan"
-            className="mb-4 flex flex-nowrap items-center gap-4 overflow-x-auto border-b border-line sm:gap-6 print:hidden"
+            aria-label="Tab Belanja, Nota Harian, dan Invoice Bulanan"
+            className="mb-5 flex flex-nowrap items-center gap-5 overflow-x-auto border-b border-line sm:gap-7 print:hidden"
         >
             {tabs.map((tab) => {
                 const isActive = active === tab.key;

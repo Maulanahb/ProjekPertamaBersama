@@ -1,7 +1,6 @@
 ﻿import { router, useForm } from '@inertiajs/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
@@ -282,8 +281,6 @@ export default function OrderIntakesIndex({
                     </div>
                 </div>
             </div>
-
-            <AdminFlowTabs />
 
             {/* Daftar Antrean Pesanan (Prioritas Utama) */}
             <div className="overflow-hidden rounded-[20px] border border-line bg-white">

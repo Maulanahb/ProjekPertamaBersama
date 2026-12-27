@@ -8,29 +8,28 @@ $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 
 
 return [
 
-    // 1. Admin & Pemilik PT MAS — Alur operasional 4 tahap + Inventori + Riwayat Transaksi + Manajemen Akun
+    // 1. Admin & Pemilik PT MAS — Operasional RS (Pesanan RS + Belanja & Packing [3 tab]), Gudang & Pengadaan, Master Data
     'admin' => [
         ['title' => 'Utama', 'items' => [
-            ['label' => 'Dashboard', 'route' => 'dashboard', 'icon' => 'activity'],
+            ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Pesanan & Penagihan RS', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
-            ['label' => 'Nota & Invoice', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'supply-orders.nota', 'icon' => 'file'],
+            ['label' => 'Riwayat Transaksi', 'route' => ['transaction-history.index'], 'badgeKey' => null, 'icon' => 'clipboard'],
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
         ]],
-        ['title' => 'Inventori', 'collapsible' => true, 'items' => [
+        ['title' => 'Gudang & Pengadaan', 'collapsible' => true, 'items' => [
             ['label' => 'Beranda Gudang', 'route' => ['gudang.dashboard'], 'badgeKey' => null, 'icon' => 'grid'],
             $penerimaan,
             $kartuStok,
             $purchaseOrder,
             ['label' => 'Pemasok', 'route' => ['suppliers.index'], 'badgeKey' => null, 'icon' => 'truck'],
-            $laporan,
         ]],
-        ['title' => 'Riwayat & Akun', 'items' => [
-            ['label' => 'Riwayat Transaksi', 'route' => ['transaction-history.index'], 'badgeKey' => null, 'icon' => 'clipboard'],
+        ['title' => 'Master Data', 'items' => [
             ['label' => 'Manajemen Akun', 'route' => ['admin.users.index'], 'icon' => 'users'],
+            $laporan,
         ]],
     ],
 

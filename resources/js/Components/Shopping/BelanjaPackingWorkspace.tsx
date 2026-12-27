@@ -1,9 +1,9 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import { getCsrfToken } from '@/lib/navigation';
 import {
@@ -420,7 +420,7 @@ export default function BelanjaPackingWorkspace({
         });
     };
 
-    const submitAction = (mode: 'draft' | 'finalize') => {
+    const submitAction = (mode: 'draft' | 'finalize', postAction: 'save' | 'whatsapp' | 'print' = 'save') => {
         if (submittingRef.current || submitting) return;
         setErrorMessage('');
 
@@ -430,11 +430,13 @@ export default function BelanjaPackingWorkspace({
                 const rawDelivered = (st?.delivered ?? '').trim();
                 if (rawDelivered === '') {
                     setErrorMessage(`Isi jumlah dikirim untuk ${line.name} sebelum finalisasi.`);
+                    setConfirmOpen(false);
                     return;
                 }
                 const delivered = parseLocaleDecimal(rawDelivered);
                 if (delivered < 0) {
                     setErrorMessage(`Jumlah dikirim untuk ${line.name} tidak boleh negatif.`);
+                    setConfirmOpen(false);
                     return;
                 }
                 if (admin) {
@@ -443,6 +445,7 @@ export default function BelanjaPackingWorkspace({
                     const price = parseRupiahInput(st?.buyPrice ?? '');
                     if (bought > 0 && !agg && price <= 0) {
                         setErrorMessage(`Isi harga pasar per ${line.unit} untuk ${line.name}.`);
+                        setConfirmOpen(false);
                         priceInputRefs.current[line.id]?.focus();
                         return;
                     }
@@ -451,6 +454,7 @@ export default function BelanjaPackingWorkspace({
                         setErrorMessage(
                             `Jumlah kirim ${line.name} (${formatDecimal(delivered, 2)} ${line.unit}) melebihi stok + pembelian (${formatDecimal(maxAvailable, 2)} ${line.unit}).`,
                         );
+                        setConfirmOpen(false);
                         return;
                     }
                 }
@@ -493,6 +497,7 @@ export default function BelanjaPackingWorkspace({
             `/shopping-list/${order.id}/complete-packing`,
             {
                 mode,
+                post_action: postAction,
                 version: order.version ?? 1,
                 submission_id: submissionId,
                 purchase_date: purchaseDate,
@@ -537,87 +542,69 @@ export default function BelanjaPackingWorkspace({
     return (
         <section
             aria-labelledby="workspace-packing-heading"
-            className="mb-6 rounded-2xl border-2 border-primary/30 bg-white p-4 shadow-sm sm:p-5 print:hidden"
+            className="mb-6 rounded-2xl border border-line bg-white p-5 sm:p-6 print:hidden"
         >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+            {/* Header PO minimalis (sesuai rancangan: PO + Peruntukan di kiri, Tanggal Beli di kanan) */}
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
                 <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="info">Belanja &amp; Packing Aktif</Badge>
-                        <span className="font-mono text-xs font-semibold text-ink">{order.po}</span>
+                        <h2
+                            id="workspace-packing-heading"
+                            className="font-mono text-lg font-bold tracking-tight text-ink"
+                        >
+                            {order.po}
+                        </h2>
                         {order.nota_category && (
                             <Badge variant="neutral">
                                 {purposeCode ? `${order.nota_category} (${purposeCode})` : order.nota_category}
                             </Badge>
                         )}
                     </div>
-                    <h2 id="workspace-packing-heading" className="text-lg font-bold text-ink">
-                        {order.rs ?? 'Rumah Sakit'}
-                    </h2>
                     <p className="text-xs text-muted tabular-nums">
-                        {`Jadwal kirim ${formatCompactDate(order.date)} · ${order.lines.length} bahan`}
+                        {`${order.rs ?? 'Rumah Sakit'} · Kirim ${formatCompactDate(order.date)} · ${order.lines.length} bahan`}
                     </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                    {admin && (
-                        <div className="rounded-xl border border-primary/20 bg-[#F4F8FF] px-3.5 py-2 text-right">
-                            <p className="text-[11px] font-medium text-muted">
-                                Estimasi selisih transaksi
-                            </p>
-                            <p
-                                className={`text-base font-bold tabular-nums ${
-                                    !totals.complete
-                                        ? 'text-muted'
-                                        : totals.diff < 0
-                                          ? 'text-danger-text'
-                                          : 'text-success-text'
-                                }`}
-                            >
-                                {totals.complete ? formatRupiah(totals.diff, { signed: true }) : 'Belum lengkap'}
-                            </p>
-                            <p className="text-[10px] text-muted">
-                                Subtotal jual dikurangi subtotal beli (bukan HPP final)
-                            </p>
-                        </div>
-                    )}
-                    <Button type="button" variant="outline" size="sm" onClick={onClose}>
-                        Tutup Panel
-                    </Button>
-                </div>
-            </div>
-
-            {/* Baris Tanggal & Aksi Multi-Nota (Di atas area input / tabel) */}
-            <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
                 <div className="flex flex-wrap items-end gap-3">
                     {admin && (
                         <div>
-                            <label htmlFor="packing-purchase-date" className="mb-1 block text-xs font-semibold text-ink">
-                                Tanggal Belanja
+                            <label htmlFor="packing-purchase-date" className="mb-1 block text-[11px] font-medium text-muted">
+                                Tanggal beli
                             </label>
                             <DateInput
                                 id="packing-purchase-date"
                                 max={today}
                                 value={purchaseDate}
                                 onChange={setPurchaseDate}
-                                className="w-40 text-xs"
+                                className="w-36 text-xs"
                             />
                         </div>
                     )}
                     <div>
-                        <label htmlFor="packing-realization-date" className="mb-1 block text-xs font-semibold text-ink">
-                            Tanggal Realisasi Kirim
+                        <label htmlFor="packing-realization-date" className="mb-1 block text-[11px] font-medium text-muted">
+                            Tanggal kirim aktual
                         </label>
                         <DateInput
                             id="packing-realization-date"
                             max={today}
                             value={realizationDate}
                             onChange={setRealizationDate}
-                            className="w-40 text-xs"
+                            className="w-36 text-xs"
                         />
                     </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 text-xs font-medium text-muted hover:bg-canvas hover:text-ink"
+                    >
+                        Tutup
+                    </button>
                 </div>
+            </div>
 
-                {admin && (
+            {/* Baris Aksi Multi-Nota (di atas tabel) */}
+            {admin && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                         <input
                             ref={fileInputRef}
@@ -640,7 +627,7 @@ export default function BelanjaPackingWorkspace({
                             onClick={() => fileInputRef.current?.click()}
                         >
                             <Icon name="plus" className="h-3.5 w-3.5" />
-                            <span>{readingAi ? 'Membaca Nota...' : 'Tambah Nota (Foto/PDF)'}</span>
+                            <span>{readingAi ? 'Membaca Nota...' : 'Tambah Nota AI (Foto/PDF)'}</span>
                         </Button>
                         <Button
                             type="button"
@@ -666,8 +653,11 @@ export default function BelanjaPackingWorkspace({
                             Isi Sendiri
                         </Button>
                     </div>
-                )}
-            </div>
+                    <span className="text-[11px] text-muted">
+                        Input jumlah dikirim otomatis memperbarui pratinjau nota di bawah.
+                    </span>
+                </div>
+            )}
 
             {/* Form Tempel Teks Nota (opsional) */}
             {admin && textInputOpen && (
@@ -793,7 +783,7 @@ export default function BelanjaPackingWorkspace({
                                     }}
                                     className="rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary-soft"
                                 >
-                                    Isi sendiri
+                                    Isi harga sendiri
                                 </button>
                             </div>
                         </div>
@@ -807,28 +797,27 @@ export default function BelanjaPackingWorkspace({
                 </p>
             )}
 
-            {/* Tabel Belanja & Packing */}
+            {/* Tabel Belanja & Packing (Minimalis) */}
             <div
                 tabIndex={0}
                 role="region"
                 aria-label="Tabel realisasi belanja dan packing"
-                className="table-region mt-4 overflow-x-auto rounded-xl border border-line"
+                className="table-region mt-4 overflow-x-auto rounded-xl border border-line/80"
             >
-                <table className="w-full min-w-[760px] text-left text-xs">
-                    <thead className="border-b border-line bg-canvas text-[11px] font-semibold uppercase tracking-wider text-muted">
+                <table className="w-full min-w-[740px] text-left text-xs">
+                    <thead className="border-b border-line bg-canvas/70 text-[11px] font-medium text-muted">
                         <tr>
-                            <th scope="col" className="px-3 py-2.5">Bahan</th>
-                            <th scope="col" className="px-3 py-2.5 text-right">Qty PO</th>
+                            <th scope="col" className="px-3.5 py-2.5">Bahan / PO</th>
                             {admin && <th scope="col" className="w-28 px-3 py-2.5 text-right">Dibeli</th>}
                             <th scope="col" className="w-28 px-3 py-2.5 text-right">Dikirim</th>
-                            {admin && <th scope="col" className="w-32 px-3 py-2.5 text-right">Harga Pasar</th>}
-                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Harga Kontrak</th>}
-                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Subtotal Beli</th>}
-                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Subtotal Jual</th>}
+                            {admin && <th scope="col" className="w-32 px-3 py-2.5 text-right">Pasar/satuan</th>}
+                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Kontrak</th>}
+                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Biaya bahan</th>}
+                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Tagihan</th>}
                             {!admin && <th scope="col" className="px-3 py-2.5 text-right">Stok Tersedia</th>}
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-line bg-white">
+                    <tbody className="divide-y divide-line/70 bg-white">
                         {order.lines.map((line) => {
                             const st = rowStates[line.id] ?? {
                                 bought: '0',
@@ -852,11 +841,13 @@ export default function BelanjaPackingWorkspace({
                             const stockShort = delivered > maxStockWithPurchase + 0.001;
 
                             return (
-                                <tr key={line.id} className={stockShort ? 'bg-danger-bg/40' : 'hover:bg-canvas/60'}>
-                                    <td className="px-3 py-2.5 align-top">
-                                        <p className="font-semibold text-ink">{line.name}</p>
-                                        <p className="text-[11px] text-muted">
-                                            {`Satuan: ${line.unit} · Cadangan: ${formatDecimal(line.reserved, 3)} · Bebas: ${formatDecimal(line.free, 3)}`}
+                                <tr key={line.id} className={stockShort ? 'bg-danger-bg/40' : 'hover:bg-canvas/40'}>
+                                    <td className="px-3.5 py-3 align-top">
+                                        <p className="text-[13px] font-semibold text-ink">{line.name}</p>
+                                        <p className="mt-0.5 text-[11px] text-muted tabular-nums">
+                                            {`PO ${formatDecimal(line.quantity, 3)} ${line.unit}`}
+                                            {line.reserved > 0 ? ` · Cadangan ${formatDecimal(line.reserved, 3)}` : ''}
+                                            {line.free > 0 ? ` · Stok bebas ${formatDecimal(line.free, 3)}` : ''}
                                         </p>
                                         {admin && diffQty > 0.0001 && (
                                             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -873,7 +864,7 @@ export default function BelanjaPackingWorkspace({
                                                     }
                                                     className="rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-ink"
                                                 >
-                                                    <option value="stock">Ke stok (layak simpan)</option>
+                                                    <option value="stock">Masuk stok</option>
                                                     <option value="waste">Susut / rusak</option>
                                                 </select>
                                             </div>
@@ -884,22 +875,19 @@ export default function BelanjaPackingWorkspace({
                                             </p>
                                         )}
                                     </td>
-                                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-ink">
-                                        {`${formatDecimal(line.quantity, 3)} ${line.unit}`}
-                                    </td>
                                     {admin && (
-                                        <td className="px-3 py-2.5 align-top">
+                                        <td className="px-3 py-3 align-top">
                                             <input
                                                 type="text"
                                                 inputMode="decimal"
                                                 aria-label={`Dibeli ${line.name}`}
                                                 value={st.bought}
                                                 onChange={(e) => updateRow(line.id, { bought: e.target.value })}
-                                                className="w-full rounded-lg border border-line px-2 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
                                             />
                                         </td>
                                     )}
-                                    <td className="px-3 py-2.5 align-top">
+                                    <td className="px-3 py-3 align-top">
                                         <input
                                             type="text"
                                             inputMode="decimal"
@@ -911,11 +899,11 @@ export default function BelanjaPackingWorkspace({
                                                     deliveredEdited: true,
                                                 })
                                             }
-                                            className="w-full rounded-lg border border-line px-2 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                            className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
                                         />
                                     </td>
                                     {admin && (
-                                        <td className="px-3 py-2.5 align-top">
+                                        <td className="px-3 py-3 align-top">
                                             <input
                                                 ref={(el) => {
                                                     priceInputRefs.current[line.id] = el;
@@ -923,10 +911,10 @@ export default function BelanjaPackingWorkspace({
                                                 type="text"
                                                 inputMode="numeric"
                                                 aria-label={`Harga pasar ${line.name}`}
-                                                placeholder={agg && agg.distinctPrices.length > 1 ? 'Multi-harga' : 'Isi harga'}
+                                                placeholder={agg && agg.distinctPrices.length > 1 ? 'Pilih / isi' : 'Isi harga'}
                                                 value={st.buyPrice}
                                                 onChange={(e) => updateRow(line.id, { buyPrice: e.target.value })}
-                                                className="w-full rounded-lg border border-line px-2 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
                                             />
                                             {agg && agg.distinctPrices.length > 1 && (
                                                 <span className="mt-0.5 block text-right text-[10px] text-warning-text">
@@ -936,22 +924,22 @@ export default function BelanjaPackingWorkspace({
                                         </td>
                                     )}
                                     {admin && (
-                                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted">
+                                        <td className="px-3 py-3 text-right font-mono tabular-nums text-muted">
                                             {formatRupiah(sellPrice)}
                                         </td>
                                     )}
                                     {admin && (
-                                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-ink">
-                                            {subtotalBuy > 0 ? formatRupiah(subtotalBuy) : '-'}
+                                        <td className="px-3 py-3 text-right font-mono font-medium tabular-nums text-ink">
+                                            {subtotalBuy > 0 ? formatRupiah(subtotalBuy) : '—'}
                                         </td>
                                     )}
                                     {admin && (
-                                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-primary">
+                                        <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums text-ink">
                                             {formatRupiah(subtotalSell)}
                                         </td>
                                     )}
                                     {!admin && (
-                                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-ink">
+                                        <td className="px-3 py-3 text-right font-mono tabular-nums text-ink">
                                             {`${formatDecimal(line.free + line.reserved, 2)} ${line.unit}`}
                                         </td>
                                     )}
@@ -959,27 +947,62 @@ export default function BelanjaPackingWorkspace({
                             );
                         })}
                     </tbody>
-                    {admin && (
-                        <tfoot className="border-t border-line bg-canvas font-semibold text-ink">
-                            <tr>
-                                <td colSpan={6} className="px-3 py-2.5 text-right text-xs text-muted">
-                                    Total Transaksi
-                                </td>
-                                <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                                    {formatRupiah(totals.totalBuy)}
-                                </td>
-                                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-primary">
-                                    {formatRupiah(totals.totalSell)}
-                                </td>
-                            </tr>
-                        </tfoot>
-                    )}
                 </table>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+            {/* Pratinjau Nota RS langsung di bawah tabel (otomatis terhitung saat jumlah kirim diubah) */}
+            {admin && (
+                <div className="mt-5 rounded-xl border border-line bg-[#F8FAFC] p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                        <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                                Pratinjau Nota RS
+                            </p>
+                            <p className="mt-0.5 text-sm font-bold text-ink">
+                                {order.rs ?? 'Rumah Sakit'}
+                                {order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''}
+                            </p>
+                        </div>
+                        <span className="font-mono text-xs text-muted tabular-nums">
+                            {`${order.po} · Kirim ${formatCompactDate(realizationDate)}`}
+                        </span>
+                    </div>
+
+                    <div className="mt-3 divide-y divide-line/60 text-xs">
+                        {order.lines.map((line) => {
+                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? String(line.quantity));
+                            const sellPrice = line.unit_sell_price ?? 0;
+                            const lineTotal = Math.round(delivered * sellPrice * 100) / 100;
+                            return (
+                                <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                                    <span className="font-medium text-ink">{line.name}</span>
+                                    <div className="flex items-center gap-4 font-mono tabular-nums">
+                                        <span className="text-muted">
+                                            {`${formatDecimal(delivered, 3)} ${line.unit} × ${formatRupiah(sellPrice)}`}
+                                        </span>
+                                        <span className="min-w-[96px] text-right font-semibold text-ink">
+                                            {formatRupiah(lineTotal)}
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                        <span className="text-xs font-semibold text-muted">
+                            {`Total Tagihan Nota · Biaya beli tercatat ${formatRupiah(totals.totalBuy)}`}
+                        </span>
+                        <span className="font-mono text-lg font-bold text-primary tabular-nums">
+                            {formatRupiah(totals.totalSell)}
+                        </span>
+                    </div>
+                </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                 <p className="text-xs text-muted">
-                    Simpan Sementara tidak memotong stok. Finalisasi mencatat penerimaan pembelian, sisa stok/susut, pengeluaran stok, dan menerbitkan Nota Final satu kali.
+                    Simpan Draf tidak memotong stok. Selesaikan Packing mencatat pembelian, sisa stok/susut, dan menerbitkan Nota Final.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -988,7 +1011,7 @@ export default function BelanjaPackingWorkspace({
                         disabled={submitting}
                         onClick={() => submitAction('draft')}
                     >
-                        {submitting ? 'Menyimpan...' : 'Simpan Sementara'}
+                        {submitting ? 'Menyimpan...' : 'Simpan Draf'}
                     </Button>
                     <Button
                         type="button"
@@ -996,28 +1019,81 @@ export default function BelanjaPackingWorkspace({
                         onClick={() => setConfirmOpen(true)}
                     >
                         <Icon name="check" className="h-4 w-4" />
-                        <span>Konfirmasi &amp; Buat Nota Final</span>
+                        <span>Selesaikan Packing</span>
                     </Button>
                 </div>
             </div>
 
-            <ConfirmDialog
-                open={confirmOpen}
-                loading={submitting}
-                tone="primary"
-                eyebrow="Konfirmasi Belanja & Packing"
-                title="Terbitkan Nota Final?"
-                subjectLabel="Pesanan"
-                subject={`${order.po} — ${order.rs ?? '-'}`}
-                message={
-                    admin
-                        ? `Total tagihan nota ${formatRupiah(totals.totalSell)} (total pembelian tercatat ${formatRupiah(totals.totalBuy)}). Stok dan nota final akan diperbarui satu kali.`
-                        : 'Seluruh hasil timbang akan dikunci menjadi pengiriman terkirim dan mengurangi saldo stok gudang.'
-                }
-                confirmLabel="Ya, Konfirmasi & Buat Nota"
-                onCancel={() => setConfirmOpen(false)}
-                onConfirm={() => submitAction('finalize')}
-            />
+            {/* Panel Konfirmasi Nota Siap Diterbitkan */}
+            <Dialog open={confirmOpen} onOpenChange={(next) => !submitting && setConfirmOpen(next)}>
+                <DialogContent className="max-w-md rounded-2xl p-6">
+                    <div className="text-center">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                            Konfirmasi Penerbitan Nota
+                        </p>
+                        <DialogTitle className="mt-1 text-xl font-bold text-ink">
+                            Nota Siap Diterbitkan
+                        </DialogTitle>
+                        <DialogDescription className="mt-2 text-sm text-muted">
+                            {`${order.rs ?? 'Rumah Sakit'}${order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''}`}
+                        </DialogDescription>
+                        <p className="mt-1 font-mono text-xs text-muted">{order.po}</p>
+
+                        {admin && (
+                            <div className="my-5 rounded-xl border border-line bg-[#F8FAFC] py-4">
+                                <p className="text-xs text-muted">Total Tagihan</p>
+                                <p className="mt-1 font-mono text-2xl font-bold text-primary tabular-nums">
+                                    {formatRupiah(totals.totalSell)}
+                                </p>
+                            </div>
+                        )}
+
+                        <div className="mt-4 flex flex-col gap-2">
+                            <Button
+                                type="button"
+                                className="w-full justify-center"
+                                disabled={submitting}
+                                onClick={() => submitAction('finalize', 'save')}
+                            >
+                                <Icon name="check" className="h-4 w-4" />
+                                <span>{submitting ? 'Menyimpan Nota...' : 'Simpan Nota Saja'}</span>
+                            </Button>
+                            {admin && (
+                                <>
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        className="w-full justify-center"
+                                        disabled={submitting}
+                                        onClick={() => submitAction('finalize', 'whatsapp')}
+                                    >
+                                        <Icon name="send" className="h-4 w-4" />
+                                        <span>Simpan &amp; Buka WhatsApp</span>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="w-full justify-center"
+                                        disabled={submitting}
+                                        onClick={() => submitAction('finalize', 'print')}
+                                    >
+                                        <Icon name="printer" className="h-4 w-4" />
+                                        <span>Simpan &amp; Cetak Nota</span>
+                                    </Button>
+                                </>
+                            )}
+                            <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => setConfirmOpen(false)}
+                                className="mt-1 inline-flex min-h-9 w-full items-center justify-center rounded-lg text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
+                            >
+                                Batal
+                            </button>
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </section>
     );
 }

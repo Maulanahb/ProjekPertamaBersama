@@ -1,9 +1,9 @@
 import { router } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import OrderRevision from '@/Components/Forms/OrderRevision';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
+import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
@@ -156,6 +156,25 @@ function SupplyOrderDetail({
     const [sharingWa, setSharingWa] = useState(false);
     const [copiedWa, setCopiedWa] = useState(false);
     const [shareNotice, setShareNotice] = useState('');
+    const postActionTriggeredRef = useRef(false);
+
+    useEffect(() => {
+        if (postActionTriggeredRef.current || typeof window === 'undefined' || order.status !== 'delivered') {
+            return;
+        }
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('from_packing') !== '1') {
+            return;
+        }
+        const postAction = params.get('post_action');
+        if (postAction === 'whatsapp') {
+            postActionTriggeredRef.current = true;
+            setShareOpen(true);
+        } else if (postAction === 'print' && order.nota_pdf_url) {
+            postActionTriggeredRef.current = true;
+            window.open(order.nota_pdf_url, '_blank', 'noopener,noreferrer');
+        }
+    }, [order.status, order.nota_pdf_url]);
 
     const resolveEffectiveQty = (item: SupplyOrderItemDetail): number | null => {
         if (!canFulfill) {
@@ -581,16 +600,22 @@ function SupplyOrderDetail({
                 }
             />
 
-            <AdminFlowTabs />
+            {canViewFinancials && (
+                <NotaInvoiceTabs
+                    active={order.status === 'delivered' ? 'nota' : 'belanja'}
+                    customerId={order.customer_id}
+                    billingPeriod={(order.realization_date || order.delivery_date).slice(0, 7)}
+                />
+            )}
 
             {canViewFinancials && order.status === 'delivered' && (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-4 text-xs text-emerald-950">
                     <div className="min-w-0">
-                        <p className="font-bold">
-                            {`Nota Final ${order.nota_number || order.order_number} tersimpan — pekerjaan operasional selesai`}
+                        <p className="text-sm font-bold">
+                            {`Nota Berhasil Disimpan · ${order.nota_number || order.order_number}`}
                         </p>
-                        <p className="text-emerald-900/80">
-                            Status pembayaran tetap dikelola Admin secara terpisah di Invoice Bulanan. Mengirim ulang atau mencetak ulang tidak membuat nota baru.
+                        <p className="mt-0.5 text-emerald-900/80">
+                            Pekerjaan operasional selesai. Status pembayaran dikelola terpisah di Invoice Bulanan.
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -604,7 +629,7 @@ function SupplyOrderDetail({
                                     onClick={() => void handleShareWhatsApp()}
                                 >
                                     <Icon name="send" className="h-3.5 w-3.5" />
-                                    <span>Kirim via WhatsApp</span>
+                                    <span>Kirim WhatsApp</span>
                                 </Button>
                                 <a
                                     href={order.nota_pdf_url}
@@ -613,10 +638,21 @@ function SupplyOrderDetail({
                                     className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-950 hover:bg-emerald-100"
                                 >
                                     <Icon name="printer" className="h-3.5 w-3.5" />
-                                    <span>Cetak / Unduh PDF</span>
+                                    <span>Cetak / PDF</span>
                                 </a>
                             </>
                         )}
+                        <AppLink
+                            href={
+                                order.customer_id
+                                    ? `/shopping-list?customer_id=${order.customer_id}`
+                                    : '/shopping-list'
+                            }
+                            routeName="shopping-list.index"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 font-semibold text-ink hover:bg-canvas"
+                        >
+                            <span>Kerjakan Pesanan Berikutnya</span>
+                        </AppLink>
                         <AppLink
                             href={`/monthly-invoices?billing_period=${encodeURIComponent(
                                 (order.realization_date || order.delivery_date).slice(0, 7),
@@ -624,7 +660,7 @@ function SupplyOrderDetail({
                             routeName="monthly-invoices.index"
                             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark"
                         >
-                            <span>Lanjut ke Invoice</span>
+                            <span>Lanjut ke Invoice Bulanan</span>
                             <Icon name="arrow-right" className="h-3.5 w-3.5" />
                         </AppLink>
                     </div>

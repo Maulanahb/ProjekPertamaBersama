@@ -230,15 +230,7 @@ class NavigationMenuService
                 return true;
             }
             if ($request->user()?->isAdmin()) {
-                if ($request->routeIs('supply-orders.index') && $request->query('tab') === 'timbang') {
-                    return true;
-                }
-                if ($request->routeIs('supply-orders.show')) {
-                    $order = $request->route('supplyOrder');
-                    if ($order instanceof SupplyOrder && in_array($order->status, ['confirmed', 'preparing'], true)) {
-                        return true;
-                    }
-                }
+                return $request->routeIs('supply-orders.*', 'monthly-invoices.*');
             }
 
             return false;

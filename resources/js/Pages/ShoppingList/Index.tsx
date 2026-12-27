@@ -1,8 +1,8 @@
 ﻿import { router } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
+import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import BelanjaPackingWorkspace, {
     type ShoppingLine,
     type ShoppingOrder,
@@ -527,6 +527,9 @@ export default function ShoppingList({
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             return activeOrderId;
         }
+        if (admin && rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
+            return rows[0].id;
+        }
         return null;
     });
     const [liveEstimate, setLiveEstimate] = useState<{
@@ -547,8 +550,12 @@ export default function ShoppingList({
         setSelected(rows.filter((o) => o.selected).map((o) => o.id));
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             setOpenPackingOrderId(activeOrderId);
+        } else if (admin && rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
+            setOpenPackingOrderId((prev) => (prev && rows.some((r) => r.id === prev) ? prev : rows[0].id));
+        } else if (rows.length === 0) {
+            setOpenPackingOrderId(null);
         }
-    }, [rowsSignature, activeOrderId]);
+    }, [rowsSignature, activeOrderId, admin, selectedCustomerId]);
 
     const visitShoppingList = (params: Record<string, string | number | undefined>) => {
         const clean: Record<string, string | number> = {};
@@ -765,54 +772,47 @@ export default function ShoppingList({
                 }
             />
 
-            <AdminFlowTabs />
-
-            {/* Filter Rumah Sakit Utama (Paling Atas & Menonjol) + Estimasi Selisih di Pojok Kanan Atas (Khusus Admin) */}
+            {/* Header Rumah Sakit + Estimasi Selisih di Pojok Kanan Atas (Khusus Admin) */}
             <section
                 aria-label="Filter Rumah Sakit dan ringkasan selisih"
-                className="mb-5 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-[#F4F8FF] p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
+                className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
             >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white">
-                        <Icon name="user" className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <label
-                            htmlFor="shopping-hospital-filter"
-                            className="block text-[11px] font-bold uppercase tracking-wider text-primary-dark"
-                        >
-                            Rumah Sakit Prioritas
-                        </label>
-                        <select
-                            id="shopping-hospital-filter"
-                            value={selectedCustomerId}
-                            onChange={(e) => handleHospitalChange(e.target.value)}
-                            className="mt-0.5 block w-full max-w-md rounded-lg border border-primary/20 bg-white px-3 py-1.5 text-sm font-bold text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                        >
-                            <option value="">Semua Rumah Sakit</option>
-                            {customers.map((rs) => (
-                                <option key={rs.id} value={String(rs.id)}>
-                                    {rs.city ? `${rs.name} (${rs.city})` : rs.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                <div className="min-w-0 flex-1">
+                    <label
+                        htmlFor="shopping-hospital-filter"
+                        className="block text-xs font-medium text-muted"
+                    >
+                        Rumah sakit
+                    </label>
+                    <select
+                        id="shopping-hospital-filter"
+                        value={selectedCustomerId}
+                        onChange={(e) => handleHospitalChange(e.target.value)}
+                        className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    >
+                        <option value="">Semua Rumah Sakit</option>
+                        {customers.map((rs) => (
+                            <option key={rs.id} value={String(rs.id)}>
+                                {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                            </option>
+                        ))}
+                    </select>
                 </div>
 
                 {admin && (
-                    <div className="shrink-0 rounded-xl border border-primary/20 bg-white px-4 py-2.5 text-left sm:text-right">
-                        <p className="text-[11px] font-semibold text-muted">
-                            {liveEstimate ? 'Estimasi Selisih Transaksi (PO Aktif)' : 'Estimasi Tagihan PO Terpilih'}
+                    <div className="shrink-0 text-left sm:text-right">
+                        <p className="text-xs font-medium text-muted">
+                            {liveEstimate ? 'Estimasi selisih · Admin' : 'Estimasi tagihan · Admin'}
                         </p>
                         <p
-                            className={`text-lg font-bold tabular-nums ${
+                            className={`mt-0.5 text-xl font-bold tabular-nums ${
                                 liveEstimate
                                     ? !liveEstimate.complete
-                                        ? 'text-muted'
+                                        ? 'text-emerald-600'
                                         : liveEstimate.diff < 0
                                           ? 'text-danger-text'
-                                          : 'text-success-text'
-                                    : 'text-primary'
+                                          : 'text-emerald-600'
+                                    : 'text-ink'
                             }`}
                         >
                             {liveEstimate
@@ -832,14 +832,14 @@ export default function ShoppingList({
                                       ),
                                   )}
                         </p>
-                        <p className="text-[10px] text-muted">
-                            {liveEstimate
-                                ? 'Subtotal jual − subtotal beli (bukan HPP final)'
-                                : `${chosen.length} PO aktif · klik Belanja & Packing pada PO`}
-                        </p>
                     </div>
                 )}
             </section>
+
+            {/* 3 Tab Terpadu: Belanja & Packing | Nota Harian | Invoice Bulanan */}
+            {admin && (
+                <NotaInvoiceTabs active="belanja" customerId={selectedCustomerId} />
+            )}
 
             {/* Panel Terpadu Belanja & Packing Satu Halaman untuk PO Aktif */}
             {activePackingOrder && (

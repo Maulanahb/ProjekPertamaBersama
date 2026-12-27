@@ -1,7 +1,6 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Pagination from '@/Components/Tables/Pagination';
@@ -11,7 +10,7 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getSupplyOrderStatus, SUPPLY_ORDER_STATUS } from '@/lib/statuses';
-import { daysOverdue, formatCompactDate, formatRupiah } from '@/lib/units';
+import { daysOverdue, formatCompactDate, formatPurposeCode, formatRupiah } from '@/lib/units';
 import type { Paginated } from '@/types/pagination';
 import type { SupplyOrderSummaryRow } from '@/types/ptmas';
 
@@ -51,6 +50,27 @@ export default function SupplyOrdersIndex({
 
     const totalOrders = pagination?.total ?? orders.length;
     const todayLabel = today ? formatCompactDate(today) : 'Hari ini';
+    const visibleNotaTotal = orders.reduce((sum, o) => sum + (o.total_sell_amount ?? 0), 0);
+
+    function buildWhatsAppHref(order: SupplyOrderSummaryRow): string {
+        const digits = (order.customer_phone ?? '').replace(/\D+/g, '');
+        const normalizedPhone = digits.startsWith('0')
+            ? `62${digits.slice(1)}`
+            : digits.startsWith('62')
+              ? digits
+              : digits;
+        const lines = [
+            `Halo ${order.customer_name},`,
+            `Berikut nota pengiriman PT MAS Supply:`,
+            `No. Nota: ${order.nota_number || order.order_number}`,
+            `No. PO: ${order.external_po_number || order.order_number}`,
+            ...(order.nota_category ? [`Peruntukan: ${order.nota_category}`] : []),
+            `Tanggal: ${formatCompactDate(order.realization_date || order.delivery_date)}`,
+            `Total Tagihan: ${formatRupiah(order.total_sell_amount ?? 0)}`,
+        ];
+        const encoded = encodeURIComponent(lines.join('\n'));
+        return normalizedPhone ? `https://wa.me/${normalizedPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+    }
 
     function applyFilters(
         nextStatus: string,
@@ -209,36 +229,64 @@ export default function SupplyOrdersIndex({
                 }
             />
 
-            <AdminFlowTabs />
+            {/* Header Rumah Sakit + Ringkasan Nota (Admin) */}
+            {canViewFinancials && (
+                <section
+                    aria-label="Filter Rumah Sakit dan ringkasan nota"
+                    className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
+                >
+                    <div className="min-w-0 flex-1">
+                        <label htmlFor="nota-hospital-filter" className="block text-xs font-medium text-muted">
+                            Rumah sakit
+                        </label>
+                        <select
+                            id="nota-hospital-filter"
+                            value={activeCustomerId}
+                            onChange={(event) => applyFilters(activeStatus, search, activeTab, event.target.value)}
+                            className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        >
+                            <option value="">Semua Rumah Sakit</option>
+                            {customers.map((rs) => (
+                                <option key={rs.id} value={String(rs.id)}>
+                                    {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    <div className="shrink-0 text-left sm:text-right">
+                        <p className="text-xs font-medium text-muted">
+                            {`${totalOrders} nota tampil · Siap ditagih bulan ini: ${stats.unbilled_nota ?? 0}`}
+                        </p>
+                        <p className="mt-0.5 text-xl font-bold text-primary tabular-nums">
+                            {formatRupiah(visibleNotaTotal)}
+                        </p>
+                    </div>
+                </section>
+            )}
 
             {canViewFinancials && (
                 <NotaInvoiceTabs active="nota" customerId={activeCustomerId} />
             )}
 
-            <div className={`mb-5 grid gap-4 sm:grid-cols-2 ${canViewFinancials ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Konfirmasi</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending}</p>
-                    <p className="mt-0.5 text-xs text-muted">Semua tanggal</p>
-                </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Timbang</p>
-                    <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.confirmed}</p>
-                    <p className="mt-0.5 text-xs text-muted">Siap &amp; sedang disiapkan</p>
-                </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">{`Nota Hari Ini · ${todayLabel}`}</p>
-                    <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered_today ?? 0}</p>
-                    <p className="mt-0.5 text-xs text-muted">{`Total arsip terkirim: ${stats.delivered}`}</p>
-                </div>
-                {canViewFinancials && (
+            {!canViewFinancials && (
+                <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <div className="rounded-[20px] border border-line bg-white p-5">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Siap Ditagih Bulan Ini</p>
-                        <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota ?? 0}</p>
-                        <p className="mt-0.5 text-xs text-muted">Belum masuk invoice bulanan</p>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Menunggu Konfirmasi</p>
+                        <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending}</p>
+                        <p className="mt-0.5 text-xs text-muted">Semua tanggal</p>
                     </div>
-                )}
-            </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Timbang</p>
+                        <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.confirmed}</p>
+                        <p className="mt-0.5 text-xs text-muted">Siap &amp; sedang disiapkan</p>
+                    </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">{`Nota Hari Ini · ${todayLabel}`}</p>
+                        <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered_today ?? 0}</p>
+                        <p className="mt-0.5 text-xs text-muted">{`Total arsip terkirim: ${stats.delivered}`}</p>
+                    </div>
+                </div>
+            )}
 
             {canViewFinancials && stats.pending > 0 && activeStatus !== 'pending' && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
@@ -510,7 +558,12 @@ export default function SupplyOrdersIndex({
                                             )}
                                             {order.nota_category && (
                                                 <div className="mt-0.5 inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                                                    {`Peruntukan: ${order.nota_category}`}
+                                                    {(() => {
+                                                        const pCode = formatPurposeCode(order.nota_category);
+                                                        return pCode
+                                                            ? `Peruntukan: ${order.nota_category} (${pCode})`
+                                                            : `Peruntukan: ${order.nota_category}`;
+                                                    })()}
                                                 </div>
                                             )}
                                         </td>
@@ -590,8 +643,19 @@ export default function SupplyOrdersIndex({
                                                         ? 'Timbang & Siapkan'
                                                         : closed && !canViewFinancials
                                                           ? 'Detail Timbang'
-                                                          : 'Detail'}
+                                                          : 'Lihat'}
                                                 </Button>
+                                                {canViewFinancials && order.status === 'delivered' && (
+                                                    <a
+                                                        href={buildWhatsAppHref(order)}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                    >
+                                                        <Icon name="send" className="h-3.5 w-3.5" />
+                                                        WA
+                                                    </a>
+                                                )}
                                                 {canPrintPdf && (
                                                     <a
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
@@ -602,6 +666,18 @@ export default function SupplyOrdersIndex({
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                                         {pdfLabel}
                                                     </a>
+                                                )}
+                                                {canViewFinancials && order.status === 'delivered' && !order.monthly_invoice_id && (
+                                                    <AppLink
+                                                        href={`/monthly-invoices?billing_period=${encodeURIComponent(
+                                                            (order.realization_date || order.delivery_date).slice(0, 7),
+                                                        )}&customer_id=${order.customer_id}`}
+                                                        routeName="monthly-invoices.index"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                    >
+                                                        <span>Invoice</span>
+                                                        <Icon name="arrow-right" className="h-3 w-3" />
+                                                    </AppLink>
                                                 )}
                                             </div>
                                         </td>

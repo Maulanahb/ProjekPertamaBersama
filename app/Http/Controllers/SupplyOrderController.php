@@ -37,7 +37,7 @@ class SupplyOrderController extends Controller
 
         $query = SupplyOrder::query()
             ->with($canViewFinancials
-                ? ['customer:id,name,city', 'monthlyInvoice:id,invoice_number']
+                ? ['customer:id,name,city,phone', 'monthlyInvoice:id,invoice_number']
                 : ['customer:id,name,city'])
             ->withCount([
                 'items',
@@ -101,6 +101,7 @@ class SupplyOrderController extends Controller
             ];
 
             if ($canViewFinancials) {
+                $row['customer_phone'] = $o->customer?->phone;
                 $row['monthly_invoice_id'] = $o->monthly_invoice_id;
                 $row['invoice_number'] = $o->monthlyInvoice?->invoice_number;
                 $sell = (float) $o->total_sell_amount;

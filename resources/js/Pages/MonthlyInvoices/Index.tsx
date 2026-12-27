@@ -2,7 +2,6 @@ import { Form, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
-import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
@@ -388,7 +387,49 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                     </Button>
                 }
             />
-            <AdminFlowTabs />
+            {/* Header Rumah Sakit + Ringkasan Piutang */}
+            <section
+                aria-label="Filter Rumah Sakit dan ringkasan tagihan bulanan"
+                className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
+            >
+                <div className="min-w-0 flex-1">
+                    <label htmlFor="invoice-top-hospital-filter" className="block text-xs font-medium text-muted">
+                        Rumah sakit
+                    </label>
+                    <select
+                        id="invoice-top-hospital-filter"
+                        value={filters.customer_id}
+                        onChange={(event) => {
+                            router.get(
+                                '/monthly-invoices',
+                                {
+                                    customer_id: event.target.value,
+                                    billing_period: filters.billing_period || defaultPeriod,
+                                    status: filters.status,
+                                },
+                                { preserveScroll: true },
+                            );
+                        }}
+                        className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    >
+                        <option value="">Semua Rumah Sakit</option>
+                        {customers.map((rs) => (
+                            <option key={rs.id} value={String(rs.id)}>
+                                {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                <div className="shrink-0 text-left sm:text-right">
+                    <p className="text-xs font-medium text-muted">
+                        {`Siap ditagih (${formatPeriodMonth(selection.billing_period)}): ${selection.eligible_count} nota`}
+                    </p>
+                    <p className="mt-0.5 text-xl font-bold text-primary tabular-nums">
+                        {formatRupiah(selection.eligible_total)}
+                    </p>
+                </div>
+            </section>
+
             <NotaInvoiceTabs
                 active="invoice"
                 customerId={filters.customer_id}

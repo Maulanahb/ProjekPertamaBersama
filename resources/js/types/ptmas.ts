@@ -84,6 +84,7 @@ export interface SupplyOrderSummaryRow {
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
+    customer_phone?: string | null;
     external_po_number: string | null;
     source_type: string;
     order_date: string;
