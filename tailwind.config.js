@@ -16,6 +16,7 @@ export default {
             fontFamily: {
                 sans: ["Inter", "Inter Fallback", ...defaultTheme.fontFamily.sans],
                 display: ["Inter", "Inter Fallback", ...defaultTheme.fontFamily.sans],
+                mono: ["Inter", "Inter Fallback", ...defaultTheme.fontFamily.sans],
             },
 
             colors: {
@@ -75,6 +76,18 @@ export default {
             },
 
             fontSize: {
+                "display-md": ["36px", { lineHeight: "44px", letterSpacing: "-0.5px", fontWeight: "700" }],
+                "display-md-mobile": ["28px", { lineHeight: "36px", letterSpacing: "-0.25px", fontWeight: "700" }],
+                "headline-lg": ["24px", { lineHeight: "32px", letterSpacing: "-0.3px", fontWeight: "700" }],
+                "headline-md": ["20px", { lineHeight: "28px", letterSpacing: "-0.2px", fontWeight: "600" }],
+                "title-md": ["16px", { lineHeight: "24px", letterSpacing: "-0.1px", fontWeight: "600" }],
+                "title-sm": ["14px", { lineHeight: "20px", letterSpacing: "0px", fontWeight: "600" }],
+                "body-md": ["14px", { lineHeight: "22px", letterSpacing: "0px", fontWeight: "400" }],
+                "body-sm": ["12px", { lineHeight: "18px", letterSpacing: "0px", fontWeight: "400" }],
+                "label-lg": ["13px", { lineHeight: "18px", letterSpacing: "0.1px", fontWeight: "600" }],
+                "label-md": ["12px", { lineHeight: "16px", letterSpacing: "0.2px", fontWeight: "500" }],
+                "label-sm": ["12px", { lineHeight: "14px", letterSpacing: "0.4px", fontWeight: "600" }],
+                "mono-sm": ["12px", { lineHeight: "14px", letterSpacing: "0px", fontWeight: "500" }],
                 h1: ["24px", { lineHeight: "32px", letterSpacing: "-0.3px", fontWeight: "700" }],
                 h2: ["20px", { lineHeight: "28px", letterSpacing: "-0.2px", fontWeight: "600" }],
                 h3: ["16px", { lineHeight: "24px", letterSpacing: "-0.1px", fontWeight: "600" }],

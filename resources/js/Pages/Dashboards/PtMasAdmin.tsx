@@ -1,35 +1,60 @@
-import { router, useForm, usePage } from '@inertiajs/react';
-import type { ChartConfiguration } from 'chart.js';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { router, useForm, usePage } from "@inertiajs/react";
+import type { ChartConfiguration } from "chart.js";
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type FormEvent,
+    type KeyboardEvent,
+} from "react";
 import OwnerFinancialReportPanel, {
     ReportDetails,
     TAX_STATUS_NOTICE,
     formatInvoiceAdjustment,
     getHospitalAllocations,
-} from '@/Components/Analytics/OwnerFinancialReportPanel';
-import PurchasePriceRiskPanel from '@/Components/Analytics/PurchasePriceRiskPanel';
-import ChartCanvas from '@/Components/Charts/ChartCanvas';
-import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
-import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, MonthInput } from '@/Components/Forms/FormInputs';
-import { buildFlowTabs } from '@/Components/Navigation/AdminFlowTabs';
-import AppLink from '@/Components/Navigation/AppLink';
-import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
-import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
-import Button from '@/Components/Ui/Button';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
-import Icon from '@/Components/Ui/Icon';
-import PageHeader from '@/Components/Ui/PageHeader';
-import ErpLayout from '@/Layouts/ErpLayout';
-import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
-import type { OwnerFinancialReport, OwnerReportHospitalRow, PurchasePriceAnalytics, TimeReconciliationSummary } from '@/types/ptmas';
+} from "@/Components/Analytics/OwnerFinancialReportPanel";
+import PurchasePriceRiskPanel from "@/Components/Analytics/PurchasePriceRiskPanel";
+import ChartCanvas from "@/Components/Charts/ChartCanvas";
+import FulfillmentRatioChart from "@/Components/Charts/FulfillmentRatioChart";
+import ErrorSummary from "@/Components/Feedback/ErrorSummary";
+import { DateInput, MonthInput } from "@/Components/Forms/FormInputs";
+import { buildFlowTabs } from "@/Components/Navigation/AdminFlowTabs";
+import AppLink from "@/Components/Navigation/AppLink";
+import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/Alert";
+import Badge, { type BadgeVariant } from "@/Components/Ui/Badge";
+import Button from "@/Components/Ui/Button";
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+} from "@/Components/Ui/Dialog";
+import Icon from "@/Components/Ui/Icon";
+import PageHeader from "@/Components/Ui/PageHeader";
+import ErpLayout from "@/Layouts/ErpLayout";
+import {
+    formatCompactDate,
+    formatCompactDateTime,
+    formatDecimal,
+    formatPercent,
+    formatPeriodMonth,
+    formatRupiah,
+} from "@/lib/units";
+import type {
+    OwnerFinancialReport,
+    OwnerReportHospitalRow,
+    PurchasePriceAnalytics,
+    TimeReconciliationSummary,
+} from "@/types/ptmas";
 
 interface MarketTrendPoint {
     label: string;
     date?: string;
     buy_price: number;
     contract_price: number | null;
-    source?: 'purchase_receipt';
+    source?: "purchase_receipt";
     source_label?: string;
     receipt_number?: string | null;
     is_carry_over?: boolean;
@@ -45,8 +70,18 @@ interface MarketTrendSeries {
     buy_change_pct: number | null;
     spread_rp: number | null;
     spread_pct: number | null;
-    margin_alert: 'ambiguous_price' | 'missing_sell_price' | 'zero_sell_price' | 'missing_buy_data' | 'unit_mismatch' | 'loss' | 'zero_margin' | 'alert' | 'caution' | 'safe';
-    price_source?: 'purchase_receipt' | 'none';
+    margin_alert:
+        | "ambiguous_price"
+        | "missing_sell_price"
+        | "zero_sell_price"
+        | "missing_buy_data"
+        | "unit_mismatch"
+        | "loss"
+        | "zero_margin"
+        | "alert"
+        | "caution"
+        | "safe";
+    price_source?: "purchase_receipt" | "none";
     price_source_label?: string;
     latest_price_date?: string | null;
     is_carry_over?: boolean;
@@ -75,7 +110,7 @@ interface FulfillmentDiscrepancy {
     ordered_qty: number;
     delivered_qty: number;
     diff_qty: number;
-    type: 'short_return' | 'over_weight';
+    type: "short_return" | "over_weight";
     impact_rp: number;
     notes: string | null;
 }
@@ -96,7 +131,7 @@ interface FulfillmentAnalytics {
 interface ContractComparisonMeta {
     customer_id: number | null;
     customer_name: string | null;
-    source: 'customer' | 'global' | 'unavailable';
+    source: "customer" | "global" | "unavailable";
     period_id: number | null;
     starts_on: string | null;
     ends_on: string | null;
@@ -215,59 +250,78 @@ interface Props {
 }
 
 const EXPENSE_LABELS: Record<string, string> = {
-    manpower: 'Tenaga Kerja / Sortir',
-    waste: 'Susut / Bahan Rusak',
-    transport: 'Armada / Pendingin',
-    shipping: 'Ongkir / Pengiriman',
-    other: 'Lainnya',
+    manpower: "Tenaga Kerja / Sortir",
+    waste: "Susut / Bahan Rusak",
+    transport: "Armada / Pendingin",
+    shipping: "Ongkir / Pengiriman",
+    other: "Lainnya",
 };
 
 const ALERT_META = {
-    ambiguous_price: { label: 'Urutan harga beli belum pasti', variant: 'warning' },
-    missing_sell_price: { label: 'Harga belum tersedia', variant: 'info' },
-    zero_sell_price: { label: 'Harga jual nol', variant: 'warning' },
-    missing_buy_data: { label: 'Belum ada data', variant: 'neutral' },
-    unit_mismatch: { label: 'Satuan tidak sebanding', variant: 'warning' },
-    loss: { label: 'Merugi', variant: 'danger' },
-    zero_margin: { label: 'Waspada (Margin 0%)', variant: 'warning' },
-    alert: { label: 'Waspada', variant: 'danger' },
-    caution: { label: 'Perhatian', variant: 'warning' },
-    safe: { label: 'Aman', variant: 'success' },
-} satisfies Record<MarketTrendSeries['margin_alert'], { label: string; variant: BadgeVariant }>;
+    ambiguous_price: {
+        label: "Urutan harga beli belum pasti",
+        variant: "warning",
+    },
+    missing_sell_price: { label: "Harga belum tersedia", variant: "info" },
+    zero_sell_price: { label: "Harga jual nol", variant: "warning" },
+    missing_buy_data: { label: "Belum ada data", variant: "neutral" },
+    unit_mismatch: { label: "Satuan tidak sebanding", variant: "warning" },
+    loss: { label: "Merugi", variant: "danger" },
+    zero_margin: { label: "Waspada (Margin 0%)", variant: "warning" },
+    alert: { label: "Waspada", variant: "danger" },
+    caution: { label: "Perhatian", variant: "warning" },
+    safe: { label: "Aman", variant: "success" },
+} satisfies Record<
+    MarketTrendSeries["margin_alert"],
+    { label: string; variant: BadgeVariant }
+>;
 
 const SPREAD_COLORS = {
-    info: 'text-info-text',
-    warning: 'text-warning-text',
-    neutral: 'text-muted',
-    danger: 'text-danger-text',
-    success: 'text-success-text',
+    info: "text-info-text",
+    warning: "text-warning-text",
+    neutral: "text-muted",
+    danger: "text-danger-text",
+    success: "text-success-text",
 };
 
-function HospitalMarginBadge({ complete, pct }: { complete: boolean; pct: number | null }) {
+function HospitalMarginBadge({
+    complete,
+    pct,
+}: {
+    complete: boolean;
+    pct: number | null;
+}) {
     if (!complete) return <Badge variant="warning">Biaya belum lengkap</Badge>;
     if (pct === null) return <Badge variant="neutral">Tidak tersedia</Badge>;
-    if (pct < 0) return <Badge variant="danger">{`Merugi (${formatPercent(pct)})`}</Badge>;
+    if (pct < 0)
+        return (
+            <Badge variant="danger">{`Merugi (${formatPercent(pct)})`}</Badge>
+        );
     if (pct === 0) return <Badge variant="warning">0%</Badge>;
-    return <Badge variant={pct < 10 ? 'danger' : pct < 15 ? 'warning' : 'success'}>{formatPercent(pct)}</Badge>;
+    return (
+        <Badge variant={pct < 10 ? "danger" : pct < 15 ? "warning" : "success"}>
+            {formatPercent(pct)}
+        </Badge>
+    );
 }
 
-type TopItemMetric = 'revenue' | 'margin' | 'qty';
-type DashboardSection = 'overview' | 'finance' | 'operations';
+type TopItemMetric = "revenue" | "margin" | "qty";
+type DashboardSection = "overview" | "finance" | "operations";
 
 const DASHBOARD_TABS: ReadonlyArray<{ id: DashboardSection; label: string }> = [
-    { id: 'overview', label: 'Ringkasan & Grafik' },
-    { id: 'finance', label: 'Laporan Keuangan' },
-    { id: 'operations', label: 'Harga & Operasional' },
+    { id: "overview", label: "Ringkasan & Grafik" },
+    { id: "finance", label: "Laporan Keuangan" },
+    { id: "operations", label: "Harga & Operasional" },
 ];
 
 const OPERATION_ERROR_KEYS = [
-    'ingredient_id',
-    'new_buy_price',
-    'reason',
-    'expense_date',
-    'category',
-    'description',
-    'amount',
+    "ingredient_id",
+    "new_buy_price",
+    "reason",
+    "expense_date",
+    "category",
+    "description",
+    "amount",
 ];
 
 function formatCompactRp(value: number): string {
@@ -283,13 +337,15 @@ function formatCompactRp(value: number): string {
 
 function shortHospitalLabel(name: string, city: string): string {
     if (name.length <= 22) return name;
-    return city && city !== '-' ? `${name.slice(0, 14).trim()} (${city})` : name.slice(0, 22) + '...';
+    return city && city !== "-"
+        ? `${name.slice(0, 14).trim()} (${city})`
+        : name.slice(0, 22) + "...";
 }
 
 function formatLocalCalendarDate(date: Date): string {
     const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
 }
 
@@ -315,108 +371,87 @@ export default function PtMasAdminDashboard({
 }: Props) {
     const { url, props: pageProps } = usePage();
     const { errors, app, adminFlowCounts } = pageProps;
-    const comparisonCustomerId = contractComparison?.customer_id ? String(contractComparison.customer_id) : '';
-    const applyDashboardFilters = (nextPeriod: string, nextComparisonCustomerId: string) => {
+    const comparisonCustomerId = contractComparison?.customer_id
+        ? String(contractComparison.customer_id)
+        : "";
+    const applyDashboardFilters = (
+        nextPeriod: string,
+        nextComparisonCustomerId: string,
+    ) => {
         const params: Record<string, string> = { period: nextPeriod };
         if (nextComparisonCustomerId) {
             params.comparison_customer_id = nextComparisonCustomerId;
         }
-        router.get('/admin/margin', params, { preserveScroll: true });
+        router.get("/admin/margin", params, { preserveScroll: true });
     };
-    const comparisonBadge = (() => {
-        if (!contractComparison) return null;
-        if (contractComparison.source === 'customer') {
-            return { label: 'Kontrak RS', variant: 'success' as BadgeVariant };
-        }
-        if (contractComparison.source === 'global') {
-            return contractComparison.is_fallback
-                ? { label: 'Fallback Umum', variant: 'warning' as BadgeVariant }
-                : { label: 'Harga Umum', variant: 'info' as BadgeVariant };
-        }
-        return { label: 'Belum Ada Kontrak', variant: 'danger' as BadgeVariant };
-    })();
-    const renderContractComparisonBar = (selectId: string) => (
-        <div className="mb-4 flex flex-col gap-3 rounded-[20px] border border-line bg-white px-5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                <span className="text-xs font-bold text-ink">Pembanding Harga Kontrak</span>
-                {comparisonBadge && <Badge variant={comparisonBadge.variant}>{comparisonBadge.label}</Badge>}
-                {contractComparison?.starts_on && contractComparison?.ends_on ? (
-                    <span className="text-xs text-muted tabular-nums">
-                        {`Periode ${formatCompactDate(contractComparison.starts_on)} s.d. ${formatCompactDate(contractComparison.ends_on)}`}
-                    </span>
-                ) : (
-                    <span className="text-xs text-muted">
-                        Belum ada periode harga kontrak terbit untuk pembanding ini.
-                    </span>
-                )}
-            </div>
-            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-                <label htmlFor={selectId} className="text-xs font-semibold text-muted">
-                    Pilih RS Pembanding
-                </label>
-                <select
-                    id={selectId}
-                    value={comparisonCustomerId}
-                    onChange={(e) => applyDashboardFilters(period, e.target.value)}
-                    className="h-9 w-full max-w-full rounded-full border border-line bg-white px-3.5 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[240px]"
-                >
-                    <option value="">Harga Umum (Global)</option>
-                    {comparisonCustomers.map((rs) => (
-                        <option key={rs.id} value={String(rs.id)}>
-                            {rs.name}
-                        </option>
-                    ))}
-                </select>
-            </div>
-        </div>
+    const [activeSection, setActiveSection] =
+        useState<DashboardSection>("overview");
+    const [selectedHospitalId, setSelectedHospitalId] = useState<number | null>(
+        () => {
+            const qs = url.includes("?") ? url.split("?")[1] : "";
+            const rawId = Number(
+                new URLSearchParams(qs).get("detail_customer_id"),
+            );
+            return Number.isInteger(rawId) && rawId > 0 ? rawId : null;
+        },
     );
-    const [activeSection, setActiveSection] = useState<DashboardSection>('overview');
-    const [selectedHospitalId, setSelectedHospitalId] = useState<number | null>(() => {
-        const qs = url.includes('?') ? url.split('?')[1] : '';
-        const rawId = Number(new URLSearchParams(qs).get('detail_customer_id'));
-        return Number.isInteger(rawId) && rawId > 0 ? rawId : null;
-    });
     const selectedHospital = useMemo(
-        () => (ownerReport?.by_hospital ?? []).find((row) => row.customer_id === selectedHospitalId) ?? null,
+        () =>
+            (ownerReport?.by_hospital ?? []).find(
+                (row) => row.customer_id === selectedHospitalId,
+            ) ?? null,
         [ownerReport, selectedHospitalId],
     );
     const selectHospital = (hospital: OwnerReportHospitalRow | null) => {
         const nextId = hospital?.customer_id ?? null;
         setSelectedHospitalId(nextId);
-        if (typeof window !== 'undefined') {
+        if (typeof window !== "undefined") {
             const nextUrl = new URL(window.location.href);
             if (nextId !== null) {
-                nextUrl.searchParams.set('detail_customer_id', String(nextId));
+                nextUrl.searchParams.set("detail_customer_id", String(nextId));
             } else {
-                nextUrl.searchParams.delete('detail_customer_id');
+                nextUrl.searchParams.delete("detail_customer_id");
             }
-            window.history.replaceState(window.history.state, '', nextUrl.toString());
+            window.history.replaceState(
+                window.history.state,
+                "",
+                nextUrl.toString(),
+            );
         }
     };
-    const tabRefs = useRef<Partial<Record<DashboardSection, HTMLButtonElement | null>>>({});
+    const tabRefs = useRef<
+        Partial<Record<DashboardSection, HTMLButtonElement | null>>
+    >({});
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
         marketTrendAnalytics[0]?.ingredient_id ?? 0,
     );
-    const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
-    const [discrepancyFilter, setDiscrepancyFilter] = useState<'all' | 'short_return' | 'over'>('all');
+    const [topItemMetric, setTopItemMetric] =
+        useState<TopItemMetric>("revenue");
+    const [discrepancyFilter, setDiscrepancyFilter] = useState<
+        "all" | "short_return" | "over"
+    >("all");
 
     const priceForm = useForm({
-        ingredient_id: volatileOptions[0] ? String(volatileOptions[0].id) : '',
-        new_buy_price: volatileOptions[0] ? String(volatileOptions[0].standard_price) : '',
-        reason: '',
+        ingredient_id: volatileOptions[0] ? String(volatileOptions[0].id) : "",
+        new_buy_price: volatileOptions[0]
+            ? String(volatileOptions[0].standard_price)
+            : "",
+        reason: "",
     });
 
     const expenseForm = useForm({
         expense_date: today ?? formatLocalCalendarDate(new Date()),
-        category: 'manpower',
-        description: '',
-        amount: '',
+        category: "manpower",
+        description: "",
+        amount: "",
     });
 
     const availableTabs = useMemo(
         () =>
             DASHBOARD_TABS.filter((tab) =>
-                tab.id === 'finance' ? Boolean(ownerReport && timeReconciliation) : true,
+                tab.id === "finance"
+                    ? Boolean(ownerReport && timeReconciliation)
+                    : true,
             ),
         [ownerReport, timeReconciliation],
     );
@@ -425,18 +460,27 @@ export default function PtMasAdminDashboard({
         const hasOpError =
             priceForm.hasErrors ||
             expenseForm.hasErrors ||
-            OPERATION_ERROR_KEYS.some((key) => Boolean((errors as Record<string, string | undefined>)[key]));
+            OPERATION_ERROR_KEYS.some((key) =>
+                Boolean((errors as Record<string, string | undefined>)[key]),
+            );
         if (hasOpError) {
-            setActiveSection('operations');
+            setActiveSection("operations");
         }
     }, [errors, priceForm.hasErrors, expenseForm.hasErrors]);
 
-    const handleSectionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    const handleSectionKeyDown = (
+        event: KeyboardEvent<HTMLButtonElement>,
+        currentIndex: number,
+    ) => {
         let nextIndex: number | null = null;
-        if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % availableTabs.length;
-        else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + availableTabs.length) % availableTabs.length;
-        else if (event.key === 'Home') nextIndex = 0;
-        else if (event.key === 'End') nextIndex = availableTabs.length - 1;
+        if (event.key === "ArrowRight")
+            nextIndex = (currentIndex + 1) % availableTabs.length;
+        else if (event.key === "ArrowLeft")
+            nextIndex =
+                (currentIndex - 1 + availableTabs.length) %
+                availableTabs.length;
+        else if (event.key === "Home") nextIndex = 0;
+        else if (event.key === "End") nextIndex = availableTabs.length - 1;
 
         if (nextIndex !== null) {
             event.preventDefault();
@@ -448,45 +492,51 @@ export default function PtMasAdminDashboard({
 
     const activeTrend = useMemo(
         () =>
-            marketTrendAnalytics.find((item) => item.ingredient_id === selectedCommodityId) ??
+            marketTrendAnalytics.find(
+                (item) => item.ingredient_id === selectedCommodityId,
+            ) ??
             marketTrendAnalytics[0] ??
             null,
         [marketTrendAnalytics, selectedCommodityId],
     );
 
     // BI Chart #1: Line Chart Time-Series Tren Harga Beli (Nota Pembelian) vs Harga Kontrak
-    const trendLineConfig = useMemo<ChartConfiguration<'line'>>(() => {
+    const trendLineConfig = useMemo<ChartConfiguration<"line">>(() => {
         const points = activeTrend?.points ?? [];
         const isRisingDanger = (activeTrend?.buy_change_pct ?? 0) > 0;
-        const buyDatasetLabel = 'Harga Beli Nota Penerimaan';
+        const buyDatasetLabel = "Harga Beli Nota Penerimaan";
 
         return {
-            type: 'line',
+            type: "line",
             data: {
                 labels: points.map((p) => p.label),
                 datasets: [
                     {
-                        label: 'Harga Kontrak RS (Terkunci)',
+                        label: "Harga Kontrak RS (Terkunci)",
                         data: points.map((p) => p.contract_price),
-                        borderColor: '#3E68A8',
-                        backgroundColor: 'rgba(62, 104, 168, 0.06)',
+                        borderColor: "#3E68A8",
+                        backgroundColor: "rgba(62, 104, 168, 0.06)",
                         borderWidth: 2,
                         borderDash: [4, 4],
                         pointRadius: 3.5,
-                        pointBackgroundColor: '#3E68A8',
+                        pointBackgroundColor: "#3E68A8",
                         tension: 0,
                         fill: false,
                     },
                     {
                         label: buyDatasetLabel,
                         data: points.map((p) => p.buy_price),
-                        borderColor: isRisingDanger ? '#A64446' : '#276C55',
-                        backgroundColor: isRisingDanger ? 'rgba(166, 68, 70, 0.08)' : 'rgba(39, 108, 85, 0.08)',
+                        borderColor: isRisingDanger ? "#A64446" : "#276C55",
+                        backgroundColor: isRisingDanger
+                            ? "rgba(166, 68, 70, 0.08)"
+                            : "rgba(39, 108, 85, 0.08)",
                         borderWidth: 2,
                         pointRadius: 4,
                         pointHoverRadius: 6,
-                        pointBackgroundColor: '#FFFFFF',
-                        pointBorderColor: isRisingDanger ? '#A64446' : '#276C55',
+                        pointBackgroundColor: "#FFFFFF",
+                        pointBorderColor: isRisingDanger
+                            ? "#A64446"
+                            : "#276C55",
                         pointBorderWidth: 2,
                         tension: 0.25,
                         fill: true,
@@ -496,17 +546,17 @@ export default function PtMasAdminDashboard({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                interaction: { mode: 'index', intersect: false },
+                interaction: { mode: "index", intersect: false },
                 plugins: {
                     legend: {
-                        position: 'bottom',
-                        align: 'start',
+                        position: "bottom",
+                        align: "start",
                         labels: {
                             usePointStyle: true,
-                            pointStyle: 'line',
+                            pointStyle: "line",
                             boxWidth: 22,
                             padding: 16,
-                            color: '#526074',
+                            color: "#526074",
                         },
                     },
                     tooltip: {
@@ -520,10 +570,16 @@ export default function PtMasAdminDashboard({
                                 if (ctx.datasetIndex === 1 && point) {
                                     const extras = [
                                         point.source_label,
-                                        point.receipt_number ? `Nota ${point.receipt_number}` : null,
-                                        point.is_carry_over ? 'harga terakhir sebelum periode' : null,
+                                        point.receipt_number
+                                            ? `Nota ${point.receipt_number}`
+                                            : null,
+                                        point.is_carry_over
+                                            ? "harga terakhir sebelum periode"
+                                            : null,
                                     ].filter(Boolean);
-                                    return extras.length > 0 ? `${base} (${extras.join(', ')})` : base;
+                                    return extras.length > 0
+                                        ? `${base} (${extras.join(", ")})`
+                                        : base;
                                 }
                                 return base;
                             },
@@ -543,28 +599,34 @@ export default function PtMasAdminDashboard({
     }, [activeTrend]);
 
     // BI Chart #2: Grouped Bar Perbandingan Omzet, Modal HPP & Margin per Rumah Sakit
-    const hospitalMarginBarConfig = useMemo<ChartConfiguration<'bar'>>(
+    const hospitalMarginBarConfig = useMemo<ChartConfiguration<"bar">>(
         () => ({
-            type: 'bar',
+            type: "bar",
             data: {
-                labels: revenueByHospital.map((rs) => shortHospitalLabel(rs.customer_name, rs.city)),
+                labels: revenueByHospital.map((rs) =>
+                    shortHospitalLabel(rs.customer_name, rs.city),
+                ),
                 datasets: [
                     {
-                        label: 'Omzet Kontrak',
+                        label: "Omzet Kontrak",
                         data: revenueByHospital.map((rs) => rs.revenue),
-                        backgroundColor: '#3E68A8',
+                        backgroundColor: "#3E68A8",
                         borderRadius: 6,
                     },
                     {
-                        label: 'Estimasi HPP',
-                        data: revenueByHospital.map((rs) => rs.is_cost_complete === false ? null : rs.cogs),
-                        backgroundColor: '#9AA8BC',
+                        label: "Estimasi HPP",
+                        data: revenueByHospital.map((rs) =>
+                            rs.is_cost_complete === false ? null : rs.cogs,
+                        ),
+                        backgroundColor: "#9AA8BC",
                         borderRadius: 6,
                     },
                     {
-                        label: 'Estimasi Laba Kotor',
-                        data: revenueByHospital.map((rs) => rs.is_cost_complete === false ? null : rs.margin),
-                        backgroundColor: '#276C55',
+                        label: "Estimasi Laba Kotor",
+                        data: revenueByHospital.map((rs) =>
+                            rs.is_cost_complete === false ? null : rs.margin,
+                        ),
+                        backgroundColor: "#276C55",
                         borderRadius: 6,
                     },
                 ],
@@ -574,27 +636,30 @@ export default function PtMasAdminDashboard({
                 maintainAspectRatio: false,
                 plugins: {
                     legend: {
-                        position: 'bottom',
-                        align: 'start',
+                        position: "bottom",
+                        align: "start",
                         labels: {
                             usePointStyle: true,
-                            pointStyle: 'circle',
+                            pointStyle: "circle",
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 16,
-                            color: '#526074',
+                            color: "#526074",
                         },
                     },
                     tooltip: {
                         callbacks: {
-                            label: (ctx) => `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
+                            label: (ctx) =>
+                                `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
                         },
                     },
                 },
                 scales: {
                     y: {
                         beginAtZero: true,
-                        ticks: { callback: (val) => formatCompactRp(Number(val)) },
+                        ticks: {
+                            callback: (val) => formatCompactRp(Number(val)),
+                        },
                     },
                 },
             },
@@ -604,53 +669,79 @@ export default function PtMasAdminDashboard({
 
     // BI Chart #3: Gunakan estimasi per barang agar biaya parsial tidak masuk peringkat margin.
     const sortedTopItems = useMemo(() => {
-        if (!ownerReport && topItemsByMetric) return topItemsByMetric[topItemMetric] ?? topItems;
+        if (!ownerReport && topItemsByMetric)
+            return topItemsByMetric[topItemMetric] ?? topItems;
 
-        const rows = ownerReport ? ownerReport.by_item.map((item) => ({
-            name: item.name,
-            unit: item.unit,
-            orders_count: item.orders_count,
-            total_qty: item.qty,
-            total_revenue: item.revenue,
-            total_margin: item.is_cost_complete ? item.estimated_gross_profit : null,
-            margin_pct: item.is_cost_complete ? item.estimated_gross_margin_pct : null,
-        })) : [...topItems];
+        const rows = ownerReport
+            ? ownerReport.by_item.map((item) => ({
+                  name: item.name,
+                  unit: item.unit,
+                  orders_count: item.orders_count,
+                  total_qty: item.qty,
+                  total_revenue: item.revenue,
+                  total_margin: item.is_cost_complete
+                      ? item.estimated_gross_profit
+                      : null,
+                  margin_pct: item.is_cost_complete
+                      ? item.estimated_gross_margin_pct
+                      : null,
+              }))
+            : [...topItems];
 
-        if (topItemMetric === 'margin') {
-            return rows.filter((item) => item.total_margin !== null)
-                .sort((a, b) => (b.total_margin ?? 0) - (a.total_margin ?? 0)).slice(0, 8);
+        if (topItemMetric === "margin") {
+            return rows
+                .filter((item) => item.total_margin !== null)
+                .sort((a, b) => (b.total_margin ?? 0) - (a.total_margin ?? 0))
+                .slice(0, 8);
         }
-        const metric = topItemMetric === 'qty' ? 'total_qty' : 'total_revenue';
+        const metric = topItemMetric === "qty" ? "total_qty" : "total_revenue";
         return rows.sort((a, b) => b[metric] - a[metric]).slice(0, 8);
     }, [ownerReport, topItems, topItemsByMetric, topItemMetric]);
 
     const submitMarketPrice = (e: FormEvent) => {
         e.preventDefault();
-        priceForm.post('/admin/market-prices', {
+        priceForm.post("/admin/market-prices", {
             preserveScroll: true,
             preserveState: true,
-            onSuccess: () => priceForm.setData('reason', ''),
+            onSuccess: () => priceForm.setData("reason", ""),
         });
     };
 
     const submitExpense = (e: FormEvent) => {
         e.preventDefault();
-        expenseForm.post('/admin/expenses', {
+        expenseForm.post("/admin/expenses", {
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                expenseForm.setData((prev) => ({ ...prev, description: '', amount: '' }));
+                expenseForm.setData((prev) => ({
+                    ...prev,
+                    description: "",
+                    amount: "",
+                }));
             },
         });
     };
 
-    const complete = summary.is_cost_complete !== false && ownerReport?.business.is_cost_complete !== false;
+    const complete =
+        summary.is_cost_complete !== false &&
+        ownerReport?.business.is_cost_complete !== false;
     const correction = formatInvoiceAdjustment(summary.invoice_adjustment);
-    const operatingProfit = summary.operating_profit === undefined ? summary.net_profit : summary.operating_profit;
-    const operatingMargin = summary.operating_margin_pct === undefined ? summary.net_margin_pct : summary.operating_margin_pct;
+    const operatingProfit =
+        summary.operating_profit === undefined
+            ? summary.net_profit
+            : summary.operating_profit;
+    const operatingMargin =
+        summary.operating_margin_pct === undefined
+            ? summary.net_margin_pct
+            : summary.operating_margin_pct;
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
-    const todayLabel = today ? formatCompactDate(today) : app.operationalDateShort;
-    const operationalPeriodFull = app.operationalPeriodFull ?? app.operationalPeriodLabel ?? 'bulan berjalan';
+    const todayLabel = today
+        ? formatCompactDate(today)
+        : app.operationalDateShort;
+    const operationalPeriodFull =
+        app.operationalPeriodFull ??
+        app.operationalPeriodLabel ??
+        "bulan berjalan";
     const periodLabel = formatPeriodMonth(period);
 
     return (
@@ -659,81 +750,143 @@ export default function PtMasAdminDashboard({
                 title="Beranda Admin"
                 subtitle="Pantau antrean operasional hari ini serta ringkasan omzet, estimasi HPP, dan margin bulanan."
                 actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                        <AppLink href="/transaction-history" routeName="transaction-history.index" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                            <Icon name="clipboard" className="h-3.5 w-3.5" />
-                            <span>Riwayat Transaksi</span>
-                        </AppLink>
-                        <AppLink href="/gudang/dashboard" routeName="gudang.dashboard" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                            <Icon name="grid" className="h-3.5 w-3.5" />
-                            <span>Beranda Gudang</span>
-                        </AppLink>
-                        <Button variant="outline" size="sm" href="/admin/price-periods" routeName="admin.price-periods.index">Periode Harga</Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                        {[
+                            {
+                                href: "/transaction-history",
+                                routeName: "transaction-history.index",
+                                icon: "clipboard",
+                                label: "Riwayat Transaksi",
+                            },
+                            {
+                                href: "/gudang/dashboard",
+                                routeName: "gudang.dashboard",
+                                icon: "package",
+                                label: "Beranda Gudang",
+                            },
+                            {
+                                href: "/admin/price-periods",
+                                routeName: "admin.price-periods.index",
+                                icon: "calendar",
+                                label: "Periode Harga",
+                            },
+                        ].map((item) => (
+                            <AppLink
+                                key={item.routeName}
+                                href={item.href}
+                                routeName={item.routeName}
+                                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink shadow-sm hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                                <Icon
+                                    name={item.icon as any}
+                                    className="h-4 w-4 text-slate-500"
+                                />
+                                <span>{item.label}</span>
+                            </AppLink>
+                        ))}
                     </div>
                 }
             />
 
             <div className="mb-4">
-                <ErrorSummary errors={{ ...errors, ...priceForm.errors, ...expenseForm.errors }} />
+                <ErrorSummary
+                    errors={{
+                        ...errors,
+                        ...priceForm.errors,
+                        ...expenseForm.errors,
+                    }}
+                />
             </div>
 
             {(() => {
-                const poPerluTinjauCount = adminFlowCounts?.po_masuk ?? summary.pending_intakes;
+                const poPerluTinjauCount =
+                    adminFlowCounts?.po_masuk ?? summary.pending_intakes;
                 const poBaruHariIniCount = summary.new_intakes_today ?? 0;
-                const belanjaHariIniCount = adminFlowCounts?.belanja ?? summary.today_shopping_orders_count ?? 0;
-                const timbangCount = adminFlowCounts?.timbang ?? summary.active_fulfillment_count ?? 0;
+                const belanjaHariIniCount =
+                    adminFlowCounts?.belanja ??
+                    summary.today_shopping_orders_count ??
+                    0;
+                const timbangCount =
+                    adminFlowCounts?.timbang ??
+                    summary.active_fulfillment_count ??
+                    0;
                 const notaHariIniCount = adminFlowCounts?.nota ?? 0;
                 const invoiceBulanBerjalanCount = adminFlowCounts?.invoice ?? 0;
                 const overdueIntakesCount = summary.overdue_intakes_count ?? 0;
                 const overdueOrdersCount = summary.overdue_orders_count ?? 0;
-                const hasOverdueWork = overdueIntakesCount > 0 || overdueOrdersCount > 0;
+                const hasOverdueWork =
+                    overdueIntakesCount > 0 || overdueOrdersCount > 0;
                 const hospitalRows = ownerReport?.by_hospital ?? [];
-                const activeHospitalsCount = summary.active_customers_count ?? 0;
-                const transactingHospitalsCount = summary.transacting_customers_count ?? hospitalRows.length;
-                const selectedAllocations = selectedHospital && ownerReport
-                    ? getHospitalAllocations(selectedHospital, ownerReport.by_item)
-                    : [];
+                const activeHospitalsCount =
+                    summary.active_customers_count ?? 0;
+                const transactingHospitalsCount =
+                    summary.transacting_customers_count ?? hospitalRows.length;
+                const selectedAllocations =
+                    selectedHospital && ownerReport
+                        ? getHospitalAllocations(
+                              selectedHospital,
+                              ownerReport.by_item,
+                          )
+                        : [];
                 const selectedHospitalCorrection = selectedHospital
-                    ? formatInvoiceAdjustment(selectedHospital.invoice_adjustment)
+                    ? formatInvoiceAdjustment(
+                          selectedHospital.invoice_adjustment,
+                      )
                     : null;
-                const priorityCards = buildFlowTabs(todayLabel, app.operationalPeriod, operationalPeriodFull).map((step) => {
+                const priorityCards = buildFlowTabs(
+                    todayLabel,
+                    app.operationalPeriod,
+                    operationalPeriodFull,
+                ).map((step) => {
                     switch (step.key) {
-                        case 'po_masuk':
+                        case "po_masuk":
                             return {
                                 ...step,
                                 count: poPerluTinjauCount,
-                                countClass: poPerluTinjauCount > 0 ? 'text-warning-text' : 'text-ink',
-                                caption: `Semua perlu ditinjau · ${poBaruHariIniCount} baru ${todayLabel}`,
+                                countClass:
+                                    poPerluTinjauCount > 0
+                                        ? "text-warning-text"
+                                        : "text-ink",
+                                caption: `Selengkapnya`,
                             };
-                        case 'belanja':
+                        case "belanja":
                             return {
                                 ...step,
                                 count: belanjaHariIniCount,
-                                countClass: belanjaHariIniCount > 0 ? 'text-primary' : 'text-ink',
+                                countClass:
+                                    belanjaHariIniCount > 0
+                                        ? "text-primary"
+                                        : "text-ink",
                                 caption:
                                     overdueOrdersCount > 0
                                         ? `Jadwal ${todayLabel} · +${overdueOrdersCount} terlewat`
                                         : `Jadwal kirim ${todayLabel}`,
                             };
-                        case 'timbang':
+                        case "timbang":
                             return {
                                 ...step,
                                 count: timbangCount,
-                                countClass: 'text-ink',
-                                caption: 'Semua menunggu timbang & kirim',
+                                countClass: "text-ink",
+                                caption: "Semua menunggu timbang & kirim",
                             };
-                        case 'nota':
+                        case "nota":
                             return {
                                 ...step,
                                 count: notaHariIniCount,
-                                countClass: notaHariIniCount > 0 ? 'text-secondary' : 'text-ink',
+                                countClass:
+                                    notaHariIniCount > 0
+                                        ? "text-secondary"
+                                        : "text-ink",
                                 caption: `Realisasi terkirim ${todayLabel}`,
                             };
-                        case 'invoice':
+                        case "invoice":
                             return {
                                 ...step,
                                 count: invoiceBulanBerjalanCount,
-                                countClass: invoiceBulanBerjalanCount > 0 ? 'text-primary-dark' : 'text-ink',
+                                countClass:
+                                    invoiceBulanBerjalanCount > 0
+                                        ? "text-primary-dark"
+                                        : "text-ink",
                                 caption: `Nota siap ditagih RS aktif · ${operationalPeriodFull}`,
                             };
                     }
@@ -744,86 +897,129 @@ export default function PtMasAdminDashboard({
                         {/* ZONA 1: OPERASIONAL HARI INI (Independen dari periode bulan laporan) */}
                         <section
                             aria-labelledby="prioritas-hari-ini-heading"
-                            className="mb-6 space-y-3.5 rounded-[20px] border border-primary/20 bg-gradient-to-br from-[#F4F8FF] to-white p-4 sm:p-5"
+                            className="mb-6 space-y-3.5 rounded-[20px] border border-line bg-white p-4 sm:p-5"
                         >
-                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <h2 id="prioritas-hari-ini-heading" className="text-base font-bold text-ink">
-                                        {`Prioritas Hari Ini · ${todayLabel}`}
-                                    </h2>
-                                    {hasOverdueWork && (
+                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                                <h2
+                                    id="prioritas-hari-ini-heading"
+                                    className="text-base font-bold text-ink"
+                                >
+                                    Prioritas Hari Ini
+                                </h2>
+
+                                {hasOverdueWork && (
+                                    <span className="ml-auto">
                                         <Badge variant="danger">
                                             {`${overdueIntakesCount + overdueOrdersCount} antrean terlambat`}
                                         </Badge>
-                                    )}
-                                </div>
-                                <p className="text-xs text-muted">
-                                    Kondisi terkini dan tidak dipengaruhi filter bulan laporan.
-                                </p>
+                                    </span>
+                                )}
                             </div>
 
                             <nav aria-label="Tahap operasional hari ini">
-                                <ol className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-                                    {priorityCards.map((card) => (
-                                        <li
-                                            key={card.key}
-                                            className="flex"
-                                        >
-                                            <AppLink
-                                                href={card.href}
-                                                routeName={card.routeName}
-                                                title={card.scopeTitle}
-                                                data-dashboard-flow-card={card.key}
-                                                className="group flex h-full w-full flex-col rounded-xl border border-line bg-white p-3 transition-colors duration-150 hover:border-primary/50 hover:bg-[#F8FBFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 xl:p-3.5"
-                                            >
-                                                <div className="flex items-center gap-1.5">
-                                                    <span
-                                                        aria-hidden="true"
-                                                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-low text-[11px] font-bold text-muted tabular-nums transition-colors duration-150 group-hover:bg-primary-soft group-hover:text-primary-dark"
-                                                    >
-                                                        {card.step}
-                                                    </span>
-                                                    <span className="min-w-0 truncate text-xs font-semibold text-ink group-hover:text-primary-dark">
-                                                        {card.label}
-                                                    </span>
-                                                    <Icon
-                                                        name="arrow-right"
-                                                        className="ml-auto h-3.5 w-3.5 shrink-0 text-muted/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary"
-                                                    />
-                                                </div>
-                                                <span
-                                                    data-flow-count={card.key}
-                                                    className={`mt-2.5 block text-2xl font-bold leading-none tracking-tight tabular-nums ${card.countClass}`}
+                                <ol className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                                    {priorityCards.map((card, index) => {
+                                        const active = index === 0;
+
+                                        return (
+                                            <li key={card.key} className="flex">
+                                                <AppLink
+                                                    href={card.href}
+                                                    routeName={card.routeName}
+                                                    title={card.scopeTitle}
+                                                    data-dashboard-flow-card={
+                                                        card.key
+                                                    }
+                                                    className={`group flex h-full w-full flex-col rounded-2xl border p-4 transition-colors duration-150 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                                                        active
+                                                            ? "border-primary/30 bg-[#EFF4FB]"
+                                                            : "border-line bg-[#F1F3F8]"
+                                                    }`}
                                                 >
-                                                    {card.count}
-                                                </span>
-                                                <span className="mt-2 block text-[11px] leading-snug text-muted tabular-nums">
-                                                    {card.caption}
-                                                </span>
-                                            </AppLink>
-                                        </li>
-                                    ))}
+                                                    <div className="flex items-center gap-2">
+                                                        <span
+                                                            className={`min-w-0 truncate text-xs font-medium ${
+                                                                active
+                                                                    ? "text-primary-dark"
+                                                                    : "text-ink"
+                                                            }`}
+                                                        >
+                                                            {card.label}
+                                                        </span>
+                                                        <Icon
+                                                            name="arrow-right"
+                                                            className={`ml-auto h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 ${
+                                                                active
+                                                                    ? "text-primary"
+                                                                    : "text-muted"
+                                                            }`}
+                                                        />
+                                                    </div>
+
+                                                    <span
+                                                        data-flow-count={
+                                                            card.key
+                                                        }
+                                                        className={`mt-4 block text-2xl font-bold leading-none tabular-nums ${card.countClass}`}
+                                                    >
+                                                        {card.count}
+                                                    </span>
+
+                                                    <span
+                                                        className={`mt-3 inline-flex items-center gap-1.5 text-xs ${
+                                                            active
+                                                                ? "text-primary"
+                                                                : "text-muted"
+                                                        }`}
+                                                    >
+                                                        Selengkapnya{" "}
+                                                        <span aria-hidden="true">
+                                                            »
+                                                        </span>
+                                                    </span>
+                                                </AppLink>
+                                            </li>
+                                        );
+                                    })}
                                 </ol>
                             </nav>
 
                             {hasOverdueWork && (
-                                <Alert role="status" className="border-danger-border bg-danger-bg text-danger-text">
-                                    <AlertTitle>Ada pekerjaan melewati jadwal kirim</AlertTitle>
+                                <Alert
+                                    role="status"
+                                    className="border-danger-border bg-danger-bg text-danger-text"
+                                >
+                                    <AlertTitle>
+                                        Ada pekerjaan melewati jadwal kirim
+                                    </AlertTitle>
                                     <AlertDescription>
                                         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                                             <p>
-                                                {overdueIntakesCount > 0 && `${overdueIntakesCount} PO masuk melewati jadwal kirim`}
-                                                {overdueIntakesCount > 0 && overdueOrdersCount > 0 ? ' · ' : ''}
-                                                {overdueOrdersCount > 0 && `${overdueOrdersCount} pesanan terjadwal sebelumnya belum terkirim`}
+                                                {overdueIntakesCount > 0 &&
+                                                    `${overdueIntakesCount} PO masuk melewati jadwal kirim`}
+                                                {overdueIntakesCount > 0 &&
+                                                overdueOrdersCount > 0
+                                                    ? " · "
+                                                    : ""}
+                                                {overdueOrdersCount > 0 &&
+                                                    `${overdueOrdersCount} pesanan terjadwal sebelumnya belum terkirim`}
                                             </p>
                                             <div className="flex flex-wrap gap-2">
                                                 {overdueIntakesCount > 0 && (
-                                                    <AppLink href="/order-intakes?status=needs_review" routeName="order-intakes.index" className="inline-flex min-h-8 items-center font-semibold underline">
+                                                    <AppLink
+                                                        href="/order-intakes?status=needs_review"
+                                                        routeName="order-intakes.index"
+                                                        className="inline-flex min-h-8 items-center font-semibold underline"
+                                                    >
                                                         Buka PO Terlambat
                                                     </AppLink>
                                                 )}
                                                 {overdueOrdersCount > 0 && (
-                                                    <AppLink href="/shopping-list?overdue=1" routeName="shopping-list.index" className="inline-flex min-h-8 items-center font-semibold underline">
+                                                    <AppLink
+                                                        href="/shopping-list?overdue=1"
+                                                        routeName="shopping-list.index"
+                                                        className="inline-flex min-h-8 items-center font-semibold underline"
+                                                    >
                                                         Lihat Belanja Terlambat
                                                     </AppLink>
                                                 )}
@@ -833,164 +1029,230 @@ export default function PtMasAdminDashboard({
                                 </Alert>
                             )}
 
-                            {/* Antrean PO Perlu Ditinjau dengan Tombol Tinjau per Baris (di atas grafik & laporan) */}
-                            <div className="overflow-hidden rounded-2xl border border-line bg-white">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+                            {/* Antrean PO Perlu Ditinjau */}
+                            <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
-                                        <h3 id="review-queue-heading" className="text-sm font-bold text-ink">
+                                        <h3
+                                            id="review-queue-heading"
+                                            className="text-sm font-bold text-ink"
+                                        >
                                             {`Antrean PO Perlu Ditinjau (${summary.pending_intakes})`}
                                         </h3>
                                         <p className="text-xs text-muted">
-                                            Diurutkan otomatis: terlewat, jadwal hari ini, PO baru hari ini, lalu jadwal terdekat.
+                                            Diurutkan otomatis: terlewat, jadwal
+                                            hari ini, PO baru hari ini, lalu
+                                            jadwal terdekat.
                                         </p>
                                     </div>
-                                    <Button variant="outline" size="sm" href="/order-intakes?status=needs_review" routeName="order-intakes.index">
-                                        <span>Lihat Semua Antrean</span>
-                                    </Button>
+                                    <AppLink
+                                        href="/order-intakes?status=needs_review"
+                                        routeName="order-intakes.index"
+                                        className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        Lihat Semua Antrean
+                                    </AppLink>
                                 </div>
 
-                                {reviewQueue.length === 0 ? (
-                                    <p className="px-4 py-6 text-center text-xs text-muted">
-                                        Tidak ada PO yang menunggu ditinjau saat ini.
-                                    </p>
-                                ) : (
-                                    <>
-                                        {/* Mobile stacked rows: tombol Tinjau PO langsung bisa ditekan tanpa geser tabel */}
-                                        <div className="divide-y divide-line sm:hidden">
-                                            {reviewQueue.map((item) => {
-                                                const isOverdue = Boolean(item.delivery_date && today && item.delivery_date < today);
-                                                const isToday = Boolean(item.delivery_date && today && item.delivery_date === today);
-                                                return (
-                                                    <div key={item.id} className="space-y-2 p-4 text-xs">
-                                                        <div className="flex items-start justify-between gap-2">
-                                                            <div className="min-w-0">
-                                                                <p className="font-bold text-ink">{item.customer_name}</p>
-                                                                <p className="font-mono text-ink">{item.po_number}</p>
-                                                                {item.external_po_number && item.external_po_number !== item.po_number && (
-                                                                    <p className="text-[11px] text-muted">{`Ref: ${item.external_po_number}`}</p>
-                                                                )}
-                                                            </div>
-                                                            <AppLink
-                                                                href={item.review_url}
-                                                                routeName="order-intakes.review"
-                                                                className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                                            >
-                                                                Tinjau PO
-                                                            </AppLink>
-                                                        </div>
-                                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                                            {isOverdue && <Badge variant="danger">Terlewat</Badge>}
-                                                            {isToday && <Badge variant="warning">Hari Ini</Badge>}
-                                                            {item.is_new && <Badge variant="info">Baru Hari Ini</Badge>}
-                                                            <Badge variant="neutral">{item.nota_category || 'Umum'}</Badge>
-                                                            <span className="text-muted tabular-nums">
-                                                                {item.delivery_date ? `Kirim ${formatCompactDate(item.delivery_date)}` : 'Belum dijadwalkan'}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
+                                <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                                    {reviewQueue.length === 0 ? (
+                                        <p className="px-4 py-6 text-center text-xs text-muted">
+                                            Tidak ada PO yang menunggu ditinjau
+                                            saat ini.
+                                        </p>
+                                    ) : (
+                                        <>
+                                            {/* TEMPEL DI SINI blok mobile lama: <div className="divide-y divide-line sm:hidden"> ... </div> */}
 
-                                        {/* Desktop table */}
-                                        <div
-                                            role="region"
-                                            aria-labelledby="review-queue-heading"
-                                            tabIndex={0}
-                                            className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:block"
-                                        >
-                                            <table className="w-full min-w-[680px] text-left text-xs">
-                                                <thead className="border-b border-line bg-[#F8FAFC] font-semibold uppercase tracking-wider text-muted">
-                                                    <tr>
-                                                        <th scope="col" className="px-4 py-2.5">RS</th>
-                                                        <th scope="col" className="px-4 py-2.5">Nomor PO</th>
-                                                        <th scope="col" className="px-4 py-2.5">Peruntukan</th>
-                                                        <th scope="col" className="px-4 py-2.5">Jadwal Kirim</th>
-                                                        <th scope="col" className="px-4 py-2.5 text-right">Aksi Tinjau</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-line">
-                                                    {reviewQueue.map((item) => {
-                                                        const isOverdue = Boolean(item.delivery_date && today && item.delivery_date < today);
-                                                        const isToday = Boolean(item.delivery_date && today && item.delivery_date === today);
-                                                        return (
-                                                            <tr key={item.id} className="hover:bg-[#F8FAFC]">
-                                                                <td className="px-4 py-2.5 font-semibold text-ink">{item.customer_name}</td>
-                                                                <td className="px-4 py-2.5">
-                                                                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-ink">
-                                                                        <span>{item.po_number}</span>
-                                                                        {item.is_new && <Badge variant="info">Baru Hari Ini</Badge>}
-                                                                    </div>
-                                                                    {item.external_po_number && item.external_po_number !== item.po_number && (
-                                                                        <p className="text-[11px] text-muted">{`Ref: ${item.external_po_number}`}</p>
-                                                                    )}
-                                                                </td>
-                                                                <td className="px-4 py-2.5">
-                                                                    {item.nota_category ? (
-                                                                        <Badge variant="neutral">{item.nota_category}</Badge>
-                                                                    ) : (
-                                                                        <span className="text-muted">Umum</span>
-                                                                    )}
-                                                                </td>
-                                                                <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
-                                                                    {item.delivery_date ? (
-                                                                        <span className="inline-flex items-center gap-1.5">
-                                                                            <span>{formatCompactDate(item.delivery_date)}</span>
-                                                                            {isOverdue && <Badge variant="danger">Terlewat</Badge>}
-                                                                            {isToday && <Badge variant="warning">Hari Ini</Badge>}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-muted">Belum dijadwalkan</span>
-                                                                    )}
-                                                                </td>
-                                                                <td className="px-4 py-2.5 text-right">
-                                                                    <AppLink
-                                                                        href={item.review_url}
-                                                                        routeName="order-intakes.review"
-                                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1 font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            <div
+                                                role="region"
+                                                aria-labelledby="review-queue-heading"
+                                                tabIndex={0}
+                                                className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:block"
+                                            >
+                                                <table className="w-full min-w-[680px] text-left text-xs">
+                                                    <thead className="border-b border-line bg-[#F1F3F8] text-muted">
+                                                        <tr>
+                                                            {[
+                                                                "RS",
+                                                                "Nomor PO",
+                                                                "Peruntukan",
+                                                                "Jadwal Kirim",
+                                                            ].map((title) => (
+                                                                <th
+                                                                    key={title}
+                                                                    scope="col"
+                                                                    className="px-4 py-3 font-medium"
+                                                                >
+                                                                    {title}
+                                                                </th>
+                                                            ))}
+                                                            <th
+                                                                scope="col"
+                                                                className="px-4 py-3 text-right font-medium"
+                                                            >
+                                                                Aksi Tinjau
+                                                            </th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-line">
+                                                        {reviewQueue.map(
+                                                            (item, index) => {
+                                                                const date =
+                                                                    item.delivery_date;
+                                                                const isOverdue =
+                                                                    Boolean(
+                                                                        date &&
+                                                                        today &&
+                                                                        date <
+                                                                            today,
+                                                                    );
+                                                                const isToday =
+                                                                    Boolean(
+                                                                        date &&
+                                                                        today &&
+                                                                        date ===
+                                                                            today,
+                                                                    );
+
+                                                                return (
+                                                                    <tr
+                                                                        key={
+                                                                            item.id
+                                                                        }
+                                                                        className="hover:bg-[#F8FAFC]"
                                                                     >
-                                                                        Tinjau PO
-                                                                    </AppLink>
-                                                                </td>
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </>
-                                )}
+                                                                        <td className="px-4 py-3 text-[13px] font-semibold text-ink">
+                                                                            {
+                                                                                item.customer_name
+                                                                            }
+                                                                        </td>
+                                                                        <td className="px-4 py-3 text-ink">
+                                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                                <span>
+                                                                                    {
+                                                                                        item.po_number
+                                                                                    }
+                                                                                </span>
+                                                                                {item.is_new && (
+                                                                                    <Badge variant="info">
+                                                                                        Baru
+                                                                                        Hari
+                                                                                        Ini
+                                                                                    </Badge>
+                                                                                )}
+                                                                            </div>
+                                                                            {item.external_po_number &&
+                                                                                item.external_po_number !==
+                                                                                    item.po_number && (
+                                                                                    <p className="text-[11px] text-muted">{`Ref: ${item.external_po_number}`}</p>
+                                                                                )}
+                                                                        </td>
+                                                                        <td className="px-4 py-3 text-muted">
+                                                                            {item.nota_category ||
+                                                                                "Umum"}
+                                                                        </td>
+                                                                        <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                                                                            {date ? (
+                                                                                <span className="inline-flex items-center gap-2">
+                                                                                    {formatCompactDate(
+                                                                                        date,
+                                                                                    )}
+                                                                                    {isOverdue && (
+                                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 font-semibold text-red-800">
+                                                                                            <Icon
+                                                                                                name="clock"
+                                                                                                className="h-3 w-3"
+                                                                                            />
+                                                                                            Terlewat
+                                                                                        </span>
+                                                                                    )}
+                                                                                    {isToday && (
+                                                                                        <Badge variant="warning">
+                                                                                            Hari
+                                                                                            Ini
+                                                                                        </Badge>
+                                                                                    )}
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="text-muted">
+                                                                                    Belum
+                                                                                    dijadwalkan
+                                                                                </span>
+                                                                            )}
+                                                                        </td>
+                                                                        <td className="px-4 py-3 text-right">
+                                                                            <AppLink
+                                                                                href={
+                                                                                    item.review_url
+                                                                                }
+                                                                                routeName="order-intakes.review"
+                                                                                className={`inline-flex min-h-8 items-center rounded-full border px-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                                                                                    index ===
+                                                                                    0
+                                                                                        ? "border-primary bg-primary text-white hover:bg-primary-dark"
+                                                                                        : "border-line bg-white text-ink hover:bg-canvas"
+                                                                                }`}
+                                                                            >
+                                                                                Tinjau
+                                                                                PO
+                                                                            </AppLink>
+                                                                        </td>
+                                                                    </tr>
+                                                                );
+                                                            },
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
                             </div>
                         </section>
 
                         {/* ZONA 2: PEMISAH PERIODE LAPORAN BULANAN */}
-                        <section aria-label={`Ringkasan laporan periode ${periodLabel}`} className="mb-6 space-y-4">
-                            <div className="flex flex-col gap-3 rounded-[20px] border border-line bg-white px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                        <section
+                            aria-label={`Ringkasan laporan periode ${periodLabel}`}
+                            className="mb-6 space-y-4"
+                        >
+                            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                                 <div className="min-w-0">
-                                    <h2 className="text-base font-bold text-ink">
-                                        {`Metrik Laporan & Analitik · ${periodLabel}`}
+                                    <h2 className="text-xl font-bold text-ink">
+                                        Metrik Laporan &amp; Analitik
                                     </h2>
                                     <p className="text-xs text-muted">
-                                        Dihitung berdasarkan realisasi pengiriman selesai pada bulan laporan terpilih.
+                                        Dihitung berdasarkan realisasi
+                                        pengiriman selesai pada bulan laporan
+                                        terpilih.
                                     </p>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-3">
                                     <search aria-label="Periode laporan">
                                         <form
                                             action="/admin/margin"
                                             method="get"
-                                            aria-labelledby="period-label"
                                             onSubmit={(event) => {
                                                 event.preventDefault();
-                                                const nextPeriod = String(new FormData(event.currentTarget).get('period'));
-                                                applyDashboardFilters(nextPeriod, comparisonCustomerId);
+                                                const nextPeriod = String(
+                                                    new FormData(
+                                                        event.currentTarget,
+                                                    ).get("period"),
+                                                );
+                                                applyDashboardFilters(
+                                                    nextPeriod,
+                                                    comparisonCustomerId,
+                                                );
                                             }}
-                                            className="flex flex-wrap items-center gap-2"
+                                            className="flex flex-wrap items-center gap-3"
                                         >
-                                            <label id="period-label" htmlFor="report-period" className="text-xs font-semibold text-ink">
-                                                Bulan laporan
-                                            </label>
+                                            <span
+                                                id="period-label"
+                                                className="sr-only"
+                                            >
+                                                Periode laporan
+                                            </span>
                                             <MonthInput
                                                 key={period}
                                                 id="report-period"
@@ -998,25 +1260,52 @@ export default function PtMasAdminDashboard({
                                                 defaultValue={period}
                                                 required
                                                 aria-labelledby="period-label"
-                                                className="[&_select]:h-9 [&_select]:rounded-[20px] [&_select]:py-1 [&_select]:text-xs [&_select]:leading-tight"
+                                                className="[&_select]:h-9 [&_select]:rounded-full [&_select]:py-1 [&_select]:pl-3 [&_select]:pr-8 [&_select]:text-xs"
                                             />
-                                            <Button type="submit" className="h-9 rounded-[20px] px-4">Terapkan</Button>
+                                            <Button
+                                                type="submit"
+                                                className="h-9 rounded-full px-5"
+                                            >
+                                                Terapkan
+                                            </Button>
                                         </form>
                                     </search>
-                                    <Button variant="outline" size="sm" href={`/monthly-invoices?billing_period=${period}`} routeName="monthly-invoices.index">
-                                        <Icon name="clipboard" className="h-3.5 w-3.5" />
-                                        <span>{`Nota Siap Ditagih ${periodLabel} (${summary.unbilled_notas})`}</span>
-                                    </Button>
+
+                                    <AppLink
+                                        href={`/monthly-invoices?billing_period=${period}`}
+                                        routeName="monthly-invoices.index"
+                                        className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <Icon
+                                            name="clipboard"
+                                            className="h-3.5 w-3.5 text-emerald-700"
+                                        />
+                                        <span>Nota Siap Ditagih</span>
+                                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 tabular-nums text-emerald-800">
+                                            {summary.unbilled_notas}
+                                        </span>
+                                    </AppLink>
                                 </div>
                             </div>
 
                             {!complete && (
-                                <Alert role="status" variant="warning">
-                                    <AlertTitle>Komponen biaya belum lengkap</AlertTitle>
-                                    <AlertDescription>
-                                        {`Terdapat ${summary.incomplete_lines_count ?? 0} baris pengiriman (${formatRupiah(summary.incomplete_revenue ?? 0)}) pada ${periodLabel} tanpa harga beli lengkap. Estimasi HPP, laba kotor, dan margin tidak ditampilkan secara parsial agar angka tidak menyesatkan.`}
-                                    </AlertDescription>
-                                </Alert>
+                                <div
+                                    role="status"
+                                    className="flex items-start gap-3 rounded-2xl border border-stone-300 bg-[#F3F0EA] px-5 py-3.5 text-xs"
+                                >
+                                    <Icon
+                                        name="info"
+                                        className="mt-0.5 h-4 w-4 shrink-0 text-stone-600"
+                                    />
+                                    <div>
+                                        <p className="font-bold text-ink">
+                                            Komponen biaya belum lengkap
+                                        </p>
+                                        <p className="text-stone-700">
+                                            {`Terdapat ${summary.incomplete_lines_count ?? 0} baris pengiriman (${formatRupiah(summary.incomplete_revenue ?? 0)}) pada ${periodLabel} tanpa harga beli lengkap. Estimasi HPP, laba kotor, dan margin ditahan agar angka tidak menyesatkan.`}
+                                        </p>
+                                    </div>
+                                </div>
                             )}
 
                             {/* Kartu Metrik Laporan Terkonsolidasi (Tanpa Duplikasi Omzet) */}
@@ -1027,8 +1316,12 @@ export default function PtMasAdminDashboard({
                                     </dt>
                                     <dd className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
                                         <div>
-                                            <span className="text-xl font-bold text-primary">{transactingHospitalsCount}</span>
-                                            <span className="ml-1 text-xs font-medium text-ink">bertransaksi</span>
+                                            <span className="text-xl font-bold text-primary">
+                                                {transactingHospitalsCount}
+                                            </span>
+                                            <span className="ml-1 text-xs font-medium text-ink">
+                                                bertransaksi
+                                            </span>
                                         </div>
                                         <span className="text-xs text-muted">{`dari ${activeHospitalsCount} RS aktif`}</span>
                                     </dd>
@@ -1052,15 +1345,20 @@ export default function PtMasAdminDashboard({
                                 </div>
 
                                 <div className="rounded-[20px] border border-line bg-white p-4">
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted" title="HPP: Harga Pokok Penjualan">
+                                    <dt
+                                        className="text-xs font-semibold uppercase tracking-wider text-muted"
+                                        title="HPP: Harga Pokok Penjualan"
+                                    >
                                         Estimasi HPP
                                     </dt>
                                     <dd className="mt-2 break-words text-xl font-bold text-ink tabular-nums">
-                                        {complete && summary.total_cogs !== null ? formatRupiah(summary.total_cogs) : 'Belum lengkap'}
+                                        {complete && summary.total_cogs !== null
+                                            ? formatRupiah(summary.total_cogs)
+                                            : "Belum lengkap"}
                                     </dd>
                                     <dd className="mt-1 text-[11px] text-muted tabular-nums">
                                         {complete
-                                            ? 'Berdasarkan penerimaan terverifikasi'
+                                            ? "Berdasarkan penerimaan terverifikasi"
                                             : `Tercatat sebagian: ${formatRupiah(summary.known_cogs ?? 0)}`}
                                     </dd>
                                 </div>
@@ -1069,11 +1367,16 @@ export default function PtMasAdminDashboard({
                                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
                                         Estimasi Laba Kotor (Rp)
                                     </dt>
-                                    <dd className={`mt-2 break-words text-xl font-bold tabular-nums ${summary.gross_profit !== null && summary.gross_profit < 0 ? 'text-[#A64446]' : 'text-[#276C55]'}`}>
-                                        {complete && summary.gross_profit !== null ? formatRupiah(summary.gross_profit) : 'Belum lengkap'}
+                                    <dd
+                                        className={`mt-2 break-words text-xl font-bold tabular-nums ${summary.gross_profit !== null && summary.gross_profit < 0 ? "text-[#A64446]" : "text-[#276C55]"}`}
+                                    >
+                                        {complete &&
+                                        summary.gross_profit !== null
+                                            ? formatRupiah(summary.gross_profit)
+                                            : "Belum lengkap"}
                                     </dd>
                                     <dd className="mt-1 text-[11px] text-muted tabular-nums">
-                                        {`Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}`}
+                                        {`Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : "Belum lengkap"}`}
                                     </dd>
                                 </div>
 
@@ -1081,30 +1384,39 @@ export default function PtMasAdminDashboard({
                                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
                                         Estimasi Margin (%)
                                     </dt>
-                                    <dd className={`mt-2 text-xl font-bold tabular-nums ${summary.gross_margin_pct !== null && summary.gross_margin_pct < 0 ? 'text-[#A64446]' : 'text-ink'}`}>
+                                    <dd
+                                        className={`mt-2 text-xl font-bold tabular-nums ${summary.gross_margin_pct !== null && summary.gross_margin_pct < 0 ? "text-[#A64446]" : "text-ink"}`}
+                                    >
                                         {!complete
-                                            ? 'Belum lengkap'
+                                            ? "Belum lengkap"
                                             : summary.gross_margin_pct !== null
-                                              ? formatPercent(summary.gross_margin_pct)
-                                              : 'Tidak tersedia'}
+                                              ? formatPercent(
+                                                    summary.gross_margin_pct,
+                                                )
+                                              : "Tidak tersedia"}
                                     </dd>
                                     <dd className="mt-1 text-[11px] text-muted tabular-nums">
-                                        {`Margin operasional: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'}`}
+                                        {`Margin operasional: ${!complete ? "Belum lengkap" : operatingMargin !== null ? formatPercent(operatingMargin) : "Tidak tersedia"}`}
                                     </dd>
                                 </div>
                             </dl>
 
-                            <p className="text-xs font-medium text-muted">{TAX_STATUS_NOTICE}</p>
+                            <p className="text-xs font-medium text-muted">
+                                {TAX_STATUS_NOTICE}
+                            </p>
 
                             {/* Penelusuran Omzet & Margin per RS */}
                             <div className="rounded-[20px] border border-line bg-white p-5">
                                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <h3 className="text-base font-bold text-ink">
-                                            {`Penelusuran per Rumah Sakit · ${periodLabel}`}
+                                            {`Penelusuran per Rumah Sakit`}
                                         </h3>
                                         <p className="text-xs text-muted">
-                                            Pilih rumah sakit untuk menelusuri penjualan barang, PO, nota, pembelian sumber, dan koreksi invoice.
+                                            Pilih rumah sakit untuk menelusuri
+                                            penjualan barang, PO, nota,
+                                            pembelian sumber, dan koreksi
+                                            invoice.
                                         </p>
                                     </div>
                                     <span className="text-xs font-semibold text-muted tabular-nums">
@@ -1122,39 +1434,65 @@ export default function PtMasAdminDashboard({
                                             <button
                                                 key={rs.customer_id}
                                                 type="button"
-                                                onClick={() => selectHospital(rs)}
+                                                onClick={() =>
+                                                    selectHospital(rs)
+                                                }
                                                 className="flex flex-col justify-between rounded-2xl border border-line bg-[#F8FAFC] p-4 text-left transition-colors hover:border-primary/40 hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >
                                                 <div className="flex w-full items-start justify-between gap-2">
                                                     <div className="min-w-0">
-                                                        <p className="truncate text-sm font-bold text-ink">{rs.customer_name}</p>
+                                                        <p className="truncate text-sm font-bold text-ink">
+                                                            {rs.customer_name}
+                                                        </p>
                                                         <p className="mt-0.5 text-xs text-muted">
-                                                            {`${rs.city || '-'} · ${rs.orders_count} pengiriman`}
+                                                            {`${rs.city || "-"} · ${rs.orders_count} pengiriman`}
                                                         </p>
                                                     </div>
-                                                    <HospitalMarginBadge complete={rs.is_cost_complete} pct={rs.estimated_gross_margin_pct} />
+                                                    <HospitalMarginBadge
+                                                        complete={
+                                                            rs.is_cost_complete
+                                                        }
+                                                        pct={
+                                                            rs.estimated_gross_margin_pct
+                                                        }
+                                                    />
                                                 </div>
 
                                                 <div className="mt-3 flex w-full items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
                                                     <div className="min-w-0">
                                                         <span className="block text-[11px] text-muted">
-                                                            {formatInvoiceAdjustment(rs.invoice_adjustment) ? 'Omzet Terkoreksi' : 'Omzet'}
+                                                            {formatInvoiceAdjustment(
+                                                                rs.invoice_adjustment,
+                                                            )
+                                                                ? "Omzet Terkoreksi"
+                                                                : "Omzet"}
                                                         </span>
-                                                        <span className="text-sm font-bold text-[#3E68A8]">{formatRupiah(rs.revenue)}</span>
-                                                        {formatInvoiceAdjustment(rs.invoice_adjustment) && (
+                                                        <span className="text-sm font-bold text-[#3E68A8]">
+                                                            {formatRupiah(
+                                                                rs.revenue,
+                                                            )}
+                                                        </span>
+                                                        {formatInvoiceAdjustment(
+                                                            rs.invoice_adjustment,
+                                                        ) && (
                                                             <span className="block text-[11px] text-muted">
                                                                 {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${formatInvoiceAdjustment(rs.invoice_adjustment)}`}
                                                             </span>
                                                         )}
                                                     </div>
                                                     <div className="shrink-0 text-right">
-                                                        <span className="block text-[11px] text-muted">Est. Laba Kotor</span>
+                                                        <span className="block text-[11px] text-muted">
+                                                            Est. Laba Kotor
+                                                        </span>
                                                         <span className="font-semibold text-ink">
                                                             {!rs.is_cost_complete
-                                                                ? 'Belum lengkap'
-                                                                : rs.estimated_gross_profit === null
-                                                                  ? 'Tidak tersedia'
-                                                                  : formatRupiah(rs.estimated_gross_profit)}
+                                                                ? "Belum lengkap"
+                                                                : rs.estimated_gross_profit ===
+                                                                    null
+                                                                  ? "Tidak tersedia"
+                                                                  : formatRupiah(
+                                                                        rs.estimated_gross_profit,
+                                                                    )}
                                                         </span>
                                                     </div>
                                                 </div>
@@ -1165,7 +1503,12 @@ export default function PtMasAdminDashboard({
                             </div>
                         </section>
 
-                        <Dialog open={selectedHospital !== null} onOpenChange={(open) => { if (!open) selectHospital(null); }}>
+                        <Dialog
+                            open={selectedHospital !== null}
+                            onOpenChange={(open) => {
+                                if (!open) selectHospital(null);
+                            }}
+                        >
                             <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto text-left">
                                 {selectedHospital && (
                                     <>
@@ -1183,7 +1526,13 @@ export default function PtMasAdminDashboard({
                                                     Buka Invoice RS
                                                 </Button>
                                                 <DialogClose asChild>
-                                                    <Button type="button" size="sm" variant="outline">Tutup</Button>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                    >
+                                                        Tutup
+                                                    </Button>
                                                 </DialogClose>
                                             </div>
                                         </div>
@@ -1192,10 +1541,16 @@ export default function PtMasAdminDashboard({
                                             {selectedHospitalCorrection
                                                 ? `omzet terkoreksi ${formatRupiah(selectedHospital.revenue)} (bruto ${formatRupiah(selectedHospital.gross_revenue ?? selectedHospital.revenue - (selectedHospital.invoice_adjustment ?? 0))}, koreksi ${selectedHospitalCorrection}).`
                                                 : `omzet ${formatRupiah(selectedHospital.revenue)}.`}
-                                            {!selectedHospital.is_cost_complete && ` Biaya belum lengkap untuk ${selectedHospital.incomplete_lines_count} baris.`}
+                                            {!selectedHospital.is_cost_complete &&
+                                                ` Biaya belum lengkap untuk ${selectedHospital.incomplete_lines_count} baris.`}
                                             {` ${TAX_STATUS_NOTICE}`}
                                         </DialogDescription>
-                                        <ReportDetails row={selectedHospital} hospitalAllocations={selectedAllocations} />
+                                        <ReportDetails
+                                            row={selectedHospital}
+                                            hospitalAllocations={
+                                                selectedAllocations
+                                            }
+                                        />
                                     </>
                                 )}
                             </DialogContent>
@@ -1204,15 +1559,15 @@ export default function PtMasAdminDashboard({
                 );
             })()}
 
-            {/* Navigasi 3 Kelompok Tampilan Laporan & Grafik (Single-row scrollable tabs) */}
-            <div className="mb-6 border-b border-line">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                 <div
                     role="tablist"
                     aria-label="Bagian beranda margin dan analitik"
-                    className="-mb-px flex flex-nowrap gap-1.5 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    className="flex max-w-full flex-wrap gap-1 rounded-3xl border border-line bg-[#F1F3F8] p-1"
                 >
                     {availableTabs.map((tab, index) => {
                         const selected = activeSection === tab.id;
+
                         return (
                             <button
                                 key={tab.id}
@@ -1225,15 +1580,14 @@ export default function PtMasAdminDashboard({
                                 aria-selected={selected}
                                 aria-controls={`dashboard-panel-${tab.id}`}
                                 tabIndex={selected ? 0 : -1}
-                                onClick={(event) => {
-                                    setActiveSection(tab.id);
-                                    event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                                }}
-                                onKeyDown={(e) => handleSectionKeyDown(e, index)}
-                                className={`min-h-10 shrink-0 whitespace-nowrap rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                onClick={() => setActiveSection(tab.id)}
+                                onKeyDown={(e) =>
+                                    handleSectionKeyDown(e, index)
+                                }
+                                className={`min-h-8 rounded-full px-4 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                     selected
-                                        ? 'border-primary bg-white text-primary'
-                                        : 'border-transparent text-muted hover:border-slate-300 hover:text-ink'
+                                        ? "bg-white text-ink shadow-sm"
+                                        : "text-muted hover:text-ink"
                                 }`}
                             >
                                 {tab.label}
@@ -1241,750 +1595,1288 @@ export default function PtMasAdminDashboard({
                         );
                     })}
                 </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <label
+                        htmlFor="comparison-customer"
+                        className="text-xs font-semibold text-muted"
+                    >
+                        Pilih RS Pembanding
+                    </label>
+                    <select
+                        id="comparison-customer"
+                        value={comparisonCustomerId}
+                        onChange={(e) =>
+                            applyDashboardFilters(period, e.target.value)
+                        }
+                        className="h-9 max-w-[240px] rounded-full border border-line bg-white py-1 pl-3.5 pr-9 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    >
+                        <option value="">Harga Umum (Global)</option>
+                        {comparisonCustomers.map((rs) => (
+                            <option key={rs.id} value={String(rs.id)}>
+                                {rs.name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
             </div>
 
-            {activeSection === 'finance' && ownerReport && timeReconciliation && (
-                <section
-                    id="dashboard-panel-finance"
-                    role="tabpanel"
-                    aria-labelledby="dashboard-tab-finance"
-                >
-                    <OwnerFinancialReportPanel period={period} report={ownerReport} reconciliation={timeReconciliation} />
-                </section>
-            )}
+            {activeSection === "finance" &&
+                ownerReport &&
+                timeReconciliation && (
+                    <section
+                        id="dashboard-panel-finance"
+                        role="tabpanel"
+                        aria-labelledby="dashboard-tab-finance"
+                    >
+                        <OwnerFinancialReportPanel
+                            period={period}
+                            report={ownerReport}
+                            reconciliation={timeReconciliation}
+                        />
+                    </section>
+                )}
 
-            {activeSection === 'overview' && (
+            {activeSection === "overview" && (
                 <section
                     id="dashboard-panel-overview"
                     role="tabpanel"
                     aria-labelledby="dashboard-tab-overview"
                 >
-            {renderContractComparisonBar('comparison-rs-overview')}
-            {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
-            <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <div className="flex min-w-0 flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
-                            <h2 className="text-sm font-bold text-ink">Tren Harga Beli vs Kontrak</h2>
-                            <p className="mt-0.5 text-xs text-muted">
-                                {`Harga beli dari nota terverifikasi hingga ${formatPeriodMonth(period)}.`}
-                                {activeTrend?.latest_price_date && (
-                                    <span>
-                                        {` · Tercatat ${formatCompactDate(activeTrend.latest_price_date)}`}
-                                        {activeTrend.is_carry_over ? ` (harga terakhir sebelum ${formatPeriodMonth(period)})` : ''}
-                                    </span>
-                                )}
-                                {activeTrend?.margin_alert === 'ambiguous_price' && ' · Beberapa harga pada hari yang sama'}
-                            </p>
-                        </div>
-                        <div className="flex min-w-0 flex-col items-stretch gap-2 sm:shrink-0 sm:items-end">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-                                {activeTrend && (
-                                    <div className="text-left sm:text-right">
-                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Sisa Selisih Margin</p>
-                                        <p className={`text-xs font-bold tabular-nums ${alertMeta ? SPREAD_COLORS[alertMeta.variant] : 'text-muted'}`}>
-                                            {activeTrend.spread_rp === null
-                                                ? '—'
-                                                : activeTrend.spread_pct !== null
-                                                  ? `${formatRupiah(activeTrend.spread_rp)} (${formatPercent(activeTrend.spread_pct)})`
-                                                  : formatRupiah(activeTrend.spread_rp)}
-                                        </p>
+                    {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
+                    <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        <div className="flex min-w-0 flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
+                            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                <div className="min-w-0 flex-1">
+                                    <h2 className="text-sm font-bold text-ink">
+                                        Tren Harga Beli vs Kontrak
+                                    </h2>
+                                    <p className="mt-0.5 text-xs text-muted">
+                                        {`Harga beli dari nota terverifikasi hingga ${formatPeriodMonth(period)}.`}
+                                        {activeTrend?.latest_price_date && (
+                                            <span>
+                                                {` · Tercatat ${formatCompactDate(activeTrend.latest_price_date)}`}
+                                                {activeTrend.is_carry_over
+                                                    ? ` (harga terakhir sebelum ${formatPeriodMonth(period)})`
+                                                    : ""}
+                                            </span>
+                                        )}
+                                        {activeTrend?.margin_alert ===
+                                            "ambiguous_price" &&
+                                            " · Beberapa harga pada hari yang sama"}
+                                    </p>
+                                </div>
+                                <div className="flex min-w-0 flex-col items-stretch gap-2 sm:shrink-0 sm:items-end">
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                                        {activeTrend && (
+                                            <div className="text-left sm:text-right">
+                                                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                                                    Sisa Selisih Margin
+                                                </p>
+                                                <p
+                                                    className={`text-xs font-bold tabular-nums ${alertMeta ? SPREAD_COLORS[alertMeta.variant] : "text-muted"}`}
+                                                >
+                                                    {activeTrend.spread_rp ===
+                                                    null
+                                                        ? "—"
+                                                        : activeTrend.spread_pct !==
+                                                            null
+                                                          ? `${formatRupiah(activeTrend.spread_rp)} (${formatPercent(activeTrend.spread_pct)})`
+                                                          : formatRupiah(
+                                                                activeTrend.spread_rp,
+                                                            )}
+                                                </p>
+                                            </div>
+                                        )}
+                                        {marketTrendAnalytics.length > 0 && (
+                                            <select
+                                                aria-label="Pilih komoditas tren harga"
+                                                value={
+                                                    activeTrend?.ingredient_id ??
+                                                    ""
+                                                }
+                                                onChange={(e) =>
+                                                    setSelectedCommodityId(
+                                                        Number(e.target.value),
+                                                    )
+                                                }
+                                                className="w-full max-w-full rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[220px]"
+                                            >
+                                                {marketTrendAnalytics.map(
+                                                    (item) => (
+                                                        <option
+                                                            key={
+                                                                item.ingredient_id
+                                                            }
+                                                            value={
+                                                                item.ingredient_id
+                                                            }
+                                                        >
+                                                            {item.name}
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </select>
+                                        )}
                                     </div>
-                                )}
-                                {marketTrendAnalytics.length > 0 && (
-                                    <select
-                                        aria-label="Pilih komoditas tren harga"
-                                        value={activeTrend?.ingredient_id ?? ''}
-                                        onChange={(e) => setSelectedCommodityId(Number(e.target.value))}
-                                        className="w-full max-w-full rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:w-auto sm:max-w-[220px]"
-                                    >
-                                        {marketTrendAnalytics.map((item) => (
-                                            <option key={item.ingredient_id} value={item.ingredient_id}>
-                                                {item.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                )}
-                            </div>
-                            {(alertMeta || activeTrend?.price_source_label) && (
-                                <div className="flex flex-wrap items-center justify-start gap-1.5 sm:justify-end">
-                                    {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
-                                    {activeTrend?.price_source_label && (
-                                        <Badge variant={activeTrend.price_source === 'purchase_receipt' ? 'info' : 'warning'}>
-                                            {activeTrend.price_source_label}
-                                        </Badge>
+                                    {(alertMeta ||
+                                        activeTrend?.price_source_label) && (
+                                        <div className="flex flex-wrap items-center justify-start gap-1.5 sm:justify-end">
+                                            {alertMeta && (
+                                                <Badge
+                                                    variant={alertMeta.variant}
+                                                >
+                                                    {alertMeta.label}
+                                                </Badge>
+                                            )}
+                                            {activeTrend?.price_source_label && (
+                                                <Badge
+                                                    variant={
+                                                        activeTrend.price_source ===
+                                                        "purchase_receipt"
+                                                            ? "info"
+                                                            : "warning"
+                                                    }
+                                                >
+                                                    {
+                                                        activeTrend.price_source_label
+                                                    }
+                                                </Badge>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
+                            </div>
+
+                            {!activeTrend || activeTrend.points.length === 0 ? (
+                                <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
+                                    {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
+                                </div>
+                            ) : (
+                                <div className="h-[270px] flex-1">
+                                    <ChartCanvas
+                                        config={trendLineConfig}
+                                        ariaLabel={`Grafik tren ${activeTrend.price_source_label ?? "harga beli"} dibanding harga kontrak untuk ${activeTrend.name}`}
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-sm font-bold text-ink">
+                                        Harga Jual vs Beli
+                                    </h2>
+                                    <p className="text-xs text-muted">
+                                        {`Harga terakhir hingga ${formatPeriodMonth(period)} dari nota terverifikasi.`}
+                                    </p>
+                                </div>
+                            </div>
+                            {priceComparisonChart.labels.length === 0 ||
+                            (priceComparisonChart.buyPrices.every(
+                                (p) => p === null,
+                            ) &&
+                                priceComparisonChart.sellPrices.every(
+                                    (p) => p === null,
+                                )) ? (
+                                <div className="flex h-[310px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
+                                    {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
+                                </div>
+                            ) : (
+                                (() => {
+                                    const maxPrice = Math.max(
+                                        1,
+                                        ...priceComparisonChart.sellPrices.map(
+                                            (v) => v ?? 0,
+                                        ),
+                                        ...priceComparisonChart.buyPrices.map(
+                                            (v) => v ?? 0,
+                                        ),
+                                    );
+
+                                    return (
+                                        <div className="flex flex-col justify-between gap-4">
+                                            <div className="space-y-3.5">
+                                                {priceComparisonChart.labels
+                                                    .slice(0, 6)
+                                                    .map((label, idx) => {
+                                                        const sell =
+                                                            priceComparisonChart
+                                                                .sellPrices[
+                                                                idx
+                                                            ];
+                                                        const buy =
+                                                            priceComparisonChart
+                                                                .buyPrices[idx];
+                                                        const sellWidth =
+                                                            sell !== null &&
+                                                            sell > 0
+                                                                ? Math.max(
+                                                                      4,
+                                                                      Math.round(
+                                                                          (sell /
+                                                                              maxPrice) *
+                                                                              100,
+                                                                      ),
+                                                                  )
+                                                                : 0;
+                                                        const buyWidth =
+                                                            buy !== null &&
+                                                            buy > 0
+                                                                ? Math.max(
+                                                                      4,
+                                                                      Math.round(
+                                                                          (buy /
+                                                                              maxPrice) *
+                                                                              100,
+                                                                      ),
+                                                                  )
+                                                                : 0;
+                                                        const sellText =
+                                                            sell === null
+                                                                ? "Belum tersedia"
+                                                                : formatCompactRp(
+                                                                      sell,
+                                                                  );
+                                                        const buyText =
+                                                            buy === null
+                                                                ? "Belum ada data"
+                                                                : formatCompactRp(
+                                                                      buy,
+                                                                  );
+
+                                                        return (
+                                                            <div
+                                                                key={label}
+                                                                title={`${label} — Kontrak: ${sell === null ? "Belum tersedia" : formatRupiah(sell)} | Beli Nota: ${buy === null ? "Belum ada data" : formatRupiah(buy)}`}
+                                                                className="group space-y-1.5 rounded-lg p-1 transition-colors hover:bg-[#F5F7FA]"
+                                                            >
+                                                                <div className="flex items-center justify-between gap-2 text-xs">
+                                                                    <span className="truncate font-medium text-ink">
+                                                                        {label}
+                                                                    </span>
+                                                                    <span className="shrink-0 text-muted tabular-nums">
+                                                                        {`${sellText} vs ${buyText}`}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="space-y-1">
+                                                                    {sell !==
+                                                                        null && (
+                                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
+                                                                            <div
+                                                                                className="h-full rounded-full bg-[#3E68A8] transition-all"
+                                                                                style={{
+                                                                                    width: `${sellWidth}%`,
+                                                                                }}
+                                                                            />
+                                                                        </div>
+                                                                    )}
+                                                                    {buy !==
+                                                                        null && (
+                                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
+                                                                            <div
+                                                                                className="h-full rounded-full bg-[#E4EDF9] transition-all"
+                                                                                style={{
+                                                                                    width: `${buyWidth}%`,
+                                                                                }}
+                                                                            />
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                            </div>
+
+                                            <div className="flex items-center justify-start gap-5 border-t border-line pt-3 text-xs text-muted">
+                                                <span className="inline-flex items-center gap-2">
+                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#3E68A8]" />
+                                                    Harga Kontrak RS
+                                                </span>
+                                                <span className="inline-flex items-center gap-2">
+                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#E4EDF9]" />
+                                                    Harga Beli Nota
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })()
                             )}
                         </div>
                     </div>
 
-                    {!activeTrend || activeTrend.points.length === 0 ? (
-                        <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
-                        </div>
-                    ) : (
-                        <div className="h-[270px] flex-1">
-                            <ChartCanvas
-                                config={trendLineConfig}
-                                ariaLabel={`Grafik tren ${activeTrend.price_source_label ?? 'harga beli'} dibanding harga kontrak untuk ${activeTrend.name}`}
-                            />
-                        </div>
-                    )}
-                </div>
-
-                <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                        <div>
-                            <h2 className="text-sm font-bold text-ink">Harga Jual vs Beli</h2>
-                            <p className="text-xs text-muted">
-                                {`Harga terakhir hingga ${formatPeriodMonth(period)} dari nota terverifikasi.`}
-                            </p>
-                        </div>
-                    </div>
-                    {priceComparisonChart.labels.length === 0 ||
-                    (priceComparisonChart.buyPrices.every((p) => p === null) &&
-                        priceComparisonChart.sellPrices.every((p) => p === null)) ? (
-                        <div className="flex h-[310px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
-                        </div>
-                    ) : (() => {
-                        const maxPrice = Math.max(
-                            1,
-                            ...priceComparisonChart.sellPrices.map((v) => v ?? 0),
-                            ...priceComparisonChart.buyPrices.map((v) => v ?? 0),
-                        );
-
-                        return (
-                            <div className="flex flex-col justify-between gap-4">
-                                <div className="space-y-3.5">
-                                    {priceComparisonChart.labels.slice(0, 6).map((label, idx) => {
-                                        const sell = priceComparisonChart.sellPrices[idx];
-                                        const buy = priceComparisonChart.buyPrices[idx];
-                                        const sellWidth = sell !== null && sell > 0 ? Math.max(4, Math.round((sell / maxPrice) * 100)) : 0;
-                                        const buyWidth = buy !== null && buy > 0 ? Math.max(4, Math.round((buy / maxPrice) * 100)) : 0;
-                                        const sellText = sell === null ? 'Belum tersedia' : formatCompactRp(sell);
-                                        const buyText = buy === null ? 'Belum ada data' : formatCompactRp(buy);
-
-                                        return (
-                                            <div
-                                                key={label}
-                                                title={`${label} — Kontrak: ${sell === null ? 'Belum tersedia' : formatRupiah(sell)} | Beli Nota: ${buy === null ? 'Belum ada data' : formatRupiah(buy)}`}
-                                                className="group space-y-1.5 rounded-lg p-1 transition-colors hover:bg-[#F5F7FA]"
-                                            >
-                                                <div className="flex items-center justify-between gap-2 text-xs">
-                                                    <span className="truncate font-medium text-ink">{label}</span>
-                                                    <span className="shrink-0 text-muted tabular-nums">
-                                                        {`${sellText} vs ${buyText}`}
-                                                    </span>
-                                                </div>
-                                                <div className="space-y-1">
-                                                    {sell !== null && (
-                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
-                                                            <div
-                                                                className="h-full rounded-full bg-[#3E68A8] transition-all"
-                                                                style={{ width: `${sellWidth}%` }}
-                                                            />
-                                                        </div>
-                                                    )}
-                                                    {buy !== null && (
-                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
-                                                            <div
-                                                                className="h-full rounded-full bg-[#E4EDF9] transition-all"
-                                                                style={{ width: `${buyWidth}%` }}
-                                                            />
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-
-                                <div className="flex items-center justify-start gap-5 border-t border-line pt-3 text-xs text-muted">
-                                    <span className="inline-flex items-center gap-2">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-[#3E68A8]" />
-                                        Harga Kontrak RS
-                                    </span>
-                                    <span className="inline-flex items-center gap-2">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-[#E4EDF9]" />
-                                        Harga Beli Nota
-                                    </span>
+                    {/* Baris 3: BI #2 — Perbandingan Margin per Rumah Sakit */}
+                    <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-sm font-bold text-ink">
+                                        Omzet, HPP &amp; Laba Kotor per RS
+                                    </h2>
+                                    <p className="text-xs text-muted">
+                                        Performa penjualan dan estimasi laba
+                                        kotor (Rp) tiap rumah sakit periode{" "}
+                                        {formatPeriodMonth(period)}.
+                                    </p>
                                 </div>
                             </div>
-                        );
-                    })()}
-                </div>
-            </div>
-
-            {/* Baris 3: BI #2 — Perbandingan Margin per Rumah Sakit */}
-            <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                        <div>
-                            <h2 className="text-sm font-bold text-ink">Omzet, HPP &amp; Laba Kotor per RS</h2>
-                            <p className="text-xs text-muted">
-                                Performa penjualan dan estimasi laba kotor (Rp) tiap rumah sakit periode {formatPeriodMonth(period)}.
-                            </p>
+                            {revenueByHospital.length === 0 ? (
+                                <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
+                                    Belum ada transaksi pengiriman rumah sakit
+                                    pada periode {formatPeriodMonth(period)}.
+                                </div>
+                            ) : (
+                                <div className="h-[310px] flex-1">
+                                    <ChartCanvas
+                                        config={hospitalMarginBarConfig}
+                                        ariaLabel="Grafik batang perbandingan omzet, HPP, dan estimasi laba kotor per rumah sakit"
+                                    />
+                                </div>
+                            )}
                         </div>
-                    </div>
-                    {revenueByHospital.length === 0 ? (
-                        <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
-                            Belum ada transaksi pengiriman rumah sakit pada periode {formatPeriodMonth(period)}.
-                        </div>
-                    ) : (
-                        <div className="h-[310px] flex-1">
-                            <ChartCanvas
-                                config={hospitalMarginBarConfig}
-                                ariaLabel="Grafik batang perbandingan omzet, HPP, dan estimasi laba kotor per rumah sakit"
-                            />
-                        </div>
-                    )}
-                </div>
 
-                <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
-                    <h2 className="mb-4 text-sm font-bold text-ink">Kontribusi Laba Kotor &amp; Margin per RS</h2>
-                    <div className="max-h-[300px] space-y-3 overflow-y-auto pr-1">
-                        {revenueByHospital.length === 0 ? (
-                            <p className="py-10 text-center text-xs text-muted">Belum ada transaksi pada periode {formatPeriodMonth(period)}.</p>
-                        ) : (
-                            revenueByHospital.map((rs) => {
-                                const hasCompleteCost = rs.is_cost_complete !== false;
-                                const barWidth = Math.max(4, Math.min(100, (rs.margin_pct ?? 0) * 2.5));
-                                const rsCorrection = formatInvoiceAdjustment(rs.invoice_adjustment);
-                                return (
-                                    <div key={rs.customer_id} className="rounded-[20px] bg-[#F5F7FA] p-3.5">
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div>
-                                                <p className="text-xs font-bold text-ink">{rs.customer_name}</p>
-                                                <p className="mt-0.5 text-[11px] text-muted">
-                                                    {rs.city} · {rs.orders_count} pengiriman
-                                                </p>
-                                            </div>
-                                            <HospitalMarginBadge complete={hasCompleteCost} pct={rs.margin_pct} />
-                                        </div>
-                                        {hasCompleteCost && (rs.margin_pct ?? 0) > 0 && (
-                                            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
-                                                <div
-                                                    className="h-full rounded-full bg-[#276C55] transition-all"
-                                                    style={{ width: `${barWidth}%` }}
-                                                />
-                                            </div>
-                                        )}
-                                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-                                            <span className="text-muted">Omzet: {formatRupiah(rs.revenue)}</span>
-                                            <span className="font-semibold text-ink">Est. Laba Kotor: {!hasCompleteCost ? 'Belum lengkap' : rs.margin === null ? 'Tidak tersedia' : formatRupiah(rs.margin)}</span>
-                                        </div>
-                                        {rsCorrection && (
-                                            <p className="mt-1 text-[11px] text-muted tabular-nums">
-                                                {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${rsCorrection}`}
-                                            </p>
-                                        )}
-                                    </div>
-                                );
-                            })
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {/* Baris 4: BI #3 (Top Item) & BI #4 (Rasio Retur & Akurasi Kirim) */}
-            <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <h2 id="top-items-title" className="text-sm font-bold text-ink">Komoditas Terlaris &amp; Laba Kotor</h2>
-                            <p className="text-xs text-muted">
-                                Peringkat bahan makanan berdasarkan omzet kontrak, estimasi laba kotor (Rp, metode pilot), atau volume kirim.
-                            </p>
-                        </div>
-                        <div className="inline-flex shrink-0 rounded-full border border-line bg-[#F0F4F9] p-1 text-xs">
-                            {(
-                                [
-                                    ['revenue', 'Omzet'],
-                                    ['margin', 'Laba Kotor'],
-                                    ['qty', 'Volume'],
-                                ] as const
-                            ).map(([key, label]) => (
-                                <button
-                                    key={key}
-                                    type="button"
-                                    onClick={() => setTopItemMetric(key)}
-                                    className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3 py-1 font-semibold transition ${
-                                        topItemMetric === key
-                                            ? 'bg-[#3E68A8] text-white shadow-sm'
-                                            : 'text-muted hover:text-ink'
-                                    }`}
-                                >
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {sortedTopItems.length === 0 ? (
-                        <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
-                            {topItemMetric === 'margin'
-                                ? 'Belum ada barang dengan biaya lengkap pada periode ini.'
-                                : `Belum ada barang terkirim pada periode ${formatPeriodMonth(period)}.`}
-                        </div>
-                    ) : (
-                        <>
-                            {(() => {
-                                const items = sortedTopItems.slice(0, 8);
-                                const getVal = (item: (typeof items)[number]) =>
-                                    topItemMetric === 'margin'
-                                        ? item.total_margin ?? 0
-                                        : topItemMetric === 'qty'
-                                          ? item.total_qty
-                                          : item.total_revenue;
-                                const maxVal = Math.max(1, ...items.map(getVal));
-
-                                return (
-                                    <div className="flex flex-col gap-3 py-1">
-                                        {items.map((item) => {
-                                            const val = getVal(item);
-                                            const widthPct = val > 0 ? Math.max(4, Math.round((val / maxVal) * 100)) : 0;
-                                            const formattedVal =
-                                                topItemMetric === 'qty'
-                                                    ? `${formatDecimal(val, 1)} ${item.unit}`
-                                                    : formatCompactRp(val);
-
-                                            return (
-                                                <div
-                                                    key={`${item.name}-${item.unit}`}
-                                                    title={`${item.name} (${item.unit}): ${formattedVal}`}
-                                                    className="flex flex-col gap-1 text-xs sm:grid sm:grid-cols-12 sm:items-center sm:gap-3"
-                                                >
-                                                    <div className="flex items-center justify-between gap-2 sm:col-span-5 sm:block sm:text-right">
-                                                        <span className="truncate font-medium text-ink sm:font-normal">{`${item.name} (${item.unit})`}</span>
-                                                        <span className="shrink-0 font-medium text-muted tabular-nums sm:hidden">
-                                                            {formattedVal}
-                                                        </span>
+                        <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
+                            <h2 className="mb-4 text-sm font-bold text-ink">
+                                Kontribusi Laba Kotor &amp; Margin per RS
+                            </h2>
+                            <div className="max-h-[300px] space-y-3 overflow-y-auto pr-1">
+                                {revenueByHospital.length === 0 ? (
+                                    <p className="py-10 text-center text-xs text-muted">
+                                        Belum ada transaksi pada periode{" "}
+                                        {formatPeriodMonth(period)}.
+                                    </p>
+                                ) : (
+                                    revenueByHospital.map((rs) => {
+                                        const hasCompleteCost =
+                                            rs.is_cost_complete !== false;
+                                        const barWidth = Math.max(
+                                            4,
+                                            Math.min(
+                                                100,
+                                                (rs.margin_pct ?? 0) * 2.5,
+                                            ),
+                                        );
+                                        const rsCorrection =
+                                            formatInvoiceAdjustment(
+                                                rs.invoice_adjustment,
+                                            );
+                                        return (
+                                            <div
+                                                key={rs.customer_id}
+                                                className="rounded-[20px] bg-[#F5F7FA] p-3.5"
+                                            >
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div>
+                                                        <p className="text-xs font-bold text-ink">
+                                                            {rs.customer_name}
+                                                        </p>
+                                                        <p className="mt-0.5 text-[11px] text-muted">
+                                                            {rs.city} ·{" "}
+                                                            {rs.orders_count}{" "}
+                                                            pengiriman
+                                                        </p>
                                                     </div>
-                                                    <div className="h-2.5 overflow-hidden rounded-full bg-[#F0F4F9] sm:col-span-4">
-                                                        <div
-                                                            className="h-full rounded-full bg-[#3E68A8] transition-all"
-                                                            style={{ width: `${widthPct}%` }}
-                                                        />
-                                                    </div>
-                                                    <span className="hidden text-right font-medium text-muted tabular-nums sm:col-span-3 sm:block">
-                                                        {formattedVal}
+                                                    <HospitalMarginBadge
+                                                        complete={
+                                                            hasCompleteCost
+                                                        }
+                                                        pct={rs.margin_pct}
+                                                    />
+                                                </div>
+                                                {hasCompleteCost &&
+                                                    (rs.margin_pct ?? 0) >
+                                                        0 && (
+                                                        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
+                                                            <div
+                                                                className="h-full rounded-full bg-[#276C55] transition-all"
+                                                                style={{
+                                                                    width: `${barWidth}%`,
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    )}
+                                                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                                                    <span className="text-muted">
+                                                        Omzet:{" "}
+                                                        {formatRupiah(
+                                                            rs.revenue,
+                                                        )}
+                                                    </span>
+                                                    <span className="font-semibold text-ink">
+                                                        Est. Laba Kotor:{" "}
+                                                        {!hasCompleteCost
+                                                            ? "Belum lengkap"
+                                                            : rs.margin === null
+                                                              ? "Tidak tersedia"
+                                                              : formatRupiah(
+                                                                    rs.margin,
+                                                                )}
                                                     </span>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
-                                );
-                            })()}
-                            <details className="mt-4 border-t border-line pt-3">
-                                <summary className="cursor-pointer select-none text-xs font-semibold text-[#3E68A8] hover:underline">
-                                    Lihat rincian tabel barang teratas
-                                </summary>
-                                <div role="region" tabIndex={0} aria-labelledby="top-items-title" className="mt-3 max-h-96 overflow-x-auto rounded-[16px] border border-line bg-white">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="sticky top-0 z-10 bg-[#F5F7FA] text-xs font-semibold text-muted">
-                                            <tr>
-                                                <th scope="col" className="px-4 py-2.5">Komoditas</th>
-                                                <th scope="col" className="px-4 py-2.5 text-right">Volume</th>
-                                                <th scope="col" className="px-4 py-2.5 text-right">Omzet</th>
-                                                <th scope="col" className="px-4 py-2.5 text-right">Est. Laba Kotor</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-line">
-                                            {sortedTopItems.slice(0, 5).map((item) => (
-                                                <tr key={`${item.name}-${item.unit}`} className="hover:bg-[#F5F7FA]/60">
-                                                    <td className="px-4 py-2.5 font-medium text-ink">
-                                                        {item.name}
-                                                    </td>
-                                                    <td className="px-4 py-2.5 text-right text-muted tabular-nums">
-                                                        {`${formatDecimal(item.total_qty, 0)} ${item.unit}`}
-                                                    </td>
-                                                    <td className="px-4 py-2.5 text-right font-medium text-ink tabular-nums">
-                                                        {formatRupiah(item.total_revenue)}
-                                                    </td>
-                                                    <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
-                                                        item.total_margin === null
-                                                            ? 'text-muted'
-                                                            : item.total_margin < 0
-                                                              ? 'text-[#A64446]'
-                                                              : 'text-[#276C55]'
-                                                    }`}>
-                                                        {item.total_margin === null
-                                                            ? 'Belum lengkap'
-                                                            : formatRupiah(item.total_margin)}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </details>
-                        </>
-                    )}
-                </div>
-
-                <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                        <div>
-                            <h2 className="text-sm font-bold text-ink">Rasio Akurasi &amp; Retur</h2>
-                            <p className="text-xs text-muted">
-                                Perbandingan jumlah PO dibanding aktual diterima RS.
-                            </p>
+                                                {rsCorrection && (
+                                                    <p className="mt-1 text-[11px] text-muted tabular-nums">
+                                                        {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${rsCorrection}`}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
                         </div>
                     </div>
 
-                    {fulfillmentAnalytics.delivered_lines_count === 0 ? (
-                        <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
-                            Belum ada nota berstatus terkirim pada periode {formatPeriodMonth(period)}.
-                        </div>
-                    ) : (
-                        <FulfillmentRatioChart
-                            exactCount={fulfillmentAnalytics.exact_count}
-                            shortCount={fulfillmentAnalytics.short_return_count}
-                            overCount={fulfillmentAnalytics.over_count}
-                        />
-                    )}
+                    {/* Baris 4: BI #3 (Top Item) & BI #4 (Rasio Retur & Akurasi Kirim) */}
+                    <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                    <h2
+                                        id="top-items-title"
+                                        className="text-sm font-bold text-ink"
+                                    >
+                                        Komoditas Terlaris &amp; Laba Kotor
+                                    </h2>
+                                    <p className="text-xs text-muted">
+                                        Peringkat bahan makanan berdasarkan
+                                        omzet kontrak, estimasi laba kotor (Rp,
+                                        metode pilot), atau volume kirim.
+                                    </p>
+                                </div>
+                                <div className="inline-flex shrink-0 rounded-full border border-line bg-[#F0F4F9] p-1 text-xs">
+                                    {(
+                                        [
+                                            ["revenue", "Omzet"],
+                                            ["margin", "Laba Kotor"],
+                                            ["qty", "Volume"],
+                                        ] as const
+                                    ).map(([key, label]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            onClick={() =>
+                                                setTopItemMetric(key)
+                                            }
+                                            className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3 py-1 font-semibold transition ${
+                                                topItemMetric === key
+                                                    ? "bg-[#3E68A8] text-white shadow-sm"
+                                                    : "text-muted hover:text-ink"
+                                            }`}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
 
-                    <details className="mt-4 border-t border-line pt-3">
-                        <summary className="flex cursor-pointer select-none items-center justify-between text-xs font-semibold text-[#3E68A8] hover:underline">
-                            <span>{`Catatan selisih & retur (${fulfillmentAnalytics.discrepancies.length})`}</span>
-                        </summary>
-                        <div className="mt-3">
-                            {fulfillmentAnalytics.delivered_lines_count === 0 ? (
-                                <p className="rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs text-muted">
-                                    Belum ada pengiriman terselesaikan pada periode ini sehingga belum ada catatan selisih.
-                                </p>
-                            ) : fulfillmentAnalytics.discrepancies.length === 0 ? (
-                                <p className="rounded-[16px] bg-[#E8F6F0] px-4 py-3 text-xs text-[#1C5442]">
-                                    Seluruh baris pengiriman pada periode ini diterima 100% sesuai jumlah PO.
-                                </p>
+                            {sortedTopItems.length === 0 ? (
+                                <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
+                                    {topItemMetric === "margin"
+                                        ? "Belum ada barang dengan biaya lengkap pada periode ini."
+                                        : `Belum ada barang terkirim pada periode ${formatPeriodMonth(period)}.`}
+                                </div>
                             ) : (
                                 <>
-                                    <div className="mb-2.5 flex justify-end">
-                                        <select
-                                            aria-label="Filter status selisih"
-                                            value={discrepancyFilter}
-                                            onChange={(e) => setDiscrepancyFilter(e.target.value as 'all' | 'short_return' | 'over')}
-                                            className="h-8 rounded-full border border-line bg-white px-3 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                                        >
-                                            <option value="all">Semua Status</option>
-                                            <option value="short_return">Retur / Kurang</option>
-                                            <option value="over">Lebih Timbang</option>
-                                        </select>
-                                    </div>
-                                    <div className="space-y-2">
-                                        {fulfillmentAnalytics.discrepancies
-                                            .filter((d) => discrepancyFilter === 'all' || d.type === discrepancyFilter)
-                                            .slice(0, 4)
-                                            .map((d, idx) => {
-                                                const isShort = d.type === 'short_return';
-                                                return (
-                                                    <div
-                                                        key={`${d.order_id}-${d.item_name}-${idx}`}
-                                                        className="flex items-center justify-between gap-3 rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs"
-                                                    >
-                                                        <div className="min-w-0">
-                                                            <div className="flex items-center gap-2">
-                                                                <span
-                                                                    className={`h-2 w-2 shrink-0 rounded-full ${
-                                                                        isShort ? 'bg-[#A64446]' : 'bg-[#3E68A8]'
-                                                                    }`}
-                                                                />
-                                                                <span className="truncate font-semibold text-ink">{d.item_name}</span>
-                                                                <span className={`shrink-0 text-[11px] font-medium ${isShort ? 'text-[#A64446]' : 'text-[#3E68A8]'}`}>
-                                                                    {isShort ? '· Retur / Kurang' : '· Lebih Timbang'}
+                                    {(() => {
+                                        const items = sortedTopItems.slice(
+                                            0,
+                                            8,
+                                        );
+                                        const getVal = (
+                                            item: (typeof items)[number],
+                                        ) =>
+                                            topItemMetric === "margin"
+                                                ? (item.total_margin ?? 0)
+                                                : topItemMetric === "qty"
+                                                  ? item.total_qty
+                                                  : item.total_revenue;
+                                        const maxVal = Math.max(
+                                            1,
+                                            ...items.map(getVal),
+                                        );
+
+                                        return (
+                                            <div className="flex flex-col gap-3 py-1">
+                                                {items.map((item) => {
+                                                    const val = getVal(item);
+                                                    const widthPct =
+                                                        val > 0
+                                                            ? Math.max(
+                                                                  4,
+                                                                  Math.round(
+                                                                      (val /
+                                                                          maxVal) *
+                                                                          100,
+                                                                  ),
+                                                              )
+                                                            : 0;
+                                                    const formattedVal =
+                                                        topItemMetric === "qty"
+                                                            ? `${formatDecimal(val, 1)} ${item.unit}`
+                                                            : formatCompactRp(
+                                                                  val,
+                                                              );
+
+                                                    return (
+                                                        <div
+                                                            key={`${item.name}-${item.unit}`}
+                                                            title={`${item.name} (${item.unit}): ${formattedVal}`}
+                                                            className="flex flex-col gap-1 text-xs sm:grid sm:grid-cols-12 sm:items-center sm:gap-3"
+                                                        >
+                                                            <div className="flex items-center justify-between gap-2 sm:col-span-5 sm:block sm:text-right">
+                                                                <span className="truncate font-medium text-ink sm:font-normal">{`${item.name} (${item.unit})`}</span>
+                                                                <span className="shrink-0 font-medium text-muted tabular-nums sm:hidden">
+                                                                    {
+                                                                        formattedVal
+                                                                    }
                                                                 </span>
                                                             </div>
-                                                            <p className="mt-0.5 truncate pl-4 text-[11px] text-muted">
-                                                                {`${d.customer_name} · ${d.nota_number}`}
-                                                            </p>
-                                                        </div>
-                                                        <div className="shrink-0 text-right tabular-nums">
-                                                            <div className={`font-semibold ${isShort ? 'text-[#A64446]' : 'text-[#3E68A8]'}`}>
-                                                                {`${d.diff_qty > 0 ? '+' : ''}${formatDecimal(d.diff_qty, 1)} ${d.unit}`}
+                                                            <div className="h-2.5 overflow-hidden rounded-full bg-[#F0F4F9] sm:col-span-4">
+                                                                <div
+                                                                    className="h-full rounded-full bg-[#3E68A8] transition-all"
+                                                                    style={{
+                                                                        width: `${widthPct}%`,
+                                                                    }}
+                                                                />
                                                             </div>
-                                                            <div className="mt-0.5 text-[11px] text-muted">
-                                                                {`${formatDecimal(d.ordered_qty, 1)} → ${formatDecimal(d.delivered_qty, 1)}`}
-                                                            </div>
+                                                            <span className="hidden text-right font-medium text-muted tabular-nums sm:col-span-3 sm:block">
+                                                                {formattedVal}
+                                                            </span>
                                                         </div>
-                                                    </div>
-                                                );
-                                            })}
-                                    </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })()}
+                                    <details className="mt-4 border-t border-line pt-3">
+                                        <summary className="cursor-pointer select-none text-xs font-semibold text-[#3E68A8] hover:underline">
+                                            Lihat rincian tabel barang teratas
+                                        </summary>
+                                        <div
+                                            role="region"
+                                            tabIndex={0}
+                                            aria-labelledby="top-items-title"
+                                            className="mt-3 max-h-96 overflow-x-auto rounded-[16px] border border-line bg-white"
+                                        >
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="sticky top-0 z-10 bg-[#F5F7FA] text-xs font-semibold text-muted">
+                                                    <tr>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-2.5"
+                                                        >
+                                                            Komoditas
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-2.5 text-right"
+                                                        >
+                                                            Volume
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-2.5 text-right"
+                                                        >
+                                                            Omzet
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-2.5 text-right"
+                                                        >
+                                                            Est. Laba Kotor
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-line">
+                                                    {sortedTopItems
+                                                        .slice(0, 5)
+                                                        .map((item) => (
+                                                            <tr
+                                                                key={`${item.name}-${item.unit}`}
+                                                                className="hover:bg-[#F5F7FA]/60"
+                                                            >
+                                                                <td className="px-4 py-2.5 font-medium text-ink">
+                                                                    {item.name}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-right text-muted tabular-nums">
+                                                                    {`${formatDecimal(item.total_qty, 0)} ${item.unit}`}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-right font-medium text-ink tabular-nums">
+                                                                    {formatRupiah(
+                                                                        item.total_revenue,
+                                                                    )}
+                                                                </td>
+                                                                <td
+                                                                    className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
+                                                                        item.total_margin ===
+                                                                        null
+                                                                            ? "text-muted"
+                                                                            : item.total_margin <
+                                                                                0
+                                                                              ? "text-[#A64446]"
+                                                                              : "text-[#276C55]"
+                                                                    }`}
+                                                                >
+                                                                    {item.total_margin ===
+                                                                    null
+                                                                        ? "Belum lengkap"
+                                                                        : formatRupiah(
+                                                                              item.total_margin,
+                                                                          )}
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </details>
                                 </>
                             )}
                         </div>
-                    </details>
-                </div>
-            </div>
+
+                        <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-sm font-bold text-ink">
+                                        Rasio Akurasi &amp; Retur
+                                    </h2>
+                                    <p className="text-xs text-muted">
+                                        Perbandingan jumlah PO dibanding aktual
+                                        diterima RS.
+                                    </p>
+                                </div>
+                            </div>
+
+                            {fulfillmentAnalytics.delivered_lines_count ===
+                            0 ? (
+                                <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
+                                    Belum ada nota berstatus terkirim pada
+                                    periode {formatPeriodMonth(period)}.
+                                </div>
+                            ) : (
+                                <FulfillmentRatioChart
+                                    exactCount={
+                                        fulfillmentAnalytics.exact_count
+                                    }
+                                    shortCount={
+                                        fulfillmentAnalytics.short_return_count
+                                    }
+                                    overCount={fulfillmentAnalytics.over_count}
+                                />
+                            )}
+
+                            <details className="mt-4 border-t border-line pt-3">
+                                <summary className="flex cursor-pointer select-none items-center justify-between text-xs font-semibold text-[#3E68A8] hover:underline">
+                                    <span>{`Catatan selisih & retur (${fulfillmentAnalytics.discrepancies.length})`}</span>
+                                </summary>
+                                <div className="mt-3">
+                                    {fulfillmentAnalytics.delivered_lines_count ===
+                                    0 ? (
+                                        <p className="rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs text-muted">
+                                            Belum ada pengiriman terselesaikan
+                                            pada periode ini sehingga belum ada
+                                            catatan selisih.
+                                        </p>
+                                    ) : fulfillmentAnalytics.discrepancies
+                                          .length === 0 ? (
+                                        <p className="rounded-[16px] bg-[#E8F6F0] px-4 py-3 text-xs text-[#1C5442]">
+                                            Seluruh baris pengiriman pada
+                                            periode ini diterima 100% sesuai
+                                            jumlah PO.
+                                        </p>
+                                    ) : (
+                                        <>
+                                            <div className="mb-2.5 flex justify-end">
+                                                <select
+                                                    aria-label="Filter status selisih"
+                                                    value={discrepancyFilter}
+                                                    onChange={(e) =>
+                                                        setDiscrepancyFilter(
+                                                            e.target.value as
+                                                                | "all"
+                                                                | "short_return"
+                                                                | "over",
+                                                        )
+                                                    }
+                                                    className="h-8 rounded-full border border-line bg-white px-3 py-1 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                                >
+                                                    <option value="all">
+                                                        Semua Status
+                                                    </option>
+                                                    <option value="short_return">
+                                                        Retur / Kurang
+                                                    </option>
+                                                    <option value="over">
+                                                        Lebih Timbang
+                                                    </option>
+                                                </select>
+                                            </div>
+                                            <div className="space-y-2">
+                                                {fulfillmentAnalytics.discrepancies
+                                                    .filter(
+                                                        (d) =>
+                                                            discrepancyFilter ===
+                                                                "all" ||
+                                                            d.type ===
+                                                                discrepancyFilter,
+                                                    )
+                                                    .slice(0, 4)
+                                                    .map((d, idx) => {
+                                                        const isShort =
+                                                            d.type ===
+                                                            "short_return";
+                                                        return (
+                                                            <div
+                                                                key={`${d.order_id}-${d.item_name}-${idx}`}
+                                                                className="flex items-center justify-between gap-3 rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs"
+                                                            >
+                                                                <div className="min-w-0">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <span
+                                                                            className={`h-2 w-2 shrink-0 rounded-full ${
+                                                                                isShort
+                                                                                    ? "bg-[#A64446]"
+                                                                                    : "bg-[#3E68A8]"
+                                                                            }`}
+                                                                        />
+                                                                        <span className="truncate font-semibold text-ink">
+                                                                            {
+                                                                                d.item_name
+                                                                            }
+                                                                        </span>
+                                                                        <span
+                                                                            className={`shrink-0 text-[11px] font-medium ${isShort ? "text-[#A64446]" : "text-[#3E68A8]"}`}
+                                                                        >
+                                                                            {isShort
+                                                                                ? "· Retur / Kurang"
+                                                                                : "· Lebih Timbang"}
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="mt-0.5 truncate pl-4 text-[11px] text-muted">
+                                                                        {`${d.customer_name} · ${d.nota_number}`}
+                                                                    </p>
+                                                                </div>
+                                                                <div className="shrink-0 text-right tabular-nums">
+                                                                    <div
+                                                                        className={`font-semibold ${isShort ? "text-[#A64446]" : "text-[#3E68A8]"}`}
+                                                                    >
+                                                                        {`${d.diff_qty > 0 ? "+" : ""}${formatDecimal(d.diff_qty, 1)} ${d.unit}`}
+                                                                    </div>
+                                                                    <div className="mt-0.5 text-[11px] text-muted">
+                                                                        {`${formatDecimal(d.ordered_qty, 1)} → ${formatDecimal(d.delivered_qty, 1)}`}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            </details>
+                        </div>
+                    </div>
                 </section>
             )}
 
-            {activeSection === 'operations' && (
+            {activeSection === "operations" && (
                 <section
                     id="dashboard-panel-operations"
                     role="tabpanel"
                     aria-labelledby="dashboard-tab-operations"
                 >
-            {renderContractComparisonBar('comparison-rs-operations')}
-            {purchasePriceAnalytics && <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />}
+                    {purchasePriceAnalytics && (
+                        <PurchasePriceRiskPanel
+                            analytics={purchasePriceAnalytics}
+                        />
+                    )}
 
-            {/* Baris 5: Panel Aksi Admin/Pemilik (Disclosure agar tab tetap ringkas) */}
-            <div className="mb-6 grid gap-4 lg:grid-cols-2">
-                <details
-                    open={
-                        priceForm.hasErrors ||
-                        ['ingredient_id', 'new_buy_price', 'reason'].some((k) =>
-                            Boolean((errors as Record<string, string | undefined>)[k]),
-                        )
-                    }
-                    className="rounded-xl border border-line bg-white"
-                >
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
-                        <span className="flex items-center gap-2">
-                            <Icon name="lock" className="h-4 w-4 text-primary" />
-                            <span>Catat Harga Pasar (Opsional)</span>
-                        </span>
-                        <Badge variant="warning">Terkunci dari Gudang</Badge>
-                    </summary>
-                    <form
-                        aria-label="Catat Harga Pasar (Opsional)"
-                        method="post"
-                        action="/admin/market-prices"
-                        onSubmit={submitMarketPrice}
-                        className="space-y-3 border-t border-line p-5"
-                    >
-                        <p className="text-xs text-muted">
-                            Catatan pasar bersifat opsional dan tersimpan di riwayat audit. Grafik harga beli menggunakan nota terverifikasi.
-                        </p>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <label htmlFor="admin-ingredient_id" className="mb-1 block text-xs font-semibold text-ink">Komoditas / Bahan</label>
-                                <select
-                                    id="admin-ingredient_id"
-                                    name="ingredient_id"
-                                    value={priceForm.data.ingredient_id}
-                                    onChange={(e) => {
-                                        const id = e.target.value;
-                                        const found = volatileOptions.find((v) => String(v.id) === id);
-                                        priceForm.setData((prev) => ({
-                                            ...prev,
-                                            ingredient_id: id,
-                                            new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
-                                        }));
-                                    }}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
-                                    required
+                    {/* Baris 5: Panel Aksi Admin/Pemilik (Disclosure agar tab tetap ringkas) */}
+                    <div className="mb-6 grid gap-4 lg:grid-cols-2">
+                        <details
+                            open={
+                                priceForm.hasErrors ||
+                                [
+                                    "ingredient_id",
+                                    "new_buy_price",
+                                    "reason",
+                                ].some((k) =>
+                                    Boolean(
+                                        (
+                                            errors as Record<
+                                                string,
+                                                string | undefined
+                                            >
+                                        )[k],
+                                    ),
+                                )
+                            }
+                            className="rounded-xl border border-line bg-white"
+                        >
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
+                                <span className="flex items-center gap-2">
+                                    <Icon
+                                        name="lock"
+                                        className="h-4 w-4 text-primary"
+                                    />
+                                    <span>Catat Harga Pasar (Opsional)</span>
+                                </span>
+                                <Badge variant="warning">
+                                    Terkunci dari Gudang
+                                </Badge>
+                            </summary>
+                            <form
+                                aria-label="Catat Harga Pasar (Opsional)"
+                                method="post"
+                                action="/admin/market-prices"
+                                onSubmit={submitMarketPrice}
+                                className="space-y-3 border-t border-line p-5"
+                            >
+                                <p className="text-xs text-muted">
+                                    Catatan pasar bersifat opsional dan
+                                    tersimpan di riwayat audit. Grafik harga
+                                    beli menggunakan nota terverifikasi.
+                                </p>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label
+                                            htmlFor="admin-ingredient_id"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
+                                            Komoditas / Bahan
+                                        </label>
+                                        <select
+                                            id="admin-ingredient_id"
+                                            name="ingredient_id"
+                                            value={priceForm.data.ingredient_id}
+                                            onChange={(e) => {
+                                                const id = e.target.value;
+                                                const found =
+                                                    volatileOptions.find(
+                                                        (v) =>
+                                                            String(v.id) === id,
+                                                    );
+                                                priceForm.setData((prev) => ({
+                                                    ...prev,
+                                                    ingredient_id: id,
+                                                    new_buy_price: found
+                                                        ? String(
+                                                              found.standard_price,
+                                                          )
+                                                        : prev.new_buy_price,
+                                                }));
+                                            }}
+                                            className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                                            required
+                                        >
+                                            {volatileOptions.map((item) => (
+                                                <option
+                                                    key={item.id}
+                                                    value={item.id}
+                                                >
+                                                    {item.name} ({item.unit}) —
+                                                    Beli:{" "}
+                                                    {formatRupiah(
+                                                        item.standard_price,
+                                                    )}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label
+                                            htmlFor="admin-new_buy_price"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
+                                            Harga Beli Pasar Baru (Rp)
+                                        </label>
+                                        <input
+                                            id="admin-new_buy_price"
+                                            name="new_buy_price"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            value={priceForm.data.new_buy_price}
+                                            onChange={(e) =>
+                                                priceForm.setData(
+                                                    "new_buy_price",
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
+                                            required
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <label
+                                        htmlFor="admin-reason"
+                                        className="mb-1 block text-xs font-semibold text-ink"
+                                    >
+                                        Alasan / Sumber Pasar
+                                    </label>
+                                    <input
+                                        id="admin-reason"
+                                        name="reason"
+                                        type="text"
+                                        value={priceForm.data.reason}
+                                        onChange={(e) =>
+                                            priceForm.setData(
+                                                "reason",
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
+                                        className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
+                                    />
+                                </div>
+                                <Button
+                                    type="submit"
+                                    disabled={priceForm.processing}
                                 >
-                                    {volatileOptions.map((item) => (
-                                        <option key={item.id} value={item.id}>
-                                            {item.name} ({item.unit}) — Beli: {formatRupiah(item.standard_price)}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label htmlFor="admin-new_buy_price" className="mb-1 block text-xs font-semibold text-ink">Harga Beli Pasar Baru (Rp)</label>
-                                <input
-                                    id="admin-new_buy_price"
-                                    name="new_buy_price"
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    value={priceForm.data.new_buy_price}
-                                    onChange={(e) => priceForm.setData('new_buy_price', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
-                                    required
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <label htmlFor="admin-reason" className="mb-1 block text-xs font-semibold text-ink">Alasan / Sumber Pasar</label>
-                            <input
-                                id="admin-reason"
-                                name="reason"
-                                type="text"
-                                value={priceForm.data.reason}
-                                onChange={(e) => priceForm.setData('reason', e.target.value)}
-                                placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
-                                className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
-                            />
-                        </div>
-                        <Button type="submit" disabled={priceForm.processing}>
-                            <Icon name="lock" className="h-3.5 w-3.5" />
-                            <span>Simpan Harga Beli &amp; Catat Audit</span>
-                        </Button>
-                    </form>
-                </details>
+                                    <Icon name="lock" className="h-3.5 w-3.5" />
+                                    <span>
+                                        Simpan Harga Beli &amp; Catat Audit
+                                    </span>
+                                </Button>
+                            </form>
+                        </details>
 
-                <details
-                    open={
-                        expenseForm.hasErrors ||
-                        ['expense_date', 'category', 'description', 'amount'].some((k) =>
-                            Boolean((errors as Record<string, string | undefined>)[k]),
-                        )
-                    }
-                    className="rounded-xl border border-line bg-white"
-                >
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
-                        <span className="flex items-center gap-2">
-                            <Icon name="plus" className="h-4 w-4 text-primary" />
-                            <span>Catat Biaya Lain</span>
-                        </span>
-                        <span className="text-xs font-medium text-primary">Buka formulir</span>
-                    </summary>
-                    <form
-                        aria-label="Catat Biaya Lain"
-                        method="post"
-                        action="/admin/expenses"
-                        onSubmit={submitExpense}
-                        className="space-y-3 border-t border-line p-5"
-                    >
-                        <p className="text-xs text-muted">
-                            Ongkir, bensin, tenaga kerja, kemasan, dan pengeluaran tambahan lainnya dicatat di tingkat usaha tanpa dibagi ke tiap RS.
-                        </p>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <label htmlFor="admin-expense_date" className="mb-1 block text-xs font-semibold text-ink">Tanggal</label>
-                                <DateInput
-                                    id="admin-expense_date"
-                                    name="expense_date"
-                                    value={expenseForm.data.expense_date}
-                                    onChange={(iso) => expenseForm.setData('expense_date', iso)}
-                                    className="px-3 py-2 text-xs"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">Kategori Beban</label>
-                                <select
-                                    id="admin-category"
-                                    name="category"
-                                    value={expenseForm.data.category}
-                                    onChange={(e) => expenseForm.setData('category', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                        <details
+                            open={
+                                expenseForm.hasErrors ||
+                                [
+                                    "expense_date",
+                                    "category",
+                                    "description",
+                                    "amount",
+                                ].some((k) =>
+                                    Boolean(
+                                        (
+                                            errors as Record<
+                                                string,
+                                                string | undefined
+                                            >
+                                        )[k],
+                                    ),
+                                )
+                            }
+                            className="rounded-xl border border-line bg-white"
+                        >
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
+                                <span className="flex items-center gap-2">
+                                    <Icon
+                                        name="plus"
+                                        className="h-4 w-4 text-primary"
+                                    />
+                                    <span>Catat Biaya Lain</span>
+                                </span>
+                                <span className="text-xs font-medium text-primary">
+                                    Buka formulir
+                                </span>
+                            </summary>
+                            <form
+                                aria-label="Catat Biaya Lain"
+                                method="post"
+                                action="/admin/expenses"
+                                onSubmit={submitExpense}
+                                className="space-y-3 border-t border-line p-5"
+                            >
+                                <p className="text-xs text-muted">
+                                    Ongkir, bensin, tenaga kerja, kemasan, dan
+                                    pengeluaran tambahan lainnya dicatat di
+                                    tingkat usaha tanpa dibagi ke tiap RS.
+                                </p>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label
+                                            htmlFor="admin-expense_date"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
+                                            Tanggal
+                                        </label>
+                                        <DateInput
+                                            id="admin-expense_date"
+                                            name="expense_date"
+                                            value={
+                                                expenseForm.data.expense_date
+                                            }
+                                            onChange={(iso) =>
+                                                expenseForm.setData(
+                                                    "expense_date",
+                                                    iso,
+                                                )
+                                            }
+                                            className="px-3 py-2 text-xs"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label
+                                            htmlFor="admin-category"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
+                                            Kategori Beban
+                                        </label>
+                                        <select
+                                            id="admin-category"
+                                            name="category"
+                                            value={expenseForm.data.category}
+                                            onChange={(e) =>
+                                                expenseForm.setData(
+                                                    "category",
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary bg-white px-3 py-2 text-xs"
+                                        >
+                                            <option value="manpower">
+                                                Tenaga Kerja / Sortir
+                                            </option>
+                                            <option value="waste">
+                                                Susut / Bahan Rusak
+                                            </option>
+                                            <option value="transport">
+                                                Armada / Pendingin
+                                            </option>
+                                            <option value="shipping">
+                                                Ongkir / Pengiriman
+                                            </option>
+                                            <option value="other">
+                                                Operasional Lainnya
+                                            </option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                    <div className="sm:col-span-2">
+                                        <label
+                                            htmlFor="admin-description"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
+                                            Keterangan
+                                        </label>
+                                        <input
+                                            id="admin-description"
+                                            name="description"
+                                            type="text"
+                                            value={expenseForm.data.description}
+                                            onChange={(e) =>
+                                                expenseForm.setData(
+                                                    "description",
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="Mis. Upah packing harian / BBM kirim Bali"
+                                            className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label
+                                            htmlFor="admin-amount"
+                                            className="mb-1 block text-xs font-semibold text-ink"
+                                        >
+                                            Nominal (Rp)
+                                        </label>
+                                        <input
+                                            id="admin-amount"
+                                            name="amount"
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            value={expenseForm.data.amount}
+                                            onChange={(e) =>
+                                                expenseForm.setData(
+                                                    "amount",
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
+                                            required
+                                        />
+                                    </div>
+                                </div>
+                                <Button
+                                    type="submit"
+                                    disabled={expenseForm.processing}
                                 >
-                                    <option value="manpower">Tenaga Kerja / Sortir</option>
-                                    <option value="waste">Susut / Bahan Rusak</option>
-                                    <option value="transport">Armada / Pendingin</option>
-                                    <option value="shipping">Ongkir / Pengiriman</option>
-                                    <option value="other">Operasional Lainnya</option>
-                                </select>
+                                    <Icon name="plus" className="h-3.5 w-3.5" />
+                                    <span>Simpan Biaya Lain</span>
+                                </Button>
+                            </form>
+                        </details>
+                    </div>
+
+                    {/* Baris 6: Tabel Riwayat Audit Perubahan Harga & Daftar Beban */}
+                    <div className="grid gap-6 lg:grid-cols-12">
+                        <div className="rounded-xl border border-line bg-white min-w-0 lg:col-span-7">
+                            <div className="border-b border-line px-5 py-3.5">
+                                <h2
+                                    id="audit-title"
+                                    className="text-sm font-bold text-ink"
+                                >
+                                    Riwayat Audit Mutasi Harga Beli &amp;
+                                    Kontrak
+                                </h2>
+                            </div>
+                            <div
+                                role="region"
+                                tabIndex={0}
+                                aria-labelledby="audit-title"
+                                className="max-h-96 overflow-x-auto"
+                            >
+                                <table className="w-full min-w-[540px] text-left text-xs tabular-nums">
+                                    <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
+                                        <tr>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5"
+                                            >
+                                                Waktu
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5"
+                                            >
+                                                Barang
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5 text-right"
+                                            >
+                                                Lama -&gt; Baru
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5"
+                                            >
+                                                Pelaku &amp; Alasan
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-line">
+                                        {recentPriceLogs.map((log) => (
+                                            <tr key={log.id}>
+                                                <td className="px-4 py-2.5 text-muted whitespace-nowrap">
+                                                    {formatCompactDateTime(
+                                                        log.recorded_at,
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-2.5 font-semibold text-ink">
+                                                    {log.ingredient_name}{" "}
+                                                    <span className="font-mono text-[10px] text-muted">
+                                                        ({log.unit})
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                                                    {formatRupiah(
+                                                        log.old_price,
+                                                    )}{" "}
+                                                    -&gt;{" "}
+                                                    <span
+                                                        className={
+                                                            log.delta > 0
+                                                                ? "font-bold text-red-600"
+                                                                : "font-bold text-emerald-700"
+                                                        }
+                                                    >
+                                                        {formatRupiah(
+                                                            log.new_price,
+                                                        )}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-2.5">
+                                                    <div className="font-medium text-ink">
+                                                        {log.changed_by}
+                                                    </div>
+                                                    <div className="text-[11px] text-muted">
+                                                        {log.reason}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                            <div className="sm:col-span-2">
-                                <label htmlFor="admin-description" className="mb-1 block text-xs font-semibold text-ink">Keterangan</label>
-                                <input
-                                    id="admin-description"
-                                    name="description"
-                                    type="text"
-                                    value={expenseForm.data.description}
-                                    onChange={(e) => expenseForm.setData('description', e.target.value)}
-                                    placeholder="Mis. Upah packing harian / BBM kirim Bali"
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
-                                    required
-                                />
+
+                        <div className="rounded-xl border border-line bg-white min-w-0 lg:col-span-5">
+                            <div className="border-b border-line px-5 py-3.5">
+                                <h2
+                                    id="expense-detail-title"
+                                    className="text-sm font-bold text-ink"
+                                >
+                                    Rincian Beban Operasional Periode{" "}
+                                    {formatPeriodMonth(period)}
+                                </h2>
                             </div>
-                            <div>
-                                <label htmlFor="admin-amount" className="mb-1 block text-xs font-semibold text-ink">Nominal (Rp)</label>
-                                <input
-                                    id="admin-amount"
-                                    name="amount"
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={expenseForm.data.amount}
-                                    onChange={(e) => expenseForm.setData('amount', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
-                                    required
-                                />
+                            <div
+                                role="region"
+                                tabIndex={0}
+                                aria-labelledby="expense-detail-title"
+                                className="max-h-96 overflow-x-auto"
+                            >
+                                <table className="w-full min-w-[460px] text-left text-xs tabular-nums">
+                                    <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
+                                        <tr>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5"
+                                            >
+                                                Tgl &amp; Kategori
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5"
+                                            >
+                                                Keterangan
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="px-4 py-2.5 text-right"
+                                            >
+                                                Nominal
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-line">
+                                        {expenses.map((exp) => (
+                                            <tr key={exp.id}>
+                                                <td className="px-4 py-2.5">
+                                                    <div className="font-mono text-[11px] text-muted">
+                                                        {formatCompactDate(
+                                                            exp.expense_date,
+                                                        )}
+                                                    </div>
+                                                    <Badge variant="neutral">
+                                                        {EXPENSE_LABELS[
+                                                            exp.category
+                                                        ] ?? exp.category}
+                                                    </Badge>
+                                                </td>
+                                                <td className="px-4 py-2.5 text-ink">
+                                                    {exp.description}
+                                                    {exp.created_by_name && (
+                                                        <p className="mt-1 text-muted">
+                                                            Dicatat oleh{" "}
+                                                            {
+                                                                exp.created_by_name
+                                                            }
+                                                        </p>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-800 whitespace-nowrap">
+                                                    {formatRupiah(exp.amount)}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
-                        <Button type="submit" disabled={expenseForm.processing}>
-                            <Icon name="plus" className="h-3.5 w-3.5" />
-                            <span>Simpan Biaya Lain</span>
-                        </Button>
-                    </form>
-                </details>
-            </div>
-
-            {/* Baris 6: Tabel Riwayat Audit Perubahan Harga & Daftar Beban */}
-            <div className="grid gap-6 lg:grid-cols-12">
-                <div className="rounded-xl border border-line bg-white min-w-0 lg:col-span-7">
-                    <div className="border-b border-line px-5 py-3.5">
-                        <h2 id="audit-title" className="text-sm font-bold text-ink">Riwayat Audit Mutasi Harga Beli &amp; Kontrak</h2>
                     </div>
-                    <div role="region" tabIndex={0} aria-labelledby="audit-title" className="max-h-96 overflow-x-auto">
-                        <table className="w-full min-w-[540px] text-left text-xs tabular-nums">
-                            <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
-                                <tr>
-                                    <th scope="col" className="px-4 py-2.5">Waktu</th>
-                                    <th scope="col" className="px-4 py-2.5">Barang</th>
-                                    <th scope="col" className="px-4 py-2.5 text-right">Lama -&gt; Baru</th>
-                                    <th scope="col" className="px-4 py-2.5">Pelaku &amp; Alasan</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-line">
-                                {recentPriceLogs.map((log) => (
-                                    <tr key={log.id}>
-                                        <td className="px-4 py-2.5 text-muted whitespace-nowrap">{formatCompactDateTime(log.recorded_at)}</td>
-                                        <td className="px-4 py-2.5 font-semibold text-ink">
-                                            {log.ingredient_name}{' '}
-                                            <span className="font-mono text-[10px] text-muted">({log.unit})</span>
-                                        </td>
-                                        <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
-                                            {formatRupiah(log.old_price)} -&gt;{' '}
-                                            <span className={log.delta > 0 ? 'font-bold text-red-600' : 'font-bold text-emerald-700'}>
-                                                {formatRupiah(log.new_price)}
-                                            </span>
-                                        </td>
-                                        <td className="px-4 py-2.5">
-                                            <div className="font-medium text-ink">{log.changed_by}</div>
-                                            <div className="text-[11px] text-muted">{log.reason}</div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <div className="rounded-xl border border-line bg-white min-w-0 lg:col-span-5">
-                    <div className="border-b border-line px-5 py-3.5">
-                        <h2 id="expense-detail-title" className="text-sm font-bold text-ink">Rincian Beban Operasional Periode {formatPeriodMonth(period)}</h2>
-                    </div>
-                    <div role="region" tabIndex={0} aria-labelledby="expense-detail-title" className="max-h-96 overflow-x-auto">
-                        <table className="w-full min-w-[460px] text-left text-xs tabular-nums">
-                            <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
-                                <tr>
-                                    <th scope="col" className="px-4 py-2.5">Tgl &amp; Kategori</th>
-                                    <th scope="col" className="px-4 py-2.5">Keterangan</th>
-                                    <th scope="col" className="px-4 py-2.5 text-right">Nominal</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-line">
-                                {expenses.map((exp) => (
-                                    <tr key={exp.id}>
-                                        <td className="px-4 py-2.5">
-                                            <div className="font-mono text-[11px] text-muted">{formatCompactDate(exp.expense_date)}</div>
-                                            <Badge variant="neutral">{EXPENSE_LABELS[exp.category] ?? exp.category}</Badge>
-                                        </td>
-                                        <td className="px-4 py-2.5 text-ink">
-                                            {exp.description}
-                                            {exp.created_by_name && <p className="mt-1 text-muted">Dicatat oleh {exp.created_by_name}</p>}
-                                        </td>
-                                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-800 whitespace-nowrap">
-                                            {formatRupiah(exp.amount)}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
                 </section>
             )}
         </ErpLayout>
