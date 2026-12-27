@@ -4,6 +4,7 @@ import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import AccountTabs from '@/Components/Navigation/AccountTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
@@ -166,13 +167,14 @@ export default function Index(props: UsersIndexProps) {
 
     return (
         <ErpLayout title={title}>
-            <PageHeader eyebrow="Pengguna" title={title} subtitle="Kelola akun dan peran pengguna sistem."
+            <PageHeader eyebrow="Kelola Akun" title={title} subtitle="Kelola akun dan peran pengguna sistem."
                 actions={auth.permissions['admin.users.manage'] && (
                     <Button href={route('admin.users.create')} routeName="admin.users.create">
                         <Icon name="plus" className="h-4 w-4" /> Tambah Pengguna Baru
                     </Button>
                 )} />
             <div className="space-y-6">
+                <AccountTabs current="admin.users.index" />
                 <FlashAlert />
                 <GeneratedPassword {...props} />
                 <ErrorSummary errors={errors} />

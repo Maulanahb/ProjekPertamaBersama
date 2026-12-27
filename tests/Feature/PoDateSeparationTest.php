@@ -255,12 +255,17 @@ class PoDateSeparationTest extends TestCase
 
         $intake = OrderIntake::sole();
 
+        $number = $intake->parsed_payload['po_number'];
+        $this->travelTo('2026-02-02 09:00:00');
+
         // Gemini fill TIDAK boleh menimpa document_order_date yang sudah ada
         $geminiMock = Mockery::mock(GeminiOrderParser::class);
         $geminiMock->shouldReceive('parse')->once()->andReturn([
             'customer_name' => $rs->name,
             'order_date' => '2026-02-01',
             'external_po_number' => 'PO-GEM-01',
+            'input_date' => '2026-01-15',
+            'po_number' => 'AI-INVALID',
             'delivery_date' => '2026-02-05',
             'items' => [['raw_name' => 'Ayam', 'quantity' => 2.0, 'unit' => 'kg', 'po_unit_price' => null, 'notes' => null]],
             'parser_engine' => 'gemini_flash',
@@ -273,6 +278,8 @@ class PoDateSeparationTest extends TestCase
         ])->assertRedirect(route('order-intakes.review', $intake));
 
         $intake->refresh();
+        $this->assertSame('2026-02-01', $intake->inputDate());
+        $this->assertSame($number, $intake->parsed_payload['po_number']);
         $this->assertSame('2026-01-31', $intake->documentOrderDate());
         $this->assertSame('2026-01-31', $intake->effectiveOrderDate());
 

@@ -22,6 +22,21 @@ class OrderIntakeFlowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_invalid_po_uploads_show_clear_messages_for_admin_and_customer(): void
+    {
+        $rs = Customer::factory()->create();
+        foreach (['order-intakes.store' => User::factory()->admin()->create(), 'portal.orders.store-intake' => User::factory()->customer($rs->id)->create()] as $route => $user) {
+            foreach (['empty.csv' => 'Berkas PO kosong.', 'wrong.docx' => 'Format berkas PO tidak didukung.'] as $name => $message) {
+                $file = $name === 'empty.csv' ? UploadedFile::fake()->create($name, 0, 'text/csv') : UploadedFile::fake()->create($name, 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+                $this->actingAs($user)->post(route($route), [
+                    'customer_id' => $rs->id, 'delivery_date' => today()->addDay()->toDateString(),
+                    'source_type' => 'excel', 'file' => $file,
+                ])->assertSessionHasErrors(['file' => $message]);
+            }
+        }
+        $this->assertDatabaseCount('order_intakes', 0);
+    }
+
     public function test_gemini_fills_a_manual_draft_only_once_and_keeps_admin_fields(): void
     {
         config([

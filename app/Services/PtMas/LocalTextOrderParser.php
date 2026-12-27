@@ -25,6 +25,7 @@ class LocalTextOrderParser
 
         $unitPattern = 'kg|kilo|kilogram|gram|gr|pack|pak|px|pck|btl|botol|pcs|ikat|ikt|bks|bungkus|liter|ltr|sisir|dus|karton|box|slop|kaleng|klg|buah|bh|galon|sak|renteng|rtg|roll|kotak|ktk|butir|btr';
         $items = [];
+        $warnings = [];
 
         $lines = preg_split('/\r\n|\r|\n/', $rawText) ?: [];
         foreach ($lines as $line) {
@@ -102,6 +103,15 @@ class LocalTextOrderParser
                         'notes' => $notes,
                     ];
                 }
+            } elseif (preg_match('/^(.+?)\s+(\d+(?:[.,]\d+)?[oil]+\s*('.$unitPattern.'))$/i', $cleanLine, $im)) {
+                $warnings[] = "Periksa jumlah dan satuan pada «{$cleanLine}». Masukkan jumlah sesuai pesanan asli.";
+                $items[] = [
+                    'raw_name' => trim($im[1]),
+                    'quantity' => 0.0,
+                    'unit' => UnitNormalizer::normalize($im[3]),
+                    'po_unit_price' => $poPrice,
+                    'notes' => trim(($notes ?? '').' Jumlah asli: '.$im[2]),
+                ];
             } elseif (preg_match('/^(?:\d+\s+)?(\p{L}.*?)\s+(\d+(?:[.,]\d+)?)$/u', $cleanLine, $im)
                 && ! preg_match('/^(?:total|subtotal|jumlah|jam|pukul|harga|no\.?|nomor|mohon|catatan)\b/i', $im[1])) {
                 $items[] = [
@@ -119,7 +129,7 @@ class LocalTextOrderParser
             ...self::headerFields($rawText),
             'items' => $items,
             'parser_engine' => 'local_text_parser',
-            'warnings' => $items === [] ? ['Format teks belum terbaca otomatis; silakan tambahkan item manual di layar review.'] : [],
+            'warnings' => $items === [] ? ['Format teks belum terbaca otomatis; silakan tambahkan item manual di layar review.'] : $warnings,
         ];
     }
 

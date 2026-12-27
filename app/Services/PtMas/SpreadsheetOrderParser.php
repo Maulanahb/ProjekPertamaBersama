@@ -248,12 +248,15 @@ class SpreadsheetOrderParser
             return [];
         }
 
+        $namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
         $sharedStrings = [];
         $ssXml = $zip->getFromName('xl/sharedStrings.xml');
         if (is_string($ssXml) && $ssXml !== '') {
             $xml = @simplexml_load_string($ssXml);
             if ($xml !== false) {
-                $xml->registerXPathNamespace('s', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+                if (in_array($namespace, $xml->getDocNamespaces(), true)) {
+                    $xml = $xml->children($namespace);
+                }
                 foreach ($xml->si as $si) {
                     if (isset($si->t)) {
                         $sharedStrings[] = (string) $si->t;
@@ -276,6 +279,9 @@ class SpreadsheetOrderParser
         }
 
         $sheet = @simplexml_load_string($sheetXml);
+        if ($sheet !== false && in_array($namespace, $sheet->getDocNamespaces(), true)) {
+            $sheet = $sheet->children($namespace);
+        }
         if ($sheet === false || ! isset($sheet->sheetData)) {
             return [];
         }
@@ -285,12 +291,12 @@ class SpreadsheetOrderParser
             $rowArray = [];
             $maxCol = 0;
             foreach ($rowNode->c as $cell) {
-                $ref = (string) $cell['r'];
+                $ref = (string) $cell->attributes()['r'];
                 $colLetters = preg_replace('/[^A-Z]/', '', strtoupper($ref)) ?? '';
                 $colIdx = $this->columnLettersToIndex($colLetters);
                 $maxCol = max($maxCol, $colIdx);
 
-                $type = (string) $cell['t'];
+                $type = (string) $cell->attributes()['t'];
                 if ($type === 's') {
                     $idx = (int) $cell->v;
                     $val = $sharedStrings[$idx] ?? '';

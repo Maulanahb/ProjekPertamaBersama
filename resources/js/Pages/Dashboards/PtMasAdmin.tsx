@@ -660,6 +660,10 @@ export default function PtMasAdminDashboard({
                 subtitle="Pantau antrean operasional hari ini serta ringkasan omzet, estimasi HPP, dan margin bulanan."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <AppLink href="/transaction-history" routeName="transaction-history.index" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                            <Icon name="clipboard" className="h-3.5 w-3.5" />
+                            <span>Riwayat Transaksi</span>
+                        </AppLink>
                         <AppLink href="/gudang/dashboard" routeName="gudang.dashboard" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-primary hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="grid" className="h-3.5 w-3.5" />
                             <span>Beranda Gudang</span>
@@ -759,11 +763,11 @@ export default function PtMasAdminDashboard({
                             </div>
 
                             <nav aria-label="Tahap operasional hari ini">
-                                <ol className="grid grid-cols-2 gap-2.5 lg:grid-cols-5 lg:gap-3">
-                                    {priorityCards.map((card, index) => (
+                                <ol className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+                                    {priorityCards.map((card) => (
                                         <li
                                             key={card.key}
-                                            className={`flex ${index === priorityCards.length - 1 ? 'col-span-2 lg:col-span-1' : ''}`}
+                                            className="flex"
                                         >
                                             <AppLink
                                                 href={card.href}
@@ -1826,19 +1830,19 @@ export default function PtMasAdminDashboard({
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
                         <span className="flex items-center gap-2">
                             <Icon name="plus" className="h-4 w-4 text-primary" />
-                            <span>Catat Beban Operasional</span>
+                            <span>Catat Biaya Lain</span>
                         </span>
                         <span className="text-xs font-medium text-primary">Buka formulir</span>
                     </summary>
                     <form
-                        aria-label="Catat Beban Operasional"
+                        aria-label="Catat Biaya Lain"
                         method="post"
                         action="/admin/expenses"
                         onSubmit={submitExpense}
                         className="space-y-3 border-t border-line p-5"
                     >
                         <p className="text-xs text-muted">
-                            Jangan catat ulang biaya pembelian yang sudah masuk nilai persediaan. Biaya bersama dicatat di tingkat usaha.
+                            Ongkir, bensin, tenaga kerja, kemasan, dan pengeluaran tambahan lainnya dicatat di tingkat usaha tanpa dibagi ke tiap RS.
                         </p>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div>
@@ -1900,7 +1904,7 @@ export default function PtMasAdminDashboard({
                         </div>
                         <Button type="submit" disabled={expenseForm.processing}>
                             <Icon name="plus" className="h-3.5 w-3.5" />
-                            <span>Simpan Beban Operasional</span>
+                            <span>Simpan Biaya Lain</span>
                         </Button>
                     </form>
                 </details>

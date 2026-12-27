@@ -164,6 +164,7 @@ class NavigationMenuService
             );
 
             return array_filter([
+                'admin.users.index' => (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0),
                 'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
                 'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
@@ -224,8 +225,34 @@ class NavigationMenuService
             return false;
         }
 
+        if ($routeName === 'shopping-list.index') {
+            if ($request->routeIs('shopping-list.*')) {
+                return true;
+            }
+            if ($request->user()?->isAdmin()) {
+                if ($request->routeIs('supply-orders.index') && $request->query('tab') === 'timbang') {
+                    return true;
+                }
+                if ($request->routeIs('supply-orders.show')) {
+                    $order = $request->route('supplyOrder');
+                    if ($order instanceof SupplyOrder && in_array($order->status, ['confirmed', 'preparing'], true)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         if ($routeName === 'supply-orders.index' && isset($query['tab'])) {
+            if ($query['tab'] === 'nota' && $request->routeIs('monthly-invoices.*')) {
+                return true;
+            }
             if ($request->routeIs('supply-orders.index')) {
+                if ($query['tab'] === 'nota') {
+                    return $request->query('tab') !== 'timbang';
+                }
+
                 return $request->query('tab') === $query['tab'];
             }
             if ($request->routeIs('supply-orders.show')) {
@@ -238,6 +265,10 @@ class NavigationMenuService
             }
 
             return false;
+        }
+
+        if ($routeName === 'admin.users.index') {
+            return $request->routeIs('admin.users.*', 'customers.*', 'admin.account-requests.*', 'admin.password-resets.*');
         }
 
         if ($routeName === 'dashboard') {

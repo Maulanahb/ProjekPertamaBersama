@@ -5,6 +5,7 @@ namespace App\Services\PtMas;
 use App\Models\Customer;
 use App\Models\CustomerItemAlias;
 use App\Models\Ingredient;
+use App\Models\IngredientPriceLog;
 use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
@@ -85,6 +86,7 @@ class OrderIntakeApprovalService
      *         unit?: ?string,
      *         quantity?: float|int|string|null,
      *         po_unit_price?: float|int|string|null,
+     *         manual_price?: float|int|string|null,
      *         nota_category?: ?string,
      *         notes?: ?string
      *     }>
@@ -149,6 +151,8 @@ class OrderIntakeApprovalService
                     'unit' => $unit,
                     'quantity' => $quantity,
                     'po_unit_price' => $poUnitPrice,
+                    'manual_price' => $row['manual_price'] ?? null,
+                    'save_to_contract' => ! empty($row['save_to_contract']),
                     'nota_category' => $rowCategory,
                     'notes' => $rowNotes,
                 ];
@@ -204,6 +208,7 @@ class OrderIntakeApprovalService
      *         quantity: float|int|string,
      *         po_unit_price?: float|int|string|null,
      *         unit_sell_price?: float|int|string|null,
+     *         manual_price?: float|int|string|null,
      *         nota_category?: ?string,
      *         save_alias?: bool,
      *         notes?: ?string
@@ -289,6 +294,16 @@ class OrderIntakeApprovalService
             $ingredients = Ingredient::query()->where('is_active', true)->whereIn('id', $ingredientIds)->get()->keyBy('id');
             $pricing = PricePeriodService::quote($effectiveOrderDate, (int) $lockedIntake->customer_id);
             $pricing->checkConfirmation($payload['confirmed_price_source'] ?? null);
+            $manualPrices = [];
+            $contractAdditions = [];
+            $tz = (string) config('app.timezone', 'Asia/Jakarta');
+            $currentMonth = now($tz)->format('Y-m');
+            $isCurrentMonthCustomerContract = $pricing->fallback === null
+                && $pricing->scope === 'customer'
+                && $pricing->customerId === (int) $lockedIntake->customer_id
+                && substr($effectiveOrderDate, 0, 7) === $currentMonth;
+            $lockedPeriodRow = null;
+            $lockedPeriodPrices = null;
 
             $customer = Customer::query()->lockForUpdate()->findOrFail($lockedIntake->customer_id);
             $defaultNotaCategory = trim((string) (array_key_exists('nota_category', $payload)
@@ -350,7 +365,59 @@ class OrderIntakeApprovalService
                     if (! $ingredient || $qty <= 0 || $unit !== UnitNormalizer::normalize($ingredient->unit)) {
                         throw ValidationException::withMessages(['items' => 'Periksa barang, jumlah dan satuan untuk '.$row['raw_name'].'.']);
                     }
-                    $sellPrice = $pricing->price($ingredient->id, $unit);
+                    if ($approver->isAdmin() && ! isset($pricing->prices[$ingredient->id]) && isset($row['manual_price'])) {
+                        $sellPrice = round((float) $row['manual_price'], 2);
+                        if ($sellPrice <= 0 || (isset($manualPrices[$ingredient->id]) && $manualPrices[$ingredient->id] !== $sellPrice)) {
+                            throw ValidationException::withMessages(['items' => 'Gunakan satu harga positif untuk '.$ingredient->name.' pada PO ini.']);
+                        }
+                        $manualPrices[$ingredient->id] = $sellPrice;
+
+                        if (! empty($row['save_to_contract'])) {
+                            if (! $isCurrentMonthCustomerContract) {
+                                throw ValidationException::withMessages([
+                                    'items' => "Harga {$ingredient->name} hanya dapat ditambahkan otomatis ke kontrak khusus RS bulan berjalan. Gunakan pilihan \"Gunakan untuk PO ini saja\".",
+                                ]);
+                            }
+
+                            if ($lockedPeriodRow === null) {
+                                $lockedPeriodRow = DB::table('price_periods')
+                                    ->where('id', $pricing->id)
+                                    ->lockForUpdate()
+                                    ->first();
+                                $lockedPeriodPrices = $lockedPeriodRow
+                                    ? json_decode((string) $lockedPeriodRow->prices, true, 512, JSON_THROW_ON_ERROR)
+                                    : [];
+                            }
+
+                            if (isset($lockedPeriodPrices[$ingredient->id]) && ! isset($contractAdditions[$ingredient->id])) {
+                                $existingPrice = number_format((float) ($lockedPeriodPrices[$ingredient->id]['price'] ?? 0), 0, ',', '.');
+                                throw ValidationException::withMessages([
+                                    'items' => "Konflik kontrak: {$ingredient->name} sudah diisi Rp{$existingPrice} pada kontrak RS ini oleh Admin lain. Muat ulang halaman untuk memeriksa harga terbaru.",
+                                ]);
+                            }
+
+                            if (! isset($contractAdditions[$ingredient->id])) {
+                                $lockedPeriodPrices[$ingredient->id] = [
+                                    'name' => $ingredient->name,
+                                    'unit' => $ingredient->unit,
+                                    'price' => $sellPrice,
+                                ];
+                                $contractAdditions[$ingredient->id] = [
+                                    'ingredient_id' => $ingredient->id,
+                                    'name' => $ingredient->name,
+                                    'unit' => $ingredient->unit,
+                                    'price' => $sellPrice,
+                                    'price_period_id' => $pricing->id,
+                                    'customer_id' => $customer->id,
+                                    'actor_id' => $approver->id,
+                                    'actor_name' => $approver->name,
+                                    'at' => now($tz)->toIso8601String(),
+                                ];
+                            }
+                        }
+                    } else {
+                        $sellPrice = $pricing->price($ingredient->id, $unit);
+                    }
 
                     $resolvedCost = $ingredient instanceof Ingredient ? $ingredient->resolvePilotUnitCost() : null;
                     $costPrice = $resolvedCost !== null ? round($resolvedCost, 2) : 0.0;
@@ -414,6 +481,40 @@ class OrderIntakeApprovalService
                 'order_date' => $effectiveOrderDate,
                 'split_supply_order_ids' => $createdOrders->pluck('id')->all(),
             ]);
+
+            if ($contractAdditions !== [] && $lockedPeriodRow !== null && $lockedPeriodPrices !== null) {
+                DB::table('price_periods')
+                    ->where('id', $pricing->id)
+                    ->update([
+                        'prices' => json_encode($lockedPeriodPrices, JSON_THROW_ON_ERROR),
+                        'updated_at' => now(),
+                    ]);
+
+                foreach ($contractAdditions as $addition) {
+                    IngredientPriceLog::create([
+                        'ingredient_id' => (int) $addition['ingredient_id'],
+                        'price_type' => 'sell_contract',
+                        'old_price' => 0,
+                        'new_price' => (float) $addition['price'],
+                        'changed_by' => $approver->id,
+                        'reason' => "Ditambahkan ke kontrak {$customer->name} ({$pricing->startsOn} s.d. {$pricing->endsOn}) dari PO {$primaryOrder->order_number}",
+                        'recorded_at' => now(),
+                    ]);
+                }
+            }
+
+            if ($manualPrices !== []) {
+                $nextPayload['manual_sell_prices'] = $manualPrices;
+                $nextPayload['manual_sell_price_meta'] = [
+                    'actor_id' => $approver->id,
+                    'actor_name' => $approver->name,
+                    'recorded_at' => now($tz)->toIso8601String(),
+                ];
+            }
+
+            if ($contractAdditions !== []) {
+                $nextPayload['contract_price_additions'] = array_values($contractAdditions);
+            }
 
             if ($correctedDate !== null) {
                 $nextPayload['order_date_corrected_from'] = $baseOrderDate;

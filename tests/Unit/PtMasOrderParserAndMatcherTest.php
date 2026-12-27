@@ -22,6 +22,44 @@ class PtMasOrderParserAndMatcherTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_typo_quantity_is_kept_for_review_without_guessing(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.gemini.api_key' => 'fake']);
+        $text = "23/12/2026\n- dada ayam 50okg\n- beras 6 kg";
+        foreach ([(new LocalTextOrderParser)->parse($text), app(OrderIntakeParserService::class)->parse('text', null, $text)] as $parsed) {
+            $this->assertCount(2, $parsed['items']);
+            $this->assertSame('dada ayam', $parsed['items'][0]['raw_name']);
+            $this->assertEquals(0, $parsed['items'][0]['quantity']);
+            $this->assertStringContainsString('50okg', implode(' ', $parsed['warnings']));
+            $this->assertEquals(6, $parsed['items'][1]['quantity']);
+        }
+    }
+
+    public function test_prefixed_xlsx_preserves_shared_and_inline_strings_and_decimal_quantity(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'po_');
+        try {
+            $zip = new ZipArchive;
+            $zip->open($path, ZipArchive::OVERWRITE);
+            $ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+            $zip->addFromString('xl/sharedStrings.xml', '<x:sst xmlns:x="'.$ns.'"><x:si><x:t>Ayam</x:t></x:si></x:sst>');
+            $zip->addFromString('xl/worksheets/sheet1.xml', <<<XML
+                <x:worksheet xmlns:x="{$ns}"><x:sheetData>
+                <x:row><x:c r="A1" t="inlineStr"><x:is><x:t>ITEM</x:t></x:is></x:c><x:c r="B1" t="inlineStr"><x:is><x:t>QTY</x:t></x:is></x:c><x:c r="C1" t="inlineStr"><x:is><x:t>SATUAN</x:t></x:is></x:c></x:row>
+                <x:row><x:c r="A2" t="s"><x:v>0</x:v></x:c><x:c r="B2"><x:v>15.5</x:v></x:c><x:c r="C2" t="inlineStr"><x:is><x:t>kg</x:t></x:is></x:c></x:row>
+                <x:row><x:c r="A3" t="inlineStr"><x:is><x:t>Sawi</x:t></x:is></x:c><x:c r="B3"><x:v>4</x:v></x:c><x:c r="C3" t="inlineStr"><x:is><x:t>kg</x:t></x:is></x:c></x:row>
+                </x:sheetData></x:worksheet>
+                XML);
+            $zip->close();
+            $items = (new SpreadsheetOrderParser)->parse($path)['items'];
+            $this->assertSame(['Ayam', 'Sawi'], array_column($items, 'raw_name'));
+            $this->assertEquals([15.5, 4], array_column($items, 'quantity'));
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function test_unit_normalizer_standardizes_pt_mas_units(): void
     {
         $this->assertSame('kg', UnitNormalizer::normalize('KG'));
@@ -231,7 +269,7 @@ class PtMasOrderParserAndMatcherTest extends TestCase
             $this->assertNotContains('serai', $candidateNames);
         }
 
-        // Typo tanpa kecocokan token penuh tetap memakai fallback fuzzy.
+        $this->assertSame('fuzzy', $ambiguous[2]['match_status']);
         $this->assertSame($sawiHijau->id, $ambiguous[2]['ingredient_id']);
     }
 

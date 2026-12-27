@@ -18,48 +18,58 @@ export function buildFlowTabs(
     dateShort: string,
     billingPeriod: string | undefined,
     periodFull: string,
+    customerId?: string | number | null,
 ): FlowTabItem[] {
-    const invoiceHref = billingPeriod
-        ? `/monthly-invoices?billing_period=${encodeURIComponent(billingPeriod)}`
+    const cid = customerId ? String(customerId).trim() : '';
+
+    const poHref = cid ? `/order-intakes?customer_id=${encodeURIComponent(cid)}` : '/order-intakes';
+    const shoppingHref = cid ? `/shopping-list?customer_id=${encodeURIComponent(cid)}` : '/shopping-list';
+
+    const notaParams = new URLSearchParams({ tab: 'nota' });
+    if (cid) {
+        notaParams.set('customer_id', cid);
+    }
+
+    const invoiceParams = new URLSearchParams();
+    if (billingPeriod) {
+        invoiceParams.set('billing_period', billingPeriod);
+    }
+    if (cid) {
+        invoiceParams.set('customer_id', cid);
+    }
+    const invoiceHref = invoiceParams.toString()
+        ? `/monthly-invoices?${invoiceParams.toString()}`
         : '/monthly-invoices';
 
     return [
         {
             key: 'po_masuk',
             step: 1,
-            label: 'PO Masuk',
-            href: '/order-intakes',
+            label: 'Pesanan RS',
+            href: poHref,
             routeName: 'order-intakes.index',
             scopeTitle: 'Semua PO yang perlu ditinjau',
         },
         {
             key: 'belanja',
             step: 2,
-            label: 'Belanja',
-            href: '/shopping-list',
+            label: 'Belanja & Packing',
+            href: shoppingHref,
             routeName: 'shopping-list.index',
-            scopeTitle: `PO terjadwal kirim hari ini (${dateShort})`,
-        },
-        {
-            key: 'timbang',
-            step: 3,
-            label: 'Timbang',
-            href: '/supply-orders?tab=timbang',
-            routeName: 'supply-orders.index',
-            scopeTitle: 'Semua pesanan menunggu timbang dan kirim',
+            scopeTitle: `Belanja & packing terjadwal hari ini (${dateShort})`,
         },
         {
             key: 'nota',
-            step: 4,
+            step: 3,
             label: 'Nota Harian',
-            href: '/supply-orders?tab=nota',
+            href: `/supply-orders?${notaParams.toString()}`,
             routeName: 'supply-orders.index',
             scopeTitle: `Nota terkirim realisasi hari ini (${dateShort})`,
         },
         {
             key: 'invoice',
-            step: 5,
-            label: 'Invoice',
+            step: 4,
+            label: 'Invoice Bulanan',
             href: invoiceHref,
             routeName: 'monthly-invoices.index',
             scopeTitle: `Nota siap ditagih RS aktif periode ${periodFull}`,
@@ -78,12 +88,46 @@ function resolveActiveTab(url: string, orderStatus?: string): FlowTabKey | null 
     if (path.startsWith('/supply-orders')) {
         const tabParam = params.get('tab');
         if (tabParam === 'nota') return 'nota';
-        if (tabParam === 'timbang') return 'timbang';
+        if (tabParam === 'timbang') return 'belanja';
         if (orderStatus === 'delivered') return 'nota';
-        if (orderStatus === 'confirmed' || orderStatus === 'preparing') return 'timbang';
+        if (orderStatus === 'confirmed' || orderStatus === 'preparing') return 'belanja';
         const statusParam = params.get('status');
         if (statusParam === 'delivered') return 'nota';
-        if (statusParam === 'confirmed' || statusParam === 'preparing') return 'timbang';
+        if (statusParam === 'confirmed' || statusParam === 'preparing') return 'belanja';
+    }
+
+    return null;
+}
+
+function resolveContextCustomerId(url: string, props: Record<string, unknown>): string | null {
+    const queryString = url.includes('?') ? url.split('?')[1] : '';
+    const params = new URLSearchParams(queryString);
+    const fromQuery = params.get('customer_id')?.trim();
+    if (fromQuery && /^\d+$/.test(fromQuery)) {
+        return fromQuery;
+    }
+
+    const intake = props.intake as { customer_id?: number } | undefined;
+    if (intake?.customer_id) {
+        return String(intake.customer_id);
+    }
+
+    const order = props.order as { customer_id?: number } | undefined;
+    if (order?.customer_id) {
+        return String(order.customer_id);
+    }
+
+    const filters = props.filters as { customer_id?: string | number | null } | undefined;
+    if (filters?.customer_id) {
+        const raw = String(filters.customer_id).trim();
+        if (/^\d+$/.test(raw)) {
+            return raw;
+        }
+    }
+
+    const selectedCustomerId = props.selectedCustomerId;
+    if (selectedCustomerId && /^\d+$/.test(String(selectedCustomerId))) {
+        return String(selectedCustomerId);
     }
 
     return null;
@@ -152,7 +196,8 @@ export default function AdminFlowTabs() {
 
     const dateShort = app.operationalDateShort;
     const periodFull = app.operationalPeriodFull ?? app.operationalPeriodLabel ?? 'bulan berjalan';
-    const flowTabs = buildFlowTabs(dateShort, app.operationalPeriod, periodFull);
+    const contextCustomerId = resolveContextCustomerId(url, props as Record<string, unknown>);
+    const flowTabs = buildFlowTabs(dateShort, app.operationalPeriod, periodFull, contextCustomerId);
 
     return (
         <nav

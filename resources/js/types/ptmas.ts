@@ -57,6 +57,8 @@ export interface MatchedIntakeItem {
     confidence: number;
     candidates: MatchedIntakeCandidate[];
     po_unit_price: number | null;
+    manual_price?: number | string | null;
+    save_to_contract?: boolean;
     contract_price: number;
     cost_price?: number;
     price_discrepancy: boolean;

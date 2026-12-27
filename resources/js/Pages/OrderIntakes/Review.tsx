@@ -13,7 +13,15 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
-import { formatCompactDate, formatCompactDateTime, formatRupiah } from '@/lib/units';
+import {
+    formatCompactDate,
+    formatCompactDateTime,
+    formatPeriodMonth,
+    formatPurposeCode,
+    formatRupiah,
+    parseLocaleDecimal,
+    parseRupiahInput,
+} from '@/lib/units';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface PricePeriodMeta {
@@ -164,6 +172,8 @@ interface EditableRow {
     quantity: string;
     po_unit_price: number | null;
     unit_sell_price: string;
+    manual_price?: string;
+    save_to_contract: boolean;
     price_discrepancy: boolean;
     nota_category: string;
     notes: string;
@@ -218,6 +228,8 @@ function serializeEditableDraft(state: {
             unit: row.unit,
             quantity: row.quantity,
             po_unit_price: row.po_unit_price,
+            manual_price: row.manual_price || null,
+            save_to_contract: row.save_to_contract,
             nota_category: row.nota_category,
             notes: row.notes,
         })),
@@ -227,8 +239,8 @@ function serializeEditableDraft(state: {
 function parseDraftQuantity(raw: string): number | null {
     const trimmed = raw.trim();
     if (trimmed === '') return null;
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : null;
+    const parsed = parseLocaleDecimal(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 export default function OrderIntakeReview({
@@ -272,6 +284,7 @@ export default function OrderIntakeReview({
 
     const [sourceOpen, setSourceOpen] = useState(true);
     const [priceList, setPriceList] = useState<Record<number, { price: number; unit: string }>>({});
+    const lastPriceDate = useRef(orderDate);
     const [priceLoading, setPriceLoading] = useState(false);
     const [pricePeriodMeta, setPricePeriodMeta] = useState<PricePeriodMeta | null>(
         intake.approved_price_period ?? null,
@@ -290,8 +303,15 @@ export default function OrderIntakeReview({
         [periodPricing, originalCatalog, priceList],
     );
 
-    const { errors } = usePage().props;
+    const { errors, app } = usePage().props;
     const isLocked = intake.status !== 'needs_review';
+    const canSaveToCurrentMonthContract =
+        !isLocked &&
+        periodPricing &&
+        !fallback &&
+        pricePeriodMeta?.scope === 'customer' &&
+        Boolean(orderDate) &&
+        orderDate.slice(0, 7) === (app.operationalPeriod ?? '');
     const hasApprovedOrder = intake.status === 'approved' && !!intake.order_number;
     const status = getOrderIntakeStatus(intake.status);
     const [poNumber, setPoNumber] = useState(
@@ -347,7 +367,9 @@ export default function OrderIntakeReview({
         unit: m.unit,
         quantity: m.quantity > 0 ? String(m.quantity) : '',
         po_unit_price: m.po_unit_price,
-        unit_sell_price: periodPricing ? '' : String(m.contract_price || 0),
+        manual_price: String(m.manual_price ?? ''),
+        save_to_contract: Boolean(m.save_to_contract),
+        unit_sell_price: periodPricing ? String(m.manual_price ?? '') : String(m.contract_price || 0),
         price_discrepancy: m.price_discrepancy,
         nota_category: m.nota_category ?? '',
         notes: m.notes ?? '',
@@ -415,8 +437,8 @@ export default function OrderIntakeReview({
                   ? 'Isi tanggal acuan harga terlebih dahulu.'
                   : rows.some((row) => !row.ingredient_id)
                     ? 'Cocokkan semua barang dengan katalog.'
-                    : periodPricing && rows.some((row) => row.ingredient_id && !priceList[row.ingredient_id])
-                      ? priceError || 'Pastikan setiap barang memiliki harga terbit untuk tanggal acuan ini.'
+                    : periodPricing && (priceError || !pricePeriodMeta || rows.some((row) => row.ingredient_id && !priceList[row.ingredient_id] && !(parseRupiahInput(row.manual_price) > 0)))
+                      ? priceError || 'Isi harga jual yang kosong untuk PO ini.'
                       : '');
 
     const readMessage = (event: FormEvent) => {
@@ -463,6 +485,10 @@ export default function OrderIntakeReview({
 
     useEffect(() => {
         if (isLocked || !periodPricing) return;
+        if (lastPriceDate.current !== orderDate) {
+            lastPriceDate.current = orderDate;
+            setRows(previous => previous.map(row => ({ ...row, manual_price: '', unit_sell_price: '' })));
+        }
         if (!orderDate) {
             setPriceList({});
             setPricePeriodMeta(null);
@@ -531,7 +557,8 @@ export default function OrderIntakeReview({
                         const price = row.ingredient_id ? prices[row.ingredient_id]?.price : undefined;
                         return {
                             ...row,
-                            unit_sell_price: String(price ?? ''),
+                            manual_price: price === undefined ? row.manual_price : '',
+                            unit_sell_price: String(price ?? row.manual_price ?? ''),
                             price_discrepancy:
                                 price !== undefined &&
                                 row.po_unit_price !== null &&
@@ -562,6 +589,8 @@ export default function OrderIntakeReview({
                 return {
                     ...row,
                     ingredient_id: skuId,
+                    manual_price: '',
+                    save_to_contract: false,
                     unit: row.unit || sku?.unit || '',
                     unit_sell_price: periodPricing && (!sku || !priceList[sku.id]) ? '' : String(newPrice),
                     price_discrepancy: discrepancy,
@@ -590,6 +619,8 @@ export default function OrderIntakeReview({
                 quantity: '',
                 po_unit_price: null,
                 unit_sell_price: '0',
+                manual_price: '',
+                save_to_contract: false,
                 price_discrepancy: false,
                 nota_category: '',
                 notes: '',
@@ -605,9 +636,9 @@ export default function OrderIntakeReview({
     const totalEstimate = useMemo(
         () =>
             rows.reduce((sum, r) => {
-                const qty = parseFloat(r.quantity) || 0;
-                const price = parseFloat(r.unit_sell_price) || 0;
-                return sum + qty * price;
+                const qty = parseLocaleDecimal(r.quantity);
+                const price = parseRupiahInput(r.unit_sell_price);
+                return sum + Math.round(qty * price * 100) / 100;
             }, 0),
         [rows],
     );
@@ -633,13 +664,13 @@ export default function OrderIntakeReview({
                 total: 0,
                 incomplete: false,
             };
-            const qty = parseFloat(row.quantity) || 0;
-            const price = parseFloat(row.unit_sell_price);
+            const qty = parseLocaleDecimal(row.quantity);
+            const price = parseRupiahInput(row.unit_sell_price);
             existing.itemsCount += 1;
             if (!row.ingredient_id || !Number.isFinite(price) || price <= 0 || qty <= 0) {
                 existing.incomplete = true;
             } else {
-                existing.total += qty * price;
+                existing.total += Math.round(qty * price * 100) / 100;
             }
             groups.set(key, existing);
         }
@@ -694,6 +725,8 @@ export default function OrderIntakeReview({
                     unit: r.unit.trim(),
                     quantity: parseDraftQuantity(r.quantity),
                     po_unit_price: r.po_unit_price,
+                    manual_price: parseRupiahInput(r.manual_price) > 0 ? parseRupiahInput(r.manual_price) : null,
+                    save_to_contract: Boolean(r.save_to_contract && canSaveToCurrentMonthContract),
                     nota_category: r.nota_category.trim() || null,
                     notes: r.notes.trim() || null,
                 })),
@@ -746,12 +779,15 @@ export default function OrderIntakeReview({
                     raw_name: r.raw_name.trim() || (r.ingredient_id && catalogById.get(r.ingredient_id)?.name) || '',
                     ingredient_id: r.ingredient_id,
                     unit: r.unit,
-                    quantity: parseFloat(r.quantity) || 0,
+                    quantity: parseLocaleDecimal(r.quantity),
                     po_unit_price: r.po_unit_price,
-                    unit_sell_price: parseFloat(r.unit_sell_price) || 0,
+                    manual_price: parseRupiahInput(r.manual_price) > 0 ? parseRupiahInput(r.manual_price) : null,
+                    save_to_contract: Boolean(r.save_to_contract && canSaveToCurrentMonthContract),
+                    unit_sell_price: parseRupiahInput(r.unit_sell_price),
                     nota_category: r.nota_category.trim() || null,
                     notes: r.notes || null,
                 })),
+                next_step: 'shopping',
             },
             {
                 preserveState: true,
@@ -816,11 +852,11 @@ export default function OrderIntakeReview({
                 if (!sku || !row.unit || sku.unit.toLowerCase() !== row.unit.trim().toLowerCase()) {
                     list.push({ code: 'unit', label: `Periksa satuan${sku ? ` (katalog: ${sku.unit})` : ''}` });
                 }
-                if (periodPricing ? !priceList[row.ingredient_id] : !sku?.contract_price) {
+                if (periodPricing ? !priceList[row.ingredient_id] && !(parseRupiahInput(row.manual_price) > 0) : !sku?.contract_price) {
                     list.push({ code: 'price', label: 'Harga belum tersedia' });
                 }
             }
-            if (!(Number(row.quantity) > 0)) {
+            if (!(parseLocaleDecimal(row.quantity) > 0)) {
                 list.push({ code: 'qty', label: 'Periksa jumlah' });
             }
             if (row.price_discrepancy) {
@@ -910,6 +946,7 @@ export default function OrderIntakeReview({
                             : {
                                   ...row,
                                   ingredient_id: sku.id,
+                                  manual_price: '',
                                   raw_name: row.raw_name || sku.name,
                                   unit: sku.unit,
                                   unit_sell_price: String(price),
@@ -1011,7 +1048,7 @@ export default function OrderIntakeReview({
                             {hasApprovedOrder ? 'Nilai pesanan' : 'Estimasi total kontrak'}
                         </p>
                         <p className="text-2xl font-bold tabular-nums" aria-live="polite">
-                            {rows.length && rows.every((row) => Number(row.unit_sell_price) > 0)
+                            {rows.length && rows.every((row) => parseRupiahInput(row.unit_sell_price) > 0 && parseLocaleDecimal(row.quantity) > 0)
                                 ? formatRupiah(totalEstimate)
                                 : 'Harga belum lengkap'}
                         </p>
@@ -1049,7 +1086,7 @@ export default function OrderIntakeReview({
 
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-blue-200/70 pt-3 text-xs sm:grid-cols-4">
                     <div>
-                        <dt className="text-blue-900/75">Tanggal Dokumen PO</dt>
+                        <dt className="text-blue-900/75">Tanggal dokumen RS</dt>
                         <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
                             {intake.document_order_date
                                 ? formatCompactDate(intake.document_order_date)
@@ -1057,7 +1094,7 @@ export default function OrderIntakeReview({
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-blue-900/75">Tanggal Input Sistem</dt>
+                        <dt className="text-blue-900/75">Tanggal PO otomatis</dt>
                         <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
                             {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
                         </dd>
@@ -1404,9 +1441,16 @@ export default function OrderIntakeReview({
                             />
                         </div>
                         <div className="sm:col-span-3">
-                            <label htmlFor="review-nota-category" className="block text-xs font-semibold text-ink">
-                                Peruntukan Default PO
-                            </label>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <label htmlFor="review-nota-category" className="block text-xs font-semibold text-ink">
+                                    Peruntukan Default PO
+                                </label>
+                                {notaCategory.trim() && (
+                                    <Badge variant="info">
+                                        {`Kode: ${formatPurposeCode(notaCategory)}`}
+                                    </Badge>
+                                )}
+                            </div>
                             <input
                                 id="review-nota-category"
                                 readOnly={isLocked}
@@ -1545,12 +1589,12 @@ export default function OrderIntakeReview({
                                 (priceLoading ||
                                     priceError ||
                                     !orderDate ||
-                                    rows.some((row) => !row.ingredient_id || !priceList[row.ingredient_id])) && (
+                                    rows.some((row) => !row.ingredient_id || (!priceList[row.ingredient_id] && !(Number(row.manual_price) > 0)))) && (
                                     <p role="status" className="text-muted">
                                         {priceLoading
                                             ? 'Memuat harga kontrak...'
                                             : priceError ||
-                                              'Pilih barang dengan harga kontrak yang berlaku sebelum menyetujui PO.'}
+                                              'Pilih bahan dan isi harga jual yang kosong.'}
                                     </p>
                                 )}
                         </div>
@@ -1665,8 +1709,11 @@ export default function OrderIntakeReview({
                                     <th scope="col" className="w-20 px-2.5 py-2">
                                         Satuan
                                     </th>
-                                    <th scope="col" className="relative w-8 px-2.5 py-2">
-                                        <span className="sr-only">Aksi</span>
+                                    <th scope="col" className="w-28 px-2.5 py-2 text-right">
+                                        Subtotal
+                                    </th>
+                                    <th scope="col" className="w-24 px-2.5 py-2 text-right">
+                                        Aksi
                                     </th>
                                 </tr>
                             </thead>
@@ -1693,6 +1740,8 @@ export default function OrderIntakeReview({
                                           ),
                                       ]
                                     : skuOptions;
+                                const canFillPrice = !isLocked && periodPricing && !!pricePeriodMeta && !priceLoading &&
+                                    !priceError && !!row.ingredient_id && !priceList[row.ingredient_id];
                                 const markedClarification = hasClarificationMark(row.notes);
                                 const rowHasBlockingIssue = currentIssues.some((it) => it.code !== 'discrepancy');
 
@@ -1742,19 +1791,34 @@ export default function OrderIntakeReview({
                                             <td className="px-2.5 py-2.5 align-top">
                                                 <input
                                                     aria-label={`Harga jual baris ${idx + 1}`}
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="0"
+                                                    type="text"
+                                                    inputMode="numeric"
                                                     value={row.unit_sell_price}
-                                                    readOnly
-                                                    title="Harga jual mengikuti barang dan periode PO"
+                                                    readOnly={!canFillPrice}
+                                                    placeholder={canFillPrice ? 'Isi harga' : undefined}
+                                                    onChange={event => {
+                                                        const value = event.target.value;
+                                                        const parsedPrice = parseRupiahInput(value);
+                                                        setRows(previous => previous.map((entry, index) => index === idx
+                                                            ? { ...entry, manual_price: value, unit_sell_price: value,
+                                                                price_discrepancy: entry.po_unit_price !== null && parsedPrice > 0 && Math.abs(entry.po_unit_price - parsedPrice) > 1 }
+                                                            : entry));
+                                                    }}
+                                                    title={canFillPrice ? 'Harga jual untuk barang belum tercantum di kontrak' : 'Harga mengikuti kontrak'}
                                                     className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary ${
-                                                        row.ingredient_id !== null
+                                                        !canFillPrice
                                                             ? 'cursor-not-allowed border-blue-200 bg-blue-50/70 font-semibold text-blue-800'
-                                                            : 'border-line bg-white text-ink'
+                                                            : 'border-amber-400 bg-white text-ink'
                                                     }`}
                                                     required
                                                 />
+                                                {canFillPrice && (
+                                                    <p className="mt-1 text-[11px] font-medium text-amber-800">
+                                                        {row.save_to_contract && canSaveToCurrentMonthContract
+                                                            ? 'Simpan ke kontrak'
+                                                            : 'Khusus PO ini'}
+                                                    </p>
+                                                )}
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 {isLocked ? (
@@ -1825,9 +1889,8 @@ export default function OrderIntakeReview({
                                                 <input
                                                     readOnly={isLocked}
                                                     aria-label={`Jumlah baris ${idx + 1}`}
-                                                    type="number"
-                                                    step="0.001"
-                                                    min="0.001"
+                                                    type="text"
+                                                    inputMode="decimal"
                                                     value={row.quantity}
                                                     onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
                                                     className="w-full rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
@@ -1845,22 +1908,70 @@ export default function OrderIntakeReview({
                                                     required
                                                 />
                                             </td>
-                                            <td className="px-2.5 py-2.5 align-top">
+                                            <td className="px-2.5 py-2.5 text-right align-top font-mono text-xs font-semibold tabular-nums text-ink">
+                                                {(() => {
+                                                    const sub =
+                                                        Math.round(
+                                                            parseLocaleDecimal(row.quantity) *
+                                                                parseRupiahInput(row.unit_sell_price) *
+                                                                100,
+                                                        ) / 100;
+                                                    return sub > 0 ? formatRupiah(sub) : '-';
+                                                })()}
+                                            </td>
+                                            <td className="px-2.5 py-2.5 text-right align-top">
                                                 {!isLocked && (
                                                     <button
                                                         type="button"
                                                         onClick={() => removeRow(idx)}
-                                                        className="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-muted hover:bg-danger-bg hover:text-danger-text focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-primary"
                                                         title="Hapus baris"
                                                         aria-label={`Hapus baris ${idx + 1} ${row.raw_name}`}
                                                     >
-                                                        <Icon name="trash" className="h-4 w-4" />
+                                                        <Icon name="trash" className="h-4 w-4" /> Hapus
                                                     </button>
                                                 )}
                                             </td>
                                         </tr>
+                                        {canFillPrice && (
+                                            <tr className="bg-amber-50/70">
+                                                <td colSpan={7} className="px-3 py-2.5 text-xs text-amber-950">
+                                                    <p className="font-semibold">
+                                                        {`${catalogById.get(row.ingredient_id ?? 0)?.name || row.raw_name} belum memiliki harga kontrak untuk ${intake.customer_name} bulan ini. Masukkan harga jual untuk melanjutkan.`}
+                                                    </p>
+                                                    <div className="mt-2 flex flex-wrap items-center gap-4">
+                                                        <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                                            <input
+                                                                type="radio"
+                                                                name={`price-scope-${idx}`}
+                                                                checked={!row.save_to_contract}
+                                                                onChange={() => updateRow(idx, 'save_to_contract', false)}
+                                                            />
+                                                            <span>Gunakan untuk PO ini saja</span>
+                                                        </label>
+                                                        {canSaveToCurrentMonthContract ? (
+                                                            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-primary-dark">
+                                                                <input
+                                                                    type="radio"
+                                                                    name={`price-scope-${idx}`}
+                                                                    checked={row.save_to_contract}
+                                                                    onChange={() => updateRow(idx, 'save_to_contract', true)}
+                                                                />
+                                                                <span>
+                                                                    {`Simpan juga ke kontrak ${intake.customer_name} (${formatPeriodMonth(orderDate.slice(0, 7))})`}
+                                                                </span>
+                                                            </label>
+                                                        ) : (
+                                                            <span className="text-[11px] text-muted">
+                                                                Simpan ke kontrak otomatis hanya tersedia untuk kontrak khusus RS bulan berjalan.
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        )}
                                         <tr>
-                                            <td colSpan={6} className="px-3 pb-3">
+                                            <td colSpan={7} className="px-3 pb-3">
                                                 <div className="flex flex-wrap items-center gap-3">
                                                     <div className="flex items-center gap-2">
                                                         <label
@@ -1985,8 +2096,8 @@ export default function OrderIntakeReview({
                                     >
                                         <Icon name="check" className="h-4 w-4" />
                                         {splitPreviewGroups.length > 1
-                                            ? `Setujui & Terbitkan ${splitPreviewGroups.length} Nota`
-                                            : 'Setujui & Buat Pesanan'}
+                                            ? `Setujui & Lanjut Belanja (${splitPreviewGroups.length} Nota)`
+                                            : 'Setujui & Lanjut Belanja'}
                                     </Button>
                                 </>
                             )}

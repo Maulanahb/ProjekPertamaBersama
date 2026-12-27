@@ -358,13 +358,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 </div>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
                     <div>
-                        <dt className="text-blue-800/80">Tanggal Dokumen PO</dt>
+                        <dt className="text-blue-800/80">Tanggal dokumen RS</dt>
                         <dd className="font-semibold tabular-nums">
                             {intake.document_order_date ? formatCompactDate(intake.document_order_date) : 'Tidak tercantum'}
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-blue-800/80">Input Sistem</dt>
+                        <dt className="text-blue-800/80">Tanggal PO otomatis</dt>
                         <dd className="font-semibold tabular-nums">
                             {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
                         </dd>
@@ -637,7 +637,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         <th className="w-24 px-3 py-2.5 text-right">Jumlah</th>
                                         <th className="w-24 px-3 py-2.5">Satuan *</th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
-                                        {isEditable && <th className="w-10 px-2 py-2.5" />}
+                                        {isEditable && <th className="w-24 px-2 py-2.5 text-right">Aksi</th>}
                                     </tr>
                                 </thead>
                                 {rows.map((row, idx) => {
@@ -730,10 +730,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                                 type="button"
                                                                 onClick={() => removeRow(idx)}
                                                                 title="Hapus baris"
-                                                                aria-label="Hapus baris"
-                                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center justify-center rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                                                                aria-label={`Hapus baris ${idx + 1} ${row.raw_name}`}
+                                                                className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-primary"
                                                             >
-                                                                <Icon name="trash" className="h-3.5 w-3.5" />
+                                                                <Icon name="trash" className="h-3.5 w-3.5" /> Hapus
                                                             </button>
                                                         )}
                                                     </td>

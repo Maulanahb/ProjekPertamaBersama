@@ -1,0 +1,533 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Customer;
+use App\Models\Ingredient;
+use App\Models\MonthlyInvoice;
+use App\Models\OrderIntake;
+use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class UnifiedOperationalFlowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createPublishedCustomerPeriod(
+        User $admin,
+        Customer $customer,
+        string $startsOn,
+        string $endsOn,
+        array $prices,
+    ): int {
+        return DB::table('price_periods')->insertGetId([
+            'customer_id' => $customer->id,
+            'starts_on' => $startsOn,
+            'ends_on' => $endsOn,
+            'prices' => json_encode($prices, JSON_THROW_ON_ERROR),
+            'created_by' => $admin->id,
+            'published_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    public function test_missing_contract_price_supports_po_only_save_to_contract_cross_period_guard_and_conflict(): void
+    {
+        $adminA = User::factory()->admin()->create(['name' => 'Admin Satu']);
+        $adminB = User::factory()->admin()->create(['name' => 'Admin Dua']);
+        $rs1 = Customer::factory()->create(['name' => 'RS Hermina Pasuruan', 'nota_code' => 'HPSN', 'is_active' => true]);
+        $rs2 = Customer::factory()->create(['name' => 'RS Saiful Anwar', 'nota_code' => 'RSSA', 'is_active' => true]);
+
+        $daging = Ingredient::factory()->create(['name' => 'Daging sapi', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $brokoli = Ingredient::factory()->create(['name' => 'Brokoli', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+
+        $monthStart = now()->startOfMonth()->toDateString();
+        $monthEnd = now()->endOfMonth()->toDateString();
+        $today = today()->toDateString();
+
+        // Dua RS dengan harga kontrak berbeda pada SKU yang sama, Brokoli belum ada di kontrak RS 1.
+        $periodRs1Id = $this->createPublishedCustomerPeriod($adminA, $rs1, $monthStart, $monthEnd, [
+            $daging->id => ['name' => $daging->name, 'unit' => 'kg', 'price' => 40000],
+        ]);
+        $this->createPublishedCustomerPeriod($adminA, $rs2, $monthStart, $monthEnd, [
+            $daging->id => ['name' => $daging->name, 'unit' => 'kg', 'price' => 43000],
+            $brokoli->id => ['name' => $brokoli->name, 'unit' => 'kg', 'price' => 26000],
+        ]);
+
+        // 1. PO 1 RS1: Brokoli diisi manual khusus PO ini saja (save_to_contract = false)
+        $intake1 = OrderIntake::create([
+            'customer_id' => $rs1->id,
+            'uploaded_by' => $adminA->id,
+            'source_type' => 'manual',
+            'status' => 'needs_review',
+            'parsed_payload' => [
+                'po_number' => OrderIntake::poNumber($rs1, true),
+                'input_date' => $today,
+                'order_date' => $today,
+                'items' => [],
+            ],
+        ]);
+
+        $this->actingAs($adminA)
+            ->post(route('order-intakes.approve', $intake1), [
+                'delivery_date' => $today,
+                'nota_category' => 'Pasien',
+                'next_step' => 'shopping',
+                'items' => [
+                    [
+                        'raw_name' => 'Brokoli',
+                        'ingredient_id' => $brokoli->id,
+                        'unit' => 'kg',
+                        'quantity' => 2.5,
+                        'manual_price' => 25000,
+                        'save_to_contract' => false,
+                    ],
+                ],
+            ])
+            ->assertRedirectContains('/shopping-list')
+            ->assertRedirectContains("customer_id={$rs1->id}");
+
+        $order1 = SupplyOrder::query()->where('intake_id', $intake1->id)->firstOrFail();
+        $this->assertEquals(62500.0, (float) $order1->total_sell_amount);
+        // Kontrak RS1 belum berubah
+        $pricesAfterPo1 = json_decode((string) DB::table('price_periods')->where('id', $periodRs1Id)->value('prices'), true);
+        $this->assertArrayNotHasKey($brokoli->id, $pricesAfterPo1);
+
+        // 2. PO 2 RS1 pada hari yang sama (peruntukan Dokter): Simpan juga ke kontrak RS bulan ini (save_to_contract = true)
+        $intake2 = OrderIntake::create([
+            'customer_id' => $rs1->id,
+            'uploaded_by' => $adminA->id,
+            'source_type' => 'manual',
+            'status' => 'needs_review',
+            'parsed_payload' => [
+                'po_number' => OrderIntake::poNumber($rs1, true),
+                'input_date' => $today,
+                'order_date' => $today,
+                'items' => [],
+            ],
+        ]);
+
+        $this->actingAs($adminA)
+            ->post(route('order-intakes.approve', $intake2), [
+                'delivery_date' => $today,
+                'nota_category' => 'Dokter',
+                'items' => [
+                    [
+                        'raw_name' => 'Brokoli',
+                        'ingredient_id' => $brokoli->id,
+                        'unit' => 'kg',
+                        'quantity' => 2,
+                        'manual_price' => 28000,
+                        'save_to_contract' => true,
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $pricesAfterPo2 = json_decode((string) DB::table('price_periods')->where('id', $periodRs1Id)->value('prices'), true);
+        $this->assertSame(28000.0, (float) ($pricesAfterPo2[$brokoli->id]['price'] ?? 0));
+        $this->assertDatabaseHas('ingredient_price_logs', [
+            'ingredient_id' => $brokoli->id,
+            'price_type' => 'sell_contract',
+            'new_price' => 28000,
+            'changed_by' => $adminA->id,
+        ]);
+        // Transaksi PO 1 historis tetap Rp62.500 (tidak berubah!)
+        $this->assertEquals(62500.0, (float) $order1->refresh()->total_sell_amount);
+
+        // 3. Konflik 2 Admin: Brokoli kini sudah punya harga kontrak Rp28.000; PO 3 Admin B tidak bisa menimpa
+        $intake3 = OrderIntake::create([
+            'customer_id' => $rs1->id,
+            'uploaded_by' => $adminB->id,
+            'source_type' => 'manual',
+            'status' => 'needs_review',
+            'parsed_payload' => [
+                'po_number' => OrderIntake::poNumber($rs1, true),
+                'input_date' => $today,
+                'order_date' => $today,
+                'items' => [],
+            ],
+        ]);
+
+        $this->actingAs($adminB)
+            ->post(route('order-intakes.approve', $intake3), [
+                'delivery_date' => $today,
+                'items' => [
+                    [
+                        'raw_name' => 'Brokoli',
+                        'ingredient_id' => $brokoli->id,
+                        'unit' => 'kg',
+                        'quantity' => 1,
+                        'manual_price' => 30000,
+                        'save_to_contract' => true,
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        // Harga kontrak tetap Rp28.000 (tidak tertimpa 30000) dan PO 3 memakai kontrak Rp28.000
+        $order3 = SupplyOrder::query()->where('intake_id', $intake3->id)->firstOrFail();
+        $this->assertEquals(28000.0, (float) $order3->total_sell_amount);
+
+        // 4. Kontrak lintas bulan (periode bulan lalu): save_to_contract wajib ditolak
+        $prevStart = now()->subMonthNoOverflow()->startOfMonth()->toDateString();
+        $prevEnd = now()->subMonthNoOverflow()->endOfMonth()->toDateString();
+        $rsOld = Customer::factory()->create(['name' => 'RS Lintas Bulan', 'nota_code' => 'RSLB', 'is_active' => true]);
+        $this->createPublishedCustomerPeriod($adminA, $rsOld, $prevStart, $prevEnd, [
+            $daging->id => ['name' => $daging->name, 'unit' => 'kg', 'price' => 39000],
+        ]);
+
+        $intakeCross = OrderIntake::create([
+            'customer_id' => $rsOld->id,
+            'uploaded_by' => $adminA->id,
+            'source_type' => 'manual',
+            'status' => 'needs_review',
+            'parsed_payload' => [
+                'po_number' => OrderIntake::poNumber($rsOld, true),
+                'document_order_date' => $prevStart,
+                'input_date' => $today,
+                'order_date' => $prevStart,
+                'items' => [],
+            ],
+        ]);
+
+        $this->actingAs($adminA)
+            ->post(route('order-intakes.approve', $intakeCross), [
+                'delivery_date' => $today,
+                'items' => [
+                    [
+                        'raw_name' => 'Brokoli',
+                        'ingredient_id' => $brokoli->id,
+                        'unit' => 'kg',
+                        'quantity' => 2,
+                        'manual_price' => 24000,
+                        'save_to_contract' => true,
+                    ],
+                ],
+            ])
+            ->assertSessionHasErrors('items');
+    }
+
+    public function test_unified_belanja_packing_multi_nota_stock_waste_draft_idempotency_and_gudang_isolation(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Hermina Pasuruan', 'nota_code' => 'HPSN', 'is_active' => true]);
+
+        $daging = Ingredient::factory()->create(['name' => 'Daging sapi', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $kentang = Ingredient::factory()->create(['name' => 'Kentang', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+
+        $today = today()->toDateString();
+        $yesterday = today()->subDay()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'PO-011226-HPSN',
+            'nota_number' => '011226-HPSN',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'created_by' => $admin->id,
+            'confirmed_by' => $admin->id,
+            'confirmed_at' => now(),
+        ]);
+
+        $dagingLine = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $daging->id,
+            'raw_item_name' => 'Daging sapi',
+            'unit' => 'kg',
+            'quantity' => 20,
+            'unit_sell_price' => 40000,
+            'subtotal_sell' => 800000,
+        ]);
+
+        $kentangLine = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $kentang->id,
+            'raw_item_name' => 'Kentang',
+            'unit' => 'kg',
+            'quantity' => 5,
+            'unit_sell_price' => 20000,
+            'subtotal_sell' => 100000,
+        ]);
+
+        // 0. Role isolation Gudang: /shopping-list bebas harga jual/beli & complete-packing 403
+        $this->actingAs($gudang)
+            ->get('/shopping-list')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('admin', false)
+                ->missing('rows.0.lines.0.unit_sell_price')
+                ->missing('rows.0.lines.0.standard_price')
+                ->where('sources', [])
+            );
+
+        $this->actingAs($gudang)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'draft',
+                'version' => 1,
+                'items' => [
+                    ['id' => $dagingLine->id, 'delivered_quantity' => 20],
+                    ['id' => $kentangLine->id, 'delivered_quantity' => 5],
+                ],
+            ])
+            ->assertForbidden();
+
+        // 1. Draf tidak memotong stok dan tidak membuat penerimaan
+        $this->actingAs($admin)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'draft',
+                'version' => 1,
+                'items' => [
+                    ['id' => $dagingLine->id, 'bought_quantity' => 21, 'delivered_quantity' => 20.1, 'unit_buy_price' => 35000],
+                    ['id' => $kentangLine->id, 'bought_quantity' => 5, 'delivered_quantity' => 5, 'unit_buy_price' => 15000],
+                ],
+            ])
+            ->assertSessionHas('success');
+
+        $this->assertSame('preparing', $order->refresh()->status);
+        $this->assertEquals(0.0, (float) $daging->refresh()->current_stock);
+        $this->assertDatabaseCount('material_receipts', 0);
+
+        // 2. Uji parser teks nota lokal (fallback saat AI tidak dikonfigurasi)
+        config(['services.gemini.api_key' => '']);
+        $this->actingAs($admin)
+            ->postJson(route('material-receipts.interpret'), [
+                'raw_text' => "Daging sapi 10 kg @Rp35.000/kg\nKentang 5 kg @Rp15.000/kg",
+            ])
+            ->assertOk()
+            ->assertJsonCount(2, 'items')
+            ->assertJsonPath('items.0.bought', 10)
+            ->assertJsonPath('items.0.price', 35000);
+
+        // 3. Finalisasi multi-nota dengan 2 harga berbeda (10×35.000 + 11×37.000 = 21 kg, Rp757.000),
+        //    belanja beda hari ($yesterday), sisa 0,9 kg ke stok!
+        $payload = [
+            'mode' => 'finalize',
+            'version' => 1,
+            'submission_id' => 'uniq-packing-001',
+            'purchase_date' => $yesterday,
+            'realization_date' => $today,
+            'weight_confirmed' => true,
+            'items' => [
+                [
+                    'id' => $dagingLine->id,
+                    'bought_quantity' => 21,
+                    'delivered_quantity' => 20.1,
+                    'unit_buy_price' => 35000, // Referensi pilihan tidak mengubah rincian nota asli Rp757.000
+                    'remainder_action' => 'stock',
+                ],
+                [
+                    'id' => $kentangLine->id,
+                    'bought_quantity' => 5,
+                    'delivered_quantity' => 5,
+                    'unit_buy_price' => 15000,
+                    'remainder_action' => 'stock',
+                ],
+            ],
+            'receipts' => [
+                [
+                    'label' => 'Nota 1',
+                    'shop' => 'Pasar Besar',
+                    'purchase_date' => $yesterday,
+                    'items' => [
+                        ['ingredient_id' => $daging->id, 'unit' => 'kg', 'quantity' => 10, 'unit_price' => 35000],
+                        ['ingredient_id' => $kentang->id, 'unit' => 'kg', 'quantity' => 5, 'unit_price' => 15000],
+                    ],
+                ],
+                [
+                    'label' => 'Nota 2',
+                    'shop' => 'Pasar Gadang',
+                    'purchase_date' => $today,
+                    'items' => [
+                        ['ingredient_id' => $daging->id, 'unit' => 'kg', 'quantity' => 11, 'unit_price' => 37000],
+                    ],
+                ],
+            ],
+        ];
+
+        $this->actingAs($admin)
+            ->post(route('shopping-list.complete-packing', $order), $payload)
+            ->assertRedirect(route('supply-orders.show', ['supplyOrder' => $order->id, 'from_packing' => 1]));
+
+        $order->refresh();
+        $this->assertSame('delivered', $order->status);
+        // Tagihan jual: 20,1 * 40.000 + 5 * 20.000 = 804.000 + 100.000 = 904.000
+        $this->assertEquals(904000.0, (float) $order->total_sell_amount);
+        // 2 nota pembelian terpisah tercipta, masing-masing menjaga harga asli Rp35.000 & Rp37.000 (total daging Rp757.000)
+        $this->assertDatabaseCount('material_receipts', 2);
+        $dagingReceiptTotal = (float) DB::table('material_receipt_details')
+            ->where('ingredient_id', $daging->id)
+            ->selectRaw('SUM(quantity * unit_price) as total')
+            ->value('total');
+        $this->assertEquals(757000.0, $dagingReceiptTotal);
+        // Sisa 0,9 kg daging tetap masuk stok (21 - 20,1 = 0,9 kg)
+        $this->assertEquals(0.9, (float) $daging->refresh()->current_stock);
+        $this->assertEquals(0.0, (float) $kentang->refresh()->current_stock);
+
+        // 4. Klik ganda dengan submission_id sama dicegah secara idempoten (stok & nota tidak dobel)
+        $this->actingAs($admin)
+            ->post(route('shopping-list.complete-packing', $order), $payload)
+            ->assertRedirect(route('supply-orders.show', $order))
+            ->assertSessionHas('info');
+
+        $this->assertDatabaseCount('material_receipts', 2);
+        $this->assertEquals(0.9, (float) $daging->refresh()->current_stock);
+    }
+
+    public function test_remainder_waste_and_insufficient_stock_and_three_decimal_notas_to_invoice_and_history(): void
+    {
+        $admin = User::factory()->admin()->create(['name' => 'Admin Utama']);
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Wava Husada', 'nota_code' => 'WHKP', 'is_active' => true]);
+        $customerUser = User::factory()->customer($rs->id)->create();
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        // 1. Uji sisa "Susut" (dibeli 2 kg, dikirim 1,03 kg -> susut 0,97 kg, sisa stok 0)
+        $orderA = SupplyOrder::create([
+            'order_number' => 'PO-011226-WHKP',
+            'nota_number' => '011226-WHKP',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'created_by' => $admin->id,
+        ]);
+        $lineA = SupplyOrderItem::create([
+            'supply_order_id' => $orderA->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 1,
+            'unit_sell_price' => 40000,
+            'subtotal_sell' => 40000,
+        ]);
+
+        // Cek penolakan stok kurang (dikirim 5 kg saat dibeli 0 dan stok 0)
+        $this->actingAs($admin)
+            ->post(route('shopping-list.complete-packing', $orderA), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [
+                    ['id' => $lineA->id, 'bought_quantity' => 0, 'delivered_quantity' => 5, 'unit_buy_price' => 0, 'remainder_action' => 'stock'],
+                ],
+            ])
+            ->assertSessionHasErrors('packing');
+        $this->assertSame('confirmed', $orderA->refresh()->status);
+
+        // Finalisasi Nota 1: 1,03 kg * Rp40.000 = Rp41.200 (sisa 0,97 kg susut)
+        $this->actingAs($admin)
+            ->post(route('shopping-list.complete-packing', $orderA), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [
+                    ['id' => $lineA->id, 'bought_quantity' => 2, 'delivered_quantity' => 1.03, 'unit_buy_price' => 32000, 'remainder_action' => 'waste'],
+                ],
+            ])
+            ->assertRedirect();
+
+        $this->assertEquals(41200.0, (float) $orderA->refresh()->total_sell_amount);
+        $this->assertEquals(0.0, (float) $ayam->refresh()->current_stock);
+        $this->assertDatabaseHas('material_receipt_details', [
+            'ingredient_id' => $ayam->id,
+            'condition' => 'rusak',
+            'quantity' => 0.97,
+        ]);
+
+        // Nota 2 (1,2 kg -> Rp48.000) dan Nota 3 (1,4 kg -> Rp56.000) -> Total 3 nota = Rp145.200
+        foreach ([['PO-021226-WHKP', '021226-WHKP', 1.2, 48000.0], ['PO-031226-WHKP', '031226-WHKP', 1.4, 56000.0]] as [$poNum, $ntNum, $qty, $expectedTotal]) {
+            $ord = SupplyOrder::create([
+                'order_number' => $poNum,
+                'nota_number' => $ntNum,
+                'nota_category' => 'Pasien',
+                'customer_id' => $rs->id,
+                'source_type' => 'manual',
+                'order_date' => $today,
+                'delivery_date' => $today,
+                'status' => 'confirmed',
+                'created_by' => $admin->id,
+            ]);
+            $ln = SupplyOrderItem::create([
+                'supply_order_id' => $ord->id,
+                'ingredient_id' => $ayam->id,
+                'raw_item_name' => 'Ayam Fillet',
+                'unit' => 'kg',
+                'quantity' => $qty,
+                'unit_sell_price' => 40000,
+                'subtotal_sell' => round($qty * 40000, 2),
+            ]);
+            $this->actingAs($admin)->post(route('shopping-list.complete-packing', $ord), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [
+                    ['id' => $ln->id, 'bought_quantity' => $qty, 'delivered_quantity' => $qty, 'unit_buy_price' => 32000, 'remainder_action' => 'stock'],
+                ],
+            ])->assertRedirect();
+
+            $this->assertEquals($expectedTotal, (float) $ord->refresh()->total_sell_amount);
+        }
+
+        // Rekap Invoice Bulanan: 3 nota = Rp145.200, rekap ulang anti-duplikat
+        $period = now()->format('Y-m');
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id,
+            'billing_period' => $period,
+        ])->assertRedirect();
+
+        $invoice = MonthlyInvoice::query()->firstOrFail();
+        $this->assertSame(3, $invoice->nota_count);
+        $this->assertEquals(145200.0, (float) $invoice->total_amount);
+
+        // Rekap ulang tidak membuat invoice kedua
+        $this->actingAs($admin)->post(route('monthly-invoices.generate'), [
+            'customer_id' => $rs->id,
+            'billing_period' => $period,
+        ])->assertSessionHas('warning');
+        $this->assertDatabaseCount('monthly_invoices', 1);
+
+        // Biaya Lain dengan 3 field sederhana (tanggal, nominal, catatan — kategori default 'other')
+        $this->actingAs($admin)->post(route('admin.expenses.store'), [
+            'expense_date' => $today,
+            'description' => 'Bensin dan kemasan kirim RS',
+            'amount' => 45000,
+        ])->assertSessionHas('success');
+        $this->assertDatabaseHas('operational_expenses', [
+            'category' => 'other',
+            'description' => 'Bensin dan kemasan kirim RS',
+            'amount' => 45000,
+        ]);
+
+        // Riwayat Transaksi: Admin bisa akses & filter, Gudang & Customer ditolak (403)
+        $this->actingAs($admin)
+            ->get(route('transaction-history.index', ['customer_id' => $rs->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('TransactionHistory/Index')
+                ->where('filters.customer_id', (string) $rs->id)
+                ->has('entries', 4) // 3 SupplyOrder + 1 MonthlyInvoice
+            );
+
+        $this->actingAs($gudang)->get(route('transaction-history.index'))->assertForbidden();
+        $this->actingAs($customerUser)->get(route('transaction-history.index'))->assertForbidden();
+    }
+}

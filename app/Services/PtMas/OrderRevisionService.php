@@ -44,11 +44,15 @@ class OrderRevisionService
     public function view(SupplyOrder $order, bool $admin): array
     {
         $files = $admin ? DB::table('operational_evidence')->where('kind', 'revision')->whereIn('record_id', $this->history($order)->select('id'))->pluck('id', 'record_id') : [];
-        $history = $this->history($order)->latest('id')->get()->map(function (object $entry) use ($admin, $files): array {
+        $entries = $this->history($order)->latest('id')->get();
+        $actors = $admin ? DB::table('users')->whereIn('id', $entries->pluck('decided_by')->filter()->unique())->pluck('name', 'id') : [];
+        $history = $entries->map(function (object $entry) use ($admin, $files, $actors): array {
             $row = (array) $entry;
             $row['evidence_id'] = $files[$entry->id] ?? null;
             $row['changes'] = json_decode($entry->changes, true, 512, JSON_THROW_ON_ERROR);
-            if (! $admin) {
+            if ($admin) {
+                $row['decision_actor'] = $actors[$entry->decided_by] ?? null;
+            } else {
                 unset($row['requested_by'],$row['decided_by']);
             }
 

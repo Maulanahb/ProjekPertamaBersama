@@ -2,9 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AccountRequestStatus;
+use App\Enums\PasswordResetStatus;
+use App\Models\AccountRequest;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\OrderIntake;
+use App\Models\PasswordResetRequest;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
@@ -174,24 +178,25 @@ class AdminFlowUxTest extends TestCase
                 ->where('adminFlowCounts.nota', 3)
                 ->where('adminFlowCounts.invoice', 1)
                 ->where('app.operationalPeriod', $currentMonth)
-                ->where('navigation.groups.1.items.0.label', 'PO Masuk')
-                ->where('navigation.groups.1.items.1.label', 'Belanja')
-                ->where('navigation.groups.1.items.2.label', 'Timbang')
-                ->where('navigation.groups.1.items.3.label', 'Nota Harian')
-                ->where('navigation.groups.1.items.3.badgeKey', 'supply-orders.nota')
-                ->where('navigation.groups.1.items.4.label', 'Invoice')
-                ->where('navigation.groups.1.items.4.href', route('monthly-invoices.index', ['billing_period' => $currentMonth]))
+                ->where('navigation.groups.0.items.0.label', 'Dashboard')
+                ->where('navigation.groups.1.items.0.label', 'Pesanan RS')
+                ->where('navigation.groups.1.items.1.label', 'Belanja & Packing')
+                ->where('navigation.groups.1.items.2.label', 'Nota & Invoice')
+                ->where('navigation.groups.1.items.2.badgeKey', 'supply-orders.nota')
                 ->has('navigation.groups.1.items', 5)
-                ->where('navigation.groups.2.title', 'Gudang & Pengadaan')
+                ->where('navigation.groups.1.items.3.label', 'Harga Jual')
+                ->where('navigation.groups.1.items.4.label', 'Katalog Bahan (SKU)')
+                ->where('navigation.groups.2.title', 'Inventori')
                 ->where('navigation.groups.2.isDropdown', true)
                 ->where('navigation.groups.2.items.0.label', 'Beranda Gudang')
                 ->where('navigation.groups.2.items.1.label', 'Pembelian & Penerimaan')
                 ->where('navigation.groups.2.items.2.label', 'Kartu Stok')
                 ->where('navigation.groups.2.items.3.label', 'Pembelian Vendor')
                 ->where('navigation.groups.2.items.4.label', 'Pemasok')
-                ->where('navigation.groups.3.items.0.label', 'Harga Jual')
-                ->where('navigation.groups.3.items.4.label', 'Pengajuan Akun')
-                ->where('navigation.groups.3.items.5.label', 'Reset Kata Sandi')
+                ->where('navigation.groups.2.items.5.label', 'Cetak Laporan')
+                ->has('navigation.groups.3.items', 2)
+                ->where('navigation.groups.3.items.0.label', 'Riwayat Transaksi')
+                ->where('navigation.groups.3.items.1.label', 'Manajemen Akun')
             );
 
         // Verify clicking each target route returns the exact count shown in adminFlowCounts
@@ -228,7 +233,19 @@ class AdminFlowUxTest extends TestCase
 
         // Verify sidebar pending badges expose Nota Harian count for Admin only
         $menuService = app(NavigationMenuService::class);
+        AccountRequest::factory()->create(['status' => AccountRequestStatus::Diajukan]);
+        PasswordResetRequest::create([
+            'user_id' => $gudang->id,
+            'email' => $gudang->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+        foreach (['admin.users.index', 'customers.index', 'admin.account-requests.index', 'admin.password-resets.index'] as $route) {
+            $this->actingAs($admin)->get(route($route))->assertOk()
+                ->assertInertia(fn ($page) => $page->where('navigation.groups.3.items.1.active', true));
+        }
+
         $adminBadges = $menuService->pendingBadgesForUser($admin);
+        $this->assertSame(2, $adminBadges['admin.users.index']);
         $this->assertSame(1, $adminBadges['order-intakes.index'] ?? null);
         $this->assertSame(1, $adminBadges['shopping-list.index'] ?? null);
         $this->assertSame(3, $adminBadges['supply-orders.index'] ?? null);
@@ -236,6 +253,7 @@ class AdminFlowUxTest extends TestCase
         $this->assertSame(1, $adminBadges['monthly-invoices.index'] ?? null);
 
         $gudangBadges = $menuService->pendingBadgesForUser($gudang);
+        $this->assertArrayNotHasKey('admin.users.index', $gudangBadges);
         $this->assertArrayNotHasKey('supply-orders.nota', $gudangBadges);
 
         // Role isolation: Gudang and Customer do not receive adminFlowCounts or Admin-only menus
@@ -355,27 +373,27 @@ class AdminFlowUxTest extends TestCase
                 ->has('rows', 0)
             );
 
-        // Timbang tab: confirmed/preparing
+        // Timbang tab: confirmed/preparing (activates Belanja & Packing in Admin sidebar)
         $this->actingAs($admin)
             ->get('/supply-orders?tab=timbang')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('filters.tab', 'timbang')
                 ->where('navigation.groups.1.items.0.active', false)
-                ->where('navigation.groups.1.items.2.active', true)
+                ->where('navigation.groups.1.items.1.active', true)
                 ->has('orders', 1)
                 ->where('orders.0.order_number', 'SO-TAB-0001')
             );
 
-        // Nota tab: delivered today only (Nota Harian active, PO Masuk & Timbang inactive)
+        // Nota tab: delivered today only (Nota & Invoice active, Pesanan RS & Belanja & Packing inactive)
         $this->actingAs($admin)
             ->get('/supply-orders?tab=nota')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('filters.tab', 'nota')
                 ->where('navigation.groups.1.items.0.active', false)
-                ->where('navigation.groups.1.items.2.active', false)
-                ->where('navigation.groups.1.items.3.active', true)
+                ->where('navigation.groups.1.items.1.active', false)
+                ->where('navigation.groups.1.items.2.active', true)
                 ->has('orders', 1)
                 ->where('orders.0.order_number', 'SO-TAB-0002')
             );

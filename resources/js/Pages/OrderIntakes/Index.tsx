@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Compone
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getOrderIntakeStatus } from '@/lib/statuses';
-import { formatCompactDate, formatCompactDateTime } from '@/lib/units';
+import { formatCompactDate, formatCompactDateTime, formatPurposeCode } from '@/lib/units';
 import type { Paginated } from '@/types/pagination';
 import type { OrderIntakeRow, PtMasCustomerOption } from '@/types/ptmas';
 
@@ -85,6 +85,7 @@ const DEMO_PRESETS = [
 ];
 
 export default function OrderIntakesIndex({
+    today,
     intakes,
     pagination,
     customers,
@@ -167,7 +168,6 @@ export default function OrderIntakesIndex({
     const form = useForm<{
         customer_id: string;
         source_type: string;
-        document_order_date: string;
         delivery_date: string;
         external_po_number: string;
         nota_category: string;
@@ -177,7 +177,6 @@ export default function OrderIntakesIndex({
     }>({
         customer_id: '',
         source_type: 'excel',
-        document_order_date: '',
         delivery_date: '',
         external_po_number: '',
         nota_category: '',
@@ -185,6 +184,11 @@ export default function OrderIntakesIndex({
         file: null,
         notes: '',
     });
+
+    const hospitalCode = customers.find(customer => String(customer.id) === form.data.customer_id)?.nota_code;
+    const numberPattern = hospitalCode && today
+        ? `PO-01${today.slice(5, 7)}${today.slice(2, 4)}-${hospitalCode.toUpperCase()}`
+        : null;
 
     const handleFileChange = (file: File | null) => {
         form.setData('file', file);
@@ -216,7 +220,6 @@ export default function OrderIntakesIndex({
         form.transform((data) => ({
             ...data,
             raw_text: mode === 'text' ? data.raw_text : '',
-            document_order_date: data.document_order_date || null,
             nota_category: data.nota_category.trim() || null,
         }));
         form.post('/order-intakes', {
@@ -304,11 +307,15 @@ export default function OrderIntakesIndex({
                                 <span>Tambah Pesanan</span>
                             </Button>
                             <AppLink
-                                href="/shopping-list"
+                                href={
+                                    filters.customer_id
+                                        ? `/shopping-list?customer_id=${encodeURIComponent(filters.customer_id)}`
+                                        : '/shopping-list'
+                                }
                                 routeName="shopping-list.index"
                                 className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
-                                <span>Lanjut ke Belanja</span>
+                                <span>Lanjut ke Belanja &amp; Packing</span>
                                 <Icon name="arrow-right" className="h-3.5 w-3.5" />
                             </AppLink>
                         </div>
@@ -705,35 +712,33 @@ export default function OrderIntakesIndex({
                             </div>
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-4">
                             <div>
-                                <label htmlFor="po-doc-date" className="mb-1 block text-xs font-semibold text-ink">
-                                    Tanggal Dokumen PO <span className="font-normal text-muted">(opsional, acuan kontrak)</span>
-                                </label>
-                                <DateInput
-                                    id="po-doc-date"
-                                    max={form.data.delivery_date || undefined}
-                                    value={form.data.document_order_date}
-                                    onChange={(iso) => form.setData('document_order_date', iso)}
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                />
-                                {form.errors.document_order_date && (
-                                    <p className="mt-1 text-xs text-red-600">{form.errors.document_order_date}</p>
-                                )}
-                            </div>
-                            <div>
-                                <label htmlFor="po-nota-category" className="mb-1 block text-xs font-semibold text-ink">
-                                    Peruntukan Nota <span className="font-normal text-muted">(opsional)</span>
-                                </label>
+                                <div className="mb-1 flex flex-wrap items-center gap-2">
+                                    <label htmlFor="po-nota-category" className="block text-xs font-semibold text-ink">
+                                        Peruntukan Nota <span className="font-normal text-muted">(opsional)</span>
+                                    </label>
+                                    {form.data.nota_category.trim() && (
+                                        <Badge variant="info">
+                                            {`Kode: ${formatPurposeCode(form.data.nota_category)}`}
+                                        </Badge>
+                                    )}
+                                </div>
                                 <input
                                     id="po-nota-category"
                                     type="text"
                                     maxLength={40}
+                                    list="intake-create-purposes"
                                     value={form.data.nota_category}
                                     onChange={(e) => form.setData('nota_category', e.target.value)}
                                     placeholder="Pasien, Dokter, Karyawan, dll."
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
+                                <datalist id="intake-create-purposes">
+                                    <option value="Pasien" />
+                                    <option value="Dokter" />
+                                    <option value="Karyawan" />
+                                </datalist>
                             </div>
                         </div>
 
@@ -747,9 +752,14 @@ export default function OrderIntakesIndex({
                                     type="text"
                                     value={form.data.external_po_number}
                                     onChange={(e) => form.setData('external_po_number', e.target.value)}
-                                    placeholder="Contoh: PO/RSB/2026/12/088"
+                                    placeholder="Kosongkan untuk nomor otomatis"
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
+                                {numberPattern && (
+                                    <p className="mt-1 text-xs text-muted">
+                                        Contoh nomor otomatis <strong>{numberPattern}</strong>. Urutan ditentukan saat PO dibuat.
+                                    </p>
+                                )}
                             </div>
                             <div>
                                 <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">
@@ -843,7 +853,6 @@ export default function OrderIntakesIndex({
                                     router.post('/order-intakes', {
                                         customer_id: form.data.customer_id,
                                         source_type: 'manual',
-                                        document_order_date: form.data.document_order_date || null,
                                         delivery_date: form.data.delivery_date || null,
                                         external_po_number: form.data.external_po_number || null,
                                         nota_category: form.data.nota_category.trim() || null,

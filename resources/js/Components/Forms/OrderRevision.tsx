@@ -49,6 +49,8 @@ interface Revision {
         version: number;
         message: string;
         created_at: string;
+        decided_at?: string | null;
+        decision_actor?: string | null;
         source: string;
         reason: string | null;
         changes: Preview[];
@@ -472,9 +474,15 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
                         <summary className="flex cursor-pointer flex-wrap items-center gap-2 font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                             <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                             <span className="text-xs text-muted">
-                                {`Versi asal ${entry.version} · ${entry.source === 'wa' ? 'WhatsApp' : 'Portal'} · ${formatCompactDateTime(entry.created_at)}`}
+                                {`Versi asal ${entry.version} · ${entry.source === 'wa' ? 'WhatsApp' : 'Portal'} · Diajukan ${formatCompactDateTime(entry.created_at)}`}
                             </span>
                         </summary>
+                        {entry.decided_at && (
+                            <p className="mt-2 text-xs text-muted">
+                                {statuses[entry.status].label} {entry.decision_actor && `oleh ${entry.decision_actor} `}
+                                pada {formatCompactDateTime(entry.decided_at)}
+                            </p>
+                        )}
                         <p className="my-3 whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs text-ink">
                             {entry.message}
                         </p>

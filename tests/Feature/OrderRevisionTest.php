@@ -8,6 +8,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\MonthlyInvoiceService;
+use App\Services\PtMas\OrderRevisionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -108,6 +109,11 @@ class OrderRevisionTest extends TestCase
         $this->post("$url/2/reject", ['reason' => 'Belum jelas'])->assertSessionHasNoErrors();
         $this->assertEquals(25, $line->refresh()->quantity);
         $this->assertSame('rejected', DB::table('order_revisions')->find(2)->status);
+        $service = app(OrderRevisionService::class);
+        $decision = $service->view($order, true)['history']->first();
+        $this->assertSame($admin->name, $decision['decision_actor']);
+        $this->assertNotNull($decision['decided_at']);
+        $this->assertArrayNotHasKey('decision_actor', $service->view($order, false)['history']->first());
         $order->update(['status' => 'delivered']);
         $this->post($url, $data)->assertSessionHasErrors('revision');
     }

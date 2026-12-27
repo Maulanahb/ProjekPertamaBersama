@@ -53,6 +53,33 @@ class PricePeriodTest extends TestCase
         $this->assertSame('PO-010127-HPSN', OrderIntake::poNumber($rs));
     }
 
+    public function test_admin_can_fill_a_missing_po_price_without_overwriting_the_contract(): void
+    {
+        $rs = Customer::factory()->create();
+        $priced = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
+        $missing = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
+        $this->publishTestPrices([$priced->id => 25000]);
+        $this->actingAs(User::factory()->admin()->create())->post(route('order-intakes.store'), [
+            'customer_id' => $rs->id, 'source_type' => 'manual',
+        ])->assertSessionHasNoErrors();
+        $draft = OrderIntake::sole();
+        $url = route('order-intakes.approve', $draft);
+        $data = ['delivery_date' => today()->addDay()->toDateString(), 'items' => [
+            ['raw_name' => $priced->name, 'ingredient_id' => $priced->id, 'unit' => 'kg', 'quantity' => 1, 'manual_price' => 1],
+            ['raw_name' => $missing->name, 'ingredient_id' => $missing->id, 'unit' => 'kg', 'quantity' => 2],
+        ]];
+        $this->post($url, $data)->assertSessionHasErrors('items');
+        $data['items'][1]['manual_price'] = 0;
+        $this->post($url, $data)->assertSessionHasErrors('items.1.manual_price');
+        $data['items'][1]['manual_price'] = 18000;
+        $this->post($url, $data)->assertSessionHasNoErrors();
+        $this->assertSame([$missing->id => 18000], $draft->refresh()->parsed_payload['manual_sell_prices']);
+        $lines = SupplyOrder::sole()->items->keyBy('ingredient_id');
+        $this->assertSame(25000.0, (float) $lines[$priced->id]->unit_sell_price);
+        $this->assertSame(36000.0, (float) $lines[$missing->id]->subtotal_sell);
+        $this->assertArrayNotHasKey($missing->id, PricePeriodService::pricesOn(today()->toDateString(), $rs->id));
+    }
+
     public function test_admin_adds_new_goods_only_to_the_po_period_without_changing_existing_prices(): void
     {
         $item = Ingredient::create(['name' => 'Ayam', 'unit' => 'kg', 'current_stock' => 0, 'minimum_stock' => 0, 'is_active' => true]);

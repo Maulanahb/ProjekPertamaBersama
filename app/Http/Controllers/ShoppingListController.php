@@ -2,12 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MaterialCondition;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
+use App\Models\User;
+use App\Services\MaterialReceiptService;
+use App\Services\PtMas\OrderRevisionService;
+use App\Services\PtMas\SupplyOrderFulfillmentService;
 use App\Services\PtMas\UnitNormalizer;
+use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,19 +44,49 @@ class ShoppingListController extends Controller
 
     public function index(Request $request): Response
     {
-        $filter = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from', 'all' => 'sometimes|boolean', 'overdue' => 'sometimes|boolean']);
+        $filter = $request->validate([
+            'from' => 'sometimes|date_format:Y-m-d',
+            'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from',
+            'all' => 'sometimes|boolean',
+            'overdue' => 'sometimes|boolean',
+            'customer_id' => 'nullable|integer|exists:customers,id',
+            'order_id' => 'nullable|integer',
+        ]);
         $today = today()->toDateString();
         $from = $filter['from'] ?? $today;
         $to = $filter['to'] ?? $today;
         $all = $request->boolean('all');
         $overdue = $request->boolean('overdue');
+        $selectedCustomerId = isset($filter['customer_id']) ? (int) $filter['customer_id'] : null;
+        $activeOrderId = isset($filter['order_id']) ? (int) $filter['order_id'] : null;
+
+        if ($activeOrderId !== null) {
+            $targetOrder = SupplyOrder::query()
+                ->whereIn('status', ['confirmed', 'preparing'])
+                ->find($activeOrderId, ['id', 'customer_id', 'delivery_date']);
+            if ($targetOrder instanceof SupplyOrder) {
+                if ($selectedCustomerId === null) {
+                    $selectedCustomerId = (int) $targetOrder->customer_id;
+                }
+                if (! isset($filter['from']) && ! $all && ! $overdue) {
+                    $targetDate = $targetOrder->delivery_date->toDateString();
+                    $from = $targetDate;
+                    $to = $targetDate;
+                }
+            } else {
+                $activeOrderId = null;
+            }
+        }
+
         $admin = $request->user()->isAdmin();
         $orders = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->when($overdue, fn ($q) => $q->whereDate('delivery_date', '<', $today))
             ->when(! $all && ! $overdue, fn ($q) => $q->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to))
             ->with(['customer:id,name', 'items.ingredient:id,name,unit,current_stock,is_active', 'intake'])
             ->orderBy('delivery_date')->orderBy('id')->get();
         $overdueCount = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->whereDate('delivery_date', '<', $today)
             ->count();
         $items = $orders->pluck('items')->flatten();
@@ -63,6 +101,7 @@ class ShoppingListController extends Controller
         foreach ($orders as $order) {
             $history = $revisions->get($order->id);
             $changes = $history ? json_decode($history->first()->changes, true, 512, JSON_THROW_ON_ERROR) : [];
+            $orderVersion = 1 + ($history ? $history->count() : 0);
             $lines = [];
             foreach ($order->items as $item) {
                 $ingredient = $item->ingredient;
@@ -70,7 +109,7 @@ class ShoppingListController extends Controller
                 $compatible = $ingredient?->is_active && $unit !== '' && $unit === UnitNormalizer::normalize($ingredient->unit);
                 $needMilli = (int) round(((float) $item->quantity) * 1000);
                 $reservedMilli = (int) round(((float) $item->reserved_quantity) * 1000);
-                $lines[] = [
+                $lineData = [
                     'id' => $item->id,
                     'sku' => $item->ingredient_id,
                     'name' => $ingredient?->name ?? $item->raw_item_name,
@@ -78,19 +117,26 @@ class ShoppingListController extends Controller
                     'quantity' => $needMilli / 1000,
                     'reserved' => $reservedMilli / 1000,
                     'remaining' => ($needMilli - $reservedMilli) / 1000,
+                    'delivered_quantity' => $item->delivered_quantity !== null ? (float) $item->delivered_quantity : null,
                     'free' => $compatible ? max(0, round($ingredient->current_stock - ($reserved[$ingredient->id] ?? 0), 3)) : 0,
                     'incoming' => $incoming[$item->ingredient_id] ?? null,
                 ];
+                if ($admin) {
+                    $lineData['unit_sell_price'] = (float) $item->unit_sell_price;
+                }
+                $lines[] = $lineData;
             }
             usort($lines, static fn (array $a, array $b): int => [strtolower((string) $a['name']), (string) $a['unit'], (int) $a['id']] <=> [strtolower((string) $b['name']), (string) $b['unit'], (int) $b['id']]);
             $rows[] = [
                 'id' => $order->id,
+                'version' => $orderVersion,
                 'customer_id' => $order->customer_id,
                 'selected' => $order->shopping_selected === null || (bool) $order->shopping_selected,
                 'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
                 'number' => $order->order_number,
                 'nota_category' => $order->nota_category,
                 'status' => $order->status,
+                'order_date' => $order->order_date->toDateString(),
                 'order_url' => route('supply-orders.show', $order),
                 'rs' => $order->customer?->name ?? '-',
                 'date' => $order->delivery_date->toDateString(),
@@ -237,7 +283,345 @@ class ShoppingListController extends Controller
             }
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
+        $customers = Customer::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'city']);
+
+        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin', 'customers') + [
+            'tomorrow' => today()->addDay()->toDateString(),
+            'selectedCustomerId' => $selectedCustomerId !== null ? (string) $selectedCustomerId : '',
+            'activeOrderId' => $activeOrderId,
+        ]);
+    }
+
+    /**
+     * Alur terpadu Belanja & Packing satu halaman khusus Admin:
+     * menyimpan draf tanpa mutasi stok, atau mencatat multi-nota pembelian aktual
+     * (dengan pemisahan sisa ke stok vs susut) lalu menerbitkan Nota Final secara atomik.
+     */
+    public function completePacking(
+        Request $request,
+        SupplyOrder $supplyOrder,
+        MaterialReceiptService $receiptService,
+        SupplyOrderFulfillmentService $fulfillmentService,
+    ): RedirectResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'mode' => ['required', 'in:draft,finalize'],
+            'version' => ['required', 'integer', 'min:1'],
+            'submission_id' => ['nullable', 'string', 'max:120'],
+            'purchase_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'realization_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'weight_confirmed' => ['required_if:mode,finalize', 'accepted_if:mode,finalize'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.id' => ['required', 'integer', 'distinct'],
+            'items.*.bought_quantity' => ['nullable', 'numeric', 'min:0', 'decimal:0,3'],
+            'items.*.delivered_quantity' => [
+                'bail',
+                'required_if:mode,finalize',
+                'present',
+                'nullable',
+                'numeric',
+                'min:0',
+                static function (string $attribute, mixed $value, Closure $fail) use ($request): void {
+                    if ($value === null && $request->input('mode') === 'draft') {
+                        return;
+                    }
+                    $maxDecimals = $request->input('mode') === 'finalize' ? 2 : 3;
+                    $raw = trim((string) $value);
+                    if (! preg_match('/^\d+(?:\.(\d+))?$/', $raw, $matches)) {
+                        $fail('Jumlah kirim harus berupa angka desimal tidak negatif.');
+
+                        return;
+                    }
+                    $fraction = rtrim($matches[1] ?? '', '0');
+                    if (strlen($fraction) > $maxDecimals) {
+                        $fail($maxDecimals === 2
+                            ? 'Jumlah kirim final maksimal 2 angka desimal (contoh: 20,1).'
+                            : 'Draft packing maksimal 3 angka desimal.');
+                    }
+                },
+            ],
+            'items.*.unit_buy_price' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
+            'items.*.remainder_action' => ['nullable', 'in:stock,waste'],
+            'receipts' => ['nullable', 'array', 'max:30'],
+            'receipts.*.label' => ['nullable', 'string', 'max:120'],
+            'receipts.*.shop' => ['nullable', 'string', 'max:150'],
+            'receipts.*.purchase_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'receipts.*.items' => ['required', 'array', 'min:1'],
+            'receipts.*.items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id,is_active,1'],
+            'receipts.*.items.*.unit' => ['required', 'string', 'max:50'],
+            'receipts.*.items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
+            'receipts.*.items.*.unit_price' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+        ], [
+            'weight_confirmed.required_if' => 'Konfirmasi hasil packing seluruh barang sebelum menerbitkan Nota Final.',
+            'weight_confirmed.accepted_if' => 'Konfirmasi hasil packing seluruh barang sebelum menerbitkan Nota Final.',
+            'purchase_date.before_or_equal' => 'Tanggal belanja tidak boleh melebihi hari ini.',
+            'realization_date.before_or_equal' => 'Tanggal realisasi tidak boleh melebihi hari ini.',
+        ]);
+
+        if ($validated['mode'] === 'draft') {
+            $errorMessage = $fulfillmentService->execute($supplyOrder, [
+                'version' => (int) $validated['version'],
+                'status' => 'preparing',
+                'items' => array_map(static fn (array $row): array => [
+                    'id' => (int) $row['id'],
+                    'delivered_quantity' => $row['delivered_quantity'],
+                ], $validated['items']),
+            ], $actor);
+
+            if ($errorMessage !== null) {
+                return back()->with('error', $errorMessage);
+            }
+
+            return back()->with('success', 'Draf belanja & packing tersimpan. Stok belum berubah.');
+        }
+
+        $submissionId = trim((string) ($validated['submission_id'] ?? ''));
+        $today = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
+        $purchaseDate = $validated['purchase_date'] ?? $today;
+        $realizationDate = $validated['realization_date'] ?? $today;
+
+        $result = DB::transaction(function () use (
+            $supplyOrder,
+            $validated,
+            $actor,
+            $receiptService,
+            $fulfillmentService,
+            $submissionId,
+            $purchaseDate,
+            $realizationDate,
+        ): array {
+            /** @var SupplyOrder $lockedOrder */
+            $lockedOrder = SupplyOrder::query()->lockForUpdate()->findOrFail($supplyOrder->id);
+
+            if ($lockedOrder->status === 'delivered') {
+                if ($submissionId !== '') {
+                    $firstReceiptKey = hash('sha256', "packing|{$actor->id}|{$lockedOrder->id}|{$submissionId}|0");
+                    if (MaterialReceipt::withTrashed()->where('submission_key', $firstReceiptKey)->exists()
+                        || (int) $lockedOrder->delivered_by === (int) $actor->id) {
+                        return ['idempotent' => true, 'error' => null, 'order_id' => $lockedOrder->id];
+                    }
+                }
+
+                return ['idempotent' => false, 'error' => 'Pesanan ini sudah berstatus Terkirim.', 'order_id' => $lockedOrder->id];
+            }
+
+            if ($lockedOrder->monthly_invoice_id !== null) {
+                return ['idempotent' => false, 'error' => 'Order ini sudah masuk Invoice Bulanan.', 'order_id' => $lockedOrder->id];
+            }
+
+            if (! in_array($lockedOrder->status, ['confirmed', 'preparing'], true)) {
+                return ['idempotent' => false, 'error' => 'Hanya pesanan terkonfirmasi yang dapat diproses belanja & packing.', 'order_id' => $lockedOrder->id];
+            }
+
+            $revisions = app(OrderRevisionService::class);
+            if ($revisions->version($lockedOrder) !== (int) $validated['version']) {
+                return ['idempotent' => false, 'error' => 'Versi pesanan berubah. Muat ulang halaman sebelum melanjutkan.', 'order_id' => $lockedOrder->id];
+            }
+
+            if ($revisions->history($lockedOrder)->where('status', 'pending')->exists()) {
+                return ['idempotent' => false, 'error' => 'Putuskan pengajuan revisi yang menunggu sebelum finalisasi.', 'order_id' => $lockedOrder->id];
+            }
+
+            $orderItems = $lockedOrder->items()->lockForUpdate()->with('ingredient')->get()->keyBy('id');
+            $submittedIds = array_map('intval', array_column($validated['items'], 'id'));
+            if (count($submittedIds) !== $orderItems->count() || array_diff($orderItems->keys()->all(), $submittedIds) !== []) {
+                return ['idempotent' => false, 'error' => 'Setiap barang pada PO wajib disertakan tepat satu kali.', 'order_id' => $lockedOrder->id];
+            }
+
+            // Hitung total susut per ingredient jika pengguna memilih "Susut" untuk selisih (dibeli > dikirim).
+            $wasteByIngredient = [];
+            $lineByIngredient = [];
+            $inlineBoughtRows = [];
+
+            foreach ($validated['items'] as $row) {
+                /** @var SupplyOrderItem $item */
+                $item = $orderItems[(int) $row['id']];
+                $ingId = (int) ($item->ingredient_id ?? 0);
+                if ($ingId <= 0 || ! $item->ingredient?->is_active) {
+                    return ['idempotent' => false, 'error' => "Bahan \"{$item->raw_item_name}\" belum terpetakan ke SKU aktif.", 'order_id' => $lockedOrder->id];
+                }
+
+                $bought = isset($row['bought_quantity']) && $row['bought_quantity'] !== '' && $row['bought_quantity'] !== null
+                    ? round((float) $row['bought_quantity'], 3)
+                    : 0.0;
+                $delivered = round((float) $row['delivered_quantity'], 3);
+                $buyPrice = isset($row['unit_buy_price']) && $row['unit_buy_price'] !== '' && $row['unit_buy_price'] !== null
+                    ? round((float) $row['unit_buy_price'], 2)
+                    : 0.0;
+                $remainderAction = (string) ($row['remainder_action'] ?? 'stock');
+
+                $lineByIngredient[$ingId] = [
+                    'item' => $item,
+                    'delivered' => $delivered,
+                    'bought' => $bought,
+                ];
+
+                if ($bought > $delivered + 0.0001 && $remainderAction === 'waste') {
+                    $wasteQty = round($bought - $delivered, 2);
+                    $wasteByIngredient[$ingId] = round(($wasteByIngredient[$ingId] ?? 0.0) + $wasteQty, 2);
+                }
+
+                if ($bought > 0.0001) {
+                    if (empty($validated['receipts']) && $buyPrice <= 0) {
+                        return ['idempotent' => false, 'error' => "Isi harga pasar per {$item->unit} untuk {$item->ingredient->name} sebelum menyelesaikan packing.", 'order_id' => $lockedOrder->id];
+                    }
+
+                    $goodQty = $remainderAction === 'waste' && $bought > $delivered + 0.0001
+                        ? $delivered
+                        : $bought;
+                    $damagedQty = $remainderAction === 'waste' && $bought > $delivered + 0.0001
+                        ? round($bought - $delivered, 2)
+                        : 0.0;
+
+                    $inlineBoughtRows[] = [
+                        'ingredient_id' => $ingId,
+                        'unit' => $item->unit,
+                        'bought' => $bought,
+                        'good_quantity' => $goodQty,
+                        'damaged_quantity' => $damagedQty,
+                        'damaged_condition' => MaterialCondition::Rusak->value,
+                        'unit_price' => $buyPrice,
+                        'notes' => $damagedQty > 0 ? "Susut packing {$lockedOrder->order_number}" : "Belanja PO {$lockedOrder->order_number}",
+                    ];
+                }
+            }
+
+            $createdReceipts = [];
+            $receiptPayloads = [];
+
+            if (! empty($validated['receipts'])) {
+                $remainingWaste = $wasteByIngredient;
+                $rawReceipts = array_values($validated['receipts']);
+                // Terapkan alokasi susut dari nota terakhir mundur agar setiap nota mempertahankan qty & harga belinya.
+                $receiptDetailsByIndex = [];
+                for ($idx = count($rawReceipts) - 1; $idx >= 0; $idx--) {
+                    $receiptItems = [];
+                    foreach ($rawReceipts[$idx]['items'] as $rItem) {
+                        $ingId = (int) $rItem['ingredient_id'];
+                        $qty = round((float) $rItem['quantity'], 3);
+                        $wasteTake = 0.0;
+                        if (($remainingWaste[$ingId] ?? 0.0) > 0.0001) {
+                            $wasteTake = min($qty, round((float) $remainingWaste[$ingId], 2));
+                            $remainingWaste[$ingId] = round((float) $remainingWaste[$ingId] - $wasteTake, 2);
+                        }
+                        $goodQty = max(0.0, round($qty - $wasteTake, 2));
+                        $receiptItems[] = [
+                            'ingredient_id' => $ingId,
+                            'unit' => (string) $rItem['unit'],
+                            'bought' => $qty,
+                            'good_quantity' => $goodQty,
+                            'damaged_quantity' => $wasteTake,
+                            'damaged_condition' => MaterialCondition::Rusak->value,
+                            'unit_price' => round((float) $rItem['unit_price'], 2),
+                            'notes' => trim((string) ($rawReceipts[$idx]['label'] ?? "Belanja PO {$lockedOrder->order_number}")),
+                        ];
+                    }
+                    $receiptDetailsByIndex[$idx] = $receiptItems;
+                }
+                ksort($receiptDetailsByIndex);
+
+                foreach ($rawReceipts as $idx => $rawReceipt) {
+                    $rDate = $rawReceipt['purchase_date'] ?? $purchaseDate;
+                    $receiptPayloads[] = [
+                        'shop' => trim((string) ($rawReceipt['shop'] ?? '')) ?: null,
+                        'purchase_date' => $rDate,
+                        'receipt_date' => $realizationDate,
+                        'source' => 'document',
+                        'notes' => trim((string) ($rawReceipt['label'] ?? 'Nota '.($idx + 1)))." · Belanja & Packing {$lockedOrder->order_number}",
+                        'items' => $receiptDetailsByIndex[$idx],
+                    ];
+                }
+            } elseif ($inlineBoughtRows !== []) {
+                $receiptPayloads[] = [
+                    'shop' => null,
+                    'purchase_date' => $purchaseDate,
+                    'receipt_date' => $realizationDate,
+                    'source' => 'manual',
+                    'notes' => "Belanja & Packing {$lockedOrder->order_number}",
+                    'items' => $inlineBoughtRows,
+                ];
+            }
+
+            foreach ($receiptPayloads as $idx => $rPayload) {
+                if ($submissionId !== '') {
+                    $rPayload['submission_key'] = hash('sha256', "packing|{$actor->id}|{$lockedOrder->id}|{$submissionId}|{$idx}");
+                }
+                $draftReceipt = $receiptService->createDraft($rPayload, $actor);
+                $confirmedReceipt = $receiptService->confirmReceipt($draftReceipt, $actor, "Konfirmasi langsung Belanja & Packing {$lockedOrder->order_number}");
+                $createdReceipts[] = $confirmedReceipt;
+            }
+
+            // Tautkan alokasi penerimaan ke item PO untuk ketertelusuran sumber pembelian (tanpa memotong stok dua kali).
+            $allocatedRemainingByIng = [];
+            foreach ($lineByIngredient as $ingId => $info) {
+                $allocatedRemainingByIng[$ingId] = $info['delivered'];
+            }
+            foreach ($createdReceipts as $confirmedReceipt) {
+                foreach ($confirmedReceipt->details as $detail) {
+                    $ingId = (int) $detail->ingredient_id;
+                    if (! $detail->condition->isAccepted() || ! isset($lineByIngredient[$ingId])) {
+                        continue;
+                    }
+                    $needAlloc = round((float) ($allocatedRemainingByIng[$ingId] ?? 0.0), 3);
+                    if ($needAlloc <= 0.0001) {
+                        continue;
+                    }
+                    $allocQty = min(round((float) $detail->quantity, 3), $needAlloc);
+                    if ($allocQty <= 0.0001) {
+                        continue;
+                    }
+                    /** @var SupplyOrderItem $orderItem */
+                    $orderItem = $lineByIngredient[$ingId]['item'];
+                    DB::table('receipt_allocations')->insert([
+                        'material_receipt_detail_id' => $detail->id,
+                        'supply_order_item_id' => $orderItem->id,
+                        'quantity' => $allocQty,
+                        'created_by' => $actor->id,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                    $orderItem->reserved_quantity = round(min((float) $orderItem->quantity, (float) $orderItem->reserved_quantity + $allocQty), 3);
+                    $orderItem->save();
+                    $allocatedRemainingByIng[$ingId] = round($needAlloc - $allocQty, 3);
+                }
+            }
+
+            $fulfillError = $fulfillmentService->execute($lockedOrder, [
+                'version' => (int) $validated['version'],
+                'status' => 'delivered',
+                'realization_date' => $realizationDate,
+                'items' => array_map(static fn (array $row): array => [
+                    'id' => (int) $row['id'],
+                    'delivered_quantity' => $row['delivered_quantity'],
+                ], $validated['items']),
+            ], $actor);
+
+            if ($fulfillError !== null) {
+                throw ValidationException::withMessages(['packing' => $fulfillError]);
+            }
+
+            return ['idempotent' => false, 'error' => null, 'order_id' => $lockedOrder->id];
+        });
+
+        if ($result['error'] !== null) {
+            return back()->with('error', $result['error']);
+        }
+
+        if ($result['idempotent']) {
+            return redirect()
+                ->route('supply-orders.show', $result['order_id'])
+                ->with('info', 'Pesanan ini sudah difinalisasi sebelumnya (klik ganda dicegah).');
+        }
+
+        return redirect()
+            ->route('supply-orders.show', ['supplyOrder' => $result['order_id'], 'from_packing' => 1])
+            ->with('success', 'Belanja & packing selesai. Nota final siap dicetak atau dikirim via WhatsApp.');
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

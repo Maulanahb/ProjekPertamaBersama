@@ -158,14 +158,7 @@ class OrderItemMatcherService
 
             if ($matched === null && $topCandidates !== []) {
                 $best = $topCandidates[0];
-                $secondScore = $topCandidates[1]['score'] ?? 0.0;
-
-                // Jika terlalu mirip dengan 2 kandidat (misal parsley kecil vs besar), tetap 'fuzzy' biar user pilih
-                if ($best['score'] >= 0.88 && ($best['score'] - $secondScore) >= 0.08) {
-                    $matched = $best['ingredient'];
-                    $status = 'exact_master';
-                    $confidence = $best['score'];
-                } elseif ($best['score'] >= 0.55) {
+                if ($best['score'] >= 0.55) {
                     $matched = $best['ingredient'];
                     $status = 'fuzzy';
                     $confidence = $best['score'];

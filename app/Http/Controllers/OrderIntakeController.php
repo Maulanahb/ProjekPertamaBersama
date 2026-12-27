@@ -229,11 +229,13 @@ class OrderIntakeController extends Controller
             'external_po_number' => ['nullable', 'string', 'max:120'],
             'nota_category' => ['nullable', 'string', 'max:40'],
             'raw_text' => ['nullable', 'string', 'max:20000'],
-            'file' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
+            'file' => ['bail', 'nullable', 'file', 'min:0.001', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
             'customer_id.required' => 'Rumah sakit pengirim PO wajib dipilih.',
             'file.max' => 'Ukuran file maksimal 10 MB.',
+            'file.min' => 'Berkas PO kosong.',
+            'file.mimes' => 'Format berkas PO tidak didukung.',
             'document_order_date.before_or_equal' => 'Tanggal dokumen PO tidak boleh melebihi tanggal pengiriman.',
         ]);
 
@@ -755,6 +757,8 @@ class OrderIntakeController extends Controller
                     'quantity' => isset($row['quantity']) && is_numeric($row['quantity']) ? round((float) $row['quantity'], 3) : 0.0,
                     'unit' => (string) ($row['unit'] ?? ''),
                     'po_unit_price' => $poPrice,
+                    'manual_price' => $row['manual_price'] ?? null,
+                    'save_to_contract' => ! empty($row['save_to_contract']),
                     'ingredient_id' => $ing?->id,
                     'matched_name' => $ing?->name,
                     'matched_unit' => $ing?->unit,
@@ -970,9 +974,12 @@ class OrderIntakeController extends Controller
             'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
             'items.*.po_unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.unit_sell_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.manual_price' => ['nullable', 'numeric', 'min:0.01', 'max:999999999999', 'decimal:0,2'],
+            'items.*.save_to_contract' => ['nullable', 'boolean'],
             'items.*.nota_category' => ['nullable', 'string', 'max:40'],
             'items.*.save_alias' => ['nullable', 'boolean'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
+            'next_step' => ['nullable', 'in:order,shopping'],
         ], [
             'items.required' => 'Minimal satu baris barang wajib tersedia sebelum menyetujui PO.',
             'corrected_order_date.before_or_equal' => 'Tanggal koreksi acuan harga tidak boleh melebihi tanggal pengiriman.',
@@ -988,6 +995,15 @@ class OrderIntakeController extends Controller
             ? 'PO campuran dipecah menjadi '.$orders->count().' pesanan & nota terpisah: '
                 .$orders->map(static fn (SupplyOrder $o): string => ($o->nota_number ?: $o->order_number).($o->nota_category ? " ({$o->nota_category})" : ''))->implode(', ').'.'
             : "PO masuk resmi menjadi Order {$primary->order_number} & Nota {$primary->nota_number}.";
+
+        if (($validated['next_step'] ?? null) === 'shopping') {
+            return redirect()
+                ->route('shopping-list.index', [
+                    'customer_id' => $primary->customer_id,
+                    'order_id' => $primary->id,
+                ])
+                ->with('success', $flashMessage);
+        }
 
         return redirect()
             ->route('supply-orders.show', $primary)

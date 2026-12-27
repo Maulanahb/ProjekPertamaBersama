@@ -4,6 +4,7 @@ import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
+import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -388,6 +389,11 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                 }
             />
             <AdminFlowTabs />
+            <NotaInvoiceTabs
+                active="invoice"
+                customerId={filters.customer_id}
+                billingPeriod={filters.billing_period}
+            />
             <div className="space-y-5">
                 <ErrorSummary errors={errors} />
                 <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">

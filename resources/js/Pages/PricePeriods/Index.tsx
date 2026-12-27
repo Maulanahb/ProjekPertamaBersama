@@ -574,6 +574,17 @@ export default function Index({
         }
     };
 
+    useEffect(() => {
+        if (!isDraftOpen || !draftRefWindow) return;
+        const timer = window.setTimeout(() => {
+            void loadInlineReference(catalog.map(item => item.id));
+        }, 350);
+        return () => {
+            window.clearTimeout(timer);
+            inlineRefAbortRef.current?.abort();
+        };
+    }, [isDraftOpen, draftSessionKey, form.data.starts_on]);
+
     const publishTarget = useMemo(
         () => (publishTargetId !== null ? (periods.find((p) => p.id === publishTargetId) ?? null) : null),
         [publishTargetId, periods],
@@ -775,7 +786,7 @@ export default function Index({
                                 </div>
                                 <p className="text-xs text-muted">
                                     {draftRefWindow
-                                        ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) langsung di setiap baris barang.`
+                                        ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) di setiap baris. Klik nama bahan untuk melihat grafik harian.`
                                         : 'Isi tanggal Mulai Berlaku untuk memuat acuan pembelian bulan sebelumnya di baris tabel.'}
                                 </p>
                             </div>
@@ -790,7 +801,7 @@ export default function Index({
                                     onClick={() => void loadInlineReference(filteredDraftCatalog.map((item) => item.id))}
                                 >
                                     <Icon name="bar" className="h-3.5 w-3.5" />
-                                    <span>{`Muat Acuan Beli (${filteredDraftCatalog.length} baris)`}</span>
+                                    <span>{`Muat ulang (${filteredDraftCatalog.length} baris)`}</span>
                                 </Button>
                             </div>
                         </div>
@@ -896,7 +907,24 @@ export default function Index({
                                                     <td className="px-4 py-2.5 align-top font-medium text-ink">
                                                         <div>
                                                             <span className="mr-1.5 text-xs text-muted">#{x.id}</span>
-                                                            {`${x.name} (${x.unit})`}
+                                                            {refItem && inlineRefMeta && refItem.transactions.length > 0 ? (
+                                                                <Dialog>
+                                                                    <DialogTrigger asChild>
+                                                                        <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
+                                                                            {`${x.name} (${x.unit})`}
+                                                                            <span className="sr-only">, lihat tren harga dan transaksi</span>
+                                                                        </button>
+                                                                    </DialogTrigger>
+                                                                    <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto text-left">
+                                                                        <ReferenceTransactionsDialog
+                                                                            item={refItem}
+                                                                            periodLabel={inlineRefMeta.label}
+                                                                            referenceStart={inlineRefMeta.start}
+                                                                            referenceEnd={inlineRefMeta.end}
+                                                                        />
+                                                                    </DialogContent>
+                                                                </Dialog>
+                                                            ) : `${x.name} (${x.unit})`}
                                                         </div>
                                                     </td>
                                                     <td className="min-w-[230px] px-3 py-2 align-top text-xs">
@@ -905,10 +933,10 @@ export default function Index({
                                                                 {refItem.weighted_avg_buy_price !== null ? (
                                                                     <>
                                                                         <div className="font-semibold text-ink">
-                                                                            {`Rerata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
+                                                                            {`Rata-rata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
                                                                         </div>
                                                                         <div className="text-[11px] text-muted">
-                                                                            {`Min ${formatRupiah(refItem.min_buy_price)} · Maks ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
+                                                                            {`Terendah ${formatRupiah(refItem.min_buy_price)} · Tertinggi ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
                                                                         </div>
                                                                     </>
                                                                 ) : (
@@ -921,26 +949,6 @@ export default function Index({
                                                                 <div className="flex flex-wrap items-center gap-1.5">
                                                                     {trend && (
                                                                         <Badge variant={trend.variant}>{trend.label}</Badge>
-                                                                    )}
-                                                                    {refItem.transactions.length > 0 && (
-                                                                        <Dialog>
-                                                                            <DialogTrigger asChild>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                                                                >
-                                                                                    <span>Tren &amp; Transaksi</span>
-                                                                                </button>
-                                                                            </DialogTrigger>
-                                                                            <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto text-left">
-                                                                                <ReferenceTransactionsDialog
-                                                                                    item={refItem}
-                                                                                    periodLabel={inlineRefMeta.label}
-                                                                                    referenceStart={inlineRefMeta.start}
-                                                                                    referenceEnd={inlineRefMeta.end}
-                                                                                />
-                                                                            </DialogContent>
-                                                                        </Dialog>
                                                                     )}
                                                                 </div>
                                                             </div>

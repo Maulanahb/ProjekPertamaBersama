@@ -3,11 +3,11 @@ import { useState, type ReactNode } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FORM_INPUT_CLASS, FormField, TextareaInput } from '@/Components/Forms/FormInputs';
+import AccountTabs from '@/Components/Navigation/AccountTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import FilterBar from '@/Components/Tables/FilterBar';
 import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
-import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
@@ -42,15 +42,13 @@ export function RequestList<T extends RequestItem>({ requests, filters, statuses
 
     return (
         <ErpLayout title={title}>
-            <PageHeader eyebrow="Pengguna" title={title}
+            <PageHeader eyebrow="Kelola Akun" title={title}
                 subtitle={roles
                     ? 'Daftar permohonan pembuatan akun dari calon staf operasional untuk ditinjau dan diaktifkan Admin.'
                     : 'Tinjau permintaan pengguna untuk mengatur ulang kata sandi.'}
-                actions={<>
-                    {pendingCount > 0 && <Badge variant="warning">{`${pendingCount} Menunggu ${roles ? 'Persetujuan' : 'Proses'}`}</Badge>}
-                    <Button variant="outline" href={route('admin.users.index')} routeName="admin.users.index">&larr; Kelola Pengguna</Button>
-                </>} />
+                actions={pendingCount > 0 && <Badge variant="warning">{`${pendingCount} Menunggu ${roles ? 'Persetujuan' : 'Proses'}`}</Badge>} />
             <div className="space-y-6">
+                <AccountTabs current={routeName} />
                 <FlashAlert />
                 {banner}
                 {!roles && Object.keys(errors).length > 0 && (

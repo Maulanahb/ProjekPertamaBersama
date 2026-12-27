@@ -292,9 +292,11 @@ class PortalController extends Controller
             'external_po_number' => ['nullable', 'string', 'max:120'],
             'nota_category' => ['nullable', 'string', 'max:40'],
             'raw_text' => ['nullable', 'string', 'max:20000'],
-            'file' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
+            'file' => ['bail', 'nullable', 'file', 'min:0.001', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv,txt'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
+            'file.min' => 'Berkas PO kosong.',
+            'file.mimes' => 'Format berkas PO tidak didukung.',
             'document_order_date.before_or_equal' => 'Tanggal dokumen PO tidak boleh melebihi tanggal pengiriman.',
         ]);
 

@@ -39,6 +39,8 @@ class SaveOrderIntakeDraftRequest extends FormRequest
             ],
             'items.*.unit' => ['nullable', 'string', 'max:50'],
             'items.*.quantity' => ['nullable', 'numeric', 'gt:0', 'max:9999999.999', 'decimal:0,3'],
+            'items.*.manual_price' => ['nullable', 'numeric', 'min:0.01', 'max:999999999999', 'decimal:0,2'],
+            'items.*.save_to_contract' => ['nullable', 'boolean'],
             'items.*.po_unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'items.*.nota_category' => ['nullable', 'string', 'max:40'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],

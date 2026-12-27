@@ -29,8 +29,11 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         unit_price: '',
         notes: '',
     });
-    const initialItems =
-        'initialItems' in props && props.initialItems.length ? props.initialItems : selectedPo?.items;
+    const shopping = 'shoppingItems' in props ? props.shoppingItems : [];
+    const needs = new Map(shopping.map(item => [item.ingredient_id, item.bought]));
+    const [simple, setSimple] = useState(shopping.length > 0);
+    const initialItems = 'initialItems' in props ? props.initialItems : selectedPo?.items ??
+        shopping.map((item) => ({ ...blankRow(), ...item, good_quantity: item.bought ?? '' }));
     const [submissionId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''));
     const form = useForm({
         submission_id: submissionId,
@@ -71,6 +74,13 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
             !data.receipt_date,
     );
 
+    const purchaseDateField = (
+        <FormField htmlFor="purchase_date" label="Tanggal pembelian" error={errors.purchase_date} required={simple}>
+            <DateInput id="purchase_date" value={data.purchase_date} required={simple}
+                onChange={(iso) => setData('purchase_date', iso)} />
+        </FormField>
+    );
+
     function keepManual() {
         pendingRead.current?.abort();
         setReading(false);
@@ -93,10 +103,10 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
             if (controller.signal.aborted) return;
             if(!response.ok || !result.items?.length) throw new Error();
             const items=result.items.map((r:{name:string;unit:string|null;bought:number|null;price:number|null;written:number|null})=>{
-                const matches=activeIngredients.filter(i=>i.name.toLowerCase()===r.name.toLowerCase() && i.unit.toLowerCase()===r.unit?.toLowerCase());
+                const matches = activeIngredients.filter(i => i.name.trim().toLowerCase() === r.name.trim().toLowerCase() && i.unit.trim().toLowerCase() === r.unit?.trim().toLowerCase());
                 return {...blankRow(),original:r.name+' · '+(r.unit??'satuan belum jelas'),ingredient_id:matches.length===1?String(matches[0].id):'',unit:r.unit??'',bought:r.bought??'',good_quantity:'',written:r.written??'',unit_price:String(r.price??'')};
             });
-            setSuggestion({items,shop:result.shop??'',invoice_total:String(result.total??''),purchase_date:result.date??''});
+            setSuggestion({items,shop:result.shop??'',invoice_total:String(result.total??''),purchase_date:result.date ?? ''});
             setNotice('Hasil baca siap diperiksa. Isian Anda belum berubah.');
         } catch {
             if (controller.signal.aborted) return;
@@ -108,10 +118,36 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         label: `${ingredient.name} (${ingredient.unit})`,
     }));
 
+    function applyReceiptPrices() {
+        if (!suggestion) return;
+        let filled = 0;
+        const items = data.items.map(item => {
+            if (item.unit_price !== '' || !item.ingredient_id) return item;
+            const matches = suggestion.items.filter(row => row.ingredient_id === item.ingredient_id &&
+                row.unit.trim().toLowerCase() === item.unit.trim().toLowerCase());
+            if (matches.length !== 1 || !(Number(matches[0].unit_price) > 0)) return item;
+            filled++;
+            return { ...item, unit_price: matches[0].unit_price };
+        });
+        if (filled) {
+            setData({ ...data, items, source: 'document', checked_difference: false });
+            setSuggestion(null);
+        }
+        setNotice(filled
+            ? `${filled} harga terisi. Periksa harga dan jumlah. ${suggestion.purchase_date && suggestion.purchase_date !== data.purchase_date
+                ? 'Tanggal nota berbeda. Periksa tanggal pembelian.'
+                : 'Tanggal dan jumlah belanja tetap.'}`
+            : 'Tidak ada harga kosong yang cocok persis. Periksa nama, satuan, atau baris ganda pada nota.');
+    }
+
     function selectOrder(value: string) {
         if (value === data.purchase_order_id) {
             return;
         }
+        pendingRead.current?.abort();
+        setReading(false);
+        setSuggestion(null);
+        setSimple(false);
         const po = purchaseOrders.find((order) => String(order.id) === value);
         setData({
             ...data,
@@ -132,7 +168,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (reading || processing || suggestion) return;
+        if (reading || processing || suggestion || !data.items.length) return;
         const fields = new FormData(event.currentTarget);
         form.transform(values=>({...values,checked_difference: fields.has('checked_difference'), separate_purchase: fields.has('separate_purchase')}));
         if (receipt) {
@@ -179,12 +215,15 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 subtitle={
                     receipt
                         ? 'Perbarui rincian pembelian selama draf masih menunggu konfirmasi Gudang.'
-                        : '1. Foto/unggah nota atau isi manual · 2. Periksa baris bahan · 3. Kirim ke Gudang.'
+                        : shopping.length
+                          ? 'Jumlah mengikuti sisa kebutuhan PO terpilih. Sesuaikan dengan belanja sebenarnya, lalu isi harga atau foto nota.'
+                          : '1. Foto/unggah nota atau isi manual · 2. Periksa baris bahan · 3. Kirim ke Gudang.'
                 }
             />
             <form onSubmit={submit} className="space-y-5">
                 <FlashAlert />
                 <ErrorSummary errors={errors} />
+                {simple && <div className="max-w-xs">{purchaseDateField}</div>}
 
                 {/* Langkah 1: Foto / Unggah Nota atau Isi Manual */}
                 {!data.purchase_order_id && (
@@ -202,7 +241,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                         </div>
                         {!receipt && (
                             <label className="block">
-                                Baca foto atau PDF dengan Gemini (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
+                                Baca harga dari foto atau PDF nota dengan AI (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
                                 <input className="mt-2 block max-w-full" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={reading || processing} onChange={e => { const file = e.target.files?.[0]; if (file) void readReceipt(file); e.target.value = ''; }} />
                             </label>
                         )}
@@ -223,15 +262,19 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                         {reading && <Button type="button" variant="outline" onClick={keepManual}>Hentikan AI dan lanjut manual</Button>}
                         {suggestion && (
                             <div className="space-y-2 rounded-lg border border-line p-3">
-                                <p>{suggestion.items.length} baris dari nota. Jika diterapkan, daftar barang, toko, tanggal beli dan total akan diganti.</p>
+                                <p>{suggestion.items.length} baris dari nota. Tanggal {suggestion.purchase_date || 'belum terbaca'}. Pilih isi harga kosong untuk mempertahankan jumlah dan harga yang sudah Anda ketik. Ganti seluruh daftar hanya jika semua barang ada di nota.</p>
                                 <ul className="max-h-40 overflow-auto">{suggestion.items.map((row, index) => <li key={index}>{row.original} → {row.bought} · Rp {row.unit_price}</li>)}</ul>
                                 <div className="flex flex-wrap gap-2">
+                                    {data.items.some(item => item.ingredient_id && item.unit_price === '') && (
+                                        <Button type="button" onClick={applyReceiptPrices}>Isi harga kosong dari nota</Button>
+                                    )}
                                     <Button type="button" variant="outline" onClick={keepManual}>Pertahankan isian manual</Button>
                                     <Button type="button" onClick={() => {
-                                        setData({ ...data, ...suggestion, source: 'document', checked_difference: false });
+                                        setSimple(false);
+                                        setData({ ...data, ...suggestion, purchase_date: suggestion.purchase_date || data.purchase_date, source: 'document', checked_difference: false });
                                         setSuggestion(null);
                                         setNotice('Periksa hasil baca dan isi jumlah fisik sebelum mengirim ke Gudang.');
-                                    }}>Terapkan hasil AI</Button>
+                                    }}>Ganti seluruh daftar dari nota</Button>
                                 </div>
                             </div>
                         )}
@@ -321,17 +364,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                     </p>
                                 )}
                             </FormField>
-                            <FormField
-                                htmlFor="purchase_date"
-                                label="Tanggal Pembelian (Opsional)"
-                                error={errors.purchase_date}
-                            >
-                                <DateInput
-                                    id="purchase_date"
-                                    value={data.purchase_date}
-                                    onChange={(iso) => setData('purchase_date', iso)}
-                                />
-                            </FormField>
+                            {!simple && purchaseDateField}
                             <FormField
                                 htmlFor="receipt_date"
                                 label="Tanggal Penerimaan"
@@ -375,16 +408,46 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                         </div>
                         <Button
                             variant="outline"
-                            onClick={() => setData('items', [...data.items, blankRow()])}
+                            type="button" onClick={() => { setSimple(false); setData('items', [...data.items, blankRow()]); }}
                         >
                             <Icon name="plus" className="h-4 w-4" /> Tambah Baris Bahan
                         </Button>
                     </div>
+                    {shopping.length > 0 && !data.purchase_order_id && simple && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span>Semua barang dianggap baik. Periksa jumlah sebelum menyimpan.</span>
+                            <Button type="button" variant="outline" onClick={() => setSimple(false)}>
+                                Ubah bahan atau catat kerusakan
+                            </Button>
+                        </div>
+                    )}
                     {data.items.map((item, index) => {
                         const ingredient = activeIngredients.find(
                             (entry) => String(entry.id) === item.ingredient_id,
                         );
                         const prefix = `items.${index}` as const;
+                        if (simple && ingredient && !data.purchase_order_id) {
+                            return (
+                                <fieldset key={index} className="grid grid-cols-2 items-end gap-3 border-b border-line pb-3 md:grid-cols-[2fr_1fr_1.3fr_1fr_auto]">
+                                    <legend className="sr-only">{ingredient.name}</legend>
+                                    <div className="col-span-2 self-center font-semibold text-ink md:col-span-1">
+                                        {ingredient.name}
+                                        <p className="text-xs font-normal text-muted">Kebutuhan {needs.get(item.ingredient_id)} {item.unit}</p>
+                                    </div>
+                                    <label className="text-xs font-semibold">Dibeli ({item.unit})
+                                        <input required type="number" min="0.001" step="0.001" className={FORM_INPUT_CLASS}
+                                            value={item.bought ?? ''} onChange={e => updateItem(index, { bought: e.target.value, good_quantity: e.target.value })} />
+                                    </label>
+                                    <label className="text-xs font-semibold">Harga beli (Rp/{item.unit})
+                                        <input required type="number" min="0.01" step="0.01" className={FORM_INPUT_CLASS}
+                                            value={item.unit_price} onChange={e => updateItem(index, { unit_price: e.target.value })} />
+                                    </label>
+                                    <span className="self-center text-right text-sm font-semibold tabular-nums">Rp {subtotal(item).toLocaleString('id-ID')}</span>
+                                    <Button type="button" variant="outline" aria-label={`Hapus ${ingredient.name}`}
+                                        onClick={() => setData('items', data.items.filter((_, i) => i !== index))}>Hapus</Button>
+                                </fieldset>
+                            );
+                        }
                         const factor = convertUnitFactor(item.unit, ingredient?.unit ?? '');
                         return (
                             <fieldset
@@ -572,7 +635,8 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                             </fieldset>
                         );
                     })}
-                    <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
+                    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
+                        {!data.purchase_order_id && <strong className="mr-auto tabular-nums">Total belanja Rp {calculated.toLocaleString('id-ID')}</strong>}
                         <Button
                             variant="outline"
                             routeName={receipt ? 'material-receipts.show' : 'material-receipts.index'}
@@ -584,8 +648,8 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                         >
                             Batal
                         </Button>
-                        <Button type="submit" disabled={!!suggestion} loading={processing || reading}>
-                            {receipt ? 'Simpan Perubahan Draf' : '3. Kirim ke Gudang'}
+                        <Button type="submit" disabled={!!suggestion || !data.items.length} loading={processing || reading}>
+                            {receipt ? 'Simpan Perubahan Draf' : simple ? 'Simpan dan kirim ke Gudang' : '3. Kirim ke Gudang'}
                         </Button>
                     </div>
                 </Card>

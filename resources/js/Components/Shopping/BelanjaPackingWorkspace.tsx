@@ -1,0 +1,1023 @@
+import { router } from '@inertiajs/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
+import { DateInput } from '@/Components/Forms/FormInputs';
+import Badge from '@/Components/Ui/Badge';
+import Button from '@/Components/Ui/Button';
+import Icon from '@/Components/Ui/Icon';
+import { getCsrfToken } from '@/lib/navigation';
+import {
+    formatCompactDate,
+    formatDecimal,
+    formatPurposeCode,
+    formatRupiah,
+    parseLocaleDecimal,
+    parseRupiahInput,
+} from '@/lib/units';
+
+export interface ShoppingLine {
+    id: number;
+    sku: number | null;
+    name: string;
+    unit: string;
+    quantity: number;
+    reserved: number;
+    remaining?: number;
+    delivered_quantity?: number | null;
+    unit_sell_price?: number;
+    free: number;
+    incoming: string | null;
+}
+
+export interface ShoppingOrder {
+    selected: boolean;
+    id: number;
+    version?: number;
+    customer_id: number | null;
+    po: string;
+    number: string;
+    nota_category?: string | null;
+    status?: string;
+    order_date?: string;
+    order_url?: string;
+    rs: string | null;
+    date: string;
+    lines: ShoppingLine[];
+    changes: { name: string; delta: number; unit: string }[];
+}
+
+interface ParsedReceiptLine {
+    ingredient_id: number;
+    name: string;
+    unit: string;
+    quantity: number;
+    unit_price: number;
+}
+
+interface SessionReceipt {
+    uid: string;
+    label: string;
+    shop: string;
+    purchase_date: string;
+    fingerprint: string;
+    items: ParsedReceiptLine[];
+}
+
+interface RowState {
+    bought: string;
+    delivered: string;
+    deliveredEdited: boolean;
+    buyPrice: string;
+    remainderAction: 'stock' | 'waste';
+}
+
+interface Props {
+    order: ShoppingOrder;
+    today: string;
+    admin: boolean;
+    onClose: () => void;
+    onEstimateChange?: (estimate: {
+        totalSell: number;
+        totalBuy: number;
+        diff: number;
+        complete: boolean;
+    } | null) => void;
+}
+
+function generateSubmissionId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
+            b.toString(16).padStart(2, '0'),
+        ).join('');
+    }
+    return `sub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function computeFileFingerprint(file: File): Promise<string> {
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof file.arrayBuffer === 'function') {
+        try {
+            const buf = await file.arrayBuffer();
+            const digest = await crypto.subtle.digest('SHA-256', buf);
+            return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+        } catch {
+            // fallback below
+        }
+    }
+    return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+export default function BelanjaPackingWorkspace({
+    order,
+    today,
+    admin,
+    onClose,
+    onEstimateChange,
+}: Props) {
+    const [submissionId] = useState(generateSubmissionId);
+    const [purchaseDate, setPurchaseDate] = useState(today);
+    const [realizationDate, setRealizationDate] = useState(today);
+    const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
+    const [readingAi, setReadingAi] = useState(false);
+    const [textInputOpen, setTextInputOpen] = useState(false);
+    const [rawReceiptText, setRawReceiptText] = useState('');
+    const [aiNotice, setAiNotice] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    const submittingRef = useRef(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const priceInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+
+    const [rowStates, setRowStates] = useState<Record<number, RowState>>(() => {
+        const init: Record<number, RowState> = {};
+        for (const line of order.lines) {
+            const initialNeed = Math.max(0, Number((line.quantity - line.reserved).toFixed(3)));
+            const hasSavedDelivered =
+                line.delivered_quantity !== null && line.delivered_quantity !== undefined;
+            const boughtInit = initialNeed > 0 ? String(initialNeed) : '0';
+            const deliveredInit = hasSavedDelivered
+                ? String(line.delivered_quantity)
+                : String(line.quantity);
+            init[line.id] = {
+                bought: boughtInit,
+                delivered: deliveredInit,
+                deliveredEdited: hasSavedDelivered,
+                buyPrice: '',
+                remainderAction: 'stock',
+            };
+        }
+        return init;
+    });
+
+    // Kumpulkan sumber harga & total aktual per ingredient dari multi-nota (tanpa rata-rata otomatis).
+    const receiptAggregates = useMemo(() => {
+        const map = new Map<
+            number,
+            {
+                totalQty: number;
+                totalCost: number;
+                entries: Array<{ label: string; quantity: number; unit_price: number }>;
+                distinctPrices: number[];
+            }
+        >();
+
+        for (const receipt of receipts) {
+            for (const item of receipt.items) {
+                const current = map.get(item.ingredient_id) ?? {
+                    totalQty: 0,
+                    totalCost: 0,
+                    entries: [],
+                    distinctPrices: [],
+                };
+                current.totalQty = Math.round((current.totalQty + item.quantity) * 1000) / 1000;
+                current.totalCost = Math.round((current.totalCost + item.quantity * item.unit_price) * 100) / 100;
+                current.entries.push({
+                    label: receipt.label,
+                    quantity: item.quantity,
+                    unit_price: item.unit_price,
+                });
+                if (!current.distinctPrices.some((p) => Math.abs(p - item.unit_price) < 0.01)) {
+                    current.distinctPrices.push(item.unit_price);
+                }
+                map.set(item.ingredient_id, current);
+            }
+        }
+
+        return map;
+    }, [receipts]);
+
+    const priceConflicts = useMemo(() => {
+        const list: Array<{
+            lineId: number;
+            sku: number;
+            name: string;
+            unit: string;
+            entries: Array<{ label: string; quantity: number; unit_price: number }>;
+            distinctPrices: number[];
+            totalQty: number;
+            totalCost: number;
+        }> = [];
+
+        for (const line of order.lines) {
+            if (!line.sku) continue;
+            const agg = receiptAggregates.get(line.sku);
+            if (agg && agg.distinctPrices.length > 1) {
+                list.push({
+                    lineId: line.id,
+                    sku: line.sku,
+                    name: line.name,
+                    unit: line.unit,
+                    entries: agg.entries,
+                    distinctPrices: agg.distinctPrices,
+                    totalQty: agg.totalQty,
+                    totalCost: agg.totalCost,
+                });
+            }
+        }
+        return list;
+    }, [order.lines, receiptAggregates]);
+
+    const totals = useMemo(() => {
+        let totalSell = 0;
+        let totalBuy = 0;
+        let complete = order.lines.length > 0;
+
+        for (const line of order.lines) {
+            const state = rowStates[line.id];
+            if (!state) continue;
+            const bought = parseLocaleDecimal(state.bought);
+            const delivered = parseLocaleDecimal(state.delivered);
+            const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
+            const sellPrice = line.unit_sell_price ?? 0;
+
+            const lineSell = Math.round(delivered * sellPrice * 100) / 100;
+            totalSell = Math.round((totalSell + lineSell) * 100) / 100;
+
+            if (admin) {
+                const buyPrice = parseRupiahInput(state.buyPrice);
+                const lineBuy =
+                    agg && agg.totalQty > 0
+                        ? agg.totalCost
+                        : Math.round(bought * buyPrice * 100) / 100;
+                totalBuy = Math.round((totalBuy + lineBuy) * 100) / 100;
+
+                if (bought > 0 && !agg && buyPrice <= 0) {
+                    complete = false;
+                }
+                if (sellPrice <= 0 || state.delivered.trim() === '') {
+                    complete = false;
+                }
+            }
+        }
+
+        const diff = Math.round((totalSell - totalBuy) * 100) / 100;
+        return { totalSell, totalBuy, diff, complete };
+    }, [order.lines, rowStates, receiptAggregates, admin]);
+
+    useEffect(() => {
+        if (!admin || !onEstimateChange) {
+            return;
+        }
+        onEstimateChange(totals);
+        return () => onEstimateChange(null);
+    }, [admin, totals, onEstimateChange]);
+
+    const syncFromReceipts = (nextReceipts: SessionReceipt[]) => {
+        const totalsBySku = new Map<number, { qty: number; prices: number[] }>();
+        for (const r of nextReceipts) {
+            for (const item of r.items) {
+                const cur = totalsBySku.get(item.ingredient_id) ?? { qty: 0, prices: [] };
+                cur.qty = Math.round((cur.qty + item.quantity) * 1000) / 1000;
+                if (!cur.prices.some((p) => Math.abs(p - item.unit_price) < 0.01)) {
+                    cur.prices.push(item.unit_price);
+                }
+                totalsBySku.set(item.ingredient_id, cur);
+            }
+        }
+
+        setRowStates((prev) => {
+            const next = { ...prev };
+            for (const line of order.lines) {
+                if (!line.sku) continue;
+                const agg = totalsBySku.get(line.sku);
+                if (!agg) continue;
+                const cur = next[line.id];
+                if (!cur) continue;
+                const nextBought = String(agg.qty);
+                next[line.id] = {
+                    ...cur,
+                    bought: nextBought,
+                    delivered: cur.deliveredEdited ? cur.delivered : nextBought,
+                    // Jika hanya 1 harga, isi harga referensi otomatis; jika >1 harga, JANGAN rata-rata otomatis!
+                    buyPrice: agg.prices.length === 1 ? String(agg.prices[0]) : cur.buyPrice,
+                };
+            }
+            return next;
+        });
+    };
+
+    const matchParsedItemsToOrder = (
+        parsedItems: Array<{ name: string; unit?: string | null; bought?: number | null; price?: number | null }>,
+    ): ParsedReceiptLine[] => {
+        const matched: ParsedReceiptLine[] = [];
+        for (const parsed of parsedItems) {
+            const pName = (parsed.name ?? '').trim().toLowerCase();
+            const pUnit = (parsed.unit ?? '').trim().toLowerCase();
+            const qty = Number(parsed.bought ?? 0);
+            const price = Number(parsed.price ?? 0);
+            if (!pName || qty <= 0 || price <= 0) continue;
+
+            const targetLine = order.lines.find((line) => {
+                if (!line.sku) return false;
+                const lName = line.name.trim().toLowerCase();
+                const lUnit = line.unit.trim().toLowerCase();
+                const nameMatch = lName === pName || lName.includes(pName) || pName.includes(lName);
+                const unitMatch = !pUnit || lUnit === pUnit;
+                return nameMatch && unitMatch;
+            });
+
+            if (targetLine && targetLine.sku) {
+                matched.push({
+                    ingredient_id: targetLine.sku,
+                    name: targetLine.name,
+                    unit: targetLine.unit,
+                    quantity: Math.round(qty * 1000) / 1000,
+                    unit_price: Math.round(price * 100) / 100,
+                });
+            }
+        }
+        return matched;
+    };
+
+    const interpretReceipt = async (payload: { file?: File; rawText?: string }) => {
+        setErrorMessage('');
+        setAiNotice('');
+        setReadingAi(true);
+        try {
+            let fingerprint = '';
+            const body = new FormData();
+            if (payload.file) {
+                fingerprint = await computeFileFingerprint(payload.file);
+                if (receipts.some((r) => r.fingerprint === fingerprint)) {
+                    setAiNotice('Berkas nota ini sudah pernah ditambahkan. Duplikasi nota dicegah.');
+                    return;
+                }
+                body.append('document', payload.file);
+            } else if (payload.rawText) {
+                fingerprint = `text:${payload.rawText.trim().toLowerCase()}`;
+                if (receipts.some((r) => r.fingerprint === fingerprint)) {
+                    setAiNotice('Teks nota yang sama sudah ditambahkan.');
+                    return;
+                }
+                body.append('raw_text', payload.rawText.trim());
+            }
+
+            const response = await fetch('/material-receipts/interpret', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': getCsrfToken(),
+                },
+                body,
+            });
+            const data = await response.json();
+            if (!response.ok || !Array.isArray(data.items) || data.items.length === 0) {
+                setAiNotice(
+                    data.message ||
+                        'Nota belum terbaca otomatis. Anda tetap dapat mengisi jumlah dan harga secara manual di tabel.',
+                );
+                return;
+            }
+
+            const matched = matchParsedItemsToOrder(data.items);
+            if (matched.length === 0) {
+                setAiNotice(
+                    'Nota terbaca, namun tidak ada nama barang yang cocok dengan PO ini. Periksa nama barang atau isi manual.',
+                );
+                return;
+            }
+
+            const nextReceipt: SessionReceipt = {
+                uid: generateSubmissionId(),
+                label: `Nota ${receipts.length + 1}`,
+                shop: typeof data.shop === 'string' ? data.shop : '',
+                purchase_date: typeof data.date === 'string' && data.date ? data.date : purchaseDate,
+                fingerprint,
+                items: matched,
+            };
+
+            const nextReceipts = [...receipts, nextReceipt];
+            setReceipts(nextReceipts);
+            syncFromReceipts(nextReceipts);
+            setRawReceiptText('');
+            setTextInputOpen(false);
+            setAiNotice(`${nextReceipt.label} berhasil ditambahkan (${matched.length} barang). Periksa hasil sebelum konfirmasi.`);
+        } catch {
+            setAiNotice('Gagal menghubungi pembaca nota AI. Lanjutkan dengan isi manual di tabel.');
+        } finally {
+            setReadingAi(false);
+        }
+    };
+
+    const removeReceipt = (uid: string) => {
+        const nextReceipts = receipts
+            .filter((r) => r.uid !== uid)
+            .map((r, i) => ({ ...r, label: `Nota ${i + 1}` }));
+        setReceipts(nextReceipts);
+        syncFromReceipts(nextReceipts);
+    };
+
+    const updateRow = (lineId: number, patch: Partial<RowState>) => {
+        setRowStates((prev) => {
+            const current = prev[lineId];
+            if (!current) return prev;
+            const nextRow = { ...current, ...patch };
+            // Jika jumlah dibeli berubah dan jumlah dikirim belum pernah diedit manual, ikuti jumlah dibeli.
+            if ('bought' in patch && !current.deliveredEdited) {
+                nextRow.delivered = patch.bought ?? current.delivered;
+            }
+            return { ...prev, [lineId]: nextRow };
+        });
+    };
+
+    const submitAction = (mode: 'draft' | 'finalize') => {
+        if (submittingRef.current || submitting) return;
+        setErrorMessage('');
+
+        if (mode === 'finalize') {
+            for (const line of order.lines) {
+                const st = rowStates[line.id];
+                const rawDelivered = (st?.delivered ?? '').trim();
+                if (rawDelivered === '') {
+                    setErrorMessage(`Isi jumlah dikirim untuk ${line.name} sebelum finalisasi.`);
+                    return;
+                }
+                const delivered = parseLocaleDecimal(rawDelivered);
+                if (delivered < 0) {
+                    setErrorMessage(`Jumlah dikirim untuk ${line.name} tidak boleh negatif.`);
+                    return;
+                }
+                if (admin) {
+                    const bought = parseLocaleDecimal(st?.bought ?? '0');
+                    const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
+                    const price = parseRupiahInput(st?.buyPrice ?? '');
+                    if (bought > 0 && !agg && price <= 0) {
+                        setErrorMessage(`Isi harga pasar per ${line.unit} untuk ${line.name}.`);
+                        priceInputRefs.current[line.id]?.focus();
+                        return;
+                    }
+                    const maxAvailable = Math.round((line.free + line.reserved + bought) * 1000) / 1000;
+                    if (delivered > maxAvailable + 0.001) {
+                        setErrorMessage(
+                            `Jumlah kirim ${line.name} (${formatDecimal(delivered, 2)} ${line.unit}) melebihi stok + pembelian (${formatDecimal(maxAvailable, 2)} ${line.unit}).`,
+                        );
+                        return;
+                    }
+                }
+            }
+        }
+
+        submittingRef.current = true;
+        setConfirmOpen(false);
+        setSubmitting(true);
+
+        if (!admin) {
+            router.post(
+                `/supply-orders/${order.id}/fulfill`,
+                {
+                    version: order.version ?? 1,
+                    status: mode === 'finalize' ? 'delivered' : 'preparing',
+                    weight_confirmed: mode === 'finalize',
+                    realization_date: mode === 'finalize' ? realizationDate : null,
+                    items: order.lines.map((line) => {
+                        const raw = (rowStates[line.id]?.delivered ?? '').trim();
+                        return {
+                            id: line.id,
+                            delivered_quantity: raw === '' ? null : parseLocaleDecimal(raw),
+                        };
+                    }),
+                },
+                {
+                    preserveScroll: true,
+                    onError: (errs) => setErrorMessage(Object.values(errs).flat().join(' ')),
+                    onFinish: () => {
+                        submittingRef.current = false;
+                        setSubmitting(false);
+                    },
+                },
+            );
+            return;
+        }
+
+        router.post(
+            `/shopping-list/${order.id}/complete-packing`,
+            {
+                mode,
+                version: order.version ?? 1,
+                submission_id: submissionId,
+                purchase_date: purchaseDate,
+                realization_date: realizationDate,
+                weight_confirmed: mode === 'finalize',
+                items: order.lines.map((line) => {
+                    const st = rowStates[line.id];
+                    const rawDelivered = (st?.delivered ?? '').trim();
+                    return {
+                        id: line.id,
+                        bought_quantity: parseLocaleDecimal(st?.bought ?? '0'),
+                        delivered_quantity: rawDelivered === '' ? null : parseLocaleDecimal(rawDelivered),
+                        unit_buy_price: parseRupiahInput(st?.buyPrice ?? ''),
+                        remainder_action: st?.remainderAction ?? 'stock',
+                    };
+                }),
+                receipts: receipts.map((r) => ({
+                    label: r.label,
+                    shop: r.shop || null,
+                    purchase_date: r.purchase_date || purchaseDate,
+                    items: r.items.map((it) => ({
+                        ingredient_id: it.ingredient_id,
+                        unit: it.unit,
+                        quantity: it.quantity,
+                        unit_price: it.unit_price,
+                    })),
+                })),
+            },
+            {
+                preserveScroll: true,
+                onError: (errs) => setErrorMessage(Object.values(errs).flat().join(' ')),
+                onFinish: () => {
+                    submittingRef.current = false;
+                    setSubmitting(false);
+                },
+            },
+        );
+    };
+
+    const purposeCode = formatPurposeCode(order.nota_category);
+
+    return (
+        <section
+            aria-labelledby="workspace-packing-heading"
+            className="mb-6 rounded-2xl border-2 border-primary/30 bg-white p-4 shadow-sm sm:p-5 print:hidden"
+        >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+                <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="info">Belanja &amp; Packing Aktif</Badge>
+                        <span className="font-mono text-xs font-semibold text-ink">{order.po}</span>
+                        {order.nota_category && (
+                            <Badge variant="neutral">
+                                {purposeCode ? `${order.nota_category} (${purposeCode})` : order.nota_category}
+                            </Badge>
+                        )}
+                    </div>
+                    <h2 id="workspace-packing-heading" className="text-lg font-bold text-ink">
+                        {order.rs ?? 'Rumah Sakit'}
+                    </h2>
+                    <p className="text-xs text-muted tabular-nums">
+                        {`Jadwal kirim ${formatCompactDate(order.date)} · ${order.lines.length} bahan`}
+                    </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                    {admin && (
+                        <div className="rounded-xl border border-primary/20 bg-[#F4F8FF] px-3.5 py-2 text-right">
+                            <p className="text-[11px] font-medium text-muted">
+                                Estimasi selisih transaksi
+                            </p>
+                            <p
+                                className={`text-base font-bold tabular-nums ${
+                                    !totals.complete
+                                        ? 'text-muted'
+                                        : totals.diff < 0
+                                          ? 'text-danger-text'
+                                          : 'text-success-text'
+                                }`}
+                            >
+                                {totals.complete ? formatRupiah(totals.diff, { signed: true }) : 'Belum lengkap'}
+                            </p>
+                            <p className="text-[10px] text-muted">
+                                Subtotal jual dikurangi subtotal beli (bukan HPP final)
+                            </p>
+                        </div>
+                    )}
+                    <Button type="button" variant="outline" size="sm" onClick={onClose}>
+                        Tutup Panel
+                    </Button>
+                </div>
+            </div>
+
+            {/* Baris Tanggal & Aksi Multi-Nota (Di atas area input / tabel) */}
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-wrap items-end gap-3">
+                    {admin && (
+                        <div>
+                            <label htmlFor="packing-purchase-date" className="mb-1 block text-xs font-semibold text-ink">
+                                Tanggal Belanja
+                            </label>
+                            <DateInput
+                                id="packing-purchase-date"
+                                max={today}
+                                value={purchaseDate}
+                                onChange={setPurchaseDate}
+                                className="w-40 text-xs"
+                            />
+                        </div>
+                    )}
+                    <div>
+                        <label htmlFor="packing-realization-date" className="mb-1 block text-xs font-semibold text-ink">
+                            Tanggal Realisasi Kirim
+                        </label>
+                        <DateInput
+                            id="packing-realization-date"
+                            max={today}
+                            value={realizationDate}
+                            onChange={setRealizationDate}
+                            className="w-40 text-xs"
+                        />
+                    </div>
+                </div>
+
+                {admin && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                            className="sr-only"
+                            onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                    void interpretReceipt({ file });
+                                }
+                                e.target.value = '';
+                            }}
+                        />
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={readingAi || submitting}
+                            onClick={() => fileInputRef.current?.click()}
+                        >
+                            <Icon name="plus" className="h-3.5 w-3.5" />
+                            <span>{readingAi ? 'Membaca Nota...' : 'Tambah Nota (Foto/PDF)'}</span>
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={readingAi || submitting}
+                            onClick={() => setTextInputOpen((prev) => !prev)}
+                        >
+                            <span>{textInputOpen ? 'Tutup Teks Nota' : 'Tambah Nota Teks'}</span>
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={submitting}
+                            onClick={() => {
+                                const firstId = order.lines[0]?.id;
+                                if (firstId) {
+                                    priceInputRefs.current[firstId]?.focus();
+                                }
+                            }}
+                        >
+                            Isi Sendiri
+                        </Button>
+                    </div>
+                )}
+            </div>
+
+            {/* Form Tempel Teks Nota (opsional) */}
+            {admin && textInputOpen && (
+                <div className="mt-3 rounded-xl border border-line bg-canvas p-3.5 text-xs">
+                    <label htmlFor="packing-receipt-text" className="block font-semibold text-ink">
+                        Tempel teks nota belanja (satu bahan per baris, mis. Daging sapi 10 kg @Rp35.000/kg)
+                    </label>
+                    <textarea
+                        id="packing-receipt-text"
+                        rows={3}
+                        value={rawReceiptText}
+                        onChange={(e) => setRawReceiptText(e.target.value)}
+                        placeholder={'Daging sapi 10 kg @Rp35.000/kg\nKentang 5 kg @Rp15.000/kg'}
+                        className="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={readingAi || !rawReceiptText.trim()}
+                            onClick={() => void interpretReceipt({ rawText: rawReceiptText })}
+                        >
+                            {readingAi ? 'Memproses...' : 'Baca & Tambahkan Nota'}
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => setTextInputOpen(false)}>
+                            Batal
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {aiNotice && (
+                <p role="status" className="mt-3 rounded-lg border border-info-border bg-info-bg px-3.5 py-2 text-xs text-info-text">
+                    {aiNotice}
+                </p>
+            )}
+
+            {/* Daftar Ringkasan Multi-Nota */}
+            {admin && receipts.length > 0 && (
+                <div className="mt-3 space-y-2">
+                    <p className="text-xs font-semibold text-ink">
+                        {`Ringkasan Nota Pembelian (${receipts.length} nota — rincian biaya asli dipertahankan)`}
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {receipts.map((receipt) => {
+                            const receiptTotal = receipt.items.reduce(
+                                (sum, it) => sum + Math.round(it.quantity * it.unit_price * 100) / 100,
+                                0,
+                            );
+                            return (
+                                <div
+                                    key={receipt.uid}
+                                    className="flex items-start justify-between gap-2 rounded-xl border border-line bg-[#F8FAFC] p-3 text-xs"
+                                >
+                                    <div className="min-w-0 space-y-0.5">
+                                        <p className="font-semibold text-ink">
+                                            {`${receipt.label}${receipt.shop ? ` · ${receipt.shop}` : ''} (${formatCompactDate(receipt.purchase_date)})`}
+                                        </p>
+                                        <p className="text-muted">
+                                            {receipt.items
+                                                .map(
+                                                    (it) =>
+                                                        `${it.name} ${formatDecimal(it.quantity, 3)} ${it.unit} @${formatRupiah(it.unit_price)}/${it.unit}`,
+                                                )
+                                                .join(', ')}
+                                        </p>
+                                        <p className="font-mono font-semibold text-ink tabular-nums">
+                                            {`Subtotal nota: ${formatRupiah(receiptTotal)}`}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => removeReceipt(receipt.uid)}
+                                        className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-danger-text hover:bg-danger-bg"
+                                    >
+                                        Hapus
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* Peringatan Konflik Harga Multi-Nota (Di atas tabel, TANPA rata-rata otomatis!) */}
+            {admin && priceConflicts.length > 0 && (
+                <div className="mt-3 space-y-2">
+                    {priceConflicts.map((conflict) => (
+                        <div
+                            key={conflict.sku}
+                            role="alert"
+                            className="rounded-xl border border-warning-border bg-warning-bg p-3.5 text-xs text-warning-text"
+                        >
+                            <p className="font-bold text-ink">
+                                {`Ditemukan ${conflict.distinctPrices.length} harga pasar berbeda untuk ${conflict.name}`}
+                            </p>
+                            <p className="mt-0.5 text-ink">
+                                {conflict.entries
+                                    .map(
+                                        (e) =>
+                                            `${e.label}: ${formatDecimal(e.quantity, 3)} ${conflict.unit} @${formatRupiah(e.unit_price)}/${conflict.unit}`,
+                                    )
+                                    .join(' · ')}
+                                {` — Total beli aktual tetap ${formatDecimal(conflict.totalQty, 3)} ${conflict.unit} (${formatRupiah(conflict.totalCost)}).`}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-ink">Harga referensi tampilan:</span>
+                                {conflict.distinctPrices.map((price) => (
+                                    <button
+                                        key={price}
+                                        type="button"
+                                        onClick={() => updateRow(conflict.lineId, { buyPrice: String(price) })}
+                                        className="rounded-full border border-amber-400 bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-amber-100"
+                                    >
+                                        {`${formatRupiah(price)}/${conflict.unit}`}
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        updateRow(conflict.lineId, { buyPrice: '' });
+                                        priceInputRefs.current[conflict.lineId]?.focus();
+                                    }}
+                                    className="rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary-soft"
+                                >
+                                    Isi sendiri
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {errorMessage && (
+                <p role="alert" className="mt-3 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger-text">
+                    {errorMessage}
+                </p>
+            )}
+
+            {/* Tabel Belanja & Packing */}
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label="Tabel realisasi belanja dan packing"
+                className="table-region mt-4 overflow-x-auto rounded-xl border border-line"
+            >
+                <table className="w-full min-w-[760px] text-left text-xs">
+                    <thead className="border-b border-line bg-canvas text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        <tr>
+                            <th scope="col" className="px-3 py-2.5">Bahan</th>
+                            <th scope="col" className="px-3 py-2.5 text-right">Qty PO</th>
+                            {admin && <th scope="col" className="w-28 px-3 py-2.5 text-right">Dibeli</th>}
+                            <th scope="col" className="w-28 px-3 py-2.5 text-right">Dikirim</th>
+                            {admin && <th scope="col" className="w-32 px-3 py-2.5 text-right">Harga Pasar</th>}
+                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Harga Kontrak</th>}
+                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Subtotal Beli</th>}
+                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Subtotal Jual</th>}
+                            {!admin && <th scope="col" className="px-3 py-2.5 text-right">Stok Tersedia</th>}
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line bg-white">
+                        {order.lines.map((line) => {
+                            const st = rowStates[line.id] ?? {
+                                bought: '0',
+                                delivered: String(line.quantity),
+                                deliveredEdited: false,
+                                buyPrice: '',
+                                remainderAction: 'stock' as const,
+                            };
+                            const bought = parseLocaleDecimal(st.bought);
+                            const delivered = parseLocaleDecimal(st.delivered);
+                            const diffQty = Math.round((bought - delivered) * 1000) / 1000;
+                            const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
+                            const buyPrice = parseRupiahInput(st.buyPrice);
+                            const sellPrice = line.unit_sell_price ?? 0;
+                            const subtotalBuy =
+                                agg && agg.totalQty > 0
+                                    ? agg.totalCost
+                                    : Math.round(bought * buyPrice * 100) / 100;
+                            const subtotalSell = Math.round(delivered * sellPrice * 100) / 100;
+                            const maxStockWithPurchase = Math.round((line.free + line.reserved + bought) * 1000) / 1000;
+                            const stockShort = delivered > maxStockWithPurchase + 0.001;
+
+                            return (
+                                <tr key={line.id} className={stockShort ? 'bg-danger-bg/40' : 'hover:bg-canvas/60'}>
+                                    <td className="px-3 py-2.5 align-top">
+                                        <p className="font-semibold text-ink">{line.name}</p>
+                                        <p className="text-[11px] text-muted">
+                                            {`Satuan: ${line.unit} · Cadangan: ${formatDecimal(line.reserved, 3)} · Bebas: ${formatDecimal(line.free, 3)}`}
+                                        </p>
+                                        {admin && diffQty > 0.0001 && (
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                                <span className="font-semibold text-success-text tabular-nums">
+                                                    {`Sisa ${formatDecimal(diffQty, 3)} ${line.unit}`}
+                                                </span>
+                                                <select
+                                                    aria-label={`Tujuan sisa ${line.name}`}
+                                                    value={st.remainderAction}
+                                                    onChange={(e) =>
+                                                        updateRow(line.id, {
+                                                            remainderAction: e.target.value as 'stock' | 'waste',
+                                                        })
+                                                    }
+                                                    className="rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-ink"
+                                                >
+                                                    <option value="stock">Ke stok (layak simpan)</option>
+                                                    <option value="waste">Susut / rusak</option>
+                                                </select>
+                                            </div>
+                                        )}
+                                        {stockShort && (
+                                            <p className="mt-1 font-semibold text-danger-text">
+                                                {`Stok tidak cukup (maks ${formatDecimal(maxStockWithPurchase, 2)} ${line.unit})`}
+                                            </p>
+                                        )}
+                                    </td>
+                                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-ink">
+                                        {`${formatDecimal(line.quantity, 3)} ${line.unit}`}
+                                    </td>
+                                    {admin && (
+                                        <td className="px-3 py-2.5 align-top">
+                                            <input
+                                                type="text"
+                                                inputMode="decimal"
+                                                aria-label={`Dibeli ${line.name}`}
+                                                value={st.bought}
+                                                onChange={(e) => updateRow(line.id, { bought: e.target.value })}
+                                                className="w-full rounded-lg border border-line px-2 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                            />
+                                        </td>
+                                    )}
+                                    <td className="px-3 py-2.5 align-top">
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            aria-label={`Dikirim ${line.name}`}
+                                            value={st.delivered}
+                                            onChange={(e) =>
+                                                updateRow(line.id, {
+                                                    delivered: e.target.value,
+                                                    deliveredEdited: true,
+                                                })
+                                            }
+                                            className="w-full rounded-lg border border-line px-2 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                        />
+                                    </td>
+                                    {admin && (
+                                        <td className="px-3 py-2.5 align-top">
+                                            <input
+                                                ref={(el) => {
+                                                    priceInputRefs.current[line.id] = el;
+                                                }}
+                                                type="text"
+                                                inputMode="numeric"
+                                                aria-label={`Harga pasar ${line.name}`}
+                                                placeholder={agg && agg.distinctPrices.length > 1 ? 'Multi-harga' : 'Isi harga'}
+                                                value={st.buyPrice}
+                                                onChange={(e) => updateRow(line.id, { buyPrice: e.target.value })}
+                                                className="w-full rounded-lg border border-line px-2 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                            />
+                                            {agg && agg.distinctPrices.length > 1 && (
+                                                <span className="mt-0.5 block text-right text-[10px] text-warning-text">
+                                                    Rincian nota dipakai
+                                                </span>
+                                            )}
+                                        </td>
+                                    )}
+                                    {admin && (
+                                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted">
+                                            {formatRupiah(sellPrice)}
+                                        </td>
+                                    )}
+                                    {admin && (
+                                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-ink">
+                                            {subtotalBuy > 0 ? formatRupiah(subtotalBuy) : '-'}
+                                        </td>
+                                    )}
+                                    {admin && (
+                                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-primary">
+                                            {formatRupiah(subtotalSell)}
+                                        </td>
+                                    )}
+                                    {!admin && (
+                                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-ink">
+                                            {`${formatDecimal(line.free + line.reserved, 2)} ${line.unit}`}
+                                        </td>
+                                    )}
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                    {admin && (
+                        <tfoot className="border-t border-line bg-canvas font-semibold text-ink">
+                            <tr>
+                                <td colSpan={6} className="px-3 py-2.5 text-right text-xs text-muted">
+                                    Total Transaksi
+                                </td>
+                                <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                                    {formatRupiah(totals.totalBuy)}
+                                </td>
+                                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-primary">
+                                    {formatRupiah(totals.totalSell)}
+                                </td>
+                            </tr>
+                        </tfoot>
+                    )}
+                </table>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                <p className="text-xs text-muted">
+                    Simpan Sementara tidak memotong stok. Finalisasi mencatat penerimaan pembelian, sisa stok/susut, pengeluaran stok, dan menerbitkan Nota Final satu kali.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={submitting}
+                        onClick={() => submitAction('draft')}
+                    >
+                        {submitting ? 'Menyimpan...' : 'Simpan Sementara'}
+                    </Button>
+                    <Button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => setConfirmOpen(true)}
+                    >
+                        <Icon name="check" className="h-4 w-4" />
+                        <span>Konfirmasi &amp; Buat Nota Final</span>
+                    </Button>
+                </div>
+            </div>
+
+            <ConfirmDialog
+                open={confirmOpen}
+                loading={submitting}
+                tone="primary"
+                eyebrow="Konfirmasi Belanja & Packing"
+                title="Terbitkan Nota Final?"
+                subjectLabel="Pesanan"
+                subject={`${order.po} — ${order.rs ?? '-'}`}
+                message={
+                    admin
+                        ? `Total tagihan nota ${formatRupiah(totals.totalSell)} (total pembelian tercatat ${formatRupiah(totals.totalBuy)}). Stok dan nota final akan diperbarui satu kali.`
+                        : 'Seluruh hasil timbang akan dikunci menjadi pengiriman terkirim dan mengurangi saldo stok gudang.'
+                }
+                confirmLabel="Ya, Konfirmasi & Buat Nota"
+                onCancel={() => setConfirmOpen(false)}
+                onConfirm={() => submitAction('finalize')}
+            />
+        </section>
+    );
+}

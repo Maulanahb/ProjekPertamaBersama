@@ -33,7 +33,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
     const [deliveryDate, setDeliveryDate] = useState(defaultDeliveryDate);
     const intakeForm = useForm<{
         source_type: string;
-        document_order_date: string;
         delivery_date: string;
         nota_category: string;
         raw_text: string;
@@ -41,7 +40,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
         notes: string;
     }>({
         source_type: defaultTab === 'text' ? 'text' : 'excel',
-        document_order_date: '',
         delivery_date: defaultDeliveryDate,
         nota_category: '',
         raw_text: '',
@@ -102,7 +100,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
         if (!isIntakeValid || intakeForm.processing) return;
         intakeForm.transform((data) => ({
             ...data,
-            document_order_date: data.document_order_date || null,
         }));
         intakeForm.post('/portal/orders/intake', { forceFormData: true });
     };
@@ -188,22 +185,10 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
 
             {tab === 'file' && (
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label htmlFor="file-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
-                        </div>
-                        <div>
-                            <label htmlFor="file-doc-date" className="mb-1 block text-xs font-semibold text-ink">
-                                Tanggal Dokumen PO <span className="font-normal text-muted">(opsional)</span>
-                            </label>
-                            <DateInput
-                                id="file-doc-date"
-                                max={deliveryDate || undefined}
-                                value={intakeForm.data.document_order_date}
-                                onChange={(iso) => intakeForm.setData('document_order_date', iso)}
-                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
-                            />
                         </div>
                         <div>
                             <label htmlFor="file-date" className="mb-1 block text-xs font-semibold text-ink">
@@ -262,22 +247,10 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
 
             {tab === 'text' && (
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label htmlFor="text-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
-                        </div>
-                        <div>
-                            <label htmlFor="text-doc-date" className="mb-1 block text-xs font-semibold text-ink">
-                                Tanggal Dokumen PO <span className="font-normal text-muted">(opsional)</span>
-                            </label>
-                            <DateInput
-                                id="text-doc-date"
-                                max={deliveryDate || undefined}
-                                value={intakeForm.data.document_order_date}
-                                onChange={(iso) => intakeForm.setData('document_order_date', iso)}
-                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
-                            />
                         </div>
                         <div>
                             <label htmlFor="text-date" className="mb-1 block text-xs font-semibold text-ink">

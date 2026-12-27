@@ -31,6 +31,7 @@ interface Props {
     } | null;
     order: {
         id: number;
+        customer_id?: number;
         version: number;
         order_number: string;
         nota_category?: string | null;
@@ -560,7 +561,9 @@ function SupplyOrderDetail({
                         </AppLink>
                         {canViewFinancials && order.status === 'delivered' && (
                             <AppLink
-                                href="/monthly-invoices"
+                                href={`/monthly-invoices?billing_period=${encodeURIComponent(
+                                    (order.realization_date || order.delivery_date).slice(0, 7),
+                                )}${order.customer_id ? `&customer_id=${order.customer_id}` : ''}`}
                                 routeName="monthly-invoices.index"
                                 onClick={(event) =>
                                     guardDirtyNavigation(
@@ -568,7 +571,7 @@ function SupplyOrderDetail({
                                         'Perubahan timbang belum disimpan. Tetap lanjut ke langkah berikutnya?',
                                     )
                                 }
-                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
                                 <span>Lanjut ke Invoice</span>
                                 <Icon name="arrow-right" className="h-3.5 w-3.5" />
@@ -579,6 +582,54 @@ function SupplyOrderDetail({
             />
 
             <AdminFlowTabs />
+
+            {canViewFinancials && order.status === 'delivered' && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
+                    <div className="min-w-0">
+                        <p className="font-bold">
+                            {`Nota Final ${order.nota_number || order.order_number} tersimpan — pekerjaan operasional selesai`}
+                        </p>
+                        <p className="text-emerald-900/80">
+                            Status pembayaran tetap dikelola Admin secara terpisah di Invoice Bulanan. Mengirim ulang atau mencetak ulang tidak membuat nota baru.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {order.nota_pdf_url && (
+                            <>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    loading={sharingWa}
+                                    onClick={() => void handleShareWhatsApp()}
+                                >
+                                    <Icon name="send" className="h-3.5 w-3.5" />
+                                    <span>Kirim via WhatsApp</span>
+                                </Button>
+                                <a
+                                    href={order.nota_pdf_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-950 hover:bg-emerald-100"
+                                >
+                                    <Icon name="printer" className="h-3.5 w-3.5" />
+                                    <span>Cetak / Unduh PDF</span>
+                                </a>
+                            </>
+                        )}
+                        <AppLink
+                            href={`/monthly-invoices?billing_period=${encodeURIComponent(
+                                (order.realization_date || order.delivery_date).slice(0, 7),
+                            )}${order.customer_id ? `&customer_id=${order.customer_id}` : ''}`}
+                            routeName="monthly-invoices.index"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark"
+                        >
+                            <span>Lanjut ke Invoice</span>
+                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                        </AppLink>
+                    </div>
+                </div>
+            )}
 
             {hasPendingRevision && (
                 <div

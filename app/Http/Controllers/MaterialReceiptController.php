@@ -13,7 +13,9 @@ use App\Models\MaterialReceiptDetail;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
+use App\Models\SupplyOrderItem;
 use App\Services\MaterialReceiptService;
+use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -245,7 +247,32 @@ class MaterialReceiptController extends Controller
             abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
         }
 
+        $shoppingItems = [];
+        if ($request->filled('shopping') && ! $request->integer('purchase_order_id')) {
+            $request->validate(['shopping' => ['string', 'max:16000', 'regex:/^\d+(,\d+)*$/D']]);
+            $items = SupplyOrderItem::query()
+                ->whereIn('supply_order_id', explode(',', $request->input('shopping')))
+                ->whereIn('supply_order_id', DB::table('supply_orders')->select('id')->whereIn('status', ['confirmed', 'preparing']))
+                ->with('ingredient:id,unit,is_active')
+                ->orderBy('id')->get();
+            foreach ($items as $item) {
+                $ingredient = $item->ingredient;
+                $remaining = round((float) $item->quantity - (float) $item->reserved_quantity, 3);
+                if (! $ingredient?->is_active || $remaining <= 0 || UnitNormalizer::normalize($item->unit) !== UnitNormalizer::normalize($ingredient->unit)) {
+                    continue;
+                }
+                $shoppingItems[$ingredient->id] ??= [
+                    'ingredient_id' => (string) $ingredient->id,
+                    'unit' => $ingredient->unit,
+                    'bought' => 0,
+                    'unit_price' => '',
+                ];
+                $shoppingItems[$ingredient->id]['bought'] = round($shoppingItems[$ingredient->id]['bought'] + $remaining, 3);
+            }
+        }
+
         return Inertia::render('MaterialReceipts/Create', [
+            'shoppingItems' => array_values($shoppingItems),
             ...$this->formOptions(),
             'selectedPoId' => $request->integer('purchase_order_id') ?: null,
             'today' => now()->format('Y-m-d'),

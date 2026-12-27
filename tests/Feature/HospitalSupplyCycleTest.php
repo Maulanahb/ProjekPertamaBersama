@@ -213,25 +213,21 @@ class HospitalSupplyCycleTest extends TestCase
                         ->all();
 
                     return $labels === [
-                        'Beranda & Margin',
-                        'PO Masuk',
-                        'Belanja',
-                        'Timbang',
-                        'Nota Harian',
-                        'Invoice',
+                        'Dashboard',
+                        'Pesanan RS',
+                        'Belanja & Packing',
+                        'Nota & Invoice',
+                        'Harga Jual',
+                        'Katalog Bahan (SKU)',
                         'Beranda Gudang',
                         'Pembelian & Penerimaan',
                         'Kartu Stok',
                         'Pembelian Vendor',
                         'Pemasok',
-                        'Harga Jual',
-                        'Katalog Bahan (SKU)',
-                        'Rumah Sakit (Klien)',
-                        'Kelola Akun',
-                        'Pengajuan Akun',
-                        'Reset Kata Sandi',
                         'Cetak Laporan',
-                    ] && $activeLabels === ['Nota Harian'];
+                        'Riwayat Transaksi',
+                        'Manajemen Akun',
+                    ] && $activeLabels === ['Nota & Invoice'];
                 })
                 ->where('order.customer_phone', '081234567890')
             );

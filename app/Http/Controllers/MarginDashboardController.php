@@ -69,7 +69,7 @@ class MarginDashboardController extends Controller
     {
         $validated = $request->validate([
             'expense_date' => ['required', 'date_format:Y-m-d'],
-            'category' => ['required', 'in:shipping,manpower,waste,transport,other'],
+            'category' => ['nullable', 'in:shipping,manpower,waste,transport,other'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0'],
         ]);
@@ -79,12 +79,12 @@ class MarginDashboardController extends Controller
 
         OperationalExpense::create([
             'expense_date' => $validated['expense_date'],
-            'category' => $validated['category'],
+            'category' => $validated['category'] ?? 'other',
             'description' => $validated['description'],
             'amount' => round((float) $validated['amount'], 2),
             'created_by' => $actor->id,
         ]);
 
-        return back()->with('success', 'Beban operasional berhasil dicatat ke estimasi laba operasional usaha.');
+        return back()->with('success', 'Biaya lain berhasil dicatat ke estimasi hasil bersih usaha.');
     }
 }

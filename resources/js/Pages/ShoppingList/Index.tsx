@@ -1,38 +1,25 @@
 ﻿import { router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
+import BelanjaPackingWorkspace, {
+    type ShoppingLine,
+    type ShoppingOrder,
+} from '@/Components/Shopping/BelanjaPackingWorkspace';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatRupiah } from '@/lib/units';
 
-type Line = {
+type Line = ShoppingLine;
+type Order = ShoppingOrder;
+
+type CustomerFilterOption = {
     id: number;
-    sku: number | null;
     name: string;
-    unit: string;
-    quantity: number;
-    reserved: number;
-    remaining?: number;
-    free: number;
-    incoming: string | null;
-};
-
-type Order = {
-    selected: boolean;
-    id: number;
-    customer_id: number | null;
-    po: string;
-    number: string;
-    nota_category?: string | null;
-    status?: string;
-    order_url?: string;
-    rs: string | null;
-    date: string;
-    lines: Line[];
-    changes: { name: string; delta: number; unit: string }[];
+    city?: string | null;
 };
 
 type Source = {
@@ -49,6 +36,9 @@ type Source = {
 
 type Props = {
     rows: Order[];
+    customers?: CustomerFilterOption[];
+    selectedCustomerId?: string;
+    activeOrderId?: number | null;
     today: string;
     tomorrow: string;
     from: string;
@@ -343,7 +333,7 @@ function Stock({ line, order }: { line: Line; order: Order }) {
     );
 }
 
-function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> & { chosen: Order[] }) {
+function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'sources' | 'rows'> & { chosen: Order[]; purchaseHref: string }) {
     const [id, setId] = useState('');
     const [manual, setManual] = useState<Record<number, string>>({});
     const [busy, setBusy] = useState(false);
@@ -391,7 +381,7 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
                     Alokasi pembelian · {sources.filter((s) => s.remaining > 0).length} baris nota bersisa
                 </p>
                 <AppLink
-                    href="/material-receipts/create"
+                    href={purchaseHref}
                     routeName="material-receipts.create"
                     className="text-xs font-semibold text-blue-700 hover:underline"
                 >
@@ -511,6 +501,9 @@ function Allocation({ sources, chosen, rows }: Pick<Props, 'sources' | 'rows'> &
 
 export default function ShoppingList({
     rows,
+    customers = [],
+    selectedCustomerId = '',
+    activeOrderId = null,
     today,
     tomorrow,
     from,
@@ -530,11 +523,65 @@ export default function ShoppingList({
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState<number[]>(() => rows.filter((o) => o.selected).map((o) => o.id));
     const [savingSelection, setSavingSelection] = useState(false);
+    const [openPackingOrderId, setOpenPackingOrderId] = useState<number | null>(() => {
+        if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
+            return activeOrderId;
+        }
+        return null;
+    });
+    const [liveEstimate, setLiveEstimate] = useState<{
+        totalSell: number;
+        totalBuy: number;
+        diff: number;
+        complete: boolean;
+    } | null>(null);
+    const handleEstimateChange = useCallback(
+        (est: { totalSell: number; totalBuy: number; diff: number; complete: boolean } | null) => {
+            setLiveEstimate(est);
+        },
+        [],
+    );
 
-    const rowsSignature = `${from}|${to}|${all ? 1 : 0}|${overdue ? 1 : 0}|${rows.map((r) => `${r.id}:${r.selected ? 1 : 0}`).join(',')}`;
+    const rowsSignature = `${from}|${to}|${all ? 1 : 0}|${overdue ? 1 : 0}|${selectedCustomerId}|${rows.map((r) => `${r.id}:${r.selected ? 1 : 0}`).join(',')}`;
     useEffect(() => {
         setSelected(rows.filter((o) => o.selected).map((o) => o.id));
-    }, [rowsSignature]);
+        if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
+            setOpenPackingOrderId(activeOrderId);
+        }
+    }, [rowsSignature, activeOrderId]);
+
+    const visitShoppingList = (params: Record<string, string | number | undefined>) => {
+        const clean: Record<string, string | number> = {};
+        for (const [k, v] of Object.entries(params)) {
+            if (v !== undefined && v !== '') {
+                clean[k] = v;
+            }
+        }
+        router.get('/shopping-list', clean, { preserveScroll: true });
+    };
+
+    const handleHospitalChange = (nextCustomerId: string) => {
+        const nextParams: Record<string, string | number | undefined> = {
+            customer_id: nextCustomerId || undefined,
+        };
+        if (overdue) {
+            nextParams.overdue = 1;
+        } else if (all) {
+            nextParams.all = 1;
+        } else if (from !== today || to !== today) {
+            nextParams.from = from;
+            nextParams.to = to;
+        }
+        visitShoppingList(nextParams);
+    };
+
+    const activePackingOrder = openPackingOrderId
+        ? rows.find((r) => r.id === openPackingOrderId) ?? null
+        : null;
+
+    const notaNextHref = selectedCustomerId
+        ? `/supply-orders?tab=nota&customer_id=${encodeURIComponent(selectedCustomerId)}`
+        : '/supply-orders?tab=nota';
 
     const sortedRows = sortOrders(rows);
     const q = query.trim().toLowerCase();
@@ -549,6 +596,9 @@ export default function ShoppingList({
     });
 
     const chosen = matches.filter((o) => selected.includes(o.id));
+    const purchaseHref = admin ? route('material-receipts.create', chosen.length
+        ? { shopping: chosen.map((order) => order.id).join(',') }
+        : {}) : '';
     const unselectedMatches = matches.filter((o) => !selected.includes(o.id));
 
     const dateRsGroups = groupOrdersByDateAndCustomer(matches);
@@ -648,15 +698,15 @@ export default function ShoppingList({
     const canExport = viewMode === 'per_rs' ? chosenDateRsGroups.length > 0 : combinedItems.length > 0;
 
     return (
-        <ErpLayout title="Daftar Belanja">
+        <ErpLayout title="Belanja & Packing">
             <div className="mb-4 hidden border-b border-line pb-2 print:block">
-                <p className="text-base font-bold text-ink">Daftar Belanja PT MAS Supply</p>
+                <p className="text-base font-bold text-ink">Daftar Belanja &amp; Packing PT MAS Supply</p>
                 <p className="text-xs text-muted">{summary}</p>
             </div>
 
             <PageHeader
                 eyebrow="Operasional"
-                title="Daftar Belanja"
+                title="Belanja & Packing"
                 subtitle={summary}
                 actions={
                     <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -669,7 +719,7 @@ export default function ShoppingList({
                         {admin ? (
                             <>
                                 <AppLink
-                                    href="/material-receipts/create"
+                                    href={purchaseHref}
                                     routeName="material-receipts.create"
                                     className={pillBtn}
                                 >
@@ -677,18 +727,11 @@ export default function ShoppingList({
                                     Catat Pembelian
                                 </AppLink>
                                 <AppLink
-                                    href="/material-receipts"
-                                    routeName="material-receipts.index"
-                                    className={pillBtn}
-                                >
-                                    Penerimaan
-                                </AppLink>
-                                <AppLink
-                                    href="/supply-orders?tab=timbang"
+                                    href={notaNextHref}
                                     routeName="supply-orders.index"
                                     className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
-                                    <span>Lanjut ke Timbang</span>
+                                    <span>Lanjut ke Nota Harian</span>
                                     <Icon name="arrow-right" className="h-3.5 w-3.5" />
                                 </AppLink>
                             </>
@@ -724,6 +767,92 @@ export default function ShoppingList({
 
             <AdminFlowTabs />
 
+            {/* Filter Rumah Sakit Utama (Paling Atas & Menonjol) + Estimasi Selisih di Pojok Kanan Atas (Khusus Admin) */}
+            <section
+                aria-label="Filter Rumah Sakit dan ringkasan selisih"
+                className="mb-5 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-[#F4F8FF] p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
+            >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white">
+                        <Icon name="user" className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <label
+                            htmlFor="shopping-hospital-filter"
+                            className="block text-[11px] font-bold uppercase tracking-wider text-primary-dark"
+                        >
+                            Rumah Sakit Prioritas
+                        </label>
+                        <select
+                            id="shopping-hospital-filter"
+                            value={selectedCustomerId}
+                            onChange={(e) => handleHospitalChange(e.target.value)}
+                            className="mt-0.5 block w-full max-w-md rounded-lg border border-primary/20 bg-white px-3 py-1.5 text-sm font-bold text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        >
+                            <option value="">Semua Rumah Sakit</option>
+                            {customers.map((rs) => (
+                                <option key={rs.id} value={String(rs.id)}>
+                                    {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
+
+                {admin && (
+                    <div className="shrink-0 rounded-xl border border-primary/20 bg-white px-4 py-2.5 text-left sm:text-right">
+                        <p className="text-[11px] font-semibold text-muted">
+                            {liveEstimate ? 'Estimasi Selisih Transaksi (PO Aktif)' : 'Estimasi Tagihan PO Terpilih'}
+                        </p>
+                        <p
+                            className={`text-lg font-bold tabular-nums ${
+                                liveEstimate
+                                    ? !liveEstimate.complete
+                                        ? 'text-muted'
+                                        : liveEstimate.diff < 0
+                                          ? 'text-danger-text'
+                                          : 'text-success-text'
+                                    : 'text-primary'
+                            }`}
+                        >
+                            {liveEstimate
+                                ? liveEstimate.complete
+                                    ? formatRupiah(liveEstimate.diff, { signed: true })
+                                    : 'Belum lengkap'
+                                : formatRupiah(
+                                      chosen.reduce(
+                                          (sum, o) =>
+                                              sum +
+                                              o.lines.reduce(
+                                                  (ls, l) =>
+                                                      ls + Math.round(l.quantity * (l.unit_sell_price ?? 0) * 100) / 100,
+                                                  0,
+                                              ),
+                                          0,
+                                      ),
+                                  )}
+                        </p>
+                        <p className="text-[10px] text-muted">
+                            {liveEstimate
+                                ? 'Subtotal jual − subtotal beli (bukan HPP final)'
+                                : `${chosen.length} PO aktif · klik Belanja & Packing pada PO`}
+                        </p>
+                    </div>
+                )}
+            </section>
+
+            {/* Panel Terpadu Belanja & Packing Satu Halaman untuk PO Aktif */}
+            {activePackingOrder && (
+                <BelanjaPackingWorkspace
+                    key={activePackingOrder.id}
+                    order={activePackingOrder}
+                    today={today}
+                    admin={admin}
+                    onClose={() => setOpenPackingOrderId(null)}
+                    onEstimateChange={handleEstimateChange}
+                />
+            )}
+
             {overdue ? (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
                     <span className="font-semibold">
@@ -732,7 +861,7 @@ export default function ShoppingList({
                     <button
                         type="button"
                         className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
-                        onClick={() => router.get('/shopping-list')}
+                        onClick={() => visitShoppingList({ customer_id: selectedCustomerId || undefined })}
                     >
                         Kembali ke Hari ini
                     </button>
@@ -746,7 +875,7 @@ export default function ShoppingList({
                         <button
                             type="button"
                             className="inline-flex min-h-8 items-center rounded-full border border-danger-border bg-white px-3.5 py-1 font-semibold text-danger-text hover:bg-red-50"
-                            onClick={() => router.get('/shopping-list', { overdue: 1 })}
+                            onClick={() => visitShoppingList({ overdue: 1, customer_id: selectedCustomerId || undefined })}
                         >
                             Lihat PO Terlambat
                         </button>
@@ -763,7 +892,7 @@ export default function ShoppingList({
                             className={isTodayActive ? pillActive : pillBtn}
                             onClick={() => {
                                 setShowDatePicker(false);
-                                router.get('/shopping-list');
+                                visitShoppingList({ customer_id: selectedCustomerId || undefined });
                             }}
                         >
                             {`Hari ini (${formatDate(today)})`}
@@ -773,7 +902,11 @@ export default function ShoppingList({
                             className={isTomorrowActive ? pillActive : pillBtn}
                             onClick={() => {
                                 setShowDatePicker(false);
-                                router.get('/shopping-list', { from: tomorrow, to: tomorrow });
+                                visitShoppingList({
+                                    from: tomorrow,
+                                    to: tomorrow,
+                                    customer_id: selectedCustomerId || undefined,
+                                });
                             }}
                         >
                             Besok
@@ -848,9 +981,10 @@ export default function ShoppingList({
                         onSubmit={(e) => {
                             e.preventDefault();
                             const data = new FormData(e.currentTarget);
-                            router.get('/shopping-list', {
+                            visitShoppingList({
                                 from: String(data.get('from')),
                                 to: String(data.get('to')),
+                                customer_id: selectedCustomerId || undefined,
                             });
                         }}
                     >
@@ -877,7 +1011,12 @@ export default function ShoppingList({
                         <button
                             type="button"
                             className={all ? pillActive : pillBtn}
-                            onClick={() => router.get('/shopping-list', { all: 1 })}
+                            onClick={() =>
+                                visitShoppingList({
+                                    all: 1,
+                                    customer_id: selectedCustomerId || undefined,
+                                })
+                            }
                         >
                             Semua tanggal
                         </button>
@@ -964,6 +1103,7 @@ export default function ShoppingList({
                         key={chosen.map((o) => o.id).join(',')}
                         sources={sources}
                         chosen={chosen}
+                        purchaseHref={purchaseHref}
                         rows={sortedRows}
                     />
                 )}
@@ -1059,13 +1199,23 @@ export default function ShoppingList({
                                                         </div>
 
                                                         <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setOpenPackingOrderId(order.id);
+                                                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                                }}
+                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                            >
+                                                                <Icon name="package" className="h-3.5 w-3.5" />
+                                                                {openPackingOrderId === order.id ? 'Sedang Dibuka' : 'Belanja & Packing'}
+                                                            </button>
                                                             <AppLink
                                                                 href={orderUrl}
                                                                 routeName="supply-orders.show"
-                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/30 bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
+                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-canvas"
                                                             >
-                                                                <Icon name="truck" className="h-3.5 w-3.5" />
-                                                                Timbang
+                                                                Detail PO
                                                             </AppLink>
                                                         </div>
                                                     </div>

@@ -62,6 +62,9 @@ function SidebarGroup({
 
                 return (
                     <li key={`${group.title}-${item.label}`}>
+                        {item.routeName === 'admin.price-periods.index' && (
+                            <hr className="mx-3 my-2 border-white/15" />
+                        )}
                         {item.available && item.href ? (
                             <AppLink
                                 href={item.href}

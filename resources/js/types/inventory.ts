@@ -97,6 +97,7 @@ interface ReceiptOptions {
 }
 
 export interface ReceiptCreateProps extends ReceiptOptions {
+    shoppingItems: Pick<ReceiptItem, 'ingredient_id' | 'unit' | 'bought' | 'unit_price'>[];
     selectedPoId: number | null;
     today: string;
 }

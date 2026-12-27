@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
+import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Pagination from '@/Components/Tables/Pagination';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -16,10 +17,11 @@ import type { SupplyOrderSummaryRow } from '@/types/ptmas';
 
 interface Props {
     orders: SupplyOrderSummaryRow[];
+    customers?: Array<{ id: number; name: string; city?: string | null }>;
     pagination?: Omit<Paginated<SupplyOrderSummaryRow>, 'data'>;
     canViewFinancials: boolean;
     today?: string;
-    filters: { status: string; search?: string; tab?: string };
+    filters: { status: string; search?: string; tab?: string; customer_id?: string };
     stats: {
         pending: number;
         confirmed: number;
@@ -31,6 +33,7 @@ interface Props {
 
 export default function SupplyOrdersIndex({
     orders,
+    customers = [],
     pagination,
     canViewFinancials,
     filters,
@@ -40,15 +43,21 @@ export default function SupplyOrdersIndex({
     const [search, setSearch] = useState(filters.search ?? '');
     const activeTab = filters.tab ?? '';
     const activeStatus = filters.status ?? '';
+    const activeCustomerId = filters.customer_id ?? '';
 
     useEffect(() => {
         setSearch(filters.search ?? '');
-    }, [filters.search, filters.tab, filters.status]);
+    }, [filters.search, filters.tab, filters.status, filters.customer_id]);
 
     const totalOrders = pagination?.total ?? orders.length;
     const todayLabel = today ? formatCompactDate(today) : 'Hari ini';
 
-    function applyFilters(nextStatus: string, nextSearch: string, nextTab = activeTab) {
+    function applyFilters(
+        nextStatus: string,
+        nextSearch: string,
+        nextTab = activeTab,
+        nextCustomerId = activeCustomerId,
+    ) {
         const params: Record<string, string> = {};
         if (nextStatus) {
             params.status = nextStatus;
@@ -57,6 +66,9 @@ export default function SupplyOrdersIndex({
         }
         if (nextSearch.trim()) {
             params.search = nextSearch.trim();
+        }
+        if (nextCustomerId) {
+            params.customer_id = nextCustomerId;
         }
         router.get('/supply-orders', params, { preserveState: true, preserveScroll: true });
     }
@@ -68,6 +80,9 @@ export default function SupplyOrdersIndex({
         } else if (activeTab === 'timbang' || activeTab === 'nota') {
             params.set('tab', activeTab);
         }
+        if (activeCustomerId) {
+            params.set('customer_id', activeCustomerId);
+        }
         if (filters.search?.trim()) {
             params.set('search', filters.search.trim());
         }
@@ -77,6 +92,10 @@ export default function SupplyOrdersIndex({
         const qs = params.toString();
         return qs ? `/supply-orders/${orderId}?${qs}` : `/supply-orders/${orderId}`;
     }
+
+    const invoiceHref = activeCustomerId
+        ? `/monthly-invoices?customer_id=${encodeURIComponent(activeCustomerId)}`
+        : '/monthly-invoices';
 
     const archiveSearchSuffix = search.trim() ? `&search=${encodeURIComponent(search.trim())}` : '';
     const allSearchSuffix = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
@@ -158,7 +177,7 @@ export default function SupplyOrdersIndex({
                                     </AppLink>
                                 ) : activeTab === 'nota' ? (
                                     <AppLink
-                                        href="/monthly-invoices"
+                                        href={invoiceHref}
                                         routeName="monthly-invoices.index"
                                         className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                     >
@@ -167,7 +186,7 @@ export default function SupplyOrdersIndex({
                                     </AppLink>
                                 ) : (
                                     <AppLink
-                                        href="/monthly-invoices"
+                                        href={invoiceHref}
                                         routeName="monthly-invoices.index"
                                         className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                     >
@@ -191,6 +210,10 @@ export default function SupplyOrdersIndex({
             />
 
             <AdminFlowTabs />
+
+            {canViewFinancials && (
+                <NotaInvoiceTabs active="nota" customerId={activeCustomerId} />
+            )}
 
             <div className={`mb-5 grid gap-4 sm:grid-cols-2 ${canViewFinancials ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
                 <div className="rounded-[20px] border border-line bg-white p-5">
@@ -316,6 +339,21 @@ export default function SupplyOrdersIndex({
                                 className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal sm:w-64 sm:min-w-[14rem]"
                             />
                             <select
+                                aria-label="Filter Rumah Sakit"
+                                className={`${FORM_INPUT_CLASS} h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal`}
+                                value={activeCustomerId}
+                                onChange={(event) =>
+                                    applyFilters(activeStatus, search, activeTab, event.target.value)
+                                }
+                            >
+                                <option value="">Semua Rumah Sakit</option>
+                                {customers.map((rs) => (
+                                    <option key={rs.id} value={String(rs.id)}>
+                                        {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                                    </option>
+                                ))}
+                            </select>
+                            <select
                                 aria-label="Status pesanan"
                                 className={`${FORM_INPUT_CLASS} h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal`}
                                 value={activeStatus}
@@ -347,8 +385,8 @@ export default function SupplyOrdersIndex({
                                 className="shrink-0 whitespace-nowrap"
                                 onClick={() => {
                                     setSearch('');
-                                    if (activeStatus || filters.search) {
-                                        applyFilters('', '', activeTab);
+                                    if (activeStatus || filters.search || activeCustomerId) {
+                                        applyFilters('', '', activeTab, '');
                                     }
                                 }}
                             >
