@@ -530,4 +530,164 @@ class UnifiedOperationalFlowTest extends TestCase
         $this->actingAs($gudang)->get(route('transaction-history.index'))->assertForbidden();
         $this->actingAs($customerUser)->get(route('transaction-history.index'))->assertForbidden();
     }
+
+    public function test_gudang_and_customer_cannot_interpret_purchase_receipts(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+        $customerUser = User::factory()->customer()->create(['customer_id' => $rs->id]);
+
+        $payload = ['raw_text' => 'Daging sapi 5 kg @Rp35.000/kg'];
+
+        $this->actingAs($gudang)
+            ->postJson(route('material-receipts.interpret'), $payload)
+            ->assertForbidden();
+
+        $this->actingAs($customerUser)
+            ->postJson(route('material-receipts.interpret'), $payload)
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->postJson(route('material-receipts.interpret'), $payload)
+            ->assertOk()
+            ->assertJsonPath('items.0.name', 'Daging sapi');
+    }
+
+    public function test_complete_packing_allocates_duplicate_sku_lines_and_handles_three_decimal_waste(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Duplikat SKU', 'nota_code' => 'DSKU', 'is_active' => true]);
+        $wortel = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'PO-011226-DSKU',
+            'nota_number' => '011226-DSKU',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'created_by' => $admin->id,
+        ]);
+
+        $line1 = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $wortel->id,
+            'raw_item_name' => 'Wortel potong dadu',
+            'unit' => 'kg',
+            'quantity' => 2.0,
+            'unit_sell_price' => 15000,
+            'subtotal_sell' => 30000,
+        ]);
+
+        $line2 = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $wortel->id,
+            'raw_item_name' => 'Wortel potong korek',
+            'unit' => 'kg',
+            'quantity' => 1.0,
+            'unit_sell_price' => 15000,
+            'subtotal_sell' => 15000,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [
+                    [
+                        'id' => $line1->id,
+                        'bought_quantity' => 2.005,
+                        'delivered_quantity' => 2.0,
+                        'unit_buy_price' => 11000,
+                        'remainder_action' => 'waste',
+                    ],
+                    [
+                        'id' => $line2->id,
+                        'bought_quantity' => 1.0,
+                        'delivered_quantity' => 1.0,
+                        'unit_buy_price' => 11000,
+                        'remainder_action' => 'stock',
+                    ],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('delivered', $order->refresh()->status);
+        $this->assertEquals(2.0, (float) $line1->refresh()->reserved_quantity);
+        $this->assertEquals(1.0, (float) $line2->refresh()->reserved_quantity);
+        $this->assertEquals(2.0, (float) DB::table('receipt_allocations')->where('supply_order_item_id', $line1->id)->sum('quantity'));
+        $this->assertEquals(1.0, (float) DB::table('receipt_allocations')->where('supply_order_item_id', $line2->id)->sum('quantity'));
+        $this->assertDatabaseHas('material_receipt_details', [
+            'ingredient_id' => $wortel->id,
+            'condition' => 'rusak',
+            'quantity' => 0.005,
+        ]);
+    }
+
+    public function test_transaction_history_filters_historical_dates_beyond_latest_hundred_rows(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Riwayat Lama', 'nota_code' => 'RRLM', 'is_active' => true]);
+
+        $oldTimestamp = '2026-10-15 09:30:00';
+        $oldOrderId = DB::table('supply_orders')->insertGetId([
+            'order_number' => 'PO-151026-RRLM',
+            'nota_number' => '151026-RRLM',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-10-15',
+            'delivery_date' => '2026-10-15',
+            'status' => 'delivered',
+            'total_sell_amount' => 120000,
+            'created_by' => $admin->id,
+            'delivered_by' => $admin->id,
+            'delivered_at' => $oldTimestamp,
+            'created_at' => $oldTimestamp,
+            'updated_at' => $oldTimestamp,
+        ]);
+
+        $nowStr = now()->format('Y-m-d H:i:s');
+        $todayStr = today()->toDateString();
+        $bulkRows = [];
+        for ($i = 1; $i <= 105; $i++) {
+            $bulkRows[] = [
+                'order_number' => sprintf('PO-NEW-%03d', $i),
+                'nota_number' => sprintf('NT-NEW-%03d', $i),
+                'customer_id' => $rs->id,
+                'source_type' => 'manual',
+                'order_date' => $todayStr,
+                'delivery_date' => $todayStr,
+                'status' => 'delivered',
+                'total_sell_amount' => 50000,
+                'created_by' => $admin->id,
+                'delivered_by' => $admin->id,
+                'delivered_at' => $nowStr,
+                'created_at' => $nowStr,
+                'updated_at' => $nowStr,
+            ];
+        }
+        DB::table('supply_orders')->insert($bulkRows);
+
+        $this->actingAs($admin)
+            ->get(route('transaction-history.index', [
+                'type' => 'delivery',
+                'from' => '2026-10-15',
+                'to' => '2026-10-15',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('TransactionHistory/Index')
+                ->has('entries', 1)
+                ->where('entries.0.id', "so-{$oldOrderId}")
+                ->where('entries.0.reference', '151026-RRLM')
+            );
+    }
 }
