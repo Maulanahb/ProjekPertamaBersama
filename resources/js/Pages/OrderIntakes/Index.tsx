@@ -291,10 +291,6 @@ export default function OrderIntakesIndex({
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                             <h2 className="text-base font-bold text-ink">Antrean Pesanan</h2>
-                            <Badge variant={geminiEnabled ? 'success' : 'info'}>
-                                <Icon name="activity" className="h-3.5 w-3.5" />
-                                {geminiEnabled ? 'Gemini Vision Aktif' : 'Mode Parser Lokal'}
-                            </Badge>
                             {pagination && (
                                 <span className="text-xs text-muted tabular-nums">
                                     {`${pagination.total} PO`}
