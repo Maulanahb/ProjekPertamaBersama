@@ -1405,19 +1405,14 @@ export default function OrderIntakeReview({
                     <div className="mb-4 grid gap-4 border-b border-line pb-4 sm:grid-cols-3">
                         <div>
                             <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">
-                                Nomor PO
+                                Nomor PO Otomatis
                             </label>
                             <input
                                 id="review-external"
-                                readOnly={isLocked}
+                                readOnly
                                 type="text"
-                                maxLength={120}
                                 value={poNumber}
-                                onChange={(e) => setPoNumber(e.target.value)}
-                                onBlur={() =>
-                                    setPoNumber(poNumber.trim() || intake.external_po_number || intake.po_number)
-                                }
-                                className="w-full rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                                className="w-full cursor-default rounded-lg border border-line bg-slate-50 px-3 py-1.5 font-mono text-xs text-ink"
                             />
                         </div>
                         <div>

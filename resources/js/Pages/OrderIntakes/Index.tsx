@@ -168,7 +168,6 @@ export default function OrderIntakesIndex({
         customer_id: string;
         source_type: string;
         delivery_date: string;
-        external_po_number: string;
         nota_category: string;
         raw_text: string;
         file: File | null;
@@ -177,7 +176,6 @@ export default function OrderIntakesIndex({
         customer_id: '',
         source_type: 'excel',
         delivery_date: '',
-        external_po_number: '',
         nota_category: '',
         raw_text: '',
         file: null,
@@ -738,21 +736,18 @@ export default function OrderIntakesIndex({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
                                 <label htmlFor="po-number" className="mb-1 block text-xs font-semibold text-ink">
-                                    Nomor PO Eksternal RS <span className="font-normal text-muted">(opsional, auto-baca)</span>
+                                    Nomor PO Otomatis
                                 </label>
                                 <input
                                     id="po-number"
                                     type="text"
-                                    value={form.data.external_po_number}
-                                    onChange={(e) => form.setData('external_po_number', e.target.value)}
-                                    placeholder="Kosongkan untuk nomor otomatis"
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    readOnly
+                                    value={numberPattern ?? 'Otomatis saat RS dipilih'}
+                                    className="w-full cursor-default rounded-lg border border-line bg-slate-50 px-3 py-2 font-mono text-sm text-muted"
                                 />
-                                {numberPattern && (
-                                    <p className="mt-1 text-xs text-muted">
-                                        Contoh nomor otomatis <strong>{numberPattern}</strong>. Urutan ditentukan saat PO dibuat.
-                                    </p>
-                                )}
+                                <p className="mt-1 text-xs text-muted">
+                                    Nomor PO dibuat otomatis oleh sistem (atau dibaca otomatis dari dokumen RS).
+                                </p>
                             </div>
                             <div>
                                 <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">
@@ -847,7 +842,6 @@ export default function OrderIntakesIndex({
                                         customer_id: form.data.customer_id,
                                         source_type: 'manual',
                                         delivery_date: form.data.delivery_date || null,
-                                        external_po_number: form.data.external_po_number || null,
                                         nota_category: form.data.nota_category.trim() || null,
                                     })
                                 }

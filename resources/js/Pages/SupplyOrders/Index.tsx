@@ -577,7 +577,7 @@ export default function SupplyOrdersIndex({
                                             <div className="flex flex-wrap items-center gap-2 md:block">
                                                 <Badge variant="neutral">{formatSourceType(order.source_type)}</Badge>
                                                 <div className="font-sans text-[11px] text-muted tabular-nums md:mt-1">
-                                                    {`PO: ${order.external_po_number || '-'}`}
+                                                    {`PO: ${order.external_po_number || order.order_number}`}
                                                 </div>
                                             </div>
                                         </td>
