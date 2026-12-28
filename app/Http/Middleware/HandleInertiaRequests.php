@@ -77,8 +77,8 @@ class HandleInertiaRequests extends Middleware
                 ? $this->resolveAdminFlowCounts()
                 : null,
             'navBadges' => match (true) {
-                $request->user() === null || $request->user()->isCustomer() => [],
-                $request->user()->isGudang() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                $request->user() === null => [],
+                $request->user()->isGudang() || $request->user()->isCustomer() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
                 default => Inertia::defer(
                     fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
                     'nav-badges',

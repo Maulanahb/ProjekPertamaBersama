@@ -183,8 +183,9 @@ class ExportService
      */
     public function ingredientHeaders(bool $includeBuyPrice = true): array
     {
-        $headers = ['ID', 'Nama Bahan (SKU)', 'Kategori', 'Satuan', 'Stok Saat Ini', 'Stok Minimum', 'Status Stok', 'Harga Jual Kontrak'];
+        $headers = ['ID', 'Nama Bahan (SKU)', 'Kategori', 'Satuan', 'Stok Saat Ini', 'Stok Minimum', 'Status Stok'];
         if ($includeBuyPrice) {
+            $headers[] = 'Harga Jual Kontrak';
             $headers[] = 'Harga Beli Pasar';
         }
 
@@ -211,10 +212,10 @@ class ExportService
             number_format((float) $i->current_stock, 2, ',', '.'),
             number_format((float) $i->minimum_stock, 2, ',', '.'),
             $status,
-            (float) ($i->selling_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->selling_price, 0, ',', '.') : '-',
         ];
 
         if ($includeBuyPrice) {
+            $row[] = (float) ($i->selling_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->selling_price, 0, ',', '.') : '-';
             $row[] = (float) ($i->standard_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->standard_price, 0, ',', '.') : '-';
         }
 
