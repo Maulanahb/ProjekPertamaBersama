@@ -83,8 +83,8 @@ npm run typecheck
 npm run build
 php artisan test --compact
 git diff --check
-graphify update .
 ```
+Jalankan `graphify update .` hanya setelah merge ke `develop` (atau pasca `pull develop` besar), atau manual saat akan memakai `graphify query` pada modul baru. Lewati pada iterasi branch fitur dan uji ulang QA.
 
 ### Tahap 5: Commit Modular & Pull Request ke `projek-pertama-bersama`
 - Format Conventional Commits: `feat(scope): ...`, `fix(scope): ...`, `security(scope): ...`, `test(scope): ...`, `refactor(scope): ...`.

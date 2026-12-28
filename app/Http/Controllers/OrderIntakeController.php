@@ -16,6 +16,7 @@ use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\PricePeriodService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -39,15 +40,18 @@ class OrderIntakeController extends Controller
     public function index(Request $request): InertiaResponse
     {
         $status = (string) $request->query('status', 'needs_review');
+        $overdue = $request->boolean('overdue');
         $search = trim((string) $request->query('search', ''));
         $rawCustomerId = $request->query('customer_id');
         $customerId = (is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId)
             ? (int) $rawCustomerId
             : null;
-        $rawSort = (string) $request->query('sort', 'latest');
-        $sort = in_array($rawSort, ['latest', 'delivery_date', 'customer', 'status'], true) ? $rawSort : 'latest';
+        $rawSort = (string) $request->query('sort', '');
+        $defaultSort = $overdue ? 'delivery_date' : 'latest';
+        $sort = in_array($rawSort, ['latest', 'delivery_date', 'customer', 'status'], true) ? $rawSort : $defaultSort;
         $rawDir = strtolower((string) $request->query('dir', ''));
-        $dir = in_array($rawDir, ['asc', 'desc'], true) ? $rawDir : ($sort === 'customer' ? 'asc' : 'desc');
+        $defaultDir = ($sort === 'customer' || ($overdue && $sort === 'delivery_date')) ? 'asc' : 'desc';
+        $dir = in_array($rawDir, ['asc', 'desc'], true) ? $rawDir : $defaultDir;
         $rawView = $request->query('view');
         $rawPage = $request->query('page');
         $hasLegacyPage = $rawView === null
@@ -70,6 +74,12 @@ class OrderIntakeController extends Controller
 
         if ($status !== '' && $status !== 'all' && in_array($status, ['needs_review', 'approved', 'rejected'], true)) {
             $query->where('order_intakes.status', $status);
+        }
+
+        if ($overdue) {
+            $todayTz = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
+            $query->whereNotNull('order_intakes.delivery_date')
+                ->whereDate('order_intakes.delivery_date', '<', $todayTz);
         }
 
         if ($customerId !== null) {
@@ -211,6 +221,7 @@ class OrderIntakeController extends Controller
             'demoPresetsEnabled' => $this->demoPresetsEnabled(),
             'filters' => [
                 'status' => $status,
+                'overdue' => $overdue,
                 'search' => $search,
                 'customer_id' => $customerId !== null ? (string) $customerId : '',
                 'sort' => $sort,
@@ -464,6 +475,10 @@ class OrderIntakeController extends Controller
         $status = $request->query('status');
         if (is_string($status) && in_array($status, ['all', 'needs_review', 'approved', 'rejected'], true)) {
             $params['status'] = $status;
+        }
+
+        if ($request->boolean('overdue')) {
+            $params['overdue'] = 1;
         }
 
         $search = $request->query('search');
@@ -823,10 +838,15 @@ class OrderIntakeController extends Controller
             $matchedItems = $this->matcher->matchItems($orderIntake->customer_id, $rawItems, $period, $prices);
         }
 
+        $canViewMargin = (bool) $request->user()?->canViewProfitAndMargin();
+        if (! $canViewMargin) {
+            $matchedItems = array_map(static fn (array $item): array => Arr::except($item, 'cost_price'), $matchedItems);
+        }
+
         $catalog = Ingredient::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'category', 'selling_price', 'standard_price'])
+            ->get(['id', 'name', 'unit', 'category', 'selling_price'])
             ->map(fn (Ingredient $i): array => [
                 'id' => $i->id,
                 'name' => $i->name,
@@ -927,6 +947,7 @@ class OrderIntakeController extends Controller
                 'notes' => $orderIntake->notes,
                 'approved_price_period' => $approvedPricePeriod,
             ],
+            'canViewMargin' => $canViewMargin,
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,
             'periodPricing' => $approvedOrder === null,

@@ -11,6 +11,7 @@ use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -123,26 +124,17 @@ class DashboardController extends Controller
 
         if (! $canViewProfit) {
             // Admin Operasional tidak boleh menerima data laba, HPP, margin, atau biaya lain di props Inertia
-            foreach ([
-                'total_cogs',
-                'known_cogs',
-                'gross_profit',
-                'gross_margin_pct',
-                'total_expenses',
-                'net_profit',
-                'net_margin_pct',
-                'operating_profit',
-                'operating_margin_pct',
-                'incomplete_lines_count',
-                'incomplete_revenue',
-                'is_cost_complete',
-                'period_purchases_total',
-                'period_purchases_count',
-                'purchases_missing_price_count',
-                'purchases_fallback_receipt_date_count',
-            ] as $secretKey) {
-                unset($data['summary'][$secretKey]);
-            }
+            $cashFields = ['cash_in_total', 'cash_in_count', 'period_end_receivables_total', 'period_end_receivables_count'];
+            $data['summary'] = Arr::only($data['summary'], [
+                'gross_revenue', 'invoice_adjustment', 'total_revenue', 'order_count',
+                'active_customers_count', 'transacting_customers_count', 'new_intakes_today',
+                'overdue_intakes_count', 'today_intakes_count', 'overdue_orders_count',
+                'today_shopping_orders_count', 'active_fulfillment_count', 'pipeline_order_count',
+                'pipeline_revenue', 'pending_intakes', 'unbilled_notas', ...$cashFields,
+            ]);
+            $data['timeReconciliation'] = Arr::only($data['timeReconciliation'], [
+                'period_start', 'period_end', ...$cashFields,
+            ]);
 
             $dailyTrend['points'] = array_map(
                 static fn (array $pt): array => [
@@ -166,12 +158,11 @@ class DashboardController extends Controller
                 (array) ($data['revenueByHospital'] ?? []),
             );
 
-            $data['timeReconciliation'] = null;
             $data['ownerReport'] = null;
             $data['expenses'] = [];
             $data['purchasePriceAnalytics'] = null;
             $data['priceComparisonChart'] = [];
-            $data['marketTrendAnalytics'] = null;
+            $data['marketTrendAnalytics'] = [];
             $data['topItems'] = [];
             $data['topItemsByMetric'] = ['revenue' => [], 'margin' => [], 'qty' => []];
             $data['recentPriceLogs'] = [];

@@ -102,7 +102,7 @@ export default function PtMasGudangDashboard({
                             id="gudang-rs-filter"
                             value={selectedCustomerId}
                             onChange={(e) => handleHospitalFilter(e.target.value)}
-                            className={`${FORM_INPUT_CLASS} h-10 w-auto min-w-[200px] rounded-full text-xs font-medium`}
+                            className={`${FORM_INPUT_CLASS} h-10 w-full max-w-full rounded-full text-xs font-medium sm:w-auto sm:min-w-[200px]`}
                         >
                             <option value="">Semua Rumah Sakit</option>
                             {customers.map((rs) => (
@@ -122,7 +122,7 @@ export default function PtMasGudangDashboard({
                         <AppLink
                             href={suratJalanHref}
                             routeName="supply-orders.index"
-                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                         >
                             <Icon name="file" className="h-4 w-4" />
                             <span>{`Surat Jalan (${stats.delivered_today})`}</span>
@@ -155,21 +155,21 @@ export default function PtMasGudangDashboard({
 
             {/* 3 Kartu Ringkas Operasional Gudang */}
             <dl className="mb-6 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-[20px] border border-line bg-white p-5">
+                <div className="min-w-0 rounded-[20px] border border-line bg-white p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Siap Belanja &amp; Packing</dt>
                     <dd className="mt-1.5 text-3xl font-bold text-primary tabular-nums">{stats.ready_to_fulfill}</dd>
                     <dd className="mt-1 text-xs text-muted tabular-nums">
                         {`${shoppingToday} jadwal kirim ${dateLabel}`}
                     </dd>
                 </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
+                <div className="min-w-0 rounded-[20px] border border-line bg-white p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{`Surat Jalan · ${dateLabel}`}</dt>
                     <dd className="mt-1.5 text-3xl font-bold text-emerald-600 tabular-nums">{stats.delivered_today}</dd>
                     <dd className="mt-1 text-xs text-muted">Pengiriman selesai hari ini</dd>
                 </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
+                <div className="min-w-0 rounded-[20px] border border-line bg-white p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Penerimaan &amp; Stok Kritis</dt>
-                    <dd className="mt-1.5 flex items-baseline gap-3 tabular-nums">
+                    <dd className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
                         <span className="text-3xl font-bold text-amber-600">{stats.pending_receipts}</span>
                         <span className="text-xs text-muted">cek fisik</span>
                         <span className="text-3xl font-bold text-red-600">{stats.low_stock_count}</span>
@@ -193,7 +193,7 @@ export default function PtMasGudangDashboard({
                     <AppLink
                         href={shoppingBaseHref}
                         routeName="shopping-list.index"
-                        className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3.5 text-xs font-semibold text-ink hover:bg-canvas"
+                        className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         Buka Daftar Belanja
                     </AppLink>
@@ -229,7 +229,7 @@ export default function PtMasGudangDashboard({
                                             <AppLink
                                                 href={actionHref}
                                                 routeName="shopping-list.index"
-                                                className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-primary px-3.5 py-1.5 font-semibold text-white hover:bg-primary-dark"
+                                                className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-primary px-3.5 py-1.5 font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                             >
                                                 Belanja &amp; Packing
                                             </AppLink>
@@ -321,10 +321,10 @@ export default function PtMasGudangDashboard({
 
             {/* Penerimaan Vendor & Stok Kritis */}
             <div className="grid gap-6 lg:grid-cols-2">
-                <div className="rounded-xl border border-line bg-white p-5">
-                    <div className="mb-3 flex items-center justify-between">
+                <div className="min-w-0 rounded-xl border border-line bg-white p-5">
+                    <div className="mb-3 flex items-center justify-between gap-2">
                         <h2 className="text-sm font-bold text-ink">Penerimaan Barang Vendor Menunggu Konfirmasi</h2>
-                        <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">
+                        <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">
                             Buka Semua
                         </AppLink>
                     </div>
@@ -335,12 +335,12 @@ export default function PtMasGudangDashboard({
                             {pendingReceipts.map((rc) => (
                                 <AppLink
                                     key={rc.id}
-                                    href={`/material-receipts/${rc.id}`}
+                                    href={`/material-receipts/${rc.id}?from=gudang-dashboard`}
                                     routeName="material-receipts.show"
-                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-line bg-slate-50/70 px-3.5 py-2.5 text-xs hover:border-blue-300"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between gap-2 rounded-lg border border-outline bg-slate-50/70 px-3.5 py-2.5 text-xs hover:border-primary"
                                 >
-                                    <div>
-                                        <p className="font-semibold text-ink">{rc.supplier_name}</p>
+                                    <div className="min-w-0">
+                                        <p className="break-words font-semibold text-ink">{rc.supplier_name}</p>
                                         <p className="font-mono text-[11px] text-muted">{rc.receipt_number} · {formatCompactDate(rc.receipt_date)}</p>
                                     </div>
                                     <Badge variant="warning">Cek Fisik</Badge>
@@ -350,7 +350,7 @@ export default function PtMasGudangDashboard({
                     )}
                 </div>
 
-                <div className="rounded-xl border border-line bg-white p-5">
+                <div className="min-w-0 rounded-xl border border-line bg-white p-5">
                     <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-sm font-bold text-ink">Peringatan Stok Minimum Bahan</h2>
                         <AppLink href="/ingredients" routeName="ingredients.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">

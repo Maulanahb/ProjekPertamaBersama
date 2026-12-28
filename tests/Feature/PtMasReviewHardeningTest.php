@@ -13,12 +13,15 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\ExportService;
 use App\Services\PtMas\LocalTextOrderParser;
 use App\Services\PtMas\MarginAnalyticsService;
 use App\Services\PtMas\MonthlyInvoiceService;
 use App\Services\PtMas\OrderItemMatcherService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\View;
+use Illuminate\View\View as ExportView;
 use Tests\TestCase;
 
 class PtMasReviewHardeningTest extends TestCase
@@ -46,12 +49,22 @@ class PtMasReviewHardeningTest extends TestCase
         $this->actingAs($customer)->get('/export/ingredients/csv')->assertForbidden();
         $this->actingAs($customer)->get('/lookup/ingredients')->assertForbidden();
 
-        // Gudang export ingredients CSV tidak boleh memuat kolom Harga Beli Terakhir (35.500)
-        $exportRes = $this->actingAs($gudang)->get('/export/ingredients/csv');
-        $exportRes->assertOk();
-        $csvBody = $exportRes->streamedContent();
-        $this->assertStringNotContainsString('Harga Beli Terakhir', $csvBody);
-        $this->assertStringNotContainsString('35.500', $csvBody);
+        $headers = app(ExportService::class)->ingredientHeaders(false);
+        $csvBody = $this->actingAs($gudang)->get('/export/ingredients/csv')->assertOk()->streamedContent();
+        $pdfData = [];
+        View::composer('exports.pdf', static function (ExportView $view) use (&$pdfData): void {
+            $pdfData = $view->getData();
+        });
+        $this->get('/export/ingredients/pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame($headers, $pdfData['headers']);
+        $this->assertCount(count($headers), $pdfData['rows'][0]);
+        $print = $this->get('/export/ingredients/pdf?mode=print')->assertOk()->getContent();
+        foreach ([$csvBody, $print, implode(' ', [...$headers, ...$pdfData['rows'][0]])] as $body) {
+            $this->assertStringContainsString('Ayam Dada/Paha', $body);
+            foreach (['Harga Beli Terakhir', 'Harga Jual Kontrak', 'Harga Beli Pasar', '35.500', '42.500', '35500', '42500'] as $secret) {
+                $this->assertStringNotContainsString($secret, $body);
+            }
+        }
 
         // Gudang ditolak 403 saat mencoba set harga beli di store() atau import()
         $this->actingAs($gudang)->post(route('ingredients.store'), [

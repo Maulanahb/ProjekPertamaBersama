@@ -26,7 +26,7 @@ Jangan aktifkan untuk: backend murni (SQL, ORM, controller/API route tanpa UI), 
    ```powershell
    npx.cmd -y modern-web-guidance@latest retrieve "<id1>,<id2>"
    ```
-   Jika output tersimpan ke berkas sementara (> 9.5 KB), baca seluruh berkas tersebut dengan `read_file`.
+   Jika output tersimpan ke berkas sementara (> 9.5 KB), baca seluruh berkas tersebut dengan `read_file`. Jika tugas UI didelegasikan ke worker, jalankan `search`/`retrieve` di konteks worker (bukan koordinator) agar output guide tidak menumpuk di thread induk.
 3. **Adaptasi ke stack FoodFlow / PT MAS Supply**:
    - Terapkan ke **Laravel 13 + Inertia.js v3 + React 19 + TypeScript (`.tsx`) + Tailwind CSS v3** untuk halaman SPA, serta **Blade + Alpine.js** khusus template cetak (`window.print()`) & PDF.
    - Pertahankan token desain di `tailwind.config.js` dan `resources/css/app.css`, serta ikon `<Icon name="..." />` / `<x-icon name="..." />` tanpa emoji default.

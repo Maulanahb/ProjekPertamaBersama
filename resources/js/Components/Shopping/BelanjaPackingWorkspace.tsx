@@ -125,10 +125,12 @@ export default function BelanjaPackingWorkspace({
     const [rawReceiptText, setRawReceiptText] = useState('');
     const [aiNotice, setAiNotice] = useState('');
     const [errorMessage, setErrorMessage] = useState('');
+    const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
     const [confirmOpen, setConfirmOpen] = useState(false);
     const submittingRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const deliveredInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
     const priceInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
     const [rowStates, setRowStates] = useState<Record<number, RowState>>(() => {
@@ -410,7 +412,35 @@ export default function BelanjaPackingWorkspace({
         syncFromReceipts(nextReceipts);
     };
 
+    const clearFieldError = (keys: string[]) => {
+        setFieldErrors((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const k of keys) {
+                if (k in next) {
+                    delete next[k];
+                    changed = true;
+                }
+            }
+            if (changed && Object.keys(next).length === 0) {
+                setErrorMessage('');
+            }
+            return changed ? next : prev;
+        });
+    };
+
     const updateRow = (lineId: number, patch: Partial<RowState>) => {
+        const keysToClear: string[] = [];
+        if ('delivered' in patch || 'bought' in patch) {
+            keysToClear.push(`delivered-${lineId}`);
+        }
+        if ('buyPrice' in patch || 'bought' in patch) {
+            keysToClear.push(`price-${lineId}`);
+        }
+        if (keysToClear.length > 0) {
+            clearFieldError(keysToClear);
+        }
+
         setRowStates((prev) => {
             const current = prev[lineId];
             if (!current) return prev;
@@ -426,20 +456,27 @@ export default function BelanjaPackingWorkspace({
     const submitAction = (mode: 'draft' | 'finalize', postAction: 'save' | 'whatsapp' | 'print' = 'save') => {
         if (submittingRef.current || submitting) return;
         setErrorMessage('');
+        setFieldErrors({});
 
         if (mode === 'finalize') {
             for (const line of order.lines) {
                 const st = rowStates[line.id];
                 const rawDelivered = (st?.delivered ?? '').trim();
                 if (rawDelivered === '') {
-                    setErrorMessage(`Isi jumlah dikirim untuk ${line.name} sebelum finalisasi.`);
+                    const msg = `Isi jumlah dikirim untuk ${line.name} sebelum finalisasi.`;
+                    setFieldErrors({ [`delivered-${line.id}`]: msg });
+                    setErrorMessage(msg);
                     setConfirmOpen(false);
+                    window.requestAnimationFrame(() => deliveredInputRefs.current[line.id]?.focus());
                     return;
                 }
                 const delivered = parseLocaleDecimal(rawDelivered);
                 if (delivered < 0) {
-                    setErrorMessage(`Jumlah dikirim untuk ${line.name} tidak boleh negatif.`);
+                    const msg = `Jumlah dikirim untuk ${line.name} tidak boleh negatif.`;
+                    setFieldErrors({ [`delivered-${line.id}`]: msg });
+                    setErrorMessage(msg);
                     setConfirmOpen(false);
+                    window.requestAnimationFrame(() => deliveredInputRefs.current[line.id]?.focus());
                     return;
                 }
                 if (allowMarketPrice) {
@@ -447,17 +484,20 @@ export default function BelanjaPackingWorkspace({
                     const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
                     const price = parseRupiahInput(st?.buyPrice ?? '');
                     if (bought > 0 && !agg && price <= 0) {
-                        setErrorMessage(`Isi harga pasar per ${line.unit} untuk ${line.name}.`);
+                        const msg = `Isi harga pasar per ${line.unit} untuk ${line.name}.`;
+                        setFieldErrors({ [`price-${line.id}`]: msg });
+                        setErrorMessage(msg);
                         setConfirmOpen(false);
-                        priceInputRefs.current[line.id]?.focus();
+                        window.requestAnimationFrame(() => priceInputRefs.current[line.id]?.focus());
                         return;
                     }
                     const maxAvailable = Math.round((line.free + line.reserved + bought) * 1000) / 1000;
                     if (delivered > maxAvailable + 0.001) {
-                        setErrorMessage(
-                            `Jumlah kirim ${line.name} (${formatDecimal(delivered, 2)} ${line.unit}) melebihi stok + pembelian (${formatDecimal(maxAvailable, 2)} ${line.unit}).`,
-                        );
+                        const msg = `Jumlah kirim ${line.name} (${formatDecimal(delivered, 2)} ${line.unit}) melebihi stok + pembelian (${formatDecimal(maxAvailable, 2)} ${line.unit}).`;
+                        setFieldErrors({ [`delivered-${line.id}`]: msg });
+                        setErrorMessage(msg);
                         setConfirmOpen(false);
+                        window.requestAnimationFrame(() => deliveredInputRefs.current[line.id]?.focus());
                         return;
                     }
                 }
@@ -598,7 +638,7 @@ export default function BelanjaPackingWorkspace({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 text-xs font-medium text-muted hover:bg-canvas hover:text-ink"
+                        className="inline-flex min-h-9 items-center rounded-lg border border-outline bg-white px-3 text-xs font-medium text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         Tutup
                     </button>
@@ -676,7 +716,7 @@ export default function BelanjaPackingWorkspace({
                         value={rawReceiptText}
                         onChange={(e) => setRawReceiptText(e.target.value)}
                         placeholder={'Daging sapi 10 kg @Rp35.000/kg\nKentang 5 kg @Rp15.000/kg'}
-                        className="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                        className="mt-1.5 w-full rounded-lg border border-outline bg-white px-3 py-2 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                     <div className="mt-2 flex flex-wrap gap-2">
                         <Button
@@ -736,7 +776,7 @@ export default function BelanjaPackingWorkspace({
                                     <button
                                         type="button"
                                         onClick={() => removeReceipt(receipt.uid)}
-                                        className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-danger-text hover:bg-danger-bg"
+                                        className="shrink-0 rounded-md border border-danger-text/60 bg-white px-2 py-1 text-xs font-semibold text-danger-text hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                         Hapus
                                     </button>
@@ -775,7 +815,7 @@ export default function BelanjaPackingWorkspace({
                                         key={price}
                                         type="button"
                                         onClick={() => updateRow(conflict.lineId, { buyPrice: String(price) })}
-                                        className="rounded-full border border-amber-400 bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-amber-100"
+                                        className="rounded-full border border-amber-700 bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                         {`${formatRupiah(price)}/${conflict.unit}`}
                                     </button>
@@ -786,7 +826,7 @@ export default function BelanjaPackingWorkspace({
                                         updateRow(conflict.lineId, { buyPrice: '' });
                                         priceInputRefs.current[conflict.lineId]?.focus();
                                     }}
-                                    className="rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary-soft"
+                                    className="rounded-full border border-primary bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     Isi harga sendiri
                                 </button>
@@ -844,6 +884,8 @@ export default function BelanjaPackingWorkspace({
                             const subtotalSell = Math.round(delivered * sellPrice * 100) / 100;
                             const maxStockWithPurchase = Math.round((line.free + line.reserved + bought) * 1000) / 1000;
                             const stockShort = delivered > maxStockWithPurchase + 0.001;
+                            const deliveredError = fieldErrors[`delivered-${line.id}`];
+                            const priceError = fieldErrors[`price-${line.id}`];
 
                             return (
                                 <tr key={line.id} className={stockShort ? 'bg-danger-bg/40' : 'hover:bg-canvas/40'}>
@@ -867,7 +909,7 @@ export default function BelanjaPackingWorkspace({
                                                             remainderAction: e.target.value as 'stock' | 'waste',
                                                         })
                                                     }
-                                                    className="rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-ink"
+                                                    className="rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                 >
                                                     <option value="stock">Masuk stok</option>
                                                     <option value="waste">Susut / rusak</option>
@@ -888,15 +930,20 @@ export default function BelanjaPackingWorkspace({
                                                 aria-label={`Dibeli ${line.name}`}
                                                 value={st.bought}
                                                 onChange={(e) => updateRow(line.id, { bought: e.target.value })}
-                                                className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="w-full rounded-lg border border-outline bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             />
                                         </td>
                                     )}
                                     <td className="px-3 py-3 align-top">
                                         <input
+                                            ref={(el) => {
+                                                deliveredInputRefs.current[line.id] = el;
+                                            }}
                                             type="text"
                                             inputMode="decimal"
                                             aria-label={`Dikirim ${line.name}`}
+                                            aria-invalid={Boolean(deliveredError || stockShort)}
+                                            aria-describedby={deliveredError ? `packing-delivered-${line.id}-error` : undefined}
                                             value={st.delivered}
                                             onChange={(e) =>
                                                 updateRow(line.id, {
@@ -904,8 +951,21 @@ export default function BelanjaPackingWorkspace({
                                                     deliveredEdited: true,
                                                 })
                                             }
-                                            className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                            className={`w-full rounded-lg border px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                deliveredError || stockShort
+                                                    ? 'border-danger-text bg-danger-bg/30'
+                                                    : 'border-outline bg-white'
+                                            }`}
                                         />
+                                        {deliveredError && (
+                                            <p
+                                                id={`packing-delivered-${line.id}-error`}
+                                                role="alert"
+                                                className="mt-1 text-right text-[10px] font-medium text-danger-text"
+                                            >
+                                                {deliveredError}
+                                            </p>
+                                        )}
                                     </td>
                                     {allowMarketPrice && (
                                         <td className="px-3 py-3 align-top">
@@ -916,11 +976,26 @@ export default function BelanjaPackingWorkspace({
                                                 type="text"
                                                 inputMode="numeric"
                                                 aria-label={`Harga pasar ${line.name}`}
+                                                aria-invalid={Boolean(priceError)}
+                                                aria-describedby={priceError ? `packing-price-${line.id}-error` : undefined}
                                                 placeholder={agg && agg.distinctPrices.length > 1 ? 'Pilih / isi' : 'Isi harga'}
                                                 value={st.buyPrice}
                                                 onChange={(e) => updateRow(line.id, { buyPrice: e.target.value })}
-                                                className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                                className={`w-full rounded-lg border px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                    priceError
+                                                        ? 'border-danger-text bg-danger-bg/30'
+                                                        : 'border-outline bg-white'
+                                                }`}
                                             />
+                                            {priceError && (
+                                                <p
+                                                    id={`packing-price-${line.id}-error`}
+                                                    role="alert"
+                                                    className="mt-1 text-right text-[10px] font-medium text-danger-text"
+                                                >
+                                                    {priceError}
+                                                </p>
+                                            )}
                                             {agg && agg.distinctPrices.length > 1 && (
                                                 <span className="mt-0.5 block text-right text-[10px] text-warning-text">
                                                     Rincian nota dipakai
@@ -1073,7 +1148,10 @@ export default function BelanjaPackingWorkspace({
 
             {/* Panel Konfirmasi Nota / Surat Jalan Siap Diterbitkan */}
             <Dialog open={confirmOpen} onOpenChange={(next) => !submitting && setConfirmOpen(next)}>
-                <DialogContent className="max-w-md rounded-2xl p-6">
+                <DialogContent
+                    aria-modal="true"
+                    className="max-w-md rounded-2xl p-6"
+                >
                     <div className="text-center">
                         <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                             {admin ? 'Konfirmasi Penerbitan Nota' : 'Konfirmasi Penerbitan Surat Jalan'}
@@ -1152,7 +1230,7 @@ export default function BelanjaPackingWorkspace({
                                 type="button"
                                 disabled={submitting}
                                 onClick={() => setConfirmOpen(false)}
-                                className="mt-1 inline-flex min-h-9 w-full items-center justify-center rounded-lg text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
+                                className="mt-1 inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-outline bg-white text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
                                 Batal
                             </button>

@@ -93,10 +93,18 @@ class FourRoleAndDailySnapshotTest extends TestCase
                 ->missing('summary.gross_profit')
                 ->missing('summary.total_cogs')
                 ->missing('summary.total_expenses')
-                ->missing('summary.is_cost_complete')
+                ->where('marketTrendAnalytics', [])
                 ->missing('summary.period_purchases_total')
+                ->missing('summary.period_received_total')
+                ->missing('summary.period_purchase_difference')
                 ->missing('summary.purchases_missing_price_count')
-                ->where('timeReconciliation', null)
+                ->missing('summary.purchases_fallback_receipt_date_count')
+                ->missing('summary.is_cost_complete')
+                ->has('timeReconciliation', fn (Assert $time) => $time
+                    ->has('period_start')->has('period_end')
+                    ->has('cash_in_total')->has('cash_in_count')
+                    ->has('period_end_receivables_total')->has('period_end_receivables_count')
+                )
                 ->where('ownerReport', null)
                 ->where('expenses', [])
             );
@@ -249,6 +257,75 @@ class FourRoleAndDailySnapshotTest extends TestCase
             'ingredient_id' => $ayam->id,
             'unit_price' => 36000,
         ]);
+    }
+
+    public function test_only_owner_sees_costs_in_orders_and_intake_review(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $admin = User::factory()->admin()->create();
+        $customer = Customer::factory()->create();
+        $item = Ingredient::factory()->create(['name' => 'Bayam', 'unit' => 'kg', 'standard_price' => 8000, 'selling_price' => 12000, 'is_active' => true]);
+        $intake = OrderIntake::create([
+            'customer_id' => $customer->id, 'uploaded_by' => $admin->id, 'source_type' => 'manual',
+            'status' => 'needs_review', 'parsed_payload' => ['items' => [['raw_name' => 'Bayam', 'quantity' => 1, 'unit' => 'kg']]],
+        ]);
+        $order = SupplyOrder::create([
+            'order_number' => 'PO-MARGIN-1', 'customer_id' => $customer->id, 'created_by' => $admin->id,
+            'source_type' => 'manual', 'order_date' => today(), 'delivery_date' => today(), 'status' => 'confirmed',
+            'total_sell_amount' => 12000, 'total_cost_amount' => 8000,
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $order->id, 'ingredient_id' => $item->id, 'raw_item_name' => 'Bayam',
+            'quantity' => 1, 'unit' => 'kg', 'unit_sell_price' => 12000, 'subtotal_sell' => 12000,
+            'unit_cost_price' => 8000, 'unit_cost_snapshot' => 8000, 'subtotal_cost' => 8000, 'is_cost_complete' => true,
+        ]);
+
+        $this->actingAs($admin)->get(route('supply-orders.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('canViewMargin', false)->where('orders.0.total_sell_amount', 12000)
+            ->missing('orders.0.margin_amount')->missing('orders.0.total_cost_amount')->missing('orders.0.is_cost_complete'));
+        $this->get(route('supply-orders.show', $order))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('canViewMargin', false)->where('order.total_sell_amount', 12000)
+            ->where('order.items.0.unit_sell_price', 12000)->where('order.items.0.subtotal_sell', 12000)
+            ->missing('order.margin_amount')->missing('order.total_cost_amount')->missing('order.is_cost_complete')
+            ->missing('order.items.0.unit_cost_price')->missing('order.items.0.subtotal_cost')->missing('order.items.0.is_cost_complete'));
+        $this->get(route('order-intakes.review', $intake))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('canViewMargin', false)->has('matchedItems', 1)->missing('matchedItems.0.cost_price'));
+
+        $this->actingAs($owner)->get(route('supply-orders.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('canViewMargin', true)->where('orders.0.margin_amount', 4000)->where('orders.0.total_cost_amount', 8000));
+        $this->get(route('supply-orders.show', $order))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('canViewMargin', true)->where('order.margin_amount', 4000)->where('order.total_cost_amount', 8000)
+            ->where('order.items.0.unit_cost_price', 8000)->where('order.items.0.subtotal_cost', 8000));
+        $this->get(route('order-intakes.review', $intake))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('canViewMargin', true)->has('matchedItems.0.cost_price'));
+    }
+
+    public function test_promotion_selects_one_configured_or_oldest_active_admin(): void
+    {
+        $inactive = User::factory()->admin()->inactive()->create();
+        $first = User::factory()->admin()->create();
+        $second = User::factory()->admin()->create();
+        $migration = require database_path('migrations/2026_12_28_000002_promote_existing_admins_to_super_admin.php');
+        $key = 'PTMAS_SUPER_ADMIN_EMAIL';
+        $previous = $_SERVER[$key] ?? null;
+        try {
+            foreach ([' '.$second->email.' ' => $second, 'unknown@example.test' => $first, '' => $inactive] as $email => $expected) {
+                if ($email === '') {
+                    User::query()->update(['status' => 'tidak_aktif']);
+                }
+                $_SERVER[$key] = $email;
+                $migration->up();
+                $migration->up();
+                $this->assertSame([$expected->id], DB::table('users')->where('role', 'super_admin')->pluck('id')->all());
+                DB::table('users')->where('id', $expected->id)->update(['role' => 'admin']);
+            }
+        } finally {
+            if ($previous === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $previous;
+            }
+        }
     }
 
     public function test_daily_operational_snapshot_captures_idempotently_and_feeds_dashboard_trend(): void

@@ -59,6 +59,8 @@ export interface PurchaseOrderCreateProps {
 }
 
 export interface PurchaseOrderShowProps {
+    backUrl?: string;
+    backLabel?: string;
     order: {
         id: number;
         order_number: string;
@@ -91,6 +93,7 @@ export interface PurchaseOrderShowProps {
             receipt_number: string;
             receipt_date_formatted: string | null;
             officer_name: string;
+            status?: string;
             status_label: string;
             status_variant: 'success' | 'warning' | 'danger' | 'info' | 'neutral';
         }>;

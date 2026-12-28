@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -56,67 +56,103 @@ function Source({ source }: { source: StockTransaction['source'] }) {
     );
 }
 
-function TransactionDialog({ tx, close }: { tx: StockTransaction; close: () => void }) {
-    const entry = mutation(tx);
+function TransactionDialog({
+    tx,
+    open,
+    onOpenChange,
+    onRestoreFocus,
+}: {
+    tx: StockTransaction | null;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onRestoreFocus: () => void;
+}) {
+    const entry = tx ? mutation(tx) : null;
     return (
-        <Dialog
-            open
-            onOpenChange={(open) => {
-                if (!open) {
-                    close();
-                }
-            }}
-        >
-            <DialogContent>
-                <DialogTitle>{tx.ingredient_name}</DialogTitle>
-                <DialogDescription>Penelusuran Kartu Stok</DialogDescription>
-                <dl className="mt-5 grid grid-cols-2 gap-4 text-body [&_dd]:mt-1 [&_dt]:text-small [&_dt]:text-muted">
-                    <div>
-                        <dt>Tanggal &amp; Waktu</dt>
-                        <dd>
-                            {formatCompactDate(tx.transaction_date)} {tx.time}
-                        </dd>
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            {tx && entry && (
+                <DialogContent
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        onRestoreFocus();
+                    }}
+                >
+                    <DialogTitle>{tx.ingredient_name}</DialogTitle>
+                    <DialogDescription>Penelusuran Kartu Stok</DialogDescription>
+                    <dl className="mt-5 grid grid-cols-2 gap-4 text-body [&_dd]:mt-1 [&_dt]:text-small [&_dt]:text-muted">
+                        <div>
+                            <dt>Tanggal &amp; Waktu</dt>
+                            <dd>
+                                {formatCompactDate(tx.transaction_date)} {tx.time}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>Jenis Mutasi</dt>
+                            <dd>
+                                <Badge variant={entry.variant}>{entry.label}</Badge>
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>Jumlah Mutasi</dt>
+                            <dd className={entry.color}>{entry.quantity}</dd>
+                        </div>
+                        <div>
+                            <dt>Saldo Sesudah Mutasi</dt>
+                            <dd className="font-semibold">{entry.balance}</dd>
+                        </div>
+                        <div className="col-span-2">
+                            <dt>Sumber Dokumen &amp; Pengguna</dt>
+                            <dd>
+                                <Source source={tx.source} />
+                                <p className="mt-1">Oleh {tx.operator ?? '-'}</p>
+                            </dd>
+                        </div>
+                        <div className="col-span-2">
+                            <dt>Catatan Lengkap</dt>
+                            <dd className="whitespace-pre-wrap break-words">{tx.notes || '-'}</dd>
+                        </div>
+                    </dl>
+                    <div className="mt-5 flex justify-end">
+                        <DialogClose asChild>
+                            <Button variant="outline">Tutup</Button>
+                        </DialogClose>
                     </div>
-                    <div>
-                        <dt>Jenis Mutasi</dt>
-                        <dd>
-                            <Badge variant={entry.variant}>{entry.label}</Badge>
-                        </dd>
-                    </div>
-                    <div>
-                        <dt>Jumlah Mutasi</dt>
-                        <dd className={entry.color}>{entry.quantity}</dd>
-                    </div>
-                    <div>
-                        <dt>Saldo Sesudah Mutasi</dt>
-                        <dd className="font-semibold">{entry.balance}</dd>
-                    </div>
-                    <div className="col-span-2">
-                        <dt>Sumber Dokumen &amp; Pengguna</dt>
-                        <dd>
-                            <Source source={tx.source} />
-                            <p className="mt-1">Oleh {tx.operator ?? '-'}</p>
-                        </dd>
-                    </div>
-                    <div className="col-span-2">
-                        <dt>Catatan Lengkap</dt>
-                        <dd className="whitespace-pre-wrap break-words">{tx.notes || '-'}</dd>
-                    </div>
-                </dl>
-                <div className="mt-5 flex justify-end">
-                    <DialogClose asChild>
-                        <Button variant="outline">Tutup</Button>
-                    </DialogClose>
-                </div>
-            </DialogContent>
+                </DialogContent>
+            )}
         </Dialog>
     );
 }
 
-export default function Index({ transactions, ingredients, filters }: StockCardsIndexProps) {
+export default function Index({
+    receiptContext = null,
+    orderContext = null,
+    transactions,
+    ingredients,
+    filters,
+}: StockCardsIndexProps) {
     const { auth } = usePage().props;
     const [detail, setDetail] = useState<StockTransaction | null>(null);
+    const [detailOpen, setDetailOpen] = useState(false);
+    const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+    function openDetail(tx: StockTransaction, trigger: HTMLButtonElement) {
+        detailTriggerRef.current = trigger;
+        setDetail(tx);
+        setDetailOpen(true);
+    }
+
+    function restoreDetailFocus() {
+        const trigger = detailTriggerRef.current;
+        if (trigger?.isConnected) {
+            trigger.focus();
+        }
+        detailTriggerRef.current = null;
+    }
     const selected = ingredients.find((ingredient) => String(ingredient.id) === filters.ingredient_id);
+    const fromReceiptFlow = Boolean(receiptContext);
+    const fulfillmentNextHref = orderContext ? orderContext.url : '/supply-orders?tab=timbang';
+    const fulfillmentNextRoute = orderContext ? 'supply-orders.show' : 'supply-orders.index';
+    const fulfillmentNextLabel = orderContext ? `Lanjut Timbang ${orderContext.order_number}` : 'Lanjut ke Antrean Timbang';
     const hasFilter =
         filters.ingredient_id ||
         filters.transaction_type ||
@@ -146,8 +182,19 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                 subtitle="Riwayat penerimaan vendor, pengeluaran pengiriman RS, dan penyesuaian fisik."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        {receiptContext && (
+                            <Button
+                                variant="outline"
+                                routeName="material-receipts.show"
+                                href={receiptContext.url}
+                            >
+                                <Icon name="arrow-left" className="h-4 w-4" />
+                                <span>{`Kembali ke ${receiptContext.receipt_number}`}</span>
+                            </Button>
+                        )}
                         {auth.permissions['stock-adjustments.create'] && (
                             <Button
+                                variant={fromReceiptFlow ? 'outline' : 'primary'}
                                 routeName="stock-adjustments.create"
                                 href={route('stock-adjustments.create', { ingredient_id: selected?.id })}
                             >
@@ -166,11 +213,37 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                 Pembelian &amp; Penerimaan
                             </Button>
                         )}
+                        <Button
+                            variant={fromReceiptFlow ? 'primary' : 'outline'}
+                            routeName={fulfillmentNextRoute}
+                            href={fulfillmentNextHref}
+                        >
+                            <span>{fromReceiptFlow ? fulfillmentNextLabel : 'Antrean Timbang'}</span>
+                            {fromReceiptFlow && <Icon name="arrow-right" className="h-4 w-4" />}
+                        </Button>
                     </div>
                 }
             />
             <div className="space-y-5">
                 <FlashAlert />
+                {receiptContext && (
+                    <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-[#EEF4FF] px-4 py-3 text-xs text-ink"
+                    >
+                        <span className="font-medium">
+                            {`Menampilkan mutasi stok masuk dari penerimaan ${receiptContext.receipt_number}. Setelah saldo dipastikan cocok, lanjutkan ke persiapan pengiriman.`}
+                        </span>
+                        <AppLink
+                            href={fulfillmentNextHref}
+                            routeName={fulfillmentNextRoute}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-full bg-primary px-3.5 py-1 font-semibold text-white hover:bg-primary-dark"
+                        >
+                            <span>{fulfillmentNextLabel}</span>
+                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                        </AppLink>
+                    </div>
+                )}
                 <Card>
                     <div className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
                         <div className="sm:col-span-2 xl:col-span-1">
@@ -261,7 +334,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                 )}
                                 {auth.permissions['material-receipts.view'] && (
                                     <Button variant="outline" routeName="material-receipts.index" href={route('material-receipts.index')}>
-                                        Buka Penerimaan Bahan
+                                        Buka Pembelian &amp; Penerimaan
                                     </Button>
                                 )}
                             </div>
@@ -306,7 +379,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                                     className="min-h-8 min-w-8"
                                                     icon="eye"
                                                     label={`Detail mutasi ${tx.ingredient_name}`}
-                                                    onClick={() => setDetail(tx)}
+                                                    onClick={(event) => openDetail(tx, event.currentTarget)}
                                                 />
                                             </div>
                                         </li>
@@ -404,7 +477,7 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                                                                 className="min-h-8 min-w-8"
                                                                 icon="eye"
                                                                 label={`Detail mutasi ${tx.ingredient_name}`}
-                                                                onClick={() => setDetail(tx)}
+                                                                onClick={(event) => openDetail(tx, event.currentTarget)}
                                                             />
                                                         </td>
                                                     </tr>
@@ -419,7 +492,12 @@ export default function Index({ transactions, ingredients, filters }: StockCards
                     <Pagination paginated={transactions} />
                 </Card>
             </div>
-            {detail && <TransactionDialog tx={detail} close={() => setDetail(null)} />}
+            <TransactionDialog
+                tx={detail}
+                open={detailOpen}
+                onOpenChange={setDetailOpen}
+                onRestoreFocus={restoreDetailFocus}
+            />
         </ErpLayout>
     );
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DateInput, FormField } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
@@ -36,6 +36,9 @@ export default function Hub({ title, eyebrow, reports, fromDate, toDate }: Repor
         <ErpLayout title={title}>
             <PageHeader eyebrow={eyebrow} title={title} />
             <Card className="mb-6">
+                <div className="mb-2">
+                    <RequiredFieldsLegend />
+                </div>
                 <form id="report-range" method="get" target="_blank" rel="noopener noreferrer"
                     aria-label="Rentang tanggal untuk semua laporan"
                     className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
@@ -43,11 +46,11 @@ export default function Hub({ title, eyebrow, reports, fromDate, toDate }: Repor
                         setFrom(fromDate);
                         setTo(toDate);
                     }}>
-                    <FormField htmlFor="from-date" label="Dari Tanggal">
+                    <FormField htmlFor="from-date" label="Dari Tanggal" required>
                         <DateInput id="from-date" name="from_date" required
                             value={from} onChange={setFrom} />
                     </FormField>
-                    <FormField htmlFor="to-date" label="Sampai Tanggal">
+                    <FormField htmlFor="to-date" label="Sampai Tanggal" required>
                         <DateInput id="to-date" name="to_date" required min={from}
                             value={to} onChange={setTo} />
                     </FormField>

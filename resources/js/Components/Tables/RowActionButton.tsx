@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
@@ -16,20 +17,20 @@ export interface RowActionButtonProps {
     tone?: RowActionTone;
     href?: string;
     routeName?: string | null;
-    onClick?: () => void;
+    onClick?: MouseEventHandler<HTMLButtonElement>;
     className?: string;
 }
 
 const TONE_CLASSES: Record<RowActionTone, string> = {
     neutral:
-        'border-line bg-white text-slate-600 hover:border-primary/40 hover:bg-primary/5 hover:text-primary',
+        'border-outline bg-white text-slate-600 hover:border-primary hover:bg-primary/5 hover:text-primary',
     primary:
-        'border-primary/20 bg-primary/5 text-primary hover:border-primary/40 hover:bg-primary/15',
+        'border-primary bg-primary/5 text-primary hover:border-primary-dark hover:bg-primary/15',
     success:
-        'border-success-text/20 bg-success-bg/60 text-success-text hover:bg-success-bg',
-    danger: 'border-danger-text/20 bg-danger-bg/60 text-danger-text hover:bg-danger-bg',
+        'border-success-text bg-success-bg/60 text-success-text hover:bg-success-bg',
+    danger: 'border-danger-text bg-danger-bg/60 text-danger-text hover:bg-danger-bg',
     warning:
-        'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100',
+        'border-amber-700 bg-amber-50 text-amber-800 hover:bg-amber-100',
 };
 
 export default function RowActionButton({

@@ -1,6 +1,6 @@
 ﻿import { router, useForm } from "@inertiajs/react";
-import { useEffect, useState, type FormEvent } from "react";
-import { DateInput } from "@/Components/Forms/FormInputs";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { DateInput, RequiredFieldsLegend } from "@/Components/Forms/FormInputs";
 import AppLink from "@/Components/Navigation/AppLink";
 import Pagination from "@/Components/Tables/Pagination";
 import Badge from "@/Components/Ui/Badge";
@@ -19,6 +19,7 @@ import {
     formatCompactDateTime,
     formatPurposeCode,
 } from "@/lib/units";
+import { useFormDraft } from "@/lib/useFormDraft";
 import type { Paginated } from "@/types/pagination";
 import type { OrderIntakeRow, PtMasCustomerOption } from "@/types/ptmas";
 
@@ -33,6 +34,7 @@ interface Props {
     demoPresetsEnabled?: boolean;
     filters: {
         status: string;
+        overdue?: boolean;
         search?: string;
         customer_id?: string;
         sort?: string;
@@ -132,6 +134,9 @@ export default function OrderIntakesIndex({
         if (filters.status && allowedStatuses.has(filters.status)) {
             params.set("status", filters.status);
         }
+        if (filters.overdue) {
+            params.set("overdue", "1");
+        }
         const search = (filters.search ?? "").trim();
         if (search !== "") {
             params.set("search", search.slice(0, 120));
@@ -169,6 +174,7 @@ export default function OrderIntakesIndex({
     const applyFilters = (
         patch: Partial<{
             status: string;
+            overdue: boolean;
             search: string;
             customer_id: string;
             sort: string;
@@ -177,16 +183,24 @@ export default function OrderIntakesIndex({
         }>,
     ) => {
         const nextStatus = patch.status ?? filters.status ?? "needs_review";
+        const nextOverdue = patch.overdue ?? Boolean(filters.overdue);
         const nextSearch = (patch.search ?? searchInput).trim();
         const nextCustomer = patch.customer_id ?? filters.customer_id ?? "";
-        const nextSort = patch.sort ?? filters.sort ?? "latest";
+        const nextSort =
+            patch.sort ??
+            filters.sort ??
+            (nextOverdue ? "delivery_date" : "latest");
         const nextDir =
             patch.dir ??
             filters.dir ??
-            (nextSort === "customer" ? "asc" : "desc");
+            (nextSort === "customer" ||
+            (nextOverdue && nextSort === "delivery_date")
+                ? "asc"
+                : "desc");
         const nextView = patch.view ?? filters.view ?? "preview";
 
         const query: Record<string, string> = { status: nextStatus };
+        if (nextOverdue) query.overdue = "1";
         if (nextView === "all") query.view = "all";
         if (nextSearch !== "") query.search = nextSearch;
         if (nextCustomer !== "") query.customer_id = nextCustomer;
@@ -207,6 +221,7 @@ export default function OrderIntakesIndex({
     };
 
     const hasActiveExtraFilters =
+        Boolean(filters.overdue) ||
         Boolean((filters.search ?? "").trim()) ||
         Boolean(filters.customer_id) ||
         (filters.sort && filters.sort !== "latest") ||
@@ -228,6 +243,78 @@ export default function OrderIntakesIndex({
         raw_text: "",
         file: null,
         notes: "",
+    });
+
+    const manualDraftData = useMemo(
+        () => ({
+            customer_id: form.data.customer_id,
+            source_type: form.data.source_type,
+            delivery_date: form.data.delivery_date,
+            nota_category: form.data.nota_category,
+            raw_text: form.data.raw_text,
+            notes: form.data.notes,
+        }),
+        [
+            form.data.customer_id,
+            form.data.source_type,
+            form.data.delivery_date,
+            form.data.nota_category,
+            form.data.raw_text,
+            form.data.notes,
+        ],
+    );
+
+    const manualDraftDirty =
+        manualDraftData.customer_id !== "" ||
+        manualDraftData.source_type !== "excel" ||
+        manualDraftData.delivery_date !== "" ||
+        manualDraftData.nota_category !== "" ||
+        manualDraftData.raw_text !== "" ||
+        manualDraftData.notes !== "";
+
+    const {
+        clearDraft: clearManualDraft,
+        restored: manualDraftRestored,
+        notice: manualDraftNotice,
+    } = useFormDraft<typeof manualDraftData>({
+        key: "order-intake:manual-create",
+        data: manualDraftData,
+        dirty: manualDraftDirty,
+        hasFiles: true,
+        restore: (saved) => {
+            if (!saved || typeof saved !== "object") {
+                return;
+            }
+            form.setData((prev) => ({
+                ...prev,
+                customer_id:
+                    typeof saved.customer_id === "string"
+                        ? saved.customer_id
+                        : prev.customer_id,
+                source_type:
+                    typeof saved.source_type === "string"
+                        ? saved.source_type
+                        : prev.source_type,
+                delivery_date:
+                    typeof saved.delivery_date === "string"
+                        ? saved.delivery_date
+                        : prev.delivery_date,
+                nota_category:
+                    typeof saved.nota_category === "string"
+                        ? saved.nota_category
+                        : prev.nota_category,
+                raw_text:
+                    typeof saved.raw_text === "string"
+                        ? saved.raw_text
+                        : prev.raw_text,
+                notes:
+                    typeof saved.notes === "string" ? saved.notes : prev.notes,
+                file: prev.file,
+            }));
+        },
+        onDiscard: () => {
+            form.reset();
+        },
     });
 
     const hospitalCode = customers.find(
@@ -274,6 +361,13 @@ export default function OrderIntakesIndex({
         }));
         form.post("/order-intakes", {
             forceFormData: true,
+            onSuccess: (page) => {
+                const flash = (page.props as { flash?: { error?: string } })
+                    .flash;
+                if (!flash?.error) {
+                    clearManualDraft();
+                }
+            },
         });
     };
 
@@ -312,9 +406,9 @@ export default function OrderIntakesIndex({
                         {[
                             {
                                 status: "needs_review",
-                                label: "Ditinjau",
+                                label: "Perlu Tinjau",
                                 value: stats.needs_review,
-                                note: "siap proses",
+                                note: "menunggu review",
                                 color: "text-[#8B5E4A]",
                             },
                             {
@@ -372,6 +466,45 @@ export default function OrderIntakesIndex({
                 </div>
             </div>
 
+            {!createOpen && manualDraftRestored && (
+                <div className="mb-4">
+                    {manualDraftNotice}
+                    <button
+                        type="button"
+                        onClick={() => setCreateOpen(true)}
+                        className="mt-1 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+                    >
+                        <Icon name="plus" className="h-3.5 w-3.5" />
+                        <span>Lanjutkan Formulir Pesanan</span>
+                    </button>
+                </div>
+            )}
+
+            {filters.overdue && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-xs text-danger-text"
+                >
+                    <span className="font-semibold">
+                        Menampilkan PO masuk yang melewati jadwal kirim
+                        (diurutkan dari yang paling terlambat).
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            applyFilters({
+                                overdue: false,
+                                sort: "latest",
+                                dir: "desc",
+                            })
+                        }
+                        className="inline-flex min-h-8 items-center rounded-full border border-danger-text bg-white px-3.5 py-1 font-semibold text-danger-text hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        Tampilkan Semua Antrean
+                    </button>
+                </div>
+            )}
+
             {/* Daftar Antrean Pesanan (Prioritas Utama) */}
             <div className="overflow-hidden rounded-[20px] border border-line bg-white">
                 <div className="flex flex-col gap-4 border-b border-line px-4 py-4 sm:px-6">
@@ -403,7 +536,7 @@ export default function OrderIntakesIndex({
                                         : "/shopping-list"
                                 }
                                 routeName="shopping-list.index"
-                                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                className="inline-flex h-10 items-center gap-2 rounded-full border border-outline bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
                                 <span>Lanjut ke Belanja &amp; Packing</span>
                                 <Icon name="arrow-right" className="h-4 w-4" />
@@ -434,8 +567,8 @@ export default function OrderIntakesIndex({
                                     }
                                     className={`h-9 rounded-full border px-4 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                         active
-                                            ? "border-primary/30 bg-[#E4EDF9] font-semibold text-[#24457A]"
-                                            : "border-line bg-white font-medium text-muted hover:bg-[#F5F7FA] hover:text-ink"
+                                            ? "border-primary bg-[#E4EDF9] font-semibold text-[#24457A]"
+                                            : "border-outline bg-white font-medium text-muted hover:bg-[#F5F7FA] hover:text-ink"
                                     }`}
                                 >
                                     {item.label}
@@ -473,7 +606,7 @@ export default function OrderIntakesIndex({
                                     autoCapitalize="none"
                                     spellCheck={false}
                                     placeholder="Cari No. PO, rumah sakit, nota, atau berkas..."
-                                    className="h-11 w-full rounded-full border border-line bg-white pl-12 pr-4 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="h-11 w-full rounded-full border border-outline bg-white pl-12 pr-4 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                             </div>
 
@@ -492,7 +625,7 @@ export default function OrderIntakesIndex({
                                             customer_id: e.target.value,
                                         })
                                     }
-                                    className="h-11 w-full rounded-full border border-line bg-white pl-5 pr-9 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="h-11 w-full rounded-full border border-outline bg-white pl-5 pr-9 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     <option value="">Semua Rumah Sakit</option>
                                     {customers.map((c) => (
@@ -523,7 +656,7 @@ export default function OrderIntakesIndex({
                                             dir: nextDir,
                                         });
                                     }}
-                                    className="h-11 w-full rounded-full border border-line bg-white pl-5 pr-9 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="h-11 w-full rounded-full border border-outline bg-white pl-5 pr-9 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     {SORT_OPTIONS.map((opt) => (
                                         <option
@@ -751,7 +884,7 @@ export default function OrderIntakesIndex({
                                                     <AppLink
                                                         href={`/supply-orders/${row.supply_order_id}`}
                                                         routeName="supply-orders.show"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         Lihat Pesanan &amp; Nota
                                                     </AppLink>
@@ -761,7 +894,7 @@ export default function OrderIntakesIndex({
                                                             row.id,
                                                         )}
                                                         routeName="order-intakes.review"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         Tinjau Pesanan
                                                     </AppLink>
@@ -854,7 +987,7 @@ export default function OrderIntakesIndex({
                                             <AppLink
                                                 href={`/supply-orders/${row.supply_order_id}`}
                                                 routeName="supply-orders.show"
-                                                className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >
                                                 Lihat Pesanan &amp; Nota
                                             </AppLink>
@@ -908,6 +1041,8 @@ export default function OrderIntakesIndex({
                         langsung isi pesan WhatsApp.
                     </DialogDescription>
 
+                    <div className="mt-4">{manualDraftNotice}</div>
+
                     <div className="mt-4 inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
                         <button
                             type="button"
@@ -945,13 +1080,24 @@ export default function OrderIntakesIndex({
                     </div>
 
                     <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+                        <RequiredFieldsLegend />
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
                                 <label
                                     htmlFor="po-customer"
                                     className="mb-1.5 block text-xs font-semibold text-ink"
                                 >
-                                    Rumah Sakit Pengirim
+                                    Rumah Sakit Pengirim{" "}
+                                    <span
+                                        aria-hidden="true"
+                                        className="text-danger-text"
+                                    >
+                                        *
+                                    </span>
+                                    <span className="sr-only">
+                                        {" "}
+                                        (wajib diisi)
+                                    </span>
                                 </label>
                                 <select
                                     id="po-customer"
@@ -962,8 +1108,9 @@ export default function OrderIntakesIndex({
                                             e.target.value,
                                         )
                                     }
-                                    className="w-full rounded-[20px] border border-line bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-[20px] border border-outline bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                     required
+                                    aria-required="true"
                                 >
                                     <option value="">Pilih rumah sakit</option>
                                     {customers.map((c) => (
@@ -992,7 +1139,7 @@ export default function OrderIntakesIndex({
                                     onChange={(iso) =>
                                         form.setData("delivery_date", iso)
                                     }
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                             </div>
                         </div>
@@ -1028,7 +1175,7 @@ export default function OrderIntakesIndex({
                                         )
                                     }
                                     placeholder="Pasien, Dokter, Karyawan, dll."
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                                 <datalist id="intake-create-purposes">
                                     <option value="Pasien" />
@@ -1054,7 +1201,7 @@ export default function OrderIntakesIndex({
                                         numberPattern ??
                                         "Otomatis saat RS dipilih"
                                     }
-                                    className="w-full cursor-default rounded-lg border border-line bg-slate-50 px-3 py-2 font-mono text-sm text-muted"
+                                    className="w-full cursor-default rounded-lg border border-outline bg-slate-50 px-3 py-2 font-mono text-sm text-muted"
                                 />
                                 <p className="mt-1 text-xs text-muted">
                                     Nomor PO dibuat otomatis oleh sistem (atau
@@ -1082,7 +1229,7 @@ export default function OrderIntakesIndex({
                                                     : form.data.file,
                                         });
                                     }}
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     <option value="excel">Excel (.xlsx)</option>
                                     <option value="csv">CSV (.csv)</option>
@@ -1101,17 +1248,11 @@ export default function OrderIntakesIndex({
 
                         {mode === "file" ? (
                             <div>
-                                <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-line bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
-                                    <label
-                                        htmlFor="po-file"
-                                        className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9]"
-                                    >
-                                        Pilih Berkas PO
-                                    </label>
+                                <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-outline bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
                                     <input
                                         id="po-file"
                                         type="file"
-                                        className="sr-only"
+                                        className="peer sr-only"
                                         aria-describedby="po-formats"
                                         accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
                                         onChange={(event) =>
@@ -1120,6 +1261,12 @@ export default function OrderIntakesIndex({
                                             )
                                         }
                                     />
+                                    <label
+                                        htmlFor="po-file"
+                                        className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-outline bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                                    >
+                                        Pilih Berkas PO
+                                    </label>
                                     <span
                                         role="status"
                                         className="min-w-0 break-all text-sm text-muted"
@@ -1158,7 +1305,7 @@ export default function OrderIntakesIndex({
                                     placeholder={
                                         "PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"
                                     }
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                                 {form.errors.raw_text && (
                                     <p className="mt-1 text-xs text-red-600">
@@ -1186,15 +1333,32 @@ export default function OrderIntakesIndex({
                                 }
                                 onClick={(event) =>
                                     event.currentTarget.form?.reportValidity() &&
-                                    router.post("/order-intakes", {
-                                        customer_id: form.data.customer_id,
-                                        source_type: "manual",
-                                        delivery_date:
-                                            form.data.delivery_date || null,
-                                        nota_category:
-                                            form.data.nota_category.trim() ||
-                                            null,
-                                    })
+                                    router.post(
+                                        "/order-intakes",
+                                        {
+                                            customer_id: form.data.customer_id,
+                                            source_type: "manual",
+                                            delivery_date:
+                                                form.data.delivery_date || null,
+                                            nota_category:
+                                                form.data.nota_category.trim() ||
+                                                null,
+                                        },
+                                        {
+                                            onSuccess: (page) => {
+                                                const flash = (
+                                                    page.props as {
+                                                        flash?: {
+                                                            error?: string;
+                                                        };
+                                                    }
+                                                ).flash;
+                                                if (!flash?.error) {
+                                                    clearManualDraft();
+                                                }
+                                            },
+                                        },
+                                    )
                                 }
                             >
                                 Input manual atau pesan WA
@@ -1263,7 +1427,7 @@ export default function OrderIntakesIndex({
                                         onClick={() =>
                                             runDemoPreset(preset.key)
                                         }
-                                        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg border border-line bg-white p-2.5 text-left transition hover:border-blue-400 hover:bg-blue-50/50 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                                        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg border border-outline bg-white p-2.5 text-left transition hover:border-primary hover:bg-blue-50/50 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
                                     >
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2">

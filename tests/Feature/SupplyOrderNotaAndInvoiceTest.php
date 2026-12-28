@@ -593,7 +593,15 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertSame('preparing', $order->refresh()->status);
         $this->assertEquals(51000.0, (float) $order->total_sell_amount);
         $this->actingAs($admin)->get(route('supply-orders.show', $order))
-            ->assertInertia(fn (Assert $page) => $page->where('order.is_cost_complete', false)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewMargin', false)
+                ->missing('order.is_cost_complete')
+                ->missing('order.margin_amount'));
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin)->get(route('supply-orders.show', $order))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewMargin', true)
+                ->where('order.is_cost_complete', false)
                 ->where('order.margin_amount', null));
         $this->assertEquals(10.0, (float) $mapped->refresh()->current_stock);
 
