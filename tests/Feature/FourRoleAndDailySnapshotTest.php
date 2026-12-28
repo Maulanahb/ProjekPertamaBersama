@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\DailyOperationalSnapshot;
 use App\Models\Ingredient;
+use App\Models\MaterialReceipt;
+use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
 use App\Models\OperationalExpense;
 use App\Models\OrderIntake;
+use App\Models\Supplier;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
@@ -109,21 +112,43 @@ class FourRoleAndDailySnapshotTest extends TestCase
                 ->where('expenses', [])
             );
 
-        // 1b. Admin Operasional: 403 pada seluruh rute Gudang & Pengadaan Vendor
+        // 1b. Admin Operasional: 403 pada seluruh rute Gudang & Pengadaan Vendor (termasuk catat pembelian, quick add vendor, AI nota, referensi beli, dan laporan persediaan)
         $this->actingAs($admin)->get(route('gudang.dashboard'))->assertForbidden();
         $this->actingAs($admin)->get(route('shopping-list.index'))->assertForbidden();
         $this->actingAs($admin)->get(route('material-receipts.index'))->assertForbidden();
-        $this->actingAs($admin)->get(route('material-receipts.create'))->assertOk();
+        $this->actingAs($admin)->get(route('material-receipts.create'))->assertForbidden();
+        $this->actingAs($admin)->post(route('material-receipts.store'), [])->assertForbidden();
+        $this->actingAs($admin)->postJson(route('material-receipts.vendors.store'), ['name' => 'Vendor X'])->assertForbidden();
+        $this->actingAs($admin)->postJson(route('material-receipts.interpret'), ['raw_text' => 'Beras 1kg'])->assertForbidden();
+        $this->actingAs($admin)->getJson(route('admin.price-periods.purchase-reference'))->assertForbidden();
         $this->actingAs($admin)->get(route('stock-cards.index'))->assertForbidden();
         $this->actingAs($admin)->get(route('stock-adjustments.create'))->assertForbidden();
         $this->actingAs($admin)->get(route('purchase-orders.index'))->assertForbidden();
         $this->actingAs($admin)->get(route('purchase-orders.create'))->assertForbidden();
         $this->actingAs($admin)->get(route('suppliers.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('reports.inventory'))->assertForbidden();
         $this->actingAs($admin)->get(route('reports.stock-cards'))->assertForbidden();
         $this->actingAs($admin)->get(route('reports.material-receipts'))->assertForbidden();
         $this->actingAs($admin)->get(route('reports.purchase-orders'))->assertForbidden();
         $this->actingAs($admin)->get(route('reports.suppliers'))->assertForbidden();
         $this->actingAs($admin)->get(route('export.data', ['module' => 'suppliers', 'format' => 'csv']))->assertForbidden();
+
+        // Admin Operasional tidak menerima laporan gudang di hub laporan, tidak menerima antrean gudang di flow counts, dan tidak menerima metrik gudang di dashboard
+        $this->actingAs($admin)->get(route('reports.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('reports', fn ($reports): bool => collect($reports)->pluck('routeName')->all() === ['reports.supply-orders'])
+            );
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('fulfillmentAnalytics', null)
+                ->missing('summary.overdue_orders_count')
+                ->missing('summary.today_shopping_orders_count')
+                ->missing('summary.active_fulfillment_count')
+                ->where('adminFlowCounts.belanja', 0)
+                ->where('adminFlowCounts.timbang', 0)
+            );
 
         // 3. Admin Operasional tetap boleh akses operasional RS (Pesanan, Nota, Invoice, Harga Jual, Katalog, RS, Laporan RS)
         $this->actingAs($admin)->get(route('order-intakes.index'))->assertOk();
@@ -446,5 +471,156 @@ class FourRoleAndDailySnapshotTest extends TestCase
         $this->assertEqualsWithDelta(125000.0, (float) $day15['net_profit'], 0.01);
         $this->assertSame(1, $day15['nota_final_count']);
         $this->assertSame(1, $day15['po_incoming_count']);
+    }
+
+    public function test_gudang_persediaan_sidebar_tabs_badges_and_admin_warehouse_prop_isolation(): void
+    {
+        $gudang = User::factory()->gudang()->create();
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+
+        $lowSku = Ingredient::factory()->create([
+            'name' => 'Wortel Kritis',
+            'unit' => 'kg',
+            'current_stock' => 2,
+            'minimum_stock' => 10,
+            'standard_price' => 14000,
+            'selling_price' => 19000,
+            'is_active' => true,
+        ]);
+
+        $vendor = Supplier::factory()->create(['is_active' => true]);
+        $pendingReceipt = MaterialReceipt::create([
+            'receipt_number' => 'MR-TAB-0001',
+            'supplier_id' => $vendor->id,
+            'receipt_date' => today()->toDateString(),
+            'status' => 'pending_confirmation',
+            'created_by' => $gudang->id,
+        ]);
+
+        $order = SupplyOrder::create([
+            'customer_id' => $rs->id,
+            'order_number' => 'SO-ISO-0001',
+            'source_type' => 'manual',
+            'order_date' => today()->toDateString(),
+            'delivery_date' => today()->toDateString(),
+            'status' => 'confirmed',
+            'total_sell_amount' => 19000,
+            'total_cost_amount' => 14000,
+        ]);
+        $orderItem = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $lowSku->id,
+            'raw_item_name' => 'Wortel Kritis',
+            'unit' => 'kg',
+            'quantity' => 1,
+            'unit_sell_price' => 19000,
+            'subtotal_sell' => 19000,
+            'reserved_quantity' => 1,
+        ]);
+        $detail = MaterialReceiptDetail::create([
+            'material_receipt_id' => $pendingReceipt->id,
+            'ingredient_id' => $lowSku->id,
+            'quantity' => 1,
+            'unit' => 'kg',
+            'unit_price' => 14000,
+            'condition' => 'baik',
+        ]);
+        DB::table('receipt_allocations')->insert([
+            'material_receipt_detail_id' => $detail->id,
+            'supply_order_item_id' => $orderItem->id,
+            'quantity' => 1,
+            'created_by' => $gudang->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $activeLabels = static function (array $groups): array {
+            return collect($groups)
+                ->flatMap(fn (array $group): array => $group['items'])
+                ->filter(fn (array $item): bool => (bool) ($item['active'] ?? false))
+                ->pluck('label')
+                ->values()
+                ->all();
+        };
+
+        // Gudang: hanya satu item sidebar aktif + badge gabungan Persediaan (1 low stock + 1 pending receipt = 2)
+        foreach ([
+            route('ingredients.index'),
+            route('stock-cards.index'),
+            route('stock-adjustments.create'),
+            route('material-receipts.index'),
+            route('material-receipts.show', $pendingReceipt),
+        ] as $persediaanUrl) {
+            $this->actingAs($gudang)->get($persediaanUrl)
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('navigation.groups', fn ($groups): bool => $activeLabels($groups->all()) === ['Persediaan'])
+                    ->where('navBadges', fn ($badges): bool => ($badges['ingredients.index'] ?? null) === 1
+                        && ($badges['material-receipts.index'] ?? null) === 1
+                        && ($badges['persediaan.index'] ?? null) === 2)
+                );
+        }
+
+        foreach ([
+            route('material-receipts.create'),
+            route('suppliers.index'),
+        ] as $purchaseUrl) {
+            $this->actingAs($gudang)->get($purchaseUrl)
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('navigation.groups', fn ($groups): bool => $activeLabels($groups->all()) === ['Pembelian Bahan Baku'])
+                );
+        }
+
+        // Admin Operasional: isolasi penuh pada ingredients (abaikan stock_status & sort=current_stock), export, supply-orders.show, dashboard & navBadges
+        $this->actingAs($admin)->get(route('ingredients.index', ['stock_status' => 'low_stock', 'sort' => 'current_stock']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.stock_status', '')
+                ->where('filters.sort', 'name')
+                ->missing('criticalCount')
+                ->missing('ingredients.data.0.current_stock')
+                ->missing('ingredients.data.0.minimum_stock')
+                ->missing('ingredients.data.0.is_out_of_stock')
+                ->missing('ingredients.data.0.is_low_stock')
+                ->missing('ingredients.data.0.stock_deficit')
+                ->missing('ingredients.data.0.standard_price')
+            );
+
+        $csvExport = $this->actingAs($admin)->get(route('export.data', ['module' => 'ingredients', 'format' => 'csv']))->assertOk()->streamedContent();
+        $this->assertStringNotContainsString('Stok Saat Ini', $csvExport);
+        $this->assertStringNotContainsString('Stok Minimum', $csvExport);
+        $this->assertStringNotContainsString('Harga Beli Pasar', $csvExport);
+        $this->assertStringContainsString('Harga Jual Kontrak', $csvExport);
+        $this->assertStringNotContainsString('14.000', $csvExport);
+
+        $this->actingAs($admin)->get(route('supply-orders.show', [
+            'supplyOrder' => $order,
+            'from' => 'material-receipt',
+            'receipt_id' => $pendingReceipt->id,
+        ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->missing('shoppingListUrl')
+                ->where('backUrl', route('supply-orders.index'))
+                ->missing('order.items.0.sources')
+                ->missing('order.items.0.available_quantity')
+                ->missing('order.items.0.reserved_quantity')
+                ->where('canFulfill', false)
+            );
+
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('activeOrders', fn ($orders): bool => collect($orders)->every(fn ($row): bool => ! array_key_exists('shopping_url', $row)))
+                ->loadDeferredProps('nav-badges', fn (Assert $reload) => $reload
+                    ->where('navBadges', fn ($badges): bool => ! isset($badges['ingredients.index'])
+                        && ! isset($badges['material-receipts.index'])
+                        && ! isset($badges['purchase-orders.index'])
+                        && ! isset($badges['shopping-list.index'])
+                        && ! isset($badges['supply-orders.index']))
+                )
+            );
     }
 }

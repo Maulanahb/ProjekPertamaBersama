@@ -31,6 +31,8 @@ class ExportDataJob implements ShouldQueue
         public ?int $userId = null,
         public ?string $search = null,
         public bool $includeBuyPrice = false,
+        public bool $includeStock = true,
+        public ?bool $includeSellPrice = null,
     ) {}
 
     public function handle(ExportService $exportService): void
@@ -60,7 +62,9 @@ class ExportDataJob implements ShouldQueue
             return;
         }
 
-        $effectiveIncludeBuyPrice = $this->includeBuyPrice && $actor->isAdmin();
+        $effectiveIncludeStock = $this->includeStock && $actor->canAccessWarehouse();
+        $effectiveIncludeSellPrice = ($this->includeSellPrice ?? $this->includeBuyPrice) && $actor->isAdmin();
+        $effectiveIncludeBuyPrice = $this->includeBuyPrice && $actor->isSuperAdmin();
 
         Log::info("Worker memulai proses latar belakang ekspor {$this->module} ({$this->format}) untuk user ID {$this->userId}");
 
@@ -72,8 +76,8 @@ class ExportDataJob implements ShouldQueue
             ],
             'ingredients' => [
                 'query' => $exportService->ingredientQuery($this->search),
-                'headers' => $exportService->ingredientHeaders($effectiveIncludeBuyPrice),
-                'mapper' => fn ($i) => $exportService->mapIngredient($i, $effectiveIncludeBuyPrice),
+                'headers' => $exportService->ingredientHeaders($effectiveIncludeBuyPrice, $effectiveIncludeStock, $effectiveIncludeSellPrice),
+                'mapper' => fn ($i) => $exportService->mapIngredient($i, $effectiveIncludeBuyPrice, $effectiveIncludeStock, $effectiveIncludeSellPrice),
             ],
             'suppliers' => [
                 'query' => $exportService->supplierQuery($this->search),

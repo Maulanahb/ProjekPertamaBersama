@@ -36,7 +36,6 @@ return [
         ]],
         ['title' => 'Pesanan & Penagihan RS', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
-            $pengadaanVendor,
             ['label' => 'Nota & Invoice', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'monthly-invoices.index', 'icon' => 'file'],
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'clipboard'],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
@@ -47,15 +46,15 @@ return [
         ]],
     ],
 
-    // 3. Gudang & Pengiriman — Operasional Fisik, Belanja & Packing (2 Tab), Stok & Kartu Stok (2 Tab), Bebas 100% Harga Jual & Margin
+    // 3. Gudang & Pengiriman — Operasional Fisik, Belanja & Packing (2 Tab), Catat Pembelian terpisah, Persediaan (3 Tab), Bebas 100% Harga Jual & Margin
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
         ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
         ]],
         ['title' => 'Persediaan', 'items' => [
-            $pengadaanVendor,
-            ['label' => 'Stok & Kartu Stok', 'route' => ['ingredients.index'], 'badgeKey' => 'ingredients.index', 'icon' => 'package'],
+            ['label' => 'Pembelian Bahan Baku', 'route' => ['material-receipts.create'], 'badgeKey' => null, 'icon' => 'inbox'],
+            ['label' => 'Persediaan', 'route' => ['ingredients.index'], 'badgeKey' => 'persediaan.index', 'icon' => 'package'],
         ]],
         ['title' => 'Laporan', 'items' => [$laporan]],
     ],

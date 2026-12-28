@@ -266,6 +266,7 @@ export default function Index({
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
     const { errors, auth, app } = usePage().props;
     const canPublish = Boolean(auth.permissions['ptmas.prices.publish']);
+    const canViewPurchaseReference = Boolean(auth.permissions['ptmas.margin.view']);
     const todayIso = useMemo(() => {
         if (today && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
             return today;
@@ -805,6 +806,9 @@ export default function Index({
     };
 
     const loadInlineReference = async (targetIds: number[]) => {
+        if (!canViewPurchaseReference) {
+            return;
+        }
         if (!form.data.starts_on) {
             setInlineRefError('Isi tanggal Mulai Berlaku terlebih dahulu untuk memuat acuan beli bulan lalu.');
             return;
@@ -871,7 +875,7 @@ export default function Index({
     };
 
     useEffect(() => {
-        if (!isDraftOpen || !draftRefWindow) return;
+        if (!canViewPurchaseReference || !isDraftOpen || !draftRefWindow) return;
         const timer = window.setTimeout(() => {
             void loadInlineReference(catalog.map(item => item.id));
         }, 350);
@@ -879,7 +883,7 @@ export default function Index({
             window.clearTimeout(timer);
             inlineRefAbortRef.current?.abort();
         };
-    }, [isDraftOpen, draftSessionKey, form.data.starts_on]);
+    }, [canViewPurchaseReference, isDraftOpen, draftSessionKey, form.data.starts_on]);
 
     const publishTarget = useMemo(
         () => (publishTargetId !== null ? (periods.find((p) => p.id === publishTargetId) ?? null) : null),
@@ -1100,43 +1104,47 @@ export default function Index({
                             </div>
                         </div>
 
-                        {/* Toolbar Acuan Beli Bulan Lalu + Filter Baris Draf */}
-                        <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F8FAFC] p-3.5 lg:flex-row lg:items-center lg:justify-between">
-                            <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-xs font-bold text-ink">Acuan Pembelian Bulan Sebelumnya</span>
-                                    <Badge variant="warning">Khusus Admin · Baca-saja</Badge>
+                        {canViewPurchaseReference && (
+                            <>
+                                {/* Toolbar Acuan Beli Bulan Lalu + Filter Baris Draf */}
+                                <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F8FAFC] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-xs font-bold text-ink">Acuan Pembelian Bulan Sebelumnya</span>
+                                            <Badge variant="warning">Khusus Pemilik · Baca-saja</Badge>
+                                        </div>
+                                        <p className="text-xs text-muted">
+                                            {draftRefWindow
+                                                ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) di setiap baris. Klik nama bahan untuk melihat grafik harian.`
+                                                : 'Isi tanggal Mulai Berlaku untuk memuat acuan pembelian bulan sebelumnya di baris tabel.'}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="sm"
+                                            loading={inlineRefLoading}
+                                            loadingText="Memuat acuan..."
+                                            disabled={!form.data.starts_on || filteredDraftCatalog.length === 0}
+                                            onClick={() => void loadInlineReference(filteredDraftCatalog.map((item) => item.id))}
+                                        >
+                                            <Icon name="bar" className="h-3.5 w-3.5" />
+                                            <span>{`Muat ulang (${filteredDraftCatalog.length} baris)`}</span>
+                                        </Button>
+                                    </div>
                                 </div>
-                                <p className="text-xs text-muted">
-                                    {draftRefWindow
-                                        ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) di setiap baris. Klik nama bahan untuk melihat grafik harian.`
-                                        : 'Isi tanggal Mulai Berlaku untuk memuat acuan pembelian bulan sebelumnya di baris tabel.'}
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    loading={inlineRefLoading}
-                                    loadingText="Memuat acuan..."
-                                    disabled={!form.data.starts_on || filteredDraftCatalog.length === 0}
-                                    onClick={() => void loadInlineReference(filteredDraftCatalog.map((item) => item.id))}
-                                >
-                                    <Icon name="bar" className="h-3.5 w-3.5" />
-                                    <span>{`Muat ulang (${filteredDraftCatalog.length} baris)`}</span>
-                                </Button>
-                            </div>
-                        </div>
 
-                        {inlineRefError && (
-                            <div
-                                role="alert"
-                                className="flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
-                            >
-                                <Icon name="alert" className="h-4 w-4 shrink-0" />
-                                <span>{inlineRefError}</span>
-                            </div>
+                                {inlineRefError && (
+                                    <div
+                                        role="alert"
+                                        className="flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
+                                    >
+                                        <Icon name="alert" className="h-4 w-4 shrink-0" />
+                                        <span>{inlineRefError}</span>
+                                    </div>
+                                )}
+                            </>
                         )}
 
                         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
@@ -1188,9 +1196,11 @@ export default function Index({
                                         <th scope="col" className="px-4 py-2.5">
                                             Barang
                                         </th>
-                                        <th scope="col" className="px-3 py-2.5">
-                                            Acuan Beli Bulan Lalu
-                                        </th>
+                                        {canViewPurchaseReference && (
+                                            <th scope="col" className="px-3 py-2.5">
+                                                Acuan Beli Bulan Lalu
+                                            </th>
+                                        )}
                                         <th scope="col" className="px-3 py-2.5 text-right">
                                             Periode Lalu
                                         </th>
@@ -1205,7 +1215,7 @@ export default function Index({
                                 <tbody className="divide-y divide-line">
                                     {filteredDraftCatalog.length === 0 ? (
                                         <tr>
-                                            <td colSpan={5} className="px-4 py-8 text-center text-xs text-muted">
+                                            <td colSpan={canViewPurchaseReference ? 5 : 4} className="px-4 py-8 text-center text-xs text-muted">
                                                 Tidak ada barang yang cocok dengan filter draf ini.
                                             </td>
                                         </tr>
@@ -1217,7 +1227,7 @@ export default function Index({
                                             const curNum = !isEmpty ? Number(trimmed) : null;
                                             const isZero = curNum !== null && curNum === 0;
                                             const prevNum = base[x.id] ? Number(base[x.id]) : null;
-                                            const refItem = inlineRefById[x.id];
+                                            const refItem = canViewPurchaseReference ? inlineRefById[x.id] : undefined;
                                             const trend = refItem ? summarizeTrend(refItem) : null;
 
                                             return (
@@ -1230,7 +1240,7 @@ export default function Index({
                                                     <td className="px-4 py-2.5 align-top font-medium text-ink">
                                                         <div>
                                                             <span className="mr-1.5 text-xs text-muted">#{x.id}</span>
-                                                            {refItem && inlineRefMeta && refItem.transactions.length > 0 ? (
+                                                            {canViewPurchaseReference && refItem && inlineRefMeta && refItem.transactions.length > 0 ? (
                                                                 <Dialog>
                                                                     <DialogTrigger asChild>
                                                                         <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
@@ -1250,45 +1260,47 @@ export default function Index({
                                                             ) : `${x.name} (${x.unit})`}
                                                         </div>
                                                     </td>
-                                                    <td className="min-w-[230px] px-3 py-2 align-top text-xs">
-                                                        {refItem && inlineRefMeta ? (
-                                                            <div className="space-y-1">
-                                                                {refItem.weighted_avg_buy_price !== null ? (
-                                                                    <>
-                                                                        <div className="font-semibold text-ink">
-                                                                            {`Rata-rata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
-                                                                        </div>
+                                                    {canViewPurchaseReference && (
+                                                        <td className="min-w-[230px] px-3 py-2 align-top text-xs">
+                                                            {refItem && inlineRefMeta ? (
+                                                                <div className="space-y-1">
+                                                                    {refItem.weighted_avg_buy_price !== null ? (
+                                                                        <>
+                                                                            <div className="font-semibold text-ink">
+                                                                                {`Rata-rata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
+                                                                            </div>
+                                                                            <div className="text-[11px] text-muted">
+                                                                                {`Terendah ${formatRupiah(refItem.min_buy_price)} · Tertinggi ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
+                                                                            </div>
+                                                                        </>
+                                                                    ) : (
                                                                         <div className="text-[11px] text-muted">
-                                                                            {`Terendah ${formatRupiah(refItem.min_buy_price)} · Tertinggi ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
+                                                                            {refItem.incompatible_lines_count > 0
+                                                                                ? `${refItem.incompatible_lines_count} transaksi satuan tak sebanding`
+                                                                                : `Belum ada beli (${inlineRefMeta.label})`}
                                                                         </div>
-                                                                    </>
-                                                                ) : (
-                                                                    <div className="text-[11px] text-muted">
-                                                                        {refItem.incompatible_lines_count > 0
-                                                                            ? `${refItem.incompatible_lines_count} transaksi satuan tak sebanding`
-                                                                            : `Belum ada beli (${inlineRefMeta.label})`}
-                                                                    </div>
-                                                                )}
-                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                    {trend && (
-                                                                        <Badge variant={trend.variant}>{trend.label}</Badge>
                                                                     )}
+                                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                                        {trend && (
+                                                                            <Badge variant={trend.variant}>{trend.label}</Badge>
+                                                                        )}
+                                                                    </div>
                                                                 </div>
-                                                            </div>
-                                                        ) : form.data.starts_on ? (
-                                                            <button
-                                                                type="button"
-                                                                disabled={inlineRefLoading}
-                                                                onClick={() => void loadInlineReference([x.id])}
-                                                                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
-                                                            >
-                                                                <Icon name="bar" className="h-3 w-3" />
-                                                                <span>Cek acuan</span>
-                                                            </button>
-                                                        ) : (
-                                                            <span className="text-[11px] text-muted">Isi Mulai Berlaku</span>
-                                                        )}
-                                                    </td>
+                                                            ) : form.data.starts_on ? (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={inlineRefLoading}
+                                                                    onClick={() => void loadInlineReference([x.id])}
+                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                                                >
+                                                                    <Icon name="bar" className="h-3 w-3" />
+                                                                    <span>Cek acuan</span>
+                                                                </button>
+                                                            ) : (
+                                                                <span className="text-[11px] text-muted">Isi Mulai Berlaku</span>
+                                                            )}
+                                                        </td>
+                                                    )}
                                                     <td className="px-3 py-2.5 text-right align-top text-muted">
                                                         {prevNum !== null ? formatRupiah(prevNum) : '—'}
                                                     </td>
@@ -1362,19 +1374,21 @@ export default function Index({
                             onApply={handleApplyImportPreview}
                         />
 
-                        <details className="rounded-xl border border-line bg-[#F8FAFC]/70 p-3">
-                            <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                                Bandingkan Grafik Multi-SKU Acuan Beli Bulan Sebelumnya (Khusus Admin)
-                            </summary>
-                            <div className="mt-3">
-                                <PurchaseReferencePanel
-                                    key={`ref-${draftSessionKey}`}
-                                    catalog={catalog}
-                                    startsOn={form.data.starts_on}
-                                    onReferenceLoaded={mergeReferenceResponse}
-                                />
-                            </div>
-                        </details>
+                        {canViewPurchaseReference && (
+                            <details className="rounded-xl border border-line bg-[#F8FAFC]/70 p-3">
+                                <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                    Bandingkan Grafik Multi-SKU Acuan Beli Bulan Sebelumnya (Khusus Pemilik)
+                                </summary>
+                                <div className="mt-3">
+                                    <PurchaseReferencePanel
+                                        key={`ref-${draftSessionKey}`}
+                                        catalog={catalog}
+                                        startsOn={form.data.starts_on}
+                                        onReferenceLoaded={mergeReferenceResponse}
+                                    />
+                                </div>
+                            </details>
+                        )}
                     </form>
                 )}
 

@@ -48,16 +48,16 @@ class ReportController extends Controller
                 'routeName' => 'reports.supply-orders',
                 'button' => 'Cetak Laporan Pengiriman RS (PDF)',
             ],
-            [
+        ];
+
+        if ($canAccessWarehouse) {
+            $reports[] = [
                 'icon' => 'package',
                 'title' => 'Laporan Mutasi Persediaan Bahan',
                 'description' => 'Rekap stok masuk vendor, keluar pengiriman RS, penyesuaian fisik, dan saldo akhir per SKU.',
                 'routeName' => 'reports.inventory',
                 'button' => 'Cetak Laporan Persediaan (PDF)',
-            ],
-        ];
-
-        if ($canAccessWarehouse) {
+            ];
             $reports[] = [
                 'icon' => 'bar',
                 'title' => 'Laporan Kartu Stok',
@@ -142,7 +142,7 @@ class ReportController extends Controller
         $now = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
         $fromDate = $request->input('from_date', $now->copy()->startOfMonth()->format('Y-m-d'));
         $toDate = $request->input('to_date', $now->copy()->endOfMonth()->format('Y-m-d'));
-        $canViewPrices = (bool) $request->user()?->isAdmin();
+        $canViewPrices = (bool) $request->user()?->isSuperAdmin();
 
         $ingredients = Ingredient::query()
             ->active()
@@ -281,7 +281,7 @@ class ReportController extends Controller
 
         return view('reports.material-receipts-print', [
             'receipts' => $receipts,
-            'canViewPrices' => (bool) $request->user()?->isAdmin(),
+            'canViewPrices' => (bool) $request->user()?->isSuperAdmin(),
             'fromDate' => $fromDate,
             'toDate' => $toDate,
             'printedAt' => $now,

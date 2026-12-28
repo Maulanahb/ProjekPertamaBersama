@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\UserRole;
 use App\Models\User;
 use App\Rules\NoTestLabel;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -18,7 +17,7 @@ class StoreIngredientRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && in_array($user->role, [UserRole::Admin, UserRole::Gudang], true);
+        return $user !== null && ($user->isAdmin() || $user->isGudang());
     }
 
     /**
@@ -28,11 +27,15 @@ class StoreIngredientRequest extends FormRequest
      */
     public function rules(): array
     {
+        /** @var User|null $user */
+        $user = $this->user();
+        $requiresMinimumStock = $user === null || $user->canAccessWarehouse();
+
         return [
             'name' => ['required', 'string', 'max:255', 'unique:ingredients,name', new NoTestLabel],
             'category' => ['nullable', 'string', 'max:100', new NoTestLabel],
             'unit' => ['required', 'string', 'max:50'],
-            'minimum_stock' => ['required', 'numeric', 'min:0'],
+            'minimum_stock' => $requiresMinimumStock ? ['required', 'numeric', 'min:0'] : ['nullable', 'numeric', 'min:0'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],
             'standard_price' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],

@@ -6,15 +6,15 @@ export interface Ingredient {
     category: string | null;
     category_label: string;
     unit: string;
-    current_stock: number;
-    minimum_stock: number;
+    current_stock?: number;
+    minimum_stock?: number;
     standard_price?: number;
     selling_price?: number;
     notes: string | null;
     is_active: boolean;
-    is_out_of_stock: boolean;
-    is_low_stock: boolean;
-    stock_deficit: number;
+    is_out_of_stock?: boolean;
+    is_low_stock?: boolean;
+    stock_deficit?: number;
     created_at_formatted: string | null;
 }
 
@@ -30,7 +30,7 @@ export interface IngredientFilters {
 export interface IngredientsIndexProps {
     ingredients: Paginated<Ingredient>;
     categories: string[];
-    criticalCount: number;
+    criticalCount?: number;
     filters: IngredientFilters;
 }
 

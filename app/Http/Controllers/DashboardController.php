@@ -86,21 +86,28 @@ class DashboardController extends Controller
             ->orderByDesc('supply_orders.id')
             ->limit(10)
             ->get()
-            ->map(static fn (SupplyOrder $o): array => [
-                'id' => $o->id,
-                'customer_id' => $o->customer_id,
-                'customer_name' => (string) ($o->getAttribute('joined_customer_name') ?? '-'),
-                'order_number' => $o->order_number,
-                'external_po_number' => $o->external_po_number,
-                'nota_number' => $o->nota_number,
-                'nota_category' => $o->nota_category,
-                'delivery_date' => $o->delivery_date->toDateString(),
-                'status' => $o->status,
-                'items_count' => (int) $o->items_count,
-                'total_sell_amount' => round((float) $o->total_sell_amount, 2),
-                'shopping_url' => route('shopping-list.index', ['customer_id' => $o->customer_id, 'order_id' => $o->id]),
-                'nota_url' => route('supply-orders.show', $o),
-            ])
+            ->map(static function (SupplyOrder $o) use ($canViewProfit): array {
+                $row = [
+                    'id' => $o->id,
+                    'customer_id' => $o->customer_id,
+                    'customer_name' => (string) ($o->getAttribute('joined_customer_name') ?? '-'),
+                    'order_number' => $o->order_number,
+                    'external_po_number' => $o->external_po_number,
+                    'nota_number' => $o->nota_number,
+                    'nota_category' => $o->nota_category,
+                    'delivery_date' => $o->delivery_date->toDateString(),
+                    'status' => $o->status,
+                    'items_count' => (int) $o->items_count,
+                    'total_sell_amount' => round((float) $o->total_sell_amount, 2),
+                    'nota_url' => route('supply-orders.show', $o),
+                ];
+
+                if ($canViewProfit) {
+                    $row['shopping_url'] = route('shopping-list.index', ['customer_id' => $o->customer_id, 'order_id' => $o->id]);
+                }
+
+                return $row;
+            })
             ->values()
             ->all();
 
@@ -123,15 +130,15 @@ class DashboardController extends Controller
         ];
 
         if (! $canViewProfit) {
-            // Admin Operasional tidak boleh menerima data laba, HPP, margin, atau biaya lain di props Inertia
+            // Admin Operasional tidak boleh menerima data laba, HPP, margin, biaya lain, atau antrean/laporan gudang di props Inertia
             $cashFields = ['cash_in_total', 'cash_in_count', 'period_end_receivables_total', 'period_end_receivables_count'];
             $data['summary'] = Arr::only($data['summary'], [
                 'gross_revenue', 'invoice_adjustment', 'total_revenue', 'order_count',
                 'active_customers_count', 'transacting_customers_count', 'new_intakes_today',
-                'overdue_intakes_count', 'today_intakes_count', 'overdue_orders_count',
-                'today_shopping_orders_count', 'active_fulfillment_count', 'pipeline_order_count',
+                'overdue_intakes_count', 'today_intakes_count', 'pipeline_order_count',
                 'pipeline_revenue', 'pending_intakes', 'unbilled_notas', ...$cashFields,
             ]);
+            $data['fulfillmentAnalytics'] = null;
             $data['timeReconciliation'] = Arr::only($data['timeReconciliation'], [
                 'period_start', 'period_end', ...$cashFields,
             ]);

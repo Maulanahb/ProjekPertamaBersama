@@ -92,7 +92,8 @@ class ApiTest extends TestCase
     {
         Ingredient::factory()->count(5)->create(['is_active' => true]);
 
-        Sanctum::actingAs($this->admin, ['ingredients:read']);
+        $superAdmin = User::factory()->superAdmin()->create();
+        Sanctum::actingAs($superAdmin, ['ingredients:read']);
 
         $response = $this->getJson('/api/v1/ingredients?per_page=3');
 
@@ -105,6 +106,12 @@ class ApiTest extends TestCase
                 'meta',
             ])
             ->assertJsonPath('meta.per_page', 3);
+
+        Sanctum::actingAs($this->admin, ['ingredients:read']);
+        $adminResponse = $this->getJson('/api/v1/ingredients?per_page=3')->assertOk();
+        $this->assertArrayNotHasKey('current_stock', $adminResponse->json('data.0'));
+        $this->assertArrayNotHasKey('minimum_stock', $adminResponse->json('data.0'));
+        $this->assertArrayNotHasKey('price_per_unit', $adminResponse->json('data.0'));
     }
 
     public function test_supply_order_api_requires_idempotency_key_and_is_idempotent(): void

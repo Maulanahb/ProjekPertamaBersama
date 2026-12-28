@@ -302,8 +302,9 @@ class PricePeriodTest extends TestCase
         $endpoint = route('admin.price-periods.purchase-reference');
         $query = ['starts_on' => '2027-01-01', 'ingredient_ids' => $allSevenIds];
 
-        // Isolasi 3 role + tamu
+        // Isolasi 4 role + tamu (khusus super_admin)
         $this->getJson($endpoint.'?'.http_build_query($query))->assertUnauthorized();
+        $this->actingAs(User::factory()->admin()->create())->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
         $this->actingAs($gudang)->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
         $this->actingAs($customerUser)->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
 

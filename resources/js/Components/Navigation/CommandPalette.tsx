@@ -33,8 +33,8 @@ interface LookupIngredient {
     name: string;
     category: string | null;
     unit: string;
-    current_stock: number;
-    minimum_stock: number;
+    current_stock?: number;
+    minimum_stock?: number;
 }
 
 interface LookupOrder {
@@ -551,9 +551,14 @@ export default function CommandPalette({
                                 }
                             >
                                 {ingredients.map((item) => {
+                                    const hasStock =
+                                        typeof item.current_stock ===
+                                            'number' &&
+                                        typeof item.minimum_stock === 'number';
                                     const isLow =
+                                        hasStock &&
                                         Number(item.current_stock) <=
-                                        Number(item.minimum_stock);
+                                            Number(item.minimum_stock);
                                     return (
                                         <Command.Item
                                             key={`ing-${item.id}`}
@@ -578,19 +583,25 @@ export default function CommandPalette({
                                                     {item.name}
                                                 </span>
                                             </span>
-                                            <span
-                                                className={`shrink-0 text-xs font-medium ${
-                                                    isLow
-                                                        ? 'text-warning-text'
-                                                        : 'text-muted'
-                                                }`}
-                                            >
-                                                Stok{' '}
-                                                {QTY_FMT.format(
-                                                    item.current_stock,
-                                                )}{' '}
-                                                {item.unit}
-                                            </span>
+                                            {hasStock ? (
+                                                <span
+                                                    className={`shrink-0 text-xs font-medium ${
+                                                        isLow
+                                                            ? 'text-warning-text'
+                                                            : 'text-muted'
+                                                    }`}
+                                                >
+                                                    Stok{' '}
+                                                    {QTY_FMT.format(
+                                                        item.current_stock ?? 0,
+                                                    )}{' '}
+                                                    {item.unit}
+                                                </span>
+                                            ) : (
+                                                <span className="shrink-0 text-xs text-muted">
+                                                    {item.unit}
+                                                </span>
+                                            )}
                                         </Command.Item>
                                     );
                                 })}

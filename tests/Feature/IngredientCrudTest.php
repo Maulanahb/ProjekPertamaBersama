@@ -13,6 +13,8 @@ class IngredientCrudTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $superAdmin;
+
     private User $admin;
 
     private User $gudang;
@@ -23,6 +25,7 @@ class IngredientCrudTest extends TestCase
     {
         parent::setUp();
 
+        $this->superAdmin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
@@ -70,7 +73,7 @@ class IngredientCrudTest extends TestCase
         $this->actingAs($this->customerUser)->get(route('ingredients.create'))->assertForbidden();
     }
 
-    public function test_only_admin_can_store_new_ingredient_and_gudang_is_forbidden(): void
+    public function test_only_super_admin_can_store_stock_and_admin_stores_non_warehouse_sku(): void
     {
         $payload = [
             'name' => 'Minyak Kelapa Murni',
@@ -82,8 +85,24 @@ class IngredientCrudTest extends TestCase
         ];
 
         $this->actingAs($this->gudang)->post(route('ingredients.store'), $payload)->assertForbidden();
+        $this->actingAs($this->admin)->post(route('ingredients.store'), $payload)->assertForbidden();
 
-        $response = $this->actingAs($this->admin)->post(route('ingredients.store'), $payload);
+        // Admin Operasional tetap dapat menambah SKU non-gudang (tanpa stok atau harga beli)
+        $this->actingAs($this->admin)->post(route('ingredients.store'), [
+            'name' => 'Garam Halus Non Gudang',
+            'category' => 'Bumbu & Minyak',
+            'unit' => 'kg',
+            'notes' => 'SKU katalog RS',
+            'is_active' => true,
+        ])->assertRedirect(route('ingredients.index'));
+        $this->assertDatabaseHas('ingredients', [
+            'name' => 'Garam Halus Non Gudang',
+            'minimum_stock' => 0,
+            'current_stock' => 0,
+            'standard_price' => 0,
+        ]);
+
+        $response = $this->actingAs($this->superAdmin)->post(route('ingredients.store'), $payload);
 
         $response->assertRedirect(route('ingredients.index'));
         $response->assertSessionHas('success');
@@ -106,12 +125,14 @@ class IngredientCrudTest extends TestCase
         $this->actingAs($this->customerUser)->post(route('ingredients.store'), $payload)->assertForbidden();
     }
 
-    public function test_admin_and_gudang_can_update_ingredient(): void
+    public function test_super_admin_updates_stock_and_admin_updates_sku_metadata_without_stock_keys(): void
     {
         $ingredient = Ingredient::factory()->create([
             'name' => 'Daging Ayam',
             'unit' => 'kg',
+            'current_stock' => 12,
             'minimum_stock' => 20,
+            'standard_price' => 33000,
         ]);
 
         $updatePayload = [
@@ -123,7 +144,7 @@ class IngredientCrudTest extends TestCase
             'is_active' => true,
         ];
 
-        $response = $this->actingAs($this->admin)->put(route('ingredients.update', $ingredient), $updatePayload);
+        $response = $this->actingAs($this->superAdmin)->put(route('ingredients.update', $ingredient), $updatePayload);
 
         $response->assertRedirect(route('ingredients.index'));
         $response->assertSessionHas('success');
@@ -132,6 +153,48 @@ class IngredientCrudTest extends TestCase
             'id' => $ingredient->id,
             'name' => 'Dada Ayam Fillet Tanpa Kulit',
             'minimum_stock' => 25.00,
+        ]);
+
+        // Admin Operasional tidak melihat kunci stok maupun harga beli pada halaman index & detail
+        $this->actingAs($this->admin)->get(route('ingredients.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Index')
+                ->missing('criticalCount')
+                ->missing('ingredients.data.0.current_stock')
+                ->missing('ingredients.data.0.minimum_stock')
+                ->missing('ingredients.data.0.is_out_of_stock')
+                ->missing('ingredients.data.0.is_low_stock')
+                ->missing('ingredients.data.0.stock_deficit')
+                ->missing('ingredients.data.0.standard_price')
+            );
+
+        $this->actingAs($this->admin)->get(route('ingredients.show', $ingredient))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Ingredients/Show')
+                ->missing('ingredient.current_stock')
+                ->missing('ingredient.minimum_stock')
+                ->missing('ingredient.is_out_of_stock')
+                ->missing('ingredient.is_low_stock')
+                ->missing('ingredient.stock_deficit')
+                ->missing('ingredient.standard_price')
+            );
+
+        $this->actingAs($this->admin)->put(route('ingredients.update', $ingredient), [
+            'name' => 'Dada Ayam Fillet RS',
+            'category' => 'Protein Hewani',
+            'unit' => 'kg',
+            'notes' => 'Metadata diperbarui admin operasional',
+            'is_active' => true,
+        ])->assertRedirect(route('ingredients.index'));
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'name' => 'Dada Ayam Fillet RS',
+            'minimum_stock' => 25.00,
+            'current_stock' => 12.00,
+            'standard_price' => 33000.00,
         ]);
     }
 
@@ -196,9 +259,9 @@ class IngredientCrudTest extends TestCase
         $response->assertDontSee('Bayam Hijau Organik');
     }
 
-    public function test_only_admin_can_store_and_update_standard_price(): void
+    public function test_only_super_admin_can_store_and_update_standard_price(): void
     {
-        // Gudang dilarang mengisi harga beli pasar
+        // Gudang dan Admin Operasional dilarang mengisi harga beli pasar
         $this->actingAs($this->gudang)->post(route('ingredients.store'), [
             'name' => 'Gula Aren Organik',
             'category' => 'Bumbu & Rempah',
@@ -208,7 +271,15 @@ class IngredientCrudTest extends TestCase
             'is_active' => true,
         ])->assertForbidden();
 
-        $response = $this->actingAs($this->admin)->post(route('ingredients.store'), [
+        $this->actingAs($this->admin)->post(route('ingredients.store'), [
+            'name' => 'Gula Aren Organik',
+            'category' => 'Bumbu & Rempah',
+            'unit' => 'kg',
+            'standard_price' => 24000,
+            'is_active' => true,
+        ])->assertForbidden();
+
+        $response = $this->actingAs($this->superAdmin)->post(route('ingredients.store'), [
             'name' => 'Gula Aren Organik',
             'category' => 'Bumbu & Rempah',
             'unit' => 'kg',
@@ -221,7 +292,7 @@ class IngredientCrudTest extends TestCase
         $ingredient = Ingredient::where('name', 'Gula Aren Organik')->firstOrFail();
         $this->assertEquals(24000.0, (float) $ingredient->standard_price);
 
-        $updateResponse = $this->actingAs($this->admin)->put(route('ingredients.update', $ingredient), [
+        $updateResponse = $this->actingAs($this->superAdmin)->put(route('ingredients.update', $ingredient), [
             'name' => 'Gula Aren Organik',
             'category' => 'Bumbu & Rempah',
             'unit' => 'kg',
@@ -233,7 +304,7 @@ class IngredientCrudTest extends TestCase
         $updateResponse->assertRedirect(route('ingredients.index'));
         $this->assertEquals(26500.0, (float) $ingredient->fresh()->standard_price);
 
-        $showResponse = $this->actingAs($this->admin)->get(route('ingredients.show', $ingredient));
+        $showResponse = $this->actingAs($this->superAdmin)->get(route('ingredients.show', $ingredient));
         $showResponse->assertOk();
         $showResponse->assertInertia(fn (Assert $page) => $page
             ->component('Ingredients/Show')
@@ -251,7 +322,7 @@ class IngredientCrudTest extends TestCase
             'minimum_stock' => 2,
         ]);
 
-        $response = $this->actingAs($this->admin)->put(route('ingredients.update', $ingredient), [
+        $response = $this->actingAs($this->superAdmin)->put(route('ingredients.update', $ingredient), [
             'name' => 'Beras Audit Trail',
             'category' => 'Karbohidrat',
             'unit' => 'kg',
@@ -305,14 +376,14 @@ class IngredientCrudTest extends TestCase
         $active = Ingredient::factory()->create(['is_active' => true, 'unit' => 'kg', 'minimum_stock' => 5]);
         $inactive = Ingredient::factory()->create(['is_active' => false, 'unit' => 'kg', 'minimum_stock' => 5]);
 
-        $this->actingAs($this->admin)->put(route('ingredients.update', $active), [
+        $this->actingAs($this->superAdmin)->put(route('ingredients.update', $active), [
             'name' => 'Aktif Tetap Aktif',
             'category' => 'Sayuran',
             'unit' => 'kg',
             'minimum_stock' => 8,
         ])->assertRedirect(route('ingredients.index'));
 
-        $this->actingAs($this->admin)->put(route('ingredients.update', $inactive), [
+        $this->actingAs($this->superAdmin)->put(route('ingredients.update', $inactive), [
             'name' => 'Nonaktif Tetap Nonaktif',
             'category' => 'Sayuran',
             'unit' => 'kg',
@@ -325,7 +396,7 @@ class IngredientCrudTest extends TestCase
 
     public function test_storing_ingredient_without_is_active_defaults_to_active(): void
     {
-        $this->actingAs($this->admin)->post(route('ingredients.store'), [
+        $this->actingAs($this->superAdmin)->post(route('ingredients.store'), [
             'name' => 'Bahan Baru Default Aktif',
             'category' => 'Sayuran',
             'unit' => 'kg',

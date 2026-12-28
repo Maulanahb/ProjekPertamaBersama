@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\User;
 use App\Rules\NoTestLabel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -12,16 +13,25 @@ class IngredientImportService
 {
     /**
      * Memproses baris CSV bahan baku secara atomik dan idempoten.
-     * - Bahan baru dengan current_stock > 0 otomatis mencatat 1 mutasi Saldo Awal di Kartu Stok.
-     * - Bahan existing hanya memperbarui metadata master (category, unit, minimum_stock, standard_price),
+     * - Bahan baru dengan current_stock > 0 otomatis mencatat 1 mutasi Saldo Awal di Kartu Stok (bila diizinkan).
+     * - Bahan existing hanya memperbarui metadata master yang diizinkan sesuai peran aktor,
      *   TIDAK menimpa saldo current_stock berjalan dan TIDAK menggandakan mutasi Saldo Awal.
      *
      * @param  list<list<string|null>>  $rows
      * @param  list<string>  $header
      * @return array{created: int, updated: int, skipped: int}
      */
-    public function importRows(array $rows, array $header, ?int $userId = null): array
-    {
+    public function importRows(
+        array $rows,
+        array $header,
+        ?int $userId = null,
+        ?bool $allowStock = null,
+        ?bool $allowBuyPrice = null,
+    ): array {
+        $actor = $userId !== null ? User::query()->find($userId) : null;
+        $effectiveAllowStock = $allowStock ?? ($actor?->canAccessWarehouse() ?? false);
+        $effectiveAllowBuyPrice = $allowBuyPrice ?? ($actor?->isSuperAdmin() ?? false);
+
         $created = 0;
         $updated = 0;
         $skipped = 0;
@@ -29,7 +39,7 @@ class IngredientImportService
         $chunks = array_chunk($rows, 100);
 
         foreach ($chunks as $chunk) {
-            DB::transaction(function () use ($chunk, $header, $userId, &$created, &$updated, &$skipped): void {
+            DB::transaction(function () use ($chunk, $header, $userId, $effectiveAllowStock, $effectiveAllowBuyPrice, &$created, &$updated, &$skipped): void {
                 foreach ($chunk as $row) {
                     if (count($row) !== count($header)) {
                         $skipped++;
@@ -71,9 +81,9 @@ class IngredientImportService
                     $name = trim((string) $validated['name']);
                     $category = ! empty($validated['category']) ? trim((string) $validated['category']) : 'Umum';
                     $unit = trim((string) $validated['unit']);
-                    $minStock = isset($validated['minimum_stock']) ? (float) $validated['minimum_stock'] : 0.0;
-                    $initialStock = isset($validated['current_stock']) ? (float) $validated['current_stock'] : 0.0;
-                    $rawPrice = $validated['price_per_unit'] ?? $validated['standard_price'] ?? null;
+                    $minStock = $effectiveAllowStock && isset($validated['minimum_stock']) ? (float) $validated['minimum_stock'] : 0.0;
+                    $initialStock = $effectiveAllowStock && isset($validated['current_stock']) ? (float) $validated['current_stock'] : 0.0;
+                    $rawPrice = $effectiveAllowBuyPrice ? ($validated['price_per_unit'] ?? $validated['standard_price'] ?? null) : null;
                     $standardPrice = $rawPrice !== null ? (float) $rawPrice : null;
 
                     $existing = Ingredient::withTrashed()->where('name', $name)->first();
@@ -86,11 +96,14 @@ class IngredientImportService
                         $updatePayload = [
                             'category' => $category,
                             'unit' => $unit,
-                            'minimum_stock' => $minStock,
                             'is_active' => true,
                         ];
 
-                        if ($standardPrice !== null) {
+                        if ($effectiveAllowStock) {
+                            $updatePayload['minimum_stock'] = $minStock;
+                        }
+
+                        if ($effectiveAllowBuyPrice && $standardPrice !== null) {
                             $updatePayload['standard_price'] = $standardPrice;
                         }
 
@@ -106,11 +119,11 @@ class IngredientImportService
                         'unit' => $unit,
                         'minimum_stock' => $minStock,
                         'current_stock' => $initialStock,
-                        'standard_price' => $standardPrice,
+                        'standard_price' => $standardPrice ?? 0,
                         'is_active' => true,
                     ]);
 
-                    if ($initialStock > 0) {
+                    if ($effectiveAllowStock && $initialStock > 0) {
                         IngredientStockTransaction::create([
                             'ingredient_id' => $ingredient->id,
                             'transaction_type' => 'in',

@@ -1351,7 +1351,7 @@ function SupplyOrderDetail({
                                     <tr key={item.id} className={!hasNumber && canFulfill ? 'bg-amber-50/20' : undefined}>
                                         <td className="px-4 py-2.5 align-top">
                                             <div className="font-semibold text-ink">{itemName}</div>
-                                            {item.sources?.map((s, i) => (
+                                            {canAccessWarehouse && item.sources?.map((s, i) => (
                                                 <p key={i} className="text-xs text-muted">
                                                     {`Nota ${s.receipt_number} · ${formatDecimal(s.quantity, 3)} ${item.unit}`}
                                                 </p>
