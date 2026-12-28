@@ -248,7 +248,7 @@ export default function Show({
     const { auth, errors } = usePage().props;
     const pending = receipt.status === 'pending_confirmation';
     const confirmed = receipt.status === 'confirmed';
-    const canEdit = pending && auth.permissions['material-receipts.create'];
+    const canEdit = pending && auth.user?.role === 'super_admin';
     const canDecide = pending && auth.permissions['material-receipts.confirm'];
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
     const showPriceColumn = canViewPrices && canViewPo;

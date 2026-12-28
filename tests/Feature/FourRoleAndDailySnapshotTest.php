@@ -113,7 +113,7 @@ class FourRoleAndDailySnapshotTest extends TestCase
         $this->actingAs($admin)->get(route('gudang.dashboard'))->assertForbidden();
         $this->actingAs($admin)->get(route('shopping-list.index'))->assertForbidden();
         $this->actingAs($admin)->get(route('material-receipts.index'))->assertForbidden();
-        $this->actingAs($admin)->get(route('material-receipts.create'))->assertForbidden();
+        $this->actingAs($admin)->get(route('material-receipts.create'))->assertOk();
         $this->actingAs($admin)->get(route('stock-cards.index'))->assertForbidden();
         $this->actingAs($admin)->get(route('stock-adjustments.create'))->assertForbidden();
         $this->actingAs($admin)->get(route('purchase-orders.index'))->assertForbidden();

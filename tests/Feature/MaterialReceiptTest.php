@@ -56,13 +56,14 @@ class MaterialReceiptTest extends TestCase
         $this->get(route('material-receipts.create'))->assertRedirect(route('login'));
     }
 
-    public function test_only_admin_can_access_create_receipt_page_and_gudang_is_forbidden(): void
+    public function test_staff_can_record_purchases_without_exposing_catalog_prices_to_warehouse(): void
     {
         $this->actingAs($this->gudang)
             ->get(route('material-receipts.create'))
-            ->assertForbidden();
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page->missing('activeIngredients.0.standard_price')->has('purchaseOrders', 0));
 
-        $this->post(route('material-receipts.store'))->assertForbidden();
+        $this->postJson(route('material-receipts.store'))->assertUnprocessable();
         $this->post(route('shopping-list.allocate'))->assertForbidden();
         $this->post(route('admin.price-periods.save'))->assertForbidden();
 
@@ -76,6 +77,62 @@ class MaterialReceiptTest extends TestCase
                 ->where('conditions.0.value', 'rusak')
                 ->missing('suppliers.0.email')
             );
+    }
+
+    public function test_vendor_prices_use_confirmed_snapshots_and_stay_private(): void
+    {
+        $other = Supplier::factory()->create(['is_active' => true]);
+        foreach ([[$this->vendor, 12000], [$this->vendor, 14000], [$other, 11000], [$this->vendor, 999]] as [$vendor, $price]) {
+            $this->actingAs($this->admin)->post(route('material-receipts.store'), [
+                'supplier_id' => $vendor->id, 'receipt_date' => today()->toDateString(),
+                'items' => [['ingredient_id' => $this->ingredient->id, 'unit_price' => $price, 'quantity' => 2, 'unit' => 'kg', 'condition' => 'baik']],
+            ])->assertSessionHasNoErrors();
+            if ($price !== 999) {
+                $this->actingAs($this->gudang)->post(route('material-receipts.confirm', MaterialReceipt::latest('id')->first()))->assertSessionHasNoErrors();
+            }
+        }
+        $this->vendor->update(['name' => 'Nama Baru']);
+        $this->ingredient->update(['name' => 'Kentang Baru', 'standard_price' => 99999]);
+        $url = route('suppliers.show', $this->vendor);
+        $this->actingAs($this->admin)->get($url)->assertInertia(fn (Assert $page): Assert => $page
+            ->where('purchases.summary.total', 52000)
+            ->where('purchases.prices.0.last.ingredient', 'Kentang Dieng Super')
+            ->where('purchases.prices.0.last.vendor', 'PT Agrikultur Nusantara')
+            ->where('purchases.prices.0.last.price', 14000)
+            ->where('purchases.prices.0.previous', 12000)
+            ->where('purchases.prices.0.other.price', 11000)
+            ->has('purchases.receipts', 2));
+        $this->actingAs($this->gudang)->get($url)->assertInertia(fn (Assert $page): Assert => $page->missing('purchases'));
+        $this->actingAs(User::factory()->admin()->create())->get($url)->assertForbidden();
+    }
+
+    public function test_direct_purchase_history_is_scoped_to_the_operational_admin(): void
+    {
+        $admin = User::factory()->admin()->create();
+        foreach ([$admin, $this->gudang] as $user) {
+            $vendor = $this->actingAs($user)->postJson(route('material-receipts.vendors.store'), ['name' => 'Toko '.$user->id])->assertCreated();
+            $this->post(route('material-receipts.store'), [
+                'supplier_id' => $vendor->json('id'),
+                'receipt_date' => today()->toDateString(),
+                'items' => [['ingredient_id' => $this->ingredient->id, 'quantity' => $user->id, 'unit' => 'kg', 'condition' => 'baik']],
+            ])->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertDatabaseHas('material_receipts', ['created_by' => $user->id, 'supplier_id' => $vendor->json('id'), 'status' => 'pending_confirmation']);
+        }
+        $this->actingAs($admin)->get(route('material-receipts.create'))->assertInertia(fn (Assert $page): Assert => $page
+            ->has('personalHistory', 1)->where('personalHistory.0.id', MaterialReceipt::where('created_by', $admin->id)->value('id')));
+    }
+
+    public function test_staff_can_add_a_vendor_by_name_only_during_purchase(): void
+    {
+        foreach ([$this->admin, $this->gudang, User::factory()->admin()->create()] as $user) {
+            $name = 'Vendor '.$user->id;
+            $this->actingAs($user)->postJson(route('material-receipts.vendors.store'), ['name' => $name, 'is_active' => false])
+                ->assertCreated()->assertJsonPath('name', $name)->assertJsonStructure(['id']);
+            $this->assertDatabaseHas('vendors', ['name' => $name, 'is_active' => true]);
+            $this->postJson(route('material-receipts.vendors.store'), ['name' => $name])->assertUnprocessable();
+        }
+
+        $this->actingAs($this->customerUser)->postJson(route('material-receipts.vendors.store'), ['name' => 'X'])->assertForbidden();
     }
 
     public function test_customer_cannot_access_create_receipt_page(): void

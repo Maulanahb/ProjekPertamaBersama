@@ -2,7 +2,7 @@
 
 $dashboard = ['label' => 'Beranda', 'route' => 'dashboard', 'icon' => 'grid'];
 $kartuStok = ['label' => 'Kartu Stok', 'route' => ['stock-cards.index'], 'icon' => 'bar'];
-$pengadaanVendor = ['label' => 'Pengadaan Vendor', 'route' => ['material-receipts.index'], 'badgeKey' => 'material-receipts.index', 'icon' => 'inbox'];
+$pengadaanVendor = ['label' => 'Pembelian Bahan Baku', 'route' => ['material-receipts.create'], 'badgeKey' => 'material-receipts.index', 'icon' => 'inbox'];
 $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 'printer'];
 
 return [
@@ -36,6 +36,7 @@ return [
         ]],
         ['title' => 'Pesanan & Penagihan RS', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
+            $pengadaanVendor,
             ['label' => 'Nota & Invoice', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'monthly-invoices.index', 'icon' => 'file'],
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'clipboard'],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
@@ -53,7 +54,7 @@ return [
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
         ]],
         ['title' => 'Persediaan', 'items' => [
-            ['label' => 'Penerimaan Fisik', 'route' => ['material-receipts.index'], 'badgeKey' => 'material-receipts.index', 'icon' => 'inbox'],
+            $pengadaanVendor,
             ['label' => 'Stok & Kartu Stok', 'route' => ['ingredients.index'], 'badgeKey' => 'ingredients.index', 'icon' => 'package'],
         ]],
         ['title' => 'Laporan', 'items' => [$laporan]],

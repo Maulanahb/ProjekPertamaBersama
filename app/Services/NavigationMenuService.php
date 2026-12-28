@@ -109,7 +109,7 @@ class NavigationMenuService
             $groups[] = [
                 'title' => $title,
                 'isDropdown' => $isDropdown,
-                'defaultOpen' => (bool) ($group['defaultOpen'] ?? ! $isDropdown),
+                'defaultOpen' => (bool) ($group['defaultOpen'] ?? true),
                 'active' => $groupActive,
                 'items' => $items,
             ];
@@ -304,7 +304,7 @@ class NavigationMenuService
             return false;
         }
 
-        if ($routeName === 'material-receipts.index' && $role === 'super_admin') {
+        if ($routeName === 'material-receipts.create') {
             return $request->routeIs('material-receipts.*', 'purchase-orders.*', 'suppliers.*');
         }
 

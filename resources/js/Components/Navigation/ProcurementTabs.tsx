@@ -1,36 +1,39 @@
 import { usePage } from '@inertiajs/react';
 import AppLink from '@/Components/Navigation/AppLink';
 
-export type ProcurementTabRoute = 'material-receipts.index' | 'purchase-orders.index' | 'suppliers.index';
+export type ProcurementTabRoute = 'material-receipts.create' | 'material-receipts.index' | 'purchase-orders.index' | 'suppliers.index';
 
 export default function ProcurementTabs({ current }: { current: ProcurementTabRoute }) {
     const { auth, navBadges } = usePage().props;
 
     const tabs = [
+        auth.permissions?.['material-receipts.create']
+            ? { routeName: 'material-receipts.create' as const, label: 'Catat Pembelian', badge: 0 }
+            : null,
         auth.permissions?.['material-receipts.view']
             ? {
                   routeName: 'material-receipts.index' as const,
-                  label: 'Pembelian & Penerimaan',
+                  label: 'Riwayat Pembelian',
                   badge: navBadges?.['material-receipts.index'] ?? 0,
               }
             : null,
         auth.permissions?.['purchase-orders.view']
             ? {
                   routeName: 'purchase-orders.index' as const,
-                  label: 'Pembelian Vendor',
+                  label: 'Pesanan Vendor',
                   badge: navBadges?.['purchase-orders.index'] ?? 0,
               }
             : null,
-        auth.permissions?.['suppliers.view']
+        auth.permissions?.['suppliers.manage']
             ? {
                   routeName: 'suppliers.index' as const,
-                  label: 'Pemasok',
+                  label: 'Daftar Vendor',
                   badge: 0,
               }
             : null,
     ].filter((tab): tab is NonNullable<typeof tab> => tab !== null);
 
-    if (tabs.length < 2 || auth.user?.role === 'gudang') {
+    if (tabs.length < 2) {
         return null;
     }
 

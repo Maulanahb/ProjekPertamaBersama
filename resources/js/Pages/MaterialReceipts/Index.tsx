@@ -326,7 +326,7 @@ export default function Index({
                                         >
                                             {canConfirm ? 'Periksa & Konfirmasi' : 'Lihat Detail'}
                                         </Button>
-                                        {canCreate && (
+                                        {auth.user?.role === 'super_admin' && (
                                             <Button
                                                 size="sm"
                                                 variant="outline"
@@ -574,7 +574,7 @@ export default function Index({
                                                         routeName="material-receipts.show"
                                                         href={showUrl}
                                                     />
-                                                    {pending && canCreate && (
+                                                    {pending && auth.user?.role === 'super_admin' && (
                                                         <RowActionButton
                                                             className="min-h-8 min-w-8"
                                                             icon="pencil"
@@ -654,7 +654,7 @@ export default function Index({
                 {/* Aksi Sekunder: Pembelian Vendor Menunggu Penerimaan */}
                 <PendingOrders
                     orders={pendingPurchaseOrders}
-                    canCreate={canCreate}
+                    canCreate={auth.user?.role === 'super_admin'}
                     canViewPo={canViewPo}
                 />
             </div>

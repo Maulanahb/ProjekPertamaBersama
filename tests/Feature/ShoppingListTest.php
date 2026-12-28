@@ -344,7 +344,7 @@ class ShoppingListTest extends TestCase
         $itemB->forceFill(['reserved_quantity' => 2])->save();
 
         $url = route('material-receipts.create', ['shopping' => $orderA->id.','.$orderB->id]);
-        $this->actingAs($gudang)->get($url)->assertForbidden();
+        $this->actingAs($gudang)->get($url)->assertOk();
         $this->actingAs($admin)->get($url)->assertInertia(fn ($page) => $page
             ->has('shoppingItems', 1)
             ->where('shoppingItems.0.ingredient_id', (string) $ayam->id)

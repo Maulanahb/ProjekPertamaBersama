@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { getCsrfToken } from '@/lib/navigation';
 import { useFormDraft } from '@/lib/useFormDraft';
@@ -13,6 +13,7 @@ import {
     TextareaInput,
     TextInput,
 } from '@/Components/Forms/FormInputs';
+import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -35,7 +36,7 @@ export interface FocusOrderContext {
 }
 
 type ReceiptFormProps =
-    | (ReceiptCreateProps & { initialItems?: ReceiptItem[]; focusOrderContext?: FocusOrderContext | null })
+    | (ReceiptCreateProps & { personalHistory?: { id: number; receipt_number: string; receipt_date: string; status: string }[] | null; initialItems?: ReceiptItem[]; focusOrderContext?: FocusOrderContext | null })
     | ReceiptEditProps;
 
 const DETAIL_FIELD_KEYS = new Set([
@@ -102,7 +103,43 @@ function focusElementById(id: string) {
 }
 
 export default function ReceiptForm(props: ReceiptFormProps) {
-    const { purchaseOrders, suppliers, activeIngredients, conditions, flowContext = {}, backUrl } = props;
+    const owner = usePage().props.auth.user?.role === 'super_admin';
+    const history = 'personalHistory' in props ? props.personalHistory : null;
+    const [showHistory, setShowHistory] = useState(false);
+    const vendorDialog = useRef<HTMLDialogElement>(null);
+    const [savingVendor, setSavingVendor] = useState(false);
+    const [vendorError, setVendorError] = useState('');
+    const [vendors, setVendors] = useState(props.suppliers);
+
+    async function addVendor(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const target = event.currentTarget;
+        setSavingVendor(true);
+        setVendorError('');
+        try {
+            const response = await fetch('/material-receipts/vendors', {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-CSRF-TOKEN': getCsrfToken() },
+                body: new FormData(target),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                setVendorError(result.errors?.name?.[0] ?? 'Vendor gagal disimpan. Coba lagi.');
+                return;
+            }
+            setVendors(previous => [...previous, result]);
+            setData('supplier_id', String(result.id));
+            clearFieldError('supplier_id');
+            target.reset();
+            vendorDialog.current?.close();
+        } catch {
+            setVendorError('Gagal menghubungi server. Periksa koneksi Anda.');
+        } finally {
+            setSavingVendor(false);
+        }
+    }
+
+    const { purchaseOrders, activeIngredients, conditions, flowContext = {}, backUrl } = props;
     const receipt = 'receipt' in props ? props.receipt : null;
     const focusOrderContext = !receipt && 'focusOrderContext' in props ? (props.focusOrderContext ?? null) : null;
     const poId = 'selectedPoId' in props ? props.selectedPoId : props.receipt.purchase_order_id;
@@ -665,13 +702,13 @@ export default function ReceiptForm(props: ReceiptFormProps) {
         if (receipt) {
             form.put(route('material-receipts.update', { materialReceipt: receipt.id, ...flowContext }), options);
         } else {
-            form.post(route('material-receipts.store', flowContext), options);
+            form.post(route('material-receipts.store', flowContext), { ...options, preserveState: 'errors' });
         }
     }
 
     const cancelHref =
         backUrl || (receipt ? route('material-receipts.show', receipt.id) : route('material-receipts.index'));
-    const cancelRouteName = cancelHref.includes('/shopping-list')
+    const cancelRouteName = history ? 'admin.dashboard' : cancelHref.includes('/shopping-list')
         ? 'shopping-list.index'
         : cancelHref.includes('/purchase-orders/')
           ? 'purchase-orders.show'
@@ -687,13 +724,13 @@ export default function ReceiptForm(props: ReceiptFormProps) {
             >
                 <span>Pengadaan &amp; Stok</span>
                 <Icon name="chevron-right" className="h-3 w-3" />
-                <AppLink
+                {history ? <span>Pembelian Bahan Baku</span> : <AppLink
                     routeName="material-receipts.index"
                     href={route('material-receipts.index')}
                     className="hover:text-primary"
                 >
                     Pembelian &amp; Penerimaan
-                </AppLink>
+                </AppLink>}
                 {receipt && (
                     <>
                         <Icon name="chevron-right" className="h-3 w-3" />
@@ -721,11 +758,85 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                           : '1. Foto/unggah nota atau isi manual · 2. Periksa baris bahan · 3. Kirim ke Gudang.'
                 }
             />
-            <form ref={formRef} onSubmit={submit} noValidate className="space-y-5">
+            {!receipt && <ProcurementTabs current="material-receipts.create" />}
+            {history && (
+                <div className="mb-5">
+                    <div className="flex gap-4 border-b border-line">
+                        {['Catat Pembelian', 'Riwayat Pembelian'].map((label, index) => (
+                            <button key={label} type="button" aria-pressed={showHistory === Boolean(index)}
+                                className="min-h-[44px] text-sm font-semibold aria-pressed:border-b-2 aria-pressed:border-primary aria-pressed:text-primary"
+                                onClick={() => setShowHistory(Boolean(index))}>{label}</button>
+                        ))}
+                    </div>
+                    {showHistory && <section className="space-y-3 py-4">
+                        <h2 className="font-semibold">25 pembelian terakhir saya</h2>
+                        {!history.length && <p>Belum ada pembelian.</p>}
+                        {history.map(row => <p key={row.id}>{row.receipt_number} ? {row.receipt_date.slice(0, 10)} ? {row.status === 'pending_confirmation' ? 'Menunggu konfirmasi' : row.status}</p>)}
+                    </section>}
+                </div>
+            )}
+            <dialog ref={vendorDialog} aria-labelledby="new-vendor" className="w-[min(92vw,26rem)] rounded-xl p-5 text-ink backdrop:bg-black/50"
+                onCancel={event => { if (savingVendor) event.preventDefault(); }}>
+                <form onSubmit={addVendor} className="space-y-4">
+                    <h2 id="new-vendor" className="text-lg font-semibold">Tambah Vendor</h2>
+                    <label className="block">Nama vendor
+                        <input name="name" required maxLength={255} className={FORM_INPUT_CLASS} />
+                    </label>
+                    {vendorError && <p role="alert" className="text-danger-text">{vendorError}</p>}
+                    <div className="flex justify-end gap-3">
+                        <Button type="button" disabled={savingVendor} onClick={() => vendorDialog.current?.close()}>Batal</Button>
+                        <Button type="submit" disabled={savingVendor}>{savingVendor ? 'Menyimpan?' : 'Simpan Vendor'}</Button>
+                    </div>
+                </form>
+            </dialog>
+            <form hidden={showHistory} ref={formRef} onSubmit={submit} noValidate className="space-y-5">
                 <FlashAlert />
                 <ErrorSummary errors={combinedErrors} />
                 {draftNotice}
                 <RequiredFieldsLegend />
+                <FormField
+                    htmlFor="supplier_id"
+                    label="Vendor (opsional)"
+                >
+                    <Combobox
+                        id="supplier_id" disabled={Boolean(data.purchase_order_id)}
+                        aria-invalid={Boolean(combinedErrors.supplier_id)}
+                        aria-describedby={combinedErrors.supplier_id ? 'supplier_id-error' : undefined}
+                        value={data.supplier_id}
+                        onValueChange={(value) => {
+                            setData('supplier_id', value);
+                            clearFieldError('supplier_id');
+                        }}
+                        searchPlaceholder="Cari vendor..."
+                        options={[
+                            { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
+                            ...vendors.map((supplier) => ({
+                                value: String(supplier.id),
+                                label: supplier.name,
+                            })),
+                        ]}
+                    />
+                    {data.purchase_order_id && (
+                        <p className="mt-1 text-xs text-muted">
+                            Vendor diisi otomatis dari Pembelian Vendor terpilih.
+                        </p>
+                    )}
+                    {combinedErrors.supplier_id && (
+                        <p id="supplier_id-error" className="mt-1 text-small text-danger-text">
+                            {combinedErrors.supplier_id}
+                        </p>
+                    )}
+                </FormField>
+                {owner && data.supplier_id && (
+                    <a className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary underline"
+                        href={route('suppliers.show', data.supplier_id)} target="_blank" rel="noopener noreferrer">
+                        Lihat harga dan riwayat vendor (tab baru)
+                    </a>
+                )}
+                {!data.purchase_order_id && <Button type="button" onClick={() => {
+                    setVendorError('');
+                    vendorDialog.current?.showModal();
+                }}>Tambah Vendor</Button>}
 
                 {activeFocusOrder && (
                     <div
@@ -1002,39 +1113,6 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                 {combinedErrors.purchase_order_id && (
                                     <p id="purchase_order_id-error" className="mt-1 text-small text-danger-text">
                                         {combinedErrors.purchase_order_id}
-                                    </p>
-                                )}
-                            </FormField>
-                            <FormField
-                                htmlFor="supplier_id"
-                                label="Vendor (Opsional untuk Langsung)"
-                            >
-                                <Combobox
-                                    id="supplier_id"
-                                    aria-invalid={Boolean(combinedErrors.supplier_id)}
-                                    aria-describedby={combinedErrors.supplier_id ? 'supplier_id-error' : undefined}
-                                    value={data.supplier_id}
-                                    onValueChange={(value) => {
-                                        setData('supplier_id', value);
-                                        clearFieldError('supplier_id');
-                                    }}
-                                    searchPlaceholder="Cari vendor..."
-                                    options={[
-                                        { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
-                                        ...suppliers.map((supplier) => ({
-                                            value: String(supplier.id),
-                                            label: supplier.name,
-                                        })),
-                                    ]}
-                                />
-                                {data.purchase_order_id && (
-                                    <p className="mt-1 text-xs text-muted">
-                                        Vendor diisi otomatis dari Pembelian Vendor terpilih.
-                                    </p>
-                                )}
-                                {combinedErrors.supplier_id && (
-                                    <p id="supplier_id-error" className="mt-1 text-small text-danger-text">
-                                        {combinedErrors.supplier_id}
                                     </p>
                                 )}
                             </FormField>
