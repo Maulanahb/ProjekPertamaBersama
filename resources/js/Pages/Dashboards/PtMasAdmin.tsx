@@ -306,10 +306,9 @@ function HospitalMarginBadge({
 }
 
 type TopItemMetric = "revenue" | "margin" | "qty";
-type DashboardSection = "overview" | "finance" | "operations";
+type DashboardSection = "finance" | "operations";
 
 const DASHBOARD_TABS: ReadonlyArray<{ id: DashboardSection; label: string }> = [
-    { id: "overview", label: "Ringkasan & Grafik" },
     { id: "finance", label: "Laporan Keuangan" },
     { id: "operations", label: "Harga & Operasional" },
 ];
@@ -385,7 +384,7 @@ export default function PtMasAdminDashboard({
         router.get("/admin/margin", params, { preserveScroll: true });
     };
     const [activeSection, setActiveSection] =
-        useState<DashboardSection>("overview");
+        useState<DashboardSection>("finance");
     const [selectedHospitalId, setSelectedHospitalId] = useState<number | null>(
         () => {
             const qs = url.includes("?") ? url.split("?")[1] : "";
@@ -987,45 +986,47 @@ export default function PtMasAdminDashboard({
                             {hasOverdueWork && (
                                 <Alert
                                     role="status"
-                                    className="border-danger-border bg-danger-bg text-danger-text"
+                                    className="rounded-[20px] border-danger-border bg-white text-danger-text"
                                 >
-                                    <AlertTitle>
-                                        Ada pekerjaan melewati jadwal kirim
-                                    </AlertTitle>
-                                    <AlertDescription>
-                                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                                            <p>
-                                                {overdueIntakesCount > 0 &&
-                                                    `${overdueIntakesCount} PO masuk melewati jadwal kirim`}
-                                                {overdueIntakesCount > 0 &&
-                                                overdueOrdersCount > 0
-                                                    ? " · "
-                                                    : ""}
-                                                {overdueOrdersCount > 0 &&
-                                                    `${overdueOrdersCount} pesanan terjadwal sebelumnya belum terkirim`}
-                                            </p>
-                                            <div className="flex flex-wrap gap-2">
-                                                {overdueIntakesCount > 0 && (
-                                                    <AppLink
-                                                        href="/order-intakes?status=needs_review"
-                                                        routeName="order-intakes.index"
-                                                        className="inline-flex min-h-8 items-center font-semibold underline"
-                                                    >
-                                                        Buka PO Terlambat
-                                                    </AppLink>
-                                                )}
-                                                {overdueOrdersCount > 0 && (
-                                                    <AppLink
-                                                        href="/shopping-list?overdue=1"
-                                                        routeName="shopping-list.index"
-                                                        className="inline-flex min-h-8 items-center font-semibold underline"
-                                                    >
-                                                        Lihat Belanja Terlambat
-                                                    </AppLink>
-                                                )}
-                                            </div>
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                        <div>
+                                            <AlertTitle>
+                                                Ada pekerjaan melewati jadwal kirim
+                                            </AlertTitle>
+                                            <AlertDescription>
+                                                <p>
+                                                    {overdueIntakesCount > 0 &&
+                                                        `${overdueIntakesCount} PO masuk melewati jadwal kirim`}
+                                                    {overdueIntakesCount > 0 &&
+                                                    overdueOrdersCount > 0
+                                                        ? " · "
+                                                        : ""}
+                                                    {overdueOrdersCount > 0 &&
+                                                        `${overdueOrdersCount} pesanan terjadwal sebelumnya belum terkirim`}
+                                                </p>
+                                            </AlertDescription>
                                         </div>
-                                    </AlertDescription>
+                                        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                                            {overdueIntakesCount > 0 && (
+                                                <AppLink
+                                                    href="/order-intakes?status=needs_review"
+                                                    routeName="order-intakes.index"
+                                                    className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                                                >
+                                                    Buka PO Terlambat
+                                                </AppLink>
+                                            )}
+                                            {overdueOrdersCount > 0 && (
+                                                <AppLink
+                                                    href="/shopping-list?overdue=1"
+                                                    routeName="shopping-list.index"
+                                                    className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                                                >
+                                                    Lihat Belanja Terlambat
+                                                </AppLink>
+                                            )}
+                                        </div>
+                                    </div>
                                 </Alert>
                             )}
 
@@ -1308,103 +1309,6 @@ export default function PtMasAdminDashboard({
                                 </div>
                             )}
 
-                            {/* Kartu Metrik Laporan Terkonsolidasi (Tanpa Duplikasi Omzet) */}
-                            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                                <div className="rounded-[20px] border border-line bg-white p-4">
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-                                        Mitra Rumah Sakit
-                                    </dt>
-                                    <dd className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
-                                        <div>
-                                            <span className="text-xl font-bold text-primary">
-                                                {transactingHospitalsCount}
-                                            </span>
-                                            <span className="ml-1 text-xs font-medium text-ink">
-                                                bertransaksi
-                                            </span>
-                                        </div>
-                                        <span className="text-xs text-muted">{`dari ${activeHospitalsCount} RS aktif`}</span>
-                                    </dd>
-                                    <dd className="mt-1 text-[11px] text-muted">
-                                        {`RS aktif vs RS dengan pengiriman selesai ${periodLabel}`}
-                                    </dd>
-                                </div>
-
-                                <div className="rounded-[20px] border border-line bg-white p-4">
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-                                        {`Omzet · ${periodLabel}`}
-                                    </dt>
-                                    <dd className="mt-2 break-words text-xl font-bold text-[#3E68A8] tabular-nums">
-                                        {formatRupiah(summary.total_revenue)}
-                                    </dd>
-                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
-                                        {correction
-                                            ? `${summary.order_count} nota · Bruto ${formatRupiah(summary.gross_revenue ?? summary.total_revenue - (summary.invoice_adjustment ?? 0))} · Koreksi ${correction}`
-                                            : `${summary.order_count} nota terkirim`}
-                                    </dd>
-                                </div>
-
-                                <div className="rounded-[20px] border border-line bg-white p-4">
-                                    <dt
-                                        className="text-xs font-semibold uppercase tracking-wider text-muted"
-                                        title="HPP: Harga Pokok Penjualan"
-                                    >
-                                        Estimasi HPP
-                                    </dt>
-                                    <dd className="mt-2 break-words text-xl font-bold text-ink tabular-nums">
-                                        {complete && summary.total_cogs !== null
-                                            ? formatRupiah(summary.total_cogs)
-                                            : "Belum lengkap"}
-                                    </dd>
-                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
-                                        {complete
-                                            ? "Berdasarkan penerimaan terverifikasi"
-                                            : `Tercatat sebagian: ${formatRupiah(summary.known_cogs ?? 0)}`}
-                                    </dd>
-                                </div>
-
-                                <div className="rounded-[20px] border border-line bg-white p-4">
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-                                        Estimasi Laba Kotor (Rp)
-                                    </dt>
-                                    <dd
-                                        className={`mt-2 break-words text-xl font-bold tabular-nums ${summary.gross_profit !== null && summary.gross_profit < 0 ? "text-[#A64446]" : "text-[#276C55]"}`}
-                                    >
-                                        {complete &&
-                                        summary.gross_profit !== null
-                                            ? formatRupiah(summary.gross_profit)
-                                            : "Belum lengkap"}
-                                    </dd>
-                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
-                                        {`Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : "Belum lengkap"}`}
-                                    </dd>
-                                </div>
-
-                                <div className="rounded-[20px] border border-line bg-white p-4">
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-                                        Estimasi Margin (%)
-                                    </dt>
-                                    <dd
-                                        className={`mt-2 text-xl font-bold tabular-nums ${summary.gross_margin_pct !== null && summary.gross_margin_pct < 0 ? "text-[#A64446]" : "text-ink"}`}
-                                    >
-                                        {!complete
-                                            ? "Belum lengkap"
-                                            : summary.gross_margin_pct !== null
-                                              ? formatPercent(
-                                                    summary.gross_margin_pct,
-                                                )
-                                              : "Tidak tersedia"}
-                                    </dd>
-                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
-                                        {`Margin operasional: ${!complete ? "Belum lengkap" : operatingMargin !== null ? formatPercent(operatingMargin) : "Tidak tersedia"}`}
-                                    </dd>
-                                </div>
-                            </dl>
-
-                            <p className="text-xs font-medium text-muted">
-                                {TAX_STATUS_NOTICE}
-                            </p>
-
                             {/* Penelusuran Omzet & Margin per RS */}
                             <div className="rounded-[20px] border border-line bg-white p-5">
                                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -1501,6 +1405,103 @@ export default function PtMasAdminDashboard({
                                     </div>
                                 )}
                             </div>
+
+                            {/* Kartu Metrik Laporan Terkonsolidasi (Tanpa Duplikasi Omzet) */}
+                            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                                <div className="rounded-[20px] border border-line bg-white p-4">
+                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                        Mitra Rumah Sakit
+                                    </dt>
+                                    <dd className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
+                                        <div>
+                                            <span className="text-xl font-bold text-primary">
+                                                {transactingHospitalsCount}
+                                            </span>
+                                            <span className="ml-1 text-xs font-medium text-ink">
+                                                bertransaksi
+                                            </span>
+                                        </div>
+                                        <span className="text-xs text-muted">{`dari ${activeHospitalsCount} RS aktif`}</span>
+                                    </dd>
+                                    <dd className="mt-1 text-[11px] text-muted">
+                                        {`RS aktif vs RS dengan pengiriman selesai ${periodLabel}`}
+                                    </dd>
+                                </div>
+
+                                <div className="rounded-[20px] border border-line bg-white p-4">
+                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                        {`Omzet · ${periodLabel}`}
+                                    </dt>
+                                    <dd className="mt-2 break-words text-xl font-bold text-[#3E68A8] tabular-nums">
+                                        {formatRupiah(summary.total_revenue)}
+                                    </dd>
+                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
+                                        {correction
+                                            ? `${summary.order_count} nota · Bruto ${formatRupiah(summary.gross_revenue ?? summary.total_revenue - (summary.invoice_adjustment ?? 0))} · Koreksi ${correction}`
+                                            : `${summary.order_count} nota terkirim`}
+                                    </dd>
+                                </div>
+
+                                <div className="rounded-[20px] border border-line bg-white p-4">
+                                    <dt
+                                        className="text-xs font-semibold uppercase tracking-wider text-muted"
+                                        title="HPP: Harga Pokok Penjualan"
+                                    >
+                                        Estimasi HPP
+                                    </dt>
+                                    <dd className="mt-2 break-words text-xl font-bold text-ink tabular-nums">
+                                        {complete && summary.total_cogs !== null
+                                            ? formatRupiah(summary.total_cogs)
+                                            : "Belum lengkap"}
+                                    </dd>
+                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
+                                        {complete
+                                            ? "Berdasarkan penerimaan terverifikasi"
+                                            : `Tercatat sebagian: ${formatRupiah(summary.known_cogs ?? 0)}`}
+                                    </dd>
+                                </div>
+
+                                <div className="rounded-[20px] border border-line bg-white p-4">
+                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                        Estimasi Laba Kotor (Rp)
+                                    </dt>
+                                    <dd
+                                        className={`mt-2 break-words text-xl font-bold tabular-nums ${summary.gross_profit !== null && summary.gross_profit < 0 ? "text-[#A64446]" : "text-[#276C55]"}`}
+                                    >
+                                        {complete &&
+                                        summary.gross_profit !== null
+                                            ? formatRupiah(summary.gross_profit)
+                                            : "Belum lengkap"}
+                                    </dd>
+                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
+                                        {`Est. Laba Op: ${complete && operatingProfit !== null ? formatRupiah(operatingProfit) : "Belum lengkap"}`}
+                                    </dd>
+                                </div>
+
+                                <div className="rounded-[20px] border border-line bg-white p-4">
+                                    <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                        Estimasi Margin (%)
+                                    </dt>
+                                    <dd
+                                        className={`mt-2 text-xl font-bold tabular-nums ${summary.gross_margin_pct !== null && summary.gross_margin_pct < 0 ? "text-[#A64446]" : "text-ink"}`}
+                                    >
+                                        {!complete
+                                            ? "Belum lengkap"
+                                            : summary.gross_margin_pct !== null
+                                              ? formatPercent(
+                                                    summary.gross_margin_pct,
+                                                )
+                                              : "Tidak tersedia"}
+                                    </dd>
+                                    <dd className="mt-1 text-[11px] text-muted tabular-nums">
+                                        {`Margin operasional: ${!complete ? "Belum lengkap" : operatingMargin !== null ? formatPercent(operatingMargin) : "Tidak tersedia"}`}
+                                    </dd>
+                                </div>
+                            </dl>
+
+                            <p className="text-xs font-medium text-muted">
+                                {TAX_STATUS_NOTICE}
+                            </p>
                         </section>
 
                         <Dialog
@@ -1596,53 +1597,44 @@ export default function PtMasAdminDashboard({
                     })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <label
-                        htmlFor="comparison-customer"
-                        className="text-xs font-semibold text-muted"
-                    >
-                        Pilih RS Pembanding
-                    </label>
-                    <select
-                        id="comparison-customer"
-                        value={comparisonCustomerId}
-                        onChange={(e) =>
-                            applyDashboardFilters(period, e.target.value)
-                        }
-                        className="h-9 max-w-[240px] rounded-full border border-line bg-white py-1 pl-3.5 pr-9 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    >
-                        <option value="">Harga Umum (Global)</option>
-                        {comparisonCustomers.map((rs) => (
-                            <option key={rs.id} value={String(rs.id)}>
-                                {rs.name}
-                            </option>
-                        ))}
-                    </select>
-                </div>
             </div>
 
-            {activeSection === "finance" &&
-                ownerReport &&
-                timeReconciliation && (
-                    <section
-                        id="dashboard-panel-finance"
-                        role="tabpanel"
-                        aria-labelledby="dashboard-tab-finance"
-                    >
+            {activeSection === "finance" && (
+                <section
+                    id="dashboard-panel-finance"
+                    role="tabpanel"
+                    aria-labelledby="dashboard-tab-finance"
+                >
+                    {ownerReport && timeReconciliation && (
                         <OwnerFinancialReportPanel
                             period={period}
                             report={ownerReport}
                             reconciliation={timeReconciliation}
                         />
-                    </section>
-                )}
-
-            {activeSection === "overview" && (
-                <section
-                    id="dashboard-panel-overview"
-                    role="tabpanel"
-                    aria-labelledby="dashboard-tab-overview"
-                >
+                    )}
+                    <div className="mb-4 mt-6 flex flex-wrap items-center justify-end gap-2.5">
+                        <label
+                            htmlFor="comparison-customer"
+                            className="text-xs font-semibold text-muted"
+                        >
+                            Pilih RS Pembanding
+                        </label>
+                        <select
+                            id="comparison-customer"
+                            value={comparisonCustomerId}
+                            onChange={(e) =>
+                                applyDashboardFilters(period, e.target.value)
+                            }
+                            className="h-9 max-w-[240px] rounded-full border border-line bg-white py-1 pl-3.5 pr-9 text-xs font-medium text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        >
+                            <option value="">Harga Umum (Global)</option>
+                            {comparisonCustomers.map((rs) => (
+                                <option key={rs.id} value={String(rs.id)}>
+                                    {rs.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
                     {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
                     <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                         <div className="flex min-w-0 flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
