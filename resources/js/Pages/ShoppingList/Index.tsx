@@ -48,6 +48,7 @@ type Props = {
     overdueCount?: number;
     sources: Source[];
     admin: boolean;
+    canInputMarketPrice?: boolean;
 };
 
 type ViewMode = 'per_rs' | 'gabungan';
@@ -513,7 +514,9 @@ export default function ShoppingList({
     overdueCount = 0,
     sources,
     admin,
+    canInputMarketPrice,
 }: Props) {
+    const allowMarketPrice = canInputMarketPrice ?? admin;
     const [viewMode, setViewMode] = useState<ViewMode>('per_rs');
     const [showDatePicker, setShowDatePicker] = useState(
         !all && !overdue && (from !== today || to !== today) && (from !== tomorrow || to !== tomorrow),
@@ -527,7 +530,7 @@ export default function ShoppingList({
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             return activeOrderId;
         }
-        if (admin && rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
+        if (rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
             return rows[0].id;
         }
         return null;
@@ -550,12 +553,12 @@ export default function ShoppingList({
         setSelected(rows.filter((o) => o.selected).map((o) => o.id));
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             setOpenPackingOrderId(activeOrderId);
-        } else if (admin && rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
+        } else if (rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
             setOpenPackingOrderId((prev) => (prev && rows.some((r) => r.id === prev) ? prev : rows[0].id));
         } else if (rows.length === 0) {
             setOpenPackingOrderId(null);
         }
-    }, [rowsSignature, activeOrderId, admin, selectedCustomerId]);
+    }, [rowsSignature, activeOrderId, selectedCustomerId]);
 
     const visitShoppingList = (params: Record<string, string | number | undefined>) => {
         const clean: Record<string, string | number> = {};
@@ -759,11 +762,11 @@ export default function ShoppingList({
                                     Kartu Stok
                                 </AppLink>
                                 <AppLink
-                                    href="/supply-orders?tab=timbang"
+                                    href={notaNextHref}
                                     routeName="supply-orders.index"
                                     className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
-                                    <span>Antrean Timbang</span>
+                                    <span>Surat Jalan Hari Ini</span>
                                     <Icon name="arrow-right" className="h-3.5 w-3.5" />
                                 </AppLink>
                             </>
@@ -836,10 +839,12 @@ export default function ShoppingList({
                 )}
             </section>
 
-            {/* 3 Tab Terpadu: Belanja & Packing | Nota Harian | Invoice Bulanan */}
-            {admin && (
-                <NotaInvoiceTabs active="belanja" customerId={selectedCustomerId} />
-            )}
+            {/* Tab Terpadu: Admin (3 tab) atau Gudang (2 tab: Belanja & Packing | Surat Jalan Hari Ini) */}
+            <NotaInvoiceTabs
+                active="belanja"
+                mode={admin ? 'admin' : 'gudang'}
+                customerId={selectedCustomerId}
+            />
 
             {/* Panel Terpadu Belanja & Packing Satu Halaman untuk PO Aktif */}
             {activePackingOrder && (
@@ -848,6 +853,7 @@ export default function ShoppingList({
                     order={activePackingOrder}
                     today={today}
                     admin={admin}
+                    canInputMarketPrice={allowMarketPrice}
                     onClose={() => setOpenPackingOrderId(null)}
                     onEstimateChange={handleEstimateChange}
                 />

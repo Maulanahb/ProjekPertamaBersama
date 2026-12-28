@@ -111,6 +111,9 @@ class PtMasFoundationTest extends TestCase
 
     public function test_three_actor_navigation_hides_cooking_menus_for_admin_and_gudang_and_exposes_customer_portal(): void
     {
+        $superAdminLabels = collect(config('menu.super_admin'))
+            ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
+            ->all();
         $adminLabels = collect(config('menu.admin'))
             ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
             ->all();
@@ -121,6 +124,14 @@ class PtMasFoundationTest extends TestCase
             ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
             ->all();
 
+        $this->assertNotContains('Menu & Gizi', $superAdminLabels);
+        $this->assertNotContains('Monitoring Produksi', $superAdminLabels);
+        $this->assertContains('Pesanan RS', $superAdminLabels);
+        $this->assertContains('Belanja & Packing', $superAdminLabels);
+        $this->assertContains('Riwayat Transaksi', $superAdminLabels);
+        $this->assertContains('Manajemen Akun', $superAdminLabels);
+        $this->assertContains('Cetak Laporan', $superAdminLabels);
+
         $this->assertNotContains('Menu & Gizi', $adminLabels);
         $this->assertNotContains('Monitoring Produksi', $adminLabels);
         $this->assertContains('Pesanan RS', $adminLabels);
@@ -129,12 +140,14 @@ class PtMasFoundationTest extends TestCase
         $this->assertNotContains('Pesanan & Nota Kirim', $adminLabels);
         $this->assertNotContains('Nota', $adminLabels);
         $this->assertContains('Katalog Bahan (SKU)', $adminLabels);
-        $this->assertContains('Riwayat Transaksi', $adminLabels);
-        $this->assertContains('Manajemen Akun', $adminLabels);
+        $this->assertNotContains('Riwayat Transaksi', $adminLabels);
+        $this->assertNotContains('Manajemen Akun', $adminLabels);
         $this->assertContains('Cetak Laporan', $adminLabels);
 
         $this->assertNotContains('Verifikasi Permintaan', $gudangLabels);
-        $this->assertContains('Antrean Kirim RS', $gudangLabels);
+        $this->assertNotContains('Antrean Kirim RS', $gudangLabels);
+        $this->assertContains('Belanja & Packing', $gudangLabels);
+        $this->assertContains('Penerimaan Fisik', $gudangLabels);
 
         $this->assertNotEmpty($customerLabels);
         $this->assertContains('Kirim Pesanan', $customerLabels);

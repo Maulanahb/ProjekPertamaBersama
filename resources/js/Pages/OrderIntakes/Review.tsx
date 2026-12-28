@@ -303,9 +303,11 @@ export default function OrderIntakeReview({
         [periodPricing, originalCatalog, priceList],
     );
 
-    const { errors, app } = usePage().props;
+    const { errors, app, auth } = usePage().props;
     const isLocked = intake.status !== 'needs_review';
+    const canPublishPricePeriod = Boolean(auth.permissions['ptmas.prices.publish']);
     const canSaveToCurrentMonthContract =
+        canPublishPricePeriod &&
         !isLocked &&
         periodPricing &&
         !fallback &&

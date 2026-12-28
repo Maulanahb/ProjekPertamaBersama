@@ -122,7 +122,7 @@ class ProfileController extends Controller
     public function destroy(Request $request, UserSessionRevocationService $revocation): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user->isAdmin(), 403, 'Hanya Admin yang dapat menghapus akun sendiri.');
+        abort_unless($user->isSuperAdmin(), 403, 'Hanya Super Admin yang dapat menghapus akun sendiri.');
 
         $request->validateWithBag('userDeletion', [
             'password' => ['bail', 'required', 'string', 'current_password'],
@@ -130,7 +130,7 @@ class ProfileController extends Controller
 
         DB::transaction(function () use ($user, $revocation): void {
             $adminIds = User::notArchived()
-                ->where('role', UserRole::Admin)
+                ->where('role', UserRole::SuperAdmin)
                 ->where('status', UserStatus::Aktif)
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -139,7 +139,7 @@ class ProfileController extends Controller
             abort_unless($adminIds->contains($user->id), 403);
             if ($adminIds->count() < 2) {
                 throw ValidationException::withMessages([
-                    'password' => 'Akun Admin aktif terakhir tidak dapat dihapus.',
+                    'password' => 'Akun Super Admin aktif terakhir tidak dapat dihapus.',
                 ])->errorBag('userDeletion');
             }
 

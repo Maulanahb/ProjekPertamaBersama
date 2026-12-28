@@ -263,12 +263,12 @@ class SupplyOrderController extends Controller
                     'unit' => $it->unit,
                     'quantity' => (float) $it->quantity,
                     'delivered_quantity' => $it->delivered_quantity !== null ? (float) $it->delivered_quantity : null,
-                    'unit_sell_price' => (float) $it->unit_sell_price,
                     'effective_quantity' => $it->effectiveQuantity(),
                     'notes' => $it->notes,
                 ];
 
                 if ($canViewFinancials) {
+                    $itemRow['unit_sell_price'] = (float) $it->unit_sell_price;
                     $itemRow['po_unit_price'] = $it->po_unit_price !== null ? (float) $it->po_unit_price : null;
                     $itemRow['has_price_discrepancy'] = (bool) $it->has_price_discrepancy;
                 }
@@ -329,7 +329,7 @@ class SupplyOrderController extends Controller
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
             'canFulfill' => ($user->isGudang() || $user->isAdmin())
                 && $supplyOrder->monthly_invoice_id === null
-                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isAdmin() && $supplyOrder->status === 'delivered')),
+                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isSuperAdmin() && $supplyOrder->status === 'delivered')),
             'corrections' => $user->isAdmin()
                 ? DB::table('delivery_corrections as dc')
                     ->leftJoin('users as u', 'u.id', '=', 'dc.actor_id')

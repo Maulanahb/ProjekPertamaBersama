@@ -199,13 +199,13 @@ class UserController extends Controller
             ]);
         }
 
-        // Mencegah menonaktifkan atau menurunkan peran Admin aktif terakhir
-        $wouldLoseAdmin = $user->isAdmin()
+        // Mencegah menonaktifkan atau menurunkan peran Super Admin aktif terakhir
+        $wouldLoseSuperAdmin = $user->isSuperAdmin()
             && $user->isActive()
-            && ($validated['status'] === UserStatus::TidakAktif->value || $validated['role'] !== UserRole::Admin->value);
-        if ($wouldLoseAdmin && $this->otherActiveAdminCount($user) === 0) {
+            && ($validated['status'] === UserStatus::TidakAktif->value || $validated['role'] !== UserRole::SuperAdmin->value);
+        if ($wouldLoseSuperAdmin && $this->otherActiveAdminCount($user) === 0) {
             return back()->withErrors([
-                'status' => 'Tidak dapat menonaktifkan atau mengubah peran Admin aktif terakhir agar sistem tidak kehilangan administrator.',
+                'status' => 'Tidak dapat menonaktifkan atau mengubah peran Super Admin aktif terakhir agar sistem tidak kehilangan pemilik akses penuh.',
             ]);
         }
 
@@ -281,9 +281,9 @@ class UserController extends Controller
 
         $newStatus = $user->isActive() ? UserStatus::TidakAktif : UserStatus::Aktif;
 
-        if ($newStatus === UserStatus::TidakAktif && $user->isAdmin() && $this->otherActiveAdminCount($user) === 0) {
+        if ($newStatus === UserStatus::TidakAktif && $user->isSuperAdmin() && $this->otherActiveAdminCount($user) === 0) {
             return back()->withErrors([
-                'status' => 'Tidak dapat menonaktifkan Admin aktif terakhir agar sistem tidak kehilangan administrator.',
+                'status' => 'Tidak dapat menonaktifkan Super Admin aktif terakhir agar sistem tidak kehilangan pemilik akses penuh.',
             ]);
         }
 
@@ -331,9 +331,9 @@ class UserController extends Controller
             ]);
         }
 
-        if ($user->isAdmin() && $this->otherActiveAdminCount($user) === 0) {
+        if ($user->isSuperAdmin() && $this->otherActiveAdminCount($user) === 0) {
             return back()->withErrors([
-                'archive' => 'Tidak dapat mengarsipkan akun Admin ini karena sistem harus memiliki minimal satu Admin aktif.',
+                'archive' => 'Tidak dapat mengarsipkan akun Super Admin ini karena sistem harus memiliki minimal satu Super Admin aktif.',
             ]);
         }
 
@@ -485,12 +485,12 @@ class UserController extends Controller
     }
 
     /**
-     * Hitung jumlah Admin aktif selain akun target (untuk mencegah hilangnya administrator terakhir).
+     * Hitung jumlah Super Admin aktif selain akun target (untuk mencegah hilangnya super administrator terakhir).
      */
     private function otherActiveAdminCount(User $targetUser): int
     {
         return User::notArchived()
-            ->where('role', UserRole::Admin)
+            ->where('role', UserRole::SuperAdmin)
             ->where('status', UserStatus::Aktif)
             ->where('id', '!=', $targetUser->id)
             ->count();

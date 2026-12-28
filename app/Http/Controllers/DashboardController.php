@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
 use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,20 +28,164 @@ class DashboardController extends Controller
         return redirect()->route($user->getDashboardRoute());
     }
 
-    public function admin(Request $request, MarginAnalyticsService $analytics): InertiaResponse
-    {
+    public function admin(
+        Request $request,
+        MarginAnalyticsService $analytics,
+        DailySnapshotService $snapshots,
+    ): InertiaResponse {
+        /** @var User $user */
+        $user = $request->user();
+        $canViewProfit = $user->canViewProfitAndMargin();
+
         $validated = $request->validate([
             'period' => ['nullable', 'string'],
             'comparison_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
         ]);
         $period = is_string($validated['period'] ?? null) ? $validated['period'] : null;
-        $comparisonCustomerId = isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null;
+        $selectedCustomerId = isset($validated['customer_id'])
+            ? (int) $validated['customer_id']
+            : (isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null);
 
-        return Inertia::render('Dashboards/PtMasAdmin', $analytics->summary($period, $comparisonCustomerId));
+        $data = $analytics->summary($period, $selectedCustomerId);
+        $resolvedPeriod = (string) ($data['period'] ?? now((string) config('app.timezone', 'Asia/Jakarta'))->format('Y-m'));
+
+        $dailyTrend = $snapshots->dailyTrendForPeriod($resolvedPeriod, $selectedCustomerId, includeProfit: $canViewProfit);
+
+        // Daftar PO & pekerjaan aktif operasional (ringkas di bawah hero card)
+        $activeOrders = SupplyOrder::query()
+            ->leftJoin('customers', static function ($join): void {
+                $join->on('customers.id', '=', 'supply_orders.customer_id')
+                    ->whereNull('customers.deleted_at');
+            })
+            ->select([
+                'supply_orders.id',
+                'supply_orders.customer_id',
+                'supply_orders.order_number',
+                'supply_orders.external_po_number',
+                'supply_orders.nota_number',
+                'supply_orders.nota_category',
+                'supply_orders.delivery_date',
+                'supply_orders.status',
+                'supply_orders.total_sell_amount',
+                'customers.name as joined_customer_name',
+            ])
+            ->withCount('items')
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('supply_orders.customer_id', $selectedCustomerId))
+            ->where(static function ($q) use ($data): void {
+                $today = (string) ($data['today'] ?? today()->toDateString());
+                $q->whereIn('supply_orders.status', ['confirmed', 'preparing'])
+                    ->orWhere(static function ($deliveredToday) use ($today): void {
+                        $deliveredToday->where('supply_orders.status', 'delivered')
+                            ->realizedInPeriod($today, $today);
+                    });
+            })
+            ->orderByRaw("CASE WHEN supply_orders.status IN ('confirmed', 'preparing') THEN 0 ELSE 1 END ASC")
+            ->orderBy('supply_orders.delivery_date')
+            ->orderByDesc('supply_orders.id')
+            ->limit(10)
+            ->get()
+            ->map(static fn (SupplyOrder $o): array => [
+                'id' => $o->id,
+                'customer_id' => $o->customer_id,
+                'customer_name' => (string) ($o->getAttribute('joined_customer_name') ?? '-'),
+                'order_number' => $o->order_number,
+                'external_po_number' => $o->external_po_number,
+                'nota_number' => $o->nota_number,
+                'nota_category' => $o->nota_category,
+                'delivery_date' => $o->delivery_date->toDateString(),
+                'status' => $o->status,
+                'items_count' => (int) $o->items_count,
+                'total_sell_amount' => round((float) $o->total_sell_amount, 2),
+                'shopping_url' => route('shopping-list.index', ['customer_id' => $o->customer_id, 'order_id' => $o->id]),
+                'nota_url' => route('supply-orders.show', $o),
+            ])
+            ->values()
+            ->all();
+
+        $selectedRevenue = $selectedCustomerId !== null
+            ? round((float) collect($dailyTrend['points'])->sum('revenue'), 2)
+            : round((float) ($data['summary']['total_revenue'] ?? 0), 2);
+        $selectedProfit = $selectedCustomerId !== null
+            ? round((float) collect($dailyTrend['points'])->sum('gross_profit'), 2)
+            : ($data['summary']['net_profit'] ?? null);
+
+        $data['canViewProfit'] = $canViewProfit;
+        $data['selectedCustomerId'] = $selectedCustomerId;
+        $data['activeOrders'] = $activeOrders;
+        $data['heroMetrics'] = [
+            'revenue' => $selectedRevenue,
+            'profit' => $canViewProfit ? $selectedProfit : null,
+            'receivables_total' => (float) ($data['summary']['period_end_receivables_total'] ?? 0),
+            'receivables_count' => (int) ($data['summary']['period_end_receivables_count'] ?? 0),
+            'cash_in_total' => (float) ($data['summary']['cash_in_total'] ?? 0),
+        ];
+
+        if (! $canViewProfit) {
+            // Admin Operasional tidak boleh menerima data laba, HPP, margin, atau biaya lain di props Inertia
+            foreach ([
+                'total_cogs',
+                'known_cogs',
+                'gross_profit',
+                'gross_margin_pct',
+                'total_expenses',
+                'net_profit',
+                'net_margin_pct',
+                'operating_profit',
+                'operating_margin_pct',
+                'incomplete_lines_count',
+                'incomplete_revenue',
+                'period_purchases_total',
+                'period_purchases_count',
+            ] as $secretKey) {
+                unset($data['summary'][$secretKey]);
+            }
+
+            $dailyTrend['points'] = array_map(
+                static fn (array $pt): array => [
+                    'date' => $pt['date'],
+                    'label' => $pt['label'],
+                    'revenue' => $pt['revenue'],
+                    'nota_final_count' => $pt['nota_final_count'],
+                    'po_incoming_count' => $pt['po_incoming_count'],
+                    'source' => $pt['source'],
+                ],
+                $dailyTrend['points'],
+            );
+
+            $data['revenueByHospital'] = array_map(
+                static fn (array $row): array => [
+                    'customer_id' => $row['customer_id'] ?? null,
+                    'customer_name' => $row['customer_name'] ?? '-',
+                    'orders_count' => $row['orders_count'] ?? 0,
+                    'total_revenue' => $row['total_revenue'] ?? 0,
+                ],
+                (array) ($data['revenueByHospital'] ?? []),
+            );
+
+            $data['ownerReport'] = null;
+            $data['expenses'] = [];
+            $data['purchasePriceAnalytics'] = null;
+            $data['priceComparisonChart'] = [];
+            $data['marketTrendAnalytics'] = null;
+            $data['topItems'] = [];
+            $data['topItemsByMetric'] = ['revenue' => [], 'margin' => [], 'qty' => []];
+            $data['recentPriceLogs'] = [];
+            $data['volatileOptions'] = [];
+        }
+
+        $data['dailyTrend'] = $dailyTrend;
+
+        return Inertia::render('Dashboards/PtMasAdmin', $data);
     }
 
-    public function gudang(): InertiaResponse
+    public function gudang(Request $request): InertiaResponse
     {
+        $validated = $request->validate([
+            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+        ]);
+        $selectedCustomerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
+
         $today = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
         $todayDate = $today->toDateString();
         $tomorrowDate = $today->copy()->addDay()->toDateString();
@@ -48,24 +194,30 @@ class DashboardController extends Controller
             ->with('customer:id,name,city')
             ->withCount('items')
             ->whereIn('status', ['confirmed', 'preparing'])
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->orderBy('delivery_date')
             ->orderBy('id')
-            ->limit(15)
+            ->limit(25)
             ->get()
             ->map(static fn (SupplyOrder $o): array => [
                 'id' => $o->id,
+                'customer_id' => $o->customer_id,
                 'order_number' => $o->order_number,
+                'external_po_number' => $o->external_po_number,
                 'nota_number' => $o->nota_number,
+                'nota_category' => $o->nota_category,
                 'customer_name' => $o->customer?->name ?? '-',
                 'customer_city' => $o->customer?->city,
                 'delivery_date' => $o->delivery_date->toDateString(),
                 'status' => $o->status,
                 'items_count' => (int) $o->items_count,
+                'shopping_url' => route('shopping-list.index', ['customer_id' => $o->customer_id, 'order_id' => $o->id]),
             ])
             ->values()
             ->all();
 
         $queueCounts = SupplyOrder::query()
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->selectRaw(
                 "SUM(CASE WHEN status IN ('confirmed', 'preparing') THEN 1 ELSE 0 END) AS ready_to_fulfill,
                 SUM(CASE WHEN status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN 1 ELSE 0 END) AS shopping_today_count,
@@ -75,6 +227,7 @@ class DashboardController extends Controller
             ->first();
 
         $deliveredToday = SupplyOrder::query()
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->where('status', 'delivered')
             ->realizedInPeriod($todayDate, $todayDate)
             ->count();
@@ -117,9 +270,16 @@ class DashboardController extends Controller
 
         $lowStockCount = Ingredient::query()->active()->lowStock()->count();
 
+        $customers = Customer::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'city']);
+
         return Inertia::render('Dashboards/PtMasGudang', [
             'today' => $todayDate,
             'todayFormatted' => $today->locale('id')->translatedFormat('d M Y'),
+            'customers' => $customers,
+            'selectedCustomerId' => $selectedCustomerId !== null ? (string) $selectedCustomerId : '',
             'stats' => [
                 'ready_to_fulfill' => (int) ($queueCounts?->ready_to_fulfill ?? 0),
                 'shopping_today_count' => (int) ($queueCounts?->shopping_today_count ?? 0),

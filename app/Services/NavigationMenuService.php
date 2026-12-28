@@ -55,7 +55,7 @@ class NavigationMenuService
         $totalMenuItems = collect($rawGroups)->sum(
             static fn (array $group): int => count($group['items'] ?? [])
         );
-        $isDropdownRole = $role !== 'admin' && $totalMenuItems > 8;
+        $isDropdownRole = ! in_array($role, ['super_admin', 'admin'], true) && $totalMenuItems > 8;
 
         /** @var list<string> $migratedRoutes */
         $migratedRoutes = config('inertia_migration.migrated_routes', []);
@@ -137,7 +137,7 @@ class NavigationMenuService
         $today = $now->toDateString();
         $tomorrow = $now->copy()->addDay()->toDateString();
 
-        if ($role === 'admin') {
+        if (in_array($role, ['super_admin', 'admin'], true)) {
             $todayStart = $now->copy()->startOfDay()->toDateTimeString();
             $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
             $monthStartDate = $now->copy()->startOfMonth()->toDateString();
@@ -163,10 +163,7 @@ class NavigationMenuService
                 ),
             );
 
-            return array_filter([
-                'admin.users.index' => (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0),
-                'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
-                'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
+            $badges = [
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
@@ -174,7 +171,15 @@ class NavigationMenuService
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
                 'supply-orders.nota' => (int) ($row->nota_today ?? 0),
                 'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
-            ], static fn (int $count): bool => $count > 0);
+            ];
+
+            if ($role === 'super_admin') {
+                $badges['admin.users.index'] = (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0);
+                $badges['admin.account-requests.index'] = (int) ($row->account_requests ?? 0);
+                $badges['admin.password-resets.index'] = (int) ($row->password_resets ?? 0);
+            }
+
+            return array_filter($badges, static fn (int $count): bool => $count > 0);
         }
 
         if ($role === 'gudang') {
@@ -231,6 +236,9 @@ class NavigationMenuService
             }
             if ($request->user()?->isAdmin()) {
                 return $request->routeIs('supply-orders.*', 'monthly-invoices.*');
+            }
+            if ($request->user()?->isGudang()) {
+                return $request->routeIs('supply-orders.*');
             }
 
             return false;

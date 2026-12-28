@@ -600,12 +600,49 @@ function SupplyOrderDetail({
                 }
             />
 
-            {canViewFinancials && (
-                <NotaInvoiceTabs
-                    active={order.status === 'delivered' ? 'nota' : 'belanja'}
-                    customerId={order.customer_id}
-                    billingPeriod={(order.realization_date || order.delivery_date).slice(0, 7)}
-                />
+            <NotaInvoiceTabs
+                active={order.status === 'delivered' ? 'nota' : 'belanja'}
+                mode={canViewFinancials ? 'admin' : 'gudang'}
+                customerId={order.customer_id}
+                billingPeriod={(order.realization_date || order.delivery_date).slice(0, 7)}
+            />
+
+            {!canViewFinancials && order.status === 'delivered' && (
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-4 text-xs text-emerald-950">
+                    <div className="min-w-0">
+                        <p className="text-sm font-bold">
+                            {`Surat Jalan Berhasil Disimpan · ${order.nota_number || order.order_number}`}
+                        </p>
+                        <p className="mt-0.5 text-emerald-900/80">
+                            Packing selesai dan stok telah diperbarui. Cetak Surat Jalan PDF (bebas harga) atau lanjutkan pesanan berikutnya.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {order.nota_pdf_url && (
+                            <a
+                                href={order.nota_pdf_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-950 hover:bg-emerald-100"
+                            >
+                                <Icon name="printer" className="h-3.5 w-3.5" />
+                                <span>Cetak Surat Jalan PDF</span>
+                            </a>
+                        )}
+                        <AppLink
+                            href={
+                                order.customer_id
+                                    ? `/shopping-list?customer_id=${order.customer_id}`
+                                    : '/shopping-list'
+                            }
+                            routeName="shopping-list.index"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark"
+                        >
+                            <span>Kerjakan Pesanan Berikutnya</span>
+                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                        </AppLink>
+                    </div>
+                </div>
             )}
 
             {canViewFinancials && order.status === 'delivered' && (
@@ -928,7 +965,9 @@ function SupplyOrderDetail({
                                 <th scope="col" className="px-3 py-3 text-right">Jumlah PO</th>
                                 <th scope="col" className="w-48 px-3 py-3 text-right">Timbang Aktual</th>
                                 <th scope="col" className="px-3 py-3 text-right">Selisih</th>
-                                <th scope="col" className="px-3 py-3 text-right">Harga Jual Kontrak</th>
+                                {canViewFinancials && (
+                                    <th scope="col" className="px-3 py-3 text-right">Harga Jual Kontrak</th>
+                                )}
                                 {canViewFinancials && (
                                     <th scope="col" className="px-3 py-3 text-right">Est. Biaya Satuan</th>
                                 )}
@@ -1073,9 +1112,11 @@ function SupplyOrderDetail({
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-3 py-2.5 align-top text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
-                                            {formatRupiah(item.unit_sell_price ?? 0)}
-                                        </td>
+                                        {canViewFinancials && (
+                                            <td className="px-3 py-2.5 align-top text-right font-mono text-xs font-semibold text-blue-800 tabular-nums">
+                                                {formatRupiah(item.unit_sell_price ?? 0)}
+                                            </td>
+                                        )}
                                         {canViewFinancials && (
                                             <td className="px-3 py-2.5 align-top text-right font-mono text-xs text-muted tabular-nums">
                                                 {item.is_cost_complete === false ||

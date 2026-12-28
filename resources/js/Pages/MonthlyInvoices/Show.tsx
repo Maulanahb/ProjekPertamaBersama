@@ -323,6 +323,9 @@ function PaymentForms({ invoice, today }: Props) {
         payment_proof: null as File | null,
     });
 
+    const { auth } = usePage().props;
+    const canMarkPaid = Boolean(auth.permissions['ptmas.invoices.mark_paid']);
+
     return (
         <div className="grid gap-6 border-t border-line pt-5 lg:grid-cols-2">
             <form
@@ -349,7 +352,12 @@ function PaymentForms({ invoice, today }: Props) {
                 </Button>
             </form>
 
-            {invoice.status === 'sent' ? (
+            {!canMarkPaid ? (
+                <div className="min-w-0 space-y-2 rounded-input border border-line bg-canvas p-4 text-sm text-muted">
+                    <h3 id="paid-heading" className="font-semibold text-ink">Verifikasi Dana Masuk</h3>
+                    <p>Verifikasi pelunasan akhir dilakukan oleh Super Admin (Pemilik). Anda tetap dapat mengunggah bukti transfer di sisi kiri.</p>
+                </div>
+            ) : invoice.status === 'sent' ? (
                 <form
                     method="post" action={`${base}/mark-paid`} encType="multipart/form-data"
                     aria-labelledby="paid-heading" className="min-w-0 space-y-4"

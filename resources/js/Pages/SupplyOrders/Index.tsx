@@ -157,22 +157,24 @@ export default function SupplyOrdersIndex({
     ];
 
     return (
-        <ErpLayout title={canViewFinancials ? 'Pesanan & Nota Kirim RS' : 'Antrean Kirim RS'}>
+        <ErpLayout title={canViewFinancials ? 'Pesanan & Nota Kirim RS' : 'Surat Jalan & Pengiriman RS'}>
             <PageHeader
                 eyebrow={canViewFinancials ? 'Database Pesanan Terpadu PT MAS' : 'Pengiriman Gudang PT MAS'}
                 title={
                     activeTab === 'timbang'
                         ? 'Antrean Timbang & Pengiriman RS'
                         : activeTab === 'nota'
-                          ? `Nota Harian (${todayLabel})`
+                          ? canViewFinancials
+                              ? `Nota Harian (${todayLabel})`
+                              : `Surat Jalan Hari Ini (${todayLabel})`
                           : canViewFinancials
                             ? 'Pesanan & Nota Pengiriman Rumah Sakit'
-                            : 'Antrean Persiapan & Pengiriman RS'
+                            : 'Surat Jalan & Pengiriman RS'
                 }
                 subtitle={
                     canViewFinancials
                         ? 'Kelola timbang aktual, draf nota, dan nota final rumah sakit sebelum direkap ke Invoice Bulanan.'
-                        : 'Input timbang aktual dan cetak Surat Jalan (SJ) tanpa akses harga beli.'
+                        : 'Cetak Surat Jalan (SJ) pengiriman rumah sakit tanpa informasi harga jual maupun margin.'
                 }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -229,30 +231,30 @@ export default function SupplyOrdersIndex({
                 }
             />
 
-            {/* Header Rumah Sakit + Ringkasan Nota (Admin) */}
-            {canViewFinancials && (
-                <section
-                    aria-label="Filter Rumah Sakit dan ringkasan nota"
-                    className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
-                >
-                    <div className="min-w-0 flex-1">
-                        <label htmlFor="nota-hospital-filter" className="block text-xs font-medium text-muted">
-                            Rumah sakit
-                        </label>
-                        <select
-                            id="nota-hospital-filter"
-                            value={activeCustomerId}
-                            onChange={(event) => applyFilters(activeStatus, search, activeTab, event.target.value)}
-                            className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
-                        >
-                            <option value="">Semua Rumah Sakit</option>
-                            {customers.map((rs) => (
-                                <option key={rs.id} value={String(rs.id)}>
-                                    {rs.city ? `${rs.name} (${rs.city})` : rs.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+            {/* Header Rumah Sakit + Ringkasan Nota / Surat Jalan */}
+            <section
+                aria-label="Filter Rumah Sakit dan ringkasan pengiriman"
+                className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
+            >
+                <div className="min-w-0 flex-1">
+                    <label htmlFor="nota-hospital-filter" className="block text-xs font-medium text-muted">
+                        Rumah sakit
+                    </label>
+                    <select
+                        id="nota-hospital-filter"
+                        value={activeCustomerId}
+                        onChange={(event) => applyFilters(activeStatus, search, activeTab, event.target.value)}
+                        className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    >
+                        <option value="">Semua Rumah Sakit</option>
+                        {customers.map((rs) => (
+                            <option key={rs.id} value={String(rs.id)}>
+                                {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                {canViewFinancials ? (
                     <div className="shrink-0 text-left sm:text-right">
                         <p className="text-xs font-medium text-muted">
                             {`${totalOrders} nota tampil · Siap ditagih bulan ini: ${stats.unbilled_nota ?? 0}`}
@@ -261,12 +263,23 @@ export default function SupplyOrdersIndex({
                             {formatRupiah(visibleNotaTotal)}
                         </p>
                     </div>
-                </section>
-            )}
+                ) : (
+                    <div className="shrink-0 text-left sm:text-right">
+                        <p className="text-xs font-medium text-muted">
+                            {`Surat jalan hari ini · ${todayLabel}`}
+                        </p>
+                        <p className="mt-0.5 text-xl font-bold text-emerald-600 tabular-nums">
+                            {`${stats.delivered_today ?? 0} selesai`}
+                        </p>
+                    </div>
+                )}
+            </section>
 
-            {canViewFinancials && (
-                <NotaInvoiceTabs active="nota" customerId={activeCustomerId} />
-            )}
+            <NotaInvoiceTabs
+                active="nota"
+                mode={canViewFinancials ? 'admin' : 'gudang'}
+                customerId={activeCustomerId}
+            />
 
             {!canViewFinancials && (
                 <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
