@@ -3,11 +3,12 @@ import AppLink from '@/Components/Navigation/AppLink';
 
 interface Props {
     active: 'belanja' | 'nota' | 'invoice';
+    mode?: 'admin' | 'gudang';
     customerId?: string | number | null;
     billingPeriod?: string | null;
 }
 
-export default function NotaInvoiceTabs({ active, customerId, billingPeriod }: Props) {
+export default function NotaInvoiceTabs({ active, mode = 'admin', customerId, billingPeriod }: Props) {
     const { app, adminFlowCounts } = usePage().props;
     const cid = customerId ? String(customerId).trim() : '';
     const period = billingPeriod || app.operationalPeriod || '';
@@ -29,20 +30,20 @@ export default function NotaInvoiceTabs({ active, customerId, billingPeriod }: P
         invoiceParams.set('customer_id', cid);
     }
 
-    const tabs = [
+    const allTabs = [
         {
             key: 'belanja' as const,
             label: 'Belanja & Packing',
             href: belanjaHref,
             routeName: 'shopping-list.index',
-            count: adminFlowCounts?.belanja ?? null,
+            count: mode === 'admin' ? (adminFlowCounts?.belanja ?? null) : null,
         },
         {
             key: 'nota' as const,
-            label: 'Nota Harian',
+            label: mode === 'gudang' ? 'Surat Jalan Hari Ini' : 'Nota Harian',
             href: `/supply-orders?${notaParams.toString()}`,
             routeName: 'supply-orders.index',
-            count: adminFlowCounts?.nota ?? null,
+            count: mode === 'admin' ? (adminFlowCounts?.nota ?? null) : null,
         },
         {
             key: 'invoice' as const,
@@ -55,9 +56,15 @@ export default function NotaInvoiceTabs({ active, customerId, billingPeriod }: P
         },
     ];
 
+    const tabs = mode === 'gudang' ? allTabs.filter((t) => t.key !== 'invoice') : allTabs;
+
     return (
         <nav
-            aria-label="Tab Belanja, Nota Harian, dan Invoice Bulanan"
+            aria-label={
+                mode === 'gudang'
+                    ? 'Tab Belanja & Packing dan Surat Jalan Hari Ini'
+                    : 'Tab Belanja, Nota Harian, dan Invoice Bulanan'
+            }
             className="mb-5 flex flex-nowrap items-center gap-5 overflow-x-auto border-b border-line sm:gap-7 print:hidden"
         >
             {tabs.map((tab) => {

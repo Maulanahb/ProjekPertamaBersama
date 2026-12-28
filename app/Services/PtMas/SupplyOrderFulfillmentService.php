@@ -40,7 +40,7 @@ class SupplyOrderFulfillmentService
             }
 
             if ($lockedOrder->status === 'delivered') {
-                abort_unless($actor->isAdmin(), 403);
+                abort_unless($actor->isSuperAdmin(), 403);
             }
             if ($lockedOrder->status === 'delivered' && $validated['status'] === 'preparing') {
                 return 'Order yang sudah berstatus Terkirim tidak dapat dikembalikan ke status draft timbang.';

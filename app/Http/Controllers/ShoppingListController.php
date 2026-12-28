@@ -289,6 +289,7 @@ class ShoppingListController extends Controller
             ->get(['id', 'name', 'city']);
 
         return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin', 'customers') + [
+            'canInputMarketPrice' => $request->user()->canInputMarketPrice(),
             'tomorrow' => today()->addDay()->toDateString(),
             'selectedCustomerId' => $selectedCustomerId !== null ? (string) $selectedCustomerId : '',
             'activeOrderId' => $activeOrderId,
@@ -308,7 +309,7 @@ class ShoppingListController extends Controller
     ): RedirectResponse {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->canInputMarketPrice(), 403);
 
         $validated = $request->validate([
             'mode' => ['required', 'in:draft,finalize'],
@@ -638,9 +639,13 @@ class ShoppingListController extends Controller
             $redirectParams['post_action'] = $postAction;
         }
 
+        $successMessage = $actor->isAdmin()
+            ? 'Nota final berhasil disimpan. Lanjutkan ke Invoice Bulanan atau kerjakan pesanan berikutnya.'
+            : 'Surat jalan berhasil disimpan. Cetak Surat Jalan PDF atau kerjakan pesanan berikutnya.';
+
         return redirect()
             ->route('supply-orders.show', $redirectParams)
-            ->with('success', 'Nota final berhasil disimpan. Lanjutkan ke Invoice Bulanan atau kerjakan pesanan berikutnya.');
+            ->with('success', $successMessage);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

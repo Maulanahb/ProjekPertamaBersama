@@ -373,6 +373,12 @@ class OrderIntakeApprovalService
                         $manualPrices[$ingredient->id] = $sellPrice;
 
                         if (! empty($row['save_to_contract'])) {
+                            if (! $approver->isSuperAdmin()) {
+                                throw ValidationException::withMessages([
+                                    'items' => "Hanya Super Admin yang dapat menyimpan harga {$ingredient->name} langsung ke kontrak RS. Gunakan pilihan \"Gunakan untuk PO ini saja\".",
+                                ]);
+                            }
+
                             if (! $isCurrentMonthCustomerContract) {
                                 throw ValidationException::withMessages([
                                     'items' => "Harga {$ingredient->name} hanya dapat ditambahkan otomatis ke kontrak khusus RS bulan berjalan. Gunakan pilihan \"Gunakan untuk PO ini saja\".",

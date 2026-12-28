@@ -45,9 +45,37 @@ class User extends Authenticatable
         ];
     }
 
+    public function isSuperAdmin(): bool
+    {
+        return $this->role === UserRole::SuperAdmin;
+    }
+
+    /**
+     * Mencakup Super Admin (Pemilik) maupun Admin Operasional.
+     */
     public function isAdmin(): bool
     {
+        return in_array($this->role, [UserRole::SuperAdmin, UserRole::Admin], true);
+    }
+
+    public function isOperationalAdminOnly(): bool
+    {
         return $this->role === UserRole::Admin;
+    }
+
+    public function canViewProfitAndMargin(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canManageAccounts(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canInputMarketPrice(): bool
+    {
+        return in_array($this->role, [UserRole::SuperAdmin, UserRole::Admin, UserRole::Gudang], true);
     }
 
     public function isGudang(): bool
@@ -223,6 +251,7 @@ class User extends Authenticatable
     public function getDashboardRoute(): string
     {
         return match ($this->role) {
+            UserRole::SuperAdmin, UserRole::Admin => 'admin.dashboard',
             UserRole::Gudang => 'gudang.dashboard',
             UserRole::Customer => 'portal.dashboard',
             default => 'admin.dashboard',
@@ -258,6 +287,17 @@ class User extends Authenticatable
 
         if ($path === '/' || str_starts_with($path, '/login') || str_starts_with($path, '/logout') || str_starts_with($path, '/auth/google') || str_starts_with($path, '/two-factor-challenge')) {
             return false;
+        }
+
+        if (
+            str_starts_with($path, '/admin/users')
+            || str_starts_with($path, '/admin/margin')
+            || str_starts_with($path, '/admin/expenses')
+            || str_starts_with($path, '/admin/account-requests')
+            || str_starts_with($path, '/admin/password-resets')
+            || str_starts_with($path, '/transaction-history')
+        ) {
+            return $this->isSuperAdmin();
         }
 
         if (str_starts_with($path, '/admin')) {

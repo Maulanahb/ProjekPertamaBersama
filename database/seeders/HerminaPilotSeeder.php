@@ -27,7 +27,10 @@ class HerminaPilotSeeder extends Seeder
         }
 
         DB::transaction(function (): void {
-            $admin = User::where('role', 'admin')->where('status', 'aktif')->firstOrFail();
+            $admin = User::whereIn('role', ['super_admin', 'admin'])
+                ->where('status', 'aktif')
+                ->orderByRaw("CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END")
+                ->firstOrFail();
             $day = today()->toDateString();
             $samples = [
                 'HTKP' => ['Tangkuban Perahu Malang', 'Malang', 'Pasien', 'ayam dada/paha', 42500, 1, 0.5],

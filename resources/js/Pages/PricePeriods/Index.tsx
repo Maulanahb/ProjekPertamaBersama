@@ -192,6 +192,9 @@ export default function Index({
     const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>(() =>
         resolveCustomerFilter(selectedCustomerId, customers),
     );
+    const [selectedYearFilter, setSelectedYearFilter] = useState<string>('all');
+    const [selectedStatusFilter, setSelectedStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
+    const [periodSearch, setPeriodSearch] = useState<string>('');
     const prevSelectedCustomerIdRef = useRef(selectedCustomerId);
     const draftSectionRef = useRef<HTMLFormElement>(null);
     const draftHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -204,7 +207,8 @@ export default function Index({
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
-    const errors = usePage().props.errors;
+    const { errors, auth } = usePage().props;
+    const canPublish = Boolean(auth.permissions['ptmas.prices.publish']);
 
     const [inlineRefById, setInlineRefById] = useState<Record<number, PreviousMonthPurchaseReferenceItem>>({});
     const [inlineRefMeta, setInlineRefMeta] = useState<{
@@ -256,16 +260,129 @@ export default function Index({
         [globalPeriods],
     );
 
+    const availableYears = useMemo(() => {
+        const years = new Set<string>();
+        for (const p of periods) {
+            if (p.starts_on && p.starts_on.length >= 4) {
+                years.add(p.starts_on.slice(0, 4));
+            }
+        }
+        return Array.from(years).sort((a, b) => b.localeCompare(a));
+    }, [periods]);
+
     const visiblePeriods = useMemo(() => {
-        if (selectedCustomerFilter === 'all') {
-            return periods;
+        const needle = periodSearch.trim().toLowerCase();
+        return periods
+            .filter((p) => {
+                if (selectedCustomerFilter === 'global' && p.customer_id !== null) {
+                    return false;
+                }
+                if (
+                    selectedCustomerFilter !== 'all' &&
+                    selectedCustomerFilter !== 'global' &&
+                    p.customer_id !== Number(selectedCustomerFilter)
+                ) {
+                    return false;
+                }
+                if (selectedYearFilter !== 'all' && !p.starts_on.startsWith(selectedYearFilter)) {
+                    return false;
+                }
+                if (selectedStatusFilter === 'published' && !p.published_at) {
+                    return false;
+                }
+                if (selectedStatusFilter === 'draft' && p.published_at) {
+                    return false;
+                }
+                if (needle) {
+                    const hay = `${p.customer_name ?? 'Harga Umum'} ${p.customer_nota_code ?? ''} ${p.starts_on} ${p.ends_on}`.toLowerCase();
+                    if (!hay.includes(needle)) {
+                        return false;
+                    }
+                }
+                return true;
+            })
+            .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id);
+    }, [periods, selectedCustomerFilter, selectedYearFilter, selectedStatusFilter, periodSearch]);
+
+    const groupedHospitalPeriods = useMemo(() => {
+        const groups: Array<{
+            key: string;
+            customerId: number | null;
+            title: string;
+            notaCode: string | null;
+            city: string | null;
+            periods: Period[];
+            latestPublished: Period | null;
+        }> = [];
+
+        const byCustomer = new Map<number, Period[]>();
+        const globalList: Period[] = [];
+        for (const p of visiblePeriods) {
+            if (p.customer_id === null) {
+                globalList.push(p);
+            } else {
+                const list = byCustomer.get(p.customer_id) ?? [];
+                list.push(p);
+                byCustomer.set(p.customer_id, list);
+            }
         }
-        if (selectedCustomerFilter === 'global') {
-            return globalPeriods;
+
+        const filteredCustomers =
+            selectedCustomerFilter === 'global'
+                ? []
+                : selectedCustomerFilter === 'all'
+                  ? customers
+                  : customers.filter((c) => String(c.id) === selectedCustomerFilter);
+
+        for (const c of filteredCustomers) {
+            const list = byCustomer.get(c.id) ?? [];
+            const needle = periodSearch.trim().toLowerCase();
+            if (list.length === 0 && (selectedYearFilter !== 'all' || selectedStatusFilter !== 'all' || needle !== '')) {
+                if (!needle || !`${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`.toLowerCase().includes(needle)) {
+                    continue;
+                }
+            }
+            const latestPub =
+                periods
+                    .filter((p) => p.customer_id === c.id && p.published_at !== null)
+                    .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null;
+
+            groups.push({
+                key: `rs-${c.id}`,
+                customerId: c.id,
+                title: c.name,
+                notaCode: c.nota_code ?? null,
+                city: c.city ?? null,
+                periods: list,
+                latestPublished: latestPub,
+            });
         }
-        const targetId = Number(selectedCustomerFilter);
-        return periods.filter((p) => p.customer_id === targetId);
-    }, [periods, globalPeriods, selectedCustomerFilter]);
+
+        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+            if (globalList.length > 0 || selectedCustomerFilter === 'global') {
+                groups.push({
+                    key: 'global',
+                    customerId: null,
+                    title: 'Harga Umum (Acuan Semua RS)',
+                    notaCode: null,
+                    city: null,
+                    periods: globalList,
+                    latestPublished: latestPublishedGlobal,
+                });
+            }
+        }
+
+        return groups;
+    }, [
+        visiblePeriods,
+        customers,
+        periods,
+        latestPublishedGlobal,
+        selectedCustomerFilter,
+        selectedYearFilter,
+        selectedStatusFilter,
+        periodSearch,
+    ]);
 
     const latestPublished = useMemo(
         () =>
@@ -1055,64 +1172,84 @@ export default function Index({
                     </form>
                 )}
 
-                {/* Filter RS & Sumber Harga (Kontrak Khusus RS vs Umum) */}
-                <div className="space-y-2.5 rounded-[20px] border border-line bg-white px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                        <span className="shrink-0 text-xs font-semibold text-muted">Sumber Harga:</span>
-                        <div
-                            role="region"
-                            aria-label="Filter rumah sakit dapat digeser ke samping"
-                            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
-                        >
-                            <button
-                                type="button"
-                                aria-pressed={selectedCustomerFilter === 'all'}
-                                onClick={() => setSelectedCustomerFilter('all')}
-                                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                    selectedCustomerFilter === 'all'
-                                        ? 'bg-primary text-white'
-                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                }`}
+                {/* Filter Dropdown Ringkas: Rumah Sakit, Tahun, Status & Cari */}
+                <div className="space-y-3 rounded-[20px] border border-line bg-white p-4">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                            <label htmlFor="filter-rs" className="mb-1 block text-xs font-semibold text-muted">
+                                Rumah Sakit
+                            </label>
+                            <select
+                                id="filter-rs"
+                                className={FORM_INPUT_CLASS}
+                                value={selectedCustomerFilter}
+                                onChange={(e) => setSelectedCustomerFilter(e.target.value)}
                             >
-                                {`Semua (${periods.length})`}
-                            </button>
-                            <button
-                                type="button"
-                                aria-pressed={selectedCustomerFilter === 'global'}
-                                onClick={() => setSelectedCustomerFilter('global')}
-                                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                    selectedCustomerFilter === 'global'
-                                        ? 'bg-primary text-white'
-                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                }`}
+                                <option value="all">{`Semua Rumah Sakit (${periods.length} periode)`}</option>
+                                <option value="global">{`Harga Umum (${globalPeriods.length})`}</option>
+                                {customers.map((c) => {
+                                    const count = periods.filter((p) => p.customer_id === c.id).length;
+                                    return (
+                                        <option key={c.id} value={String(c.id)}>
+                                            {`${c.nota_code ? `${c.nota_code} · ` : ''}${c.name} (${count})`}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-year" className="mb-1 block text-xs font-semibold text-muted">
+                                Tahun Kontrak
+                            </label>
+                            <select
+                                id="filter-year"
+                                className={FORM_INPUT_CLASS}
+                                value={selectedYearFilter}
+                                onChange={(e) => setSelectedYearFilter(e.target.value)}
                             >
-                                {`Harga Umum (${globalPeriods.length})`}
-                            </button>
-                            {customers.map((c) => {
-                                const count = periods.filter((p) => p.customer_id === c.id).length;
-                                const active = selectedCustomerFilter === String(c.id);
-                                return (
-                                    <button
-                                        key={c.id}
-                                        type="button"
-                                        aria-pressed={active}
-                                        onClick={() => setSelectedCustomerFilter(String(c.id))}
-                                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                            active
-                                                ? 'bg-primary text-white'
-                                                : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                        }`}
-                                    >
-                                        <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
-                                        <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
-                                    </button>
-                                );
-                            })}
+                                <option value="all">Semua Tahun</option>
+                                {availableYears.map((yr) => (
+                                    <option key={yr} value={yr}>
+                                        {yr}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-status" className="mb-1 block text-xs font-semibold text-muted">
+                                Status Periode
+                            </label>
+                            <select
+                                id="filter-status"
+                                className={FORM_INPUT_CLASS}
+                                value={selectedStatusFilter}
+                                onChange={(e) => setSelectedStatusFilter(e.target.value as 'all' | 'published' | 'draft')}
+                            >
+                                <option value="all">Semua Status</option>
+                                <option value="published">Terbit (Aktif)</option>
+                                <option value="draft">Draf</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-search" className="mb-1 block text-xs font-semibold text-muted">
+                                Cari RS / Bulan
+                            </label>
+                            <input
+                                id="filter-search"
+                                type="search"
+                                placeholder="Nama RS atau YYYY-MM..."
+                                className={FORM_INPUT_CLASS}
+                                value={periodSearch}
+                                onChange={(e) => setPeriodSearch(e.target.value)}
+                            />
                         </div>
                     </div>
 
                     {selectedCustomerObj && (
-                        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
                             <span className="font-semibold text-ink">Status kontrak aktif:</span>
                             {latestPublished ? (
                                 <Badge variant="success">
@@ -1129,195 +1266,276 @@ export default function Index({
                     )}
                 </div>
 
-                {visiblePeriods.length === 0 && (
+                {groupedHospitalPeriods.length === 0 && (
                     <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
-                        Belum ada periode harga pada filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
+                        Belum ada periode harga yang cocok dengan filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
                     </div>
                 )}
 
-                {visiblePeriods.map((period) => {
-                    const prevPeriod = findPreviousPublished(period, periods);
-                    const diffSummary = summarizeDiff(period.prices, prevPeriod);
-                    const isViewing = viewing === period.id;
-                    const pricedCount = Object.keys(period.prices).length;
-                    const missingCount = Math.max(0, catalog.length - pricedCount);
-                    const zeroCount = Object.values(period.prices).filter((entry) => Number(entry.price) === 0).length;
+                {/* Daftar Terkelompok: 1 Accordion per Rumah Sakit -> Rincian Bulanan */}
+                <div className="space-y-3">
+                    {groupedHospitalPeriods.map((group, groupIndex) => {
+                        const shouldOpenDefault =
+                            selectedCustomerFilter !== 'all' ||
+                            groupedHospitalPeriods.length === 1 ||
+                            (groupIndex === 0 && group.periods.length > 0);
 
-                    const viewRows = isViewing
-                        ? Object.entries(period.prices)
-                              .map(([idStr, item]) => {
-                                  const numId = Number(idStr);
-                                  const prevEntry = prevPeriod?.prices[numId];
-                                  const prevPrice =
-                                      prevEntry && prevEntry.unit === item.unit ? prevEntry.price : null;
-                                  const delta = prevPrice !== null ? Number((item.price - prevPrice).toFixed(2)) : null;
-                                  const isChanged = prevPeriod !== null && (prevPrice === null || delta !== 0);
-                                  return { id: numId, item, prevPrice, delta, isChanged };
-                              })
-                              .filter((row) => {
-                                  if (viewOnlyChanged && !row.isChanged) {
-                                      return false;
-                                  }
-                                  if (!viewSearch.trim()) {
-                                      return true;
-                                  }
-                                  return `#${row.id} ${row.item.name}`
-                                      .toLowerCase()
-                                      .includes(viewSearch.trim().toLowerCase());
-                              })
-                        : [];
+                        return (
+                            <details
+                                key={group.key}
+                                open={shouldOpenDefault}
+                                className="group overflow-hidden rounded-[20px] border border-line bg-white transition-colors open:border-primary/30"
+                            >
+                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-[#F8FAFC] sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+                                    <div className="flex min-w-0 items-start gap-3">
+                                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-[#F1F3F8] text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
+                                            <Icon name="chevron-right" className="h-4 w-4" />
+                                        </span>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <h2 className="truncate text-sm font-bold text-ink">{group.title}</h2>
+                                                {group.notaCode && <Badge variant="info">{group.notaCode}</Badge>}
+                                                <Badge variant="neutral">{`${group.periods.length} periode`}</Badge>
+                                            </div>
+                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                                                {group.latestPublished ? (
+                                                    <span className="font-medium text-emerald-700">
+                                                        {`Aktif: ${formatCompactDate(group.latestPublished.starts_on)} — ${formatCompactDate(group.latestPublished.ends_on)}`}
+                                                    </span>
+                                                ) : group.customerId !== null && latestPublishedGlobal ? (
+                                                    <span className="text-amber-700">Mengacu Harga Umum (belum ada kontrak khusus)</span>
+                                                ) : (
+                                                    <span>Belum ada periode terbit</span>
+                                                )}
+                                                {group.city && <span>{`· ${group.city}`}</span>}
+                                            </div>
+                                        </div>
+                                    </div>
 
-                    const customerBadgeLabel = period.customer_name
-                        ? period.customer_nota_code
-                            ? `Khusus RS · ${period.customer_nota_code} · ${period.customer_name}`
-                            : `Khusus RS · ${period.customer_name}`
-                        : 'Harga Umum (Semua RS)';
-
-                    return (
-                        <article key={period.id} className="overflow-hidden rounded-[20px] border border-line bg-white">
-                            <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <Badge
-                                            variant={period.customer_id ? 'info' : 'neutral'}
-                                            className="max-w-full truncate"
-                                            title={customerBadgeLabel}
+                                    <div
+                                        className="flex shrink-0 flex-wrap items-center gap-2 pl-10 sm:pl-0"
+                                        onClick={(e) => e.stopPropagation()}
+                                    >
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                if (group.latestPublished) {
+                                                    openDraft(group.latestPublished);
+                                                } else {
+                                                    setSelectedCustomerFilter(
+                                                        group.customerId !== null ? String(group.customerId) : 'global',
+                                                    );
+                                                    openDraft(undefined);
+                                                    form.setData(
+                                                        'customer_id',
+                                                        group.customerId !== null ? String(group.customerId) : '',
+                                                    );
+                                                }
+                                            }}
                                         >
-                                            {customerBadgeLabel}
-                                        </Badge>
-                                        <Badge variant={period.published_at ? 'success' : 'warning'} className="shrink-0">
-                                            {period.published_at ? 'Terbit' : 'Draf'}
-                                        </Badge>
-                                        <Badge variant="neutral" className="shrink-0">
-                                            {`${pricedCount} barang`}
-                                        </Badge>
-                                        {!period.published_at && missingCount > 0 && (
-                                            <Badge variant="warning" className="shrink-0">
-                                                {`${missingCount} tanpa harga`}
-                                            </Badge>
-                                        )}
-                                        {zeroCount > 0 && (
-                                            <Badge variant="warning" className="shrink-0">
-                                                {`${zeroCount} bernilai Rp0`}
-                                            </Badge>
-                                        )}
-
-                                        {prevPeriod && diffSummary.up > 0 && (
-                                            <Badge variant="danger" className="shrink-0">
-                                                <Icon name="arrow-up" className="h-3 w-3" />
-                                                <span>{`${diffSummary.up} naik`}</span>
-                                            </Badge>
-                                        )}
-                                        {prevPeriod && diffSummary.down > 0 && (
-                                            <Badge variant="success" className="shrink-0">
-                                                <Icon name="arrow-down" className="h-3 w-3" />
-                                                <span>{`${diffSummary.down} turun`}</span>
-                                            </Badge>
-                                        )}
-                                        {prevPeriod && diffSummary.added > 0 && (
-                                            <Badge variant="info" className="shrink-0">{`${diffSummary.added} baru`}</Badge>
-                                        )}
-                                        {prevPeriod && diffSummary.changed === 0 && (
-                                            <Badge variant="neutral" className="shrink-0">Sama dgn periode lalu</Badge>
-                                        )}
+                                            <Icon name="plus" className="h-3.5 w-3.5" />
+                                            <span>{group.latestPublished ? 'Buat Bulan Baru' : 'Buat Periode'}</span>
+                                        </Button>
                                     </div>
-                                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-                                        <strong className="whitespace-nowrap text-sm font-bold text-ink">
-                                            {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
-                                        </strong>
-                                        {prevPeriod && (
-                                            <span className="min-w-0 truncate">
-                                                {`· Pembanding: ${formatCompactDate(prevPeriod.starts_on)} — ${formatCompactDate(prevPeriod.ends_on)}`}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
+                                </summary>
 
-                                <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="shrink-0 whitespace-nowrap"
-                                        aria-expanded={isViewing}
-                                        aria-controls={`prices-${period.id}`}
-                                        onClick={() => {
-                                            if (isViewing) {
-                                                setViewing(null);
-                                            } else {
-                                                setViewing(period.id);
-                                                setViewSearch('');
-                                                setViewOnlyChanged(prevPeriod !== null && diffSummary.changed > 0);
-                                            }
-                                        }}
-                                    >
-                                        <Icon name={isViewing ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
-                                        <span>{isViewing ? 'Tutup' : 'Lihat Harga'}</span>
-                                    </Button>
-
-                                    <a
-                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                        href={`/admin/price-periods/${period.id}/export?format=xlsx`}
-                                    >
-                                        <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
-                                        <span>Unduh Excel</span>
-                                    </a>
-
-                                    {period.published_at ? (
-                                        <>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                title="Membuat draf periode baru dari daftar harga ini tanpa mengubah periode terbit"
-                                                onClick={() => openDraft(period)}
-                                            >
-                                                Salin Periode
-                                            </Button>
-                                            <a
-                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                                href={`/admin/price-periods/${period.id}/pdf`}
-                                            >
-                                                <Icon name="file" className="h-3.5 w-3.5 text-primary" />
-                                                <span>Unduh PDF</span>
-                                            </a>
-                                        </>
+                                <div className="divide-y divide-line border-t border-line bg-[#FAFBFC]">
+                                    {group.periods.length === 0 ? (
+                                        <p className="px-5 py-4 text-xs text-muted">
+                                            Belum ada periode kontrak tercatat untuk rumah sakit ini pada filter yang dipilih.
+                                        </p>
                                     ) : (
-                                        <>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => openDraft(period, true)}
-                                            >
-                                                <Icon name="pencil" className="h-3.5 w-3.5" />
-                                                <span>Edit Draf</span>
-                                            </Button>
-                                            <Button
-                                                variant="primary"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => setPublishTargetId(period.id)}
-                                            >
-                                                Terbitkan
-                                            </Button>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => openDraft(period)}
-                                            >
-                                                Salin Draf
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
+                                        group.periods.map((period) => {
+                                            const prevPeriod = findPreviousPublished(period, periods);
+                                            const diffSummary = summarizeDiff(period.prices, prevPeriod);
+                                            const isViewing = viewing === period.id;
+                                            const pricedCount = Object.keys(period.prices).length;
+                                            const missingCount = Math.max(0, catalog.length - pricedCount);
+                                            const zeroCount = Object.values(period.prices).filter(
+                                                (entry) => Number(entry.price) === 0,
+                                            ).length;
 
-                            {isViewing && (
-                                <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
-                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                                        <div className="relative min-w-[200px] max-w-sm flex-1">
-                                            <Icon
+                                            const viewRows = isViewing
+                                                ? Object.entries(period.prices)
+                                                      .map(([idStr, item]) => {
+                                                          const numId = Number(idStr);
+                                                          const prevEntry = prevPeriod?.prices[numId];
+                                                          const prevPrice =
+                                                              prevEntry && prevEntry.unit === item.unit
+                                                                  ? prevEntry.price
+                                                                  : null;
+                                                          const delta =
+                                                              prevPrice !== null
+                                                                  ? Number((item.price - prevPrice).toFixed(2))
+                                                                  : null;
+                                                          const isChanged =
+                                                              prevPeriod !== null && (prevPrice === null || delta !== 0);
+                                                          return { id: numId, item, prevPrice, delta, isChanged };
+                                                      })
+                                                      .filter((row) => {
+                                                          if (viewOnlyChanged && !row.isChanged) {
+                                                              return false;
+                                                          }
+                                                          if (!viewSearch.trim()) {
+                                                              return true;
+                                                          }
+                                                          return `#${row.id} ${row.item.name}`
+                                                              .toLowerCase()
+                                                              .includes(viewSearch.trim().toLowerCase());
+                                                      })
+                                                : [];
+
+                                            return (
+                                                <article key={period.id} className="bg-white">
+                                                    <div className="flex flex-col gap-3 px-5 py-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <strong className="whitespace-nowrap text-sm font-bold text-ink">
+                                                                    {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
+                                                                </strong>
+                                                                <Badge
+                                                                    variant={period.published_at ? 'success' : 'warning'}
+                                                                    className="shrink-0"
+                                                                >
+                                                                    {period.published_at ? 'Terbit' : 'Draf'}
+                                                                </Badge>
+                                                                <Badge variant="neutral" className="shrink-0">
+                                                                    {`${pricedCount} barang`}
+                                                                </Badge>
+                                                                {!period.published_at && missingCount > 0 && (
+                                                                    <Badge variant="warning" className="shrink-0">
+                                                                        {`${missingCount} tanpa harga`}
+                                                                    </Badge>
+                                                                )}
+                                                                {zeroCount > 0 && (
+                                                                    <Badge variant="warning" className="shrink-0">
+                                                                        {`${zeroCount} bernilai Rp0`}
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.up > 0 && (
+                                                                    <Badge variant="danger" className="shrink-0">
+                                                                        <Icon name="arrow-up" className="h-3 w-3" />
+                                                                        <span>{`${diffSummary.up} naik`}</span>
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.down > 0 && (
+                                                                    <Badge variant="success" className="shrink-0">
+                                                                        <Icon name="arrow-down" className="h-3 w-3" />
+                                                                        <span>{`${diffSummary.down} turun`}</span>
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.added > 0 && (
+                                                                    <Badge variant="info" className="shrink-0">
+                                                                        {`${diffSummary.added} baru`}
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.changed === 0 && (
+                                                                    <Badge variant="neutral" className="shrink-0">
+                                                                        Sama dgn periode lalu
+                                                                    </Badge>
+                                                                )}
+                                                            </div>
+                                                            {prevPeriod && (
+                                                                <p className="mt-1 truncate text-[11px] text-muted">
+                                                                    {`Pembanding: ${formatCompactDate(prevPeriod.starts_on)} — ${formatCompactDate(prevPeriod.ends_on)}`}
+                                                                </p>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="shrink-0 whitespace-nowrap"
+                                                                aria-expanded={isViewing}
+                                                                aria-controls={`prices-${period.id}`}
+                                                                onClick={() => {
+                                                                    if (isViewing) {
+                                                                        setViewing(null);
+                                                                    } else {
+                                                                        setViewing(period.id);
+                                                                        setViewSearch('');
+                                                                        setViewOnlyChanged(
+                                                                            prevPeriod !== null && diffSummary.changed > 0,
+                                                                        );
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <Icon
+                                                                    name={isViewing ? 'eye-off' : 'eye'}
+                                                                    className="h-3.5 w-3.5"
+                                                                />
+                                                                <span>{isViewing ? 'Tutup' : 'Lihat Harga'}</span>
+                                                            </Button>
+
+                                                            <a
+                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                href={`/admin/price-periods/${period.id}/export?format=xlsx`}
+                                                            >
+                                                                <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
+                                                                <span>Unduh Excel</span>
+                                                            </a>
+
+                                                            {period.published_at ? (
+                                                                <>
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="shrink-0 whitespace-nowrap"
+                                                                        title="Membuat draf periode baru dari daftar harga ini tanpa mengubah periode terbit"
+                                                                        onClick={() => openDraft(period)}
+                                                                    >
+                                                                        Salin Periode
+                                                                    </Button>
+                                                                    <a
+                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                        href={`/admin/price-periods/${period.id}/pdf`}
+                                                                    >
+                                                                        <Icon name="file" className="h-3.5 w-3.5 text-primary" />
+                                                                        <span>Unduh PDF</span>
+                                                                    </a>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="shrink-0 whitespace-nowrap"
+                                                                        onClick={() => openDraft(period, true)}
+                                                                    >
+                                                                        <Icon name="pencil" className="h-3.5 w-3.5" />
+                                                                        <span>Edit Draf</span>
+                                                                    </Button>
+                                                                    {canPublish && (
+                                                                        <Button
+                                                                            variant="primary"
+                                                                            size="sm"
+                                                                            className="shrink-0 whitespace-nowrap"
+                                                                            onClick={() => setPublishTargetId(period.id)}
+                                                                        >
+                                                                            Terbitkan
+                                                                        </Button>
+                                                                    )}
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="shrink-0 whitespace-nowrap"
+                                                                        onClick={() => openDraft(period)}
+                                                                    >
+                                                                        Salin Draf
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {isViewing && (
+                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
+                                                            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                                                <div className="relative min-w-[200px] max-w-sm flex-1">
+                                                                    <Icon
                                                 name="search"
                                                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                                             />
@@ -1413,9 +1631,15 @@ export default function Index({
                                     </div>
                                 </div>
                             )}
-                        </article>
-                    );
-                })}
+                                                        </article>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                    </details>
+                                );
+                            })}
+                        </div>
             </section>
 
             {/* Dialog Ringkasan Sebelum Terbit */}

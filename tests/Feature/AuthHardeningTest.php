@@ -126,7 +126,7 @@ class AuthHardeningTest extends TestCase
     private function createAdmin(): User
     {
         return User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::Aktif,
             'password' => Hash::make('AdminStrong123'),
         ]);

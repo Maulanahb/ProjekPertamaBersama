@@ -92,7 +92,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_view_account_requests_list(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         AccountRequest::factory()->create([
             'name' => 'Budi Pemohon Akun',
             'email' => 'budi.akun@foodflow.test',
@@ -121,7 +121,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_approve_account_request_and_new_staff_can_login(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $accountRequest = AccountRequest::factory()->create([
             'name' => 'Dewi Gudang',
             'email' => 'dewi.gudang@foodflow.test',
@@ -164,7 +164,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_reject_account_request_without_creating_user(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $accountRequest = AccountRequest::factory()->create([
             'email' => 'tolak@foodflow.test',
             'status' => AccountRequestStatus::Diajukan,
@@ -185,9 +185,9 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_account_requests_index_avoids_n_plus_one_and_uses_minimal_queries(): void
     {
-        $admin = User::factory()->admin()->create();
-        $processorA = User::factory()->admin()->create();
-        $processorB = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
+        $processorA = User::factory()->superAdmin()->create();
+        $processorB = User::factory()->superAdmin()->create();
 
         AccountRequest::factory()->count(5)->create([
             'status' => AccountRequestStatus::Diajukan,
@@ -227,7 +227,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_account_requests_index_filters_status_and_search_accurately(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
 
         AccountRequest::factory()->create([
             'name' => 'Rani Dapur',
@@ -281,7 +281,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_approve_account_request_in_google_only_mode_without_manual_password(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $accountRequest = AccountRequest::factory()->create([
             'name' => 'Andi Google',
             'email' => 'andi.google@gmail.com',

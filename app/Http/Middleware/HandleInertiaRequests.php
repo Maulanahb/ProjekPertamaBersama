@@ -117,7 +117,8 @@ class HandleInertiaRequests extends Middleware
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Pemilik',
+            'super_admin' => 'Super Admin (Pemilik)',
+            'admin' => 'Admin Operasional',
             'gudang' => 'Staf Gudang',
             'customer' => 'Portal RS',
         ][$roleValue] ?? ucfirst($roleValue);
@@ -129,6 +130,7 @@ class HandleInertiaRequests extends Middleware
             ->map(static fn (string $word): string => Str::upper(Str::substr($word, 0, 1)))
             ->join('');
 
+        $isSuperAdmin = $user->isSuperAdmin();
         $isAdmin = $user->isAdmin();
         $isGudang = $user->isGudang();
         $isCustomer = $user->isCustomer();
@@ -149,8 +151,11 @@ class HandleInertiaRequests extends Middleware
                 'ptmas.orders.view' => $isAdmin || $isGudang,
                 'ptmas.orders.fulfill' => $isAdmin || $isGudang,
                 'ptmas.invoices.manage' => $isAdmin,
-                'ptmas.margin.view' => $isAdmin,
+                'ptmas.invoices.mark_paid' => $isSuperAdmin,
+                'ptmas.margin.view' => $isSuperAdmin,
                 'ptmas.prices.manage' => $isAdmin,
+                'ptmas.prices.publish' => $isSuperAdmin,
+                'ptmas.market_price.input' => $user->canInputMarketPrice(),
                 'portal.access' => $isCustomer,
                 'customers.view' => $isAdmin,
                 'customers.create' => $isAdmin,
@@ -161,7 +166,7 @@ class HandleInertiaRequests extends Middleware
                 'suppliers.manage' => $isAdmin,
                 'ingredients.view' => $isAdmin || $isGudang,
                 'ingredients.manage' => $isAdmin,
-                'admin.users.manage' => $isAdmin,
+                'admin.users.manage' => $isSuperAdmin,
                 'purchase-orders.view' => $isAdmin,
                 'purchase-orders.manage' => $isAdmin,
                 'material-receipts.view' => $isAdmin || $isGudang,

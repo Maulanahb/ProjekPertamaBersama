@@ -48,7 +48,7 @@ class AdminDashboardR4Test extends TestCase
     public function test_contract_comparison_isolates_hospitals_ignores_draft_and_future_periods_and_preserves_historical_revenue(): void
     {
         $this->travelTo('2026-12-15 10:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsA = Customer::factory()->create(['name' => 'RS Alpha', 'is_active' => true]);
         $rsB = Customer::factory()->create(['name' => 'RS Beta', 'is_active' => true]);
@@ -201,7 +201,7 @@ class AdminDashboardR4Test extends TestCase
     public function test_hospital_drilldown_includes_invoice_corrections_and_operational_overdue_orders(): void
     {
         $this->travelTo('2026-12-15 10:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['name' => 'RS Koreksi', 'is_active' => true]);
         $ayam = Ingredient::factory()->create(['name' => 'Ayam Potong', 'unit' => 'kg', 'is_active' => true]);
 

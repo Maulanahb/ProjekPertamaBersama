@@ -35,7 +35,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 15)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsA = Customer::factory()->create(['name' => 'RS A', 'city' => 'Malang']);
         $rsB = Customer::factory()->create(['name' => 'RS B', 'city' => 'Pasuruan']);
@@ -164,7 +164,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $vendor = Supplier::query()->create(['name' => 'Pasar Induk', 'is_active' => true]);
 
@@ -265,7 +265,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_time_reconciliation_and_incomplete_cost_flag_behave_honestly(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rsA = Customer::factory()->create(['name' => 'RS Lengkap']);
         $rsB = Customer::factory()->create(['name' => 'RS Kurang Biaya']);
 
@@ -354,7 +354,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_b1_unknown_zero_and_unvalued_opening_stock_do_not_fabricate_cost(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $vendor = Supplier::query()->create(['name' => 'Pasar B1', 'is_active' => true]);
         $rs = Customer::factory()->create(['name' => 'RS B1']);
@@ -462,7 +462,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_b2_unit_conversion_keeps_stock_card_and_po_progress_consistent_and_rejects_incompatible_units(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $vendor = Supplier::query()->create(['name' => 'Vendor B2', 'is_active' => true]);
         $ing = Ingredient::query()->create([
@@ -592,7 +592,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_h1_h2_fractional_cost_resave_delivery_correction_and_stock_opname_sync_valuation(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS H1H2']);
         $vendor = Supplier::query()->create(['name' => 'Vendor H1H2', 'is_active' => true]);
@@ -763,7 +763,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_h4_mixed_costs_hide_partial_aggregates_across_dashboard_and_supply_orders(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rsA = Customer::factory()->create(['name' => 'RS Lengkap H4']);
         $rsB = Customer::factory()->create(['name' => 'RS Parsial H4']);
 
@@ -841,7 +841,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $vendor = Supplier::query()->create(['name' => 'Pasar M1M2', 'is_active' => true]);
 
@@ -934,7 +934,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_h3_h5_m3_cross_month_correction_purchase_date_and_damaged_exclusion(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Cross Month']);
         $vendor = Supplier::query()->create(['name' => 'Vendor Cross', 'is_active' => true]);
@@ -1077,7 +1077,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_nfr03_gudang_and_customer_cannot_mutate_expenses_or_see_cost_fields(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS NFR03']);
         $customer = User::factory()->customer($rs->id)->create();
@@ -1138,7 +1138,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_fulfill_resolves_per_item_cost_on_zero_to_positive_and_blocks_over_stock_atomically(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Fulfill Guard']);
         $vendor = Supplier::query()->create(['name' => 'Vendor Guard', 'is_active' => true]);
@@ -1318,7 +1318,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_historical_receivable_ignores_draft_correction_on_backdated_issue_and_reconciles_adjusted_revenue(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['name' => 'RS Adj Reconcile', 'payment_term_days' => 14, 'is_active' => true]);
         $item = Ingredient::query()->create([
             'name' => 'Ayam Adj', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 50,
@@ -1403,7 +1403,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $vendor = Supplier::query()->create(['name' => 'Vendor BI Sync', 'is_active' => true]);
 
@@ -1481,7 +1481,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Review Guard', 'is_active' => true]);
         $customer = User::factory()->customer()->create(['customer_id' => $rs->id, 'status' => 'aktif']);
@@ -1687,7 +1687,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_purchases_reconcile_the_note_with_good_and_damaged_quantities_once_per_receipt(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
         $service = app(MaterialReceiptService::class);
@@ -1717,7 +1717,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     public function test_receipt_precision_and_conflicting_prices_are_independent_of_input_order(): void
     {
         $this->travelTo('2026-12-20');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $supplier = Supplier::query()->create(['name' => 'Pasar', 'is_active' => true]);
         $ingredient = Ingredient::factory()->create(['unit' => 'gram', 'is_active' => true]);
         $this->publishTestPrices([$ingredient->id => 35]);
@@ -1748,7 +1748,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_note_price_matches_physical_precision_and_missing_price_is_not_a_shortage(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
         $service = app(MaterialReceiptService::class);
         $receipt = $service->createDraft([
@@ -1773,7 +1773,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_shortage_uses_the_verified_subtotal_for_fractional_quantities(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
         $service = app(MaterialReceiptService::class);
         $receipt = $service->createDraft([
@@ -1796,7 +1796,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $vendor = Supplier::query()->create(['name' => 'Vendor Tren', 'is_active' => true]);
 
@@ -1941,7 +1941,7 @@ class OwnerAnalyticsFr08Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsA = Customer::factory()->create(['name' => 'RS Alokasi A', 'city' => 'Malang']);
         $rsB = Customer::factory()->create(['name' => 'RS Alokasi B', 'city' => 'Surabaya']);
@@ -2123,7 +2123,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_task24_two_rs_reconciliation_benchmark_matches_summary_report_and_hospital_chart(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rsA = Customer::factory()->create(['name' => 'RS A Sintetis', 'city' => 'Malang', 'is_active' => true]);
         $rsB = Customer::factory()->create(['name' => 'RS B Sintetis', 'city' => 'Surabaya', 'is_active' => true]);
 
@@ -2243,7 +2243,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_task24_itemless_nota_mismatched_invoices_cross_month_incomplete_cost_and_zero_revenue(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rsA = Customer::factory()->create(['name' => 'RS A Edge', 'is_active' => true]);
         $rsB = Customer::factory()->create(['name' => 'RS B Edge', 'is_active' => true]);
         $rsC = Customer::factory()->create(['name' => 'RS C Lintas Bulan', 'is_active' => true]);
@@ -2514,7 +2514,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_m1_unlinked_period_invoice_and_clean_period_discrepancies(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['name' => 'RS Unlinked M1', 'is_active' => true]);
         $item = Ingredient::query()->create([
             'name' => 'Beras M1', 'unit' => 'kg', 'minimum_stock' => 0, 'current_stock' => 20,
@@ -2648,7 +2648,7 @@ class OwnerAnalyticsFr08Test extends TestCase
 
     public function test_m2_hospital_purchase_sources_fallback_filters_by_item_condition_and_date(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsEarly = Customer::factory()->create(['name' => 'RS Awal M2', 'is_active' => true]);
         $rsLate = Customer::factory()->create(['name' => 'RS Akhir M2', 'is_active' => true]);

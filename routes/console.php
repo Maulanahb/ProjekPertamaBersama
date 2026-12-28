@@ -25,6 +25,11 @@ Schedule::command('ptmas:generate-monthly-invoice-drafts')
     ->timezone((string) config('app.timezone', 'Asia/Jakarta'))
     ->withoutOverlapping();
 
+Schedule::command('ptmas:capture-daily-snapshot')
+    ->dailyAt('23:55')
+    ->timezone((string) config('app.timezone', 'Asia/Jakarta'))
+    ->withoutOverlapping();
+
 Schedule::call(function (): void {
     if (Schema::hasTable('idempotency_keys')) {
         DB::table('idempotency_keys')

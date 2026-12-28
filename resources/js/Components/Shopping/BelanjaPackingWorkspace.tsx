@@ -75,6 +75,7 @@ interface Props {
     order: ShoppingOrder;
     today: string;
     admin: boolean;
+    canInputMarketPrice?: boolean;
     onClose: () => void;
     onEstimateChange?: (estimate: {
         totalSell: number;
@@ -110,9 +111,11 @@ export default function BelanjaPackingWorkspace({
     order,
     today,
     admin,
+    canInputMarketPrice,
     onClose,
     onEstimateChange,
 }: Props) {
+    const allowMarketPrice = admin || Boolean(canInputMarketPrice);
     const [submissionId] = useState(generateSubmissionId);
     const [purchaseDate, setPurchaseDate] = useState(today);
     const [realizationDate, setRealizationDate] = useState(today);
@@ -233,7 +236,7 @@ export default function BelanjaPackingWorkspace({
             const lineSell = Math.round(delivered * sellPrice * 100) / 100;
             totalSell = Math.round((totalSell + lineSell) * 100) / 100;
 
-            if (admin) {
+            if (allowMarketPrice) {
                 const buyPrice = parseRupiahInput(state.buyPrice);
                 const lineBuy =
                     agg && agg.totalQty > 0
@@ -244,7 +247,7 @@ export default function BelanjaPackingWorkspace({
                 if (bought > 0 && !agg && buyPrice <= 0) {
                     complete = false;
                 }
-                if (sellPrice <= 0 || state.delivered.trim() === '') {
+                if (admin && (sellPrice <= 0 || state.delivered.trim() === '')) {
                     complete = false;
                 }
             }
@@ -252,7 +255,7 @@ export default function BelanjaPackingWorkspace({
 
         const diff = Math.round((totalSell - totalBuy) * 100) / 100;
         return { totalSell, totalBuy, diff, complete };
-    }, [order.lines, rowStates, receiptAggregates, admin]);
+    }, [order.lines, rowStates, receiptAggregates, admin, allowMarketPrice]);
 
     useEffect(() => {
         if (!admin || !onEstimateChange) {
@@ -439,7 +442,7 @@ export default function BelanjaPackingWorkspace({
                     setConfirmOpen(false);
                     return;
                 }
-                if (admin) {
+                if (allowMarketPrice) {
                     const bought = parseLocaleDecimal(st?.bought ?? '0');
                     const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
                     const price = parseRupiahInput(st?.buyPrice ?? '');
@@ -465,7 +468,7 @@ export default function BelanjaPackingWorkspace({
         setConfirmOpen(false);
         setSubmitting(true);
 
-        if (!admin) {
+        if (!allowMarketPrice) {
             router.post(
                 `/supply-orders/${order.id}/fulfill`,
                 {
@@ -566,7 +569,7 @@ export default function BelanjaPackingWorkspace({
                 </div>
 
                 <div className="flex flex-wrap items-end gap-3">
-                    {admin && (
+                    {allowMarketPrice && (
                         <div>
                             <label htmlFor="packing-purchase-date" className="mb-1 block text-[11px] font-medium text-muted">
                                 Tanggal beli
@@ -603,7 +606,7 @@ export default function BelanjaPackingWorkspace({
             </div>
 
             {/* Baris Aksi Multi-Nota (di atas tabel) */}
-            {admin && (
+            {allowMarketPrice && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -654,13 +657,15 @@ export default function BelanjaPackingWorkspace({
                         </Button>
                     </div>
                     <span className="text-[11px] text-muted">
-                        Input jumlah dikirim otomatis memperbarui pratinjau nota di bawah.
+                        {admin
+                            ? 'Input jumlah dikirim otomatis memperbarui pratinjau nota di bawah.'
+                            : 'Input jumlah dikirim otomatis memperbarui pratinjau surat jalan di bawah.'}
                     </span>
                 </div>
             )}
 
             {/* Form Tempel Teks Nota (opsional) */}
-            {admin && textInputOpen && (
+            {allowMarketPrice && textInputOpen && (
                 <div className="mt-3 rounded-xl border border-line bg-canvas p-3.5 text-xs">
                     <label htmlFor="packing-receipt-text" className="block font-semibold text-ink">
                         Tempel teks nota belanja (satu bahan per baris, mis. Daging sapi 10 kg @Rp35.000/kg)
@@ -696,7 +701,7 @@ export default function BelanjaPackingWorkspace({
             )}
 
             {/* Daftar Ringkasan Multi-Nota */}
-            {admin && receipts.length > 0 && (
+            {allowMarketPrice && receipts.length > 0 && (
                 <div className="mt-3 space-y-2">
                     <p className="text-xs font-semibold text-ink">
                         {`Ringkasan Nota Pembelian (${receipts.length} nota — rincian biaya asli dipertahankan)`}
@@ -743,7 +748,7 @@ export default function BelanjaPackingWorkspace({
             )}
 
             {/* Peringatan Konflik Harga Multi-Nota (Di atas tabel, TANPA rata-rata otomatis!) */}
-            {admin && priceConflicts.length > 0 && (
+            {allowMarketPrice && priceConflicts.length > 0 && (
                 <div className="mt-3 space-y-2">
                     {priceConflicts.map((conflict) => (
                         <div
@@ -804,17 +809,17 @@ export default function BelanjaPackingWorkspace({
                 aria-label="Tabel realisasi belanja dan packing"
                 className="table-region mt-4 overflow-x-auto rounded-xl border border-line/80"
             >
-                <table className="w-full min-w-[740px] text-left text-xs">
+                <table className="w-full min-w-[680px] text-left text-xs">
                     <thead className="border-b border-line bg-canvas/70 text-[11px] font-medium text-muted">
                         <tr>
                             <th scope="col" className="px-3.5 py-2.5">Bahan / PO</th>
-                            {admin && <th scope="col" className="w-28 px-3 py-2.5 text-right">Dibeli</th>}
+                            {allowMarketPrice && <th scope="col" className="w-28 px-3 py-2.5 text-right">Dibeli</th>}
                             <th scope="col" className="w-28 px-3 py-2.5 text-right">Dikirim</th>
-                            {admin && <th scope="col" className="w-32 px-3 py-2.5 text-right">Pasar/satuan</th>}
+                            {allowMarketPrice && <th scope="col" className="w-32 px-3 py-2.5 text-right">Pasar/satuan</th>}
                             {admin && <th scope="col" className="px-3 py-2.5 text-right">Kontrak</th>}
-                            {admin && <th scope="col" className="px-3 py-2.5 text-right">Biaya bahan</th>}
+                            {allowMarketPrice && <th scope="col" className="px-3 py-2.5 text-right">Biaya bahan</th>}
                             {admin && <th scope="col" className="px-3 py-2.5 text-right">Tagihan</th>}
-                            {!admin && <th scope="col" className="px-3 py-2.5 text-right">Stok Tersedia</th>}
+                            {!allowMarketPrice && <th scope="col" className="px-3 py-2.5 text-right">Stok Tersedia</th>}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-line/70 bg-white">
@@ -849,7 +854,7 @@ export default function BelanjaPackingWorkspace({
                                             {line.reserved > 0 ? ` · Cadangan ${formatDecimal(line.reserved, 3)}` : ''}
                                             {line.free > 0 ? ` · Stok bebas ${formatDecimal(line.free, 3)}` : ''}
                                         </p>
-                                        {admin && diffQty > 0.0001 && (
+                                        {allowMarketPrice && diffQty > 0.0001 && (
                                             <div className="mt-1.5 flex flex-wrap items-center gap-2">
                                                 <span className="font-semibold text-success-text tabular-nums">
                                                     {`Sisa ${formatDecimal(diffQty, 3)} ${line.unit}`}
@@ -875,7 +880,7 @@ export default function BelanjaPackingWorkspace({
                                             </p>
                                         )}
                                     </td>
-                                    {admin && (
+                                    {allowMarketPrice && (
                                         <td className="px-3 py-3 align-top">
                                             <input
                                                 type="text"
@@ -902,7 +907,7 @@ export default function BelanjaPackingWorkspace({
                                             className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
                                         />
                                     </td>
-                                    {admin && (
+                                    {allowMarketPrice && (
                                         <td className="px-3 py-3 align-top">
                                             <input
                                                 ref={(el) => {
@@ -928,7 +933,7 @@ export default function BelanjaPackingWorkspace({
                                             {formatRupiah(sellPrice)}
                                         </td>
                                     )}
-                                    {admin && (
+                                    {allowMarketPrice && (
                                         <td className="px-3 py-3 text-right font-mono font-medium tabular-nums text-ink">
                                             {subtotalBuy > 0 ? formatRupiah(subtotalBuy) : '—'}
                                         </td>
@@ -938,7 +943,7 @@ export default function BelanjaPackingWorkspace({
                                             {formatRupiah(subtotalSell)}
                                         </td>
                                     )}
-                                    {!admin && (
+                                    {!allowMarketPrice && (
                                         <td className="px-3 py-3 text-right font-mono tabular-nums text-ink">
                                             {`${formatDecimal(line.free + line.reserved, 2)} ${line.unit}`}
                                         </td>
@@ -950,8 +955,8 @@ export default function BelanjaPackingWorkspace({
                 </table>
             </div>
 
-            {/* Pratinjau Nota RS langsung di bawah tabel (otomatis terhitung saat jumlah kirim diubah) */}
-            {admin && (
+            {/* Pratinjau Nota RS (Admin) atau Pratinjau Surat Jalan Bebas Harga (Gudang) */}
+            {admin ? (
                 <div className="mt-5 rounded-xl border border-line bg-[#F8FAFC] p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                         <div>
@@ -998,11 +1003,53 @@ export default function BelanjaPackingWorkspace({
                         </span>
                     </div>
                 </div>
+            ) : (
+                <div className="mt-5 rounded-xl border border-line bg-[#F8FAFC] p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                        <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                                Pratinjau Surat Jalan (Bebas Harga Jual)
+                            </p>
+                            <p className="mt-0.5 text-sm font-bold text-ink">
+                                {order.rs ?? 'Rumah Sakit'}
+                                {order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''}
+                            </p>
+                        </div>
+                        <span className="font-mono text-xs text-muted tabular-nums">
+                            {`${order.po} · Kirim ${formatCompactDate(realizationDate)}`}
+                        </span>
+                    </div>
+
+                    <div className="mt-3 divide-y divide-line/60 text-xs">
+                        {order.lines.map((line) => {
+                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? String(line.quantity));
+                            return (
+                                <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                                    <span className="font-medium text-ink">{line.name}</span>
+                                    <span className="font-mono font-semibold text-ink tabular-nums">
+                                        {`${formatDecimal(delivered, 3)} ${line.unit}`}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
+                        <span>{`Total ${order.lines.length} bahan pada surat jalan`}</span>
+                        {allowMarketPrice && totals.totalBuy > 0 && (
+                            <span className="font-mono font-semibold text-ink tabular-nums">
+                                {`Total belanja pasar tercatat: ${formatRupiah(totals.totalBuy)}`}
+                            </span>
+                        )}
+                    </div>
+                </div>
             )}
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                 <p className="text-xs text-muted">
-                    Simpan Draf tidak memotong stok. Selesaikan Packing mencatat pembelian, sisa stok/susut, dan menerbitkan Nota Final.
+                    {admin
+                        ? 'Simpan Draf tidak memotong stok. Selesaikan Packing mencatat pembelian, sisa stok/susut, dan menerbitkan Nota Final.'
+                        : 'Simpan Draf tidak memotong stok. Selesaikan Packing mencatat pembelian pasar, sisa stok/susut, dan menerbitkan Surat Jalan.'}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -1024,15 +1071,15 @@ export default function BelanjaPackingWorkspace({
                 </div>
             </div>
 
-            {/* Panel Konfirmasi Nota Siap Diterbitkan */}
+            {/* Panel Konfirmasi Nota / Surat Jalan Siap Diterbitkan */}
             <Dialog open={confirmOpen} onOpenChange={(next) => !submitting && setConfirmOpen(next)}>
                 <DialogContent className="max-w-md rounded-2xl p-6">
                     <div className="text-center">
                         <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                            Konfirmasi Penerbitan Nota
+                            {admin ? 'Konfirmasi Penerbitan Nota' : 'Konfirmasi Penerbitan Surat Jalan'}
                         </p>
                         <DialogTitle className="mt-1 text-xl font-bold text-ink">
-                            Nota Siap Diterbitkan
+                            {admin ? 'Nota Siap Diterbitkan' : 'Surat Jalan Siap Diterbitkan'}
                         </DialogTitle>
                         <DialogDescription className="mt-2 text-sm text-muted">
                             {`${order.rs ?? 'Rumah Sakit'}${order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''}`}
@@ -1056,9 +1103,17 @@ export default function BelanjaPackingWorkspace({
                                 onClick={() => submitAction('finalize', 'save')}
                             >
                                 <Icon name="check" className="h-4 w-4" />
-                                <span>{submitting ? 'Menyimpan Nota...' : 'Simpan Nota Saja'}</span>
+                                <span>
+                                    {submitting
+                                        ? admin
+                                            ? 'Menyimpan Nota...'
+                                            : 'Menyimpan Surat Jalan...'
+                                        : admin
+                                          ? 'Simpan Nota Saja'
+                                          : 'Simpan Surat Jalan'}
+                                </span>
                             </Button>
-                            {admin && (
+                            {admin ? (
                                 <>
                                     <Button
                                         type="button"
@@ -1081,6 +1136,17 @@ export default function BelanjaPackingWorkspace({
                                         <span>Simpan &amp; Cetak Nota</span>
                                     </Button>
                                 </>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="w-full justify-center"
+                                    disabled={submitting}
+                                    onClick={() => submitAction('finalize', 'print')}
+                                >
+                                    <Icon name="printer" className="h-4 w-4" />
+                                    <span>Simpan &amp; Cetak Surat Jalan PDF</span>
+                                </Button>
                             )}
                             <button
                                 type="button"

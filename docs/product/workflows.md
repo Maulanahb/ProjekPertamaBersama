@@ -74,20 +74,20 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 
 ## 1. Matriks Akses Modul per Role
 
-| Modul / Alur | Admin | Gudang | Customer (Portal RS) |
-|---|---|---|---|
-| Dashboard Margin & Analitik BI (`/admin/margin`) | Penuh | Tidak | Tidak |
-| Manajemen Pengguna, Reset Password & Pengajuan Akun | Penuh | Tidak | Tidak |
-| Master Rumah Sakit & Harga Kontrak (`/customers`) | Penuh | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
-| Master Bahan Baku / SKU (`/ingredients`, `/lookup/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat katalog dan stok (**kunci `standard_price` & `selling_price` dihilangkan dari respons; tanpa impor CSV**) | Tidak |
-| Master Vendor / Pasar (`/suppliers`) | Penuh | Lihat daftar & detail | Tidak |
-| Purchase Order Vendor (`/purchase-orders`) | Penuh | Tidak | Tidak |
-| Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal draft + lihat | Konfirmasi / Tolak penerimaan fisik (**kunci `unit_price` dihilangkan dari `details[]`; tanpa catatan internal pembelian**) | Tidak |
-| Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
-| Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review (query antrean `status`/`search`/`customer_id`/`sort`/`dir`/`page` terjaga saat kembali & simpan draf), approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
-| Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat antrean termasuk `?tab=nota` (HTTP 200 tanpa nilai finansial/invoice), baca `unit_sell_price` hanya di detail pesanan, tandai kirim, unduh surat jalan tanpa harga (`showPrices=false`) | Lihat pesanan sendiri + unduh Nota PDF sendiri |
-| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Seleksi nota, siapkan/rekap ulang draf, terbitkan, tandai terkirim, koreksi audit, verifikasi pelunasan & bukti privat, tandai nota berselisih | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
-| Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
+| Modul / Alur | Super Admin (Pemilik) | Admin Operasional | Gudang | Customer (Portal RS) |
+|---|---|---|---|---|
+| Dashboard Margin & Analitik BI (`/admin/margin`) & Biaya Lain | Penuh | Tidak (403) | Tidak (403) | Tidak (403) |
+| Manajemen Pengguna, Reset Password, Pengajuan Akun & Riwayat Transaksi | Penuh | Tidak (403) | Tidak (403) | Tidak (403) |
+| Master Rumah Sakit & Harga Kontrak (`/customers`, `/admin/price-periods`) | Penuh termasuk `publish` & `save_to_contract` | Kelola profil, lihat/draft/impor (tanpa `publish`) | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
+| Master Bahan Baku / SKU (`/ingredients`, `/lookup/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat katalog dan stok (**kunci `standard_price` & `selling_price` dihilangkan; tanpa impor CSV**) | Tidak |
+| Master Vendor / Pasar (`/suppliers`) | Penuh | Penuh | Lihat daftar & detail | Tidak |
+| Purchase Order Vendor (`/purchase-orders`) | Penuh | Penuh | Tidak | Tidak |
+| Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal draft + lihat | Buat/edit/batal draft + lihat | Konfirmasi / Tolak penerimaan fisik + baca nota AI (`interpret`) (**kunci `unit_price` dihilangkan dari `details[]`; tanpa catatan internal pembelian**) | Tidak |
+| Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
+| Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, approve (termasuk `save_to_contract`), reject | Input, review, approve (tanpa `save_to_contract`), reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
+| Pesanan Suplai, Belanja & Packing (`shopping-list`, `/supply-orders`, `/portal/orders`) | Penuh termasuk koreksi nota pasca-Delivered | Penuh (tanpa koreksi pasca-Delivered) | 1 menu `Belanja & Packing` (2 tab: `Belanja & Packing` \| `Surat Jalan Hari Ini`), boleh input harga pasar (`complete-packing`), **100% bebas harga jual/kontrak** (`unit_sell_price` dihilangkan), surat jalan PDF tanpa harga (`showPrices=false`) | Lihat pesanan sendiri + unduh Nota PDF sendiri |
+| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Penuh termasuk verifikasi lunas (`mark-paid`) | Seleksi nota, draf, terbitkan, tandai terkirim, koreksi, bukti bayar (tanpa `mark-paid`) | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
+| Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
 
 ---
 
@@ -191,7 +191,11 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
    - Customer dari RS aktif hanya dapat melihat dan mengunduh PDF invoice berstatus final (`issued`, `sent`, `paid`) milik RS sendiri melalui `/portal/invoices` dan `/monthly-invoices/{id}/pdf`.
 ### Dashboard Margin & Analitik BI (FR-08)
 
-Beranda Admin memusatkan 5 kartu navigasi Prioritas Hari Ini (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) dan tabel antrean pemeriksaan di atas laporan bulanan, tanpa bar tab berulang di atas judul. Angka PO baru hari ini dibedakan dari seluruh PO yang masih perlu ditinjau. Belanja memakai tanggal kirim hari ini, Nota Harian memakai tanggal realisasi hari ini, dan Invoice menghitung nota siap ditagih untuk RS aktif pada bulan berjalan. Halaman operasional Admin (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) menyediakan stepper horizontal ringkas di bawah judul halaman untuk berpindah tahap. Filter bulan laporan digunakan untuk membaca kinerja usaha.
+Beranda utama (`/admin/dashboard`) menampilkan ringkasan simpel berbasis filter bulan dan RS: kartu hero dengan grafik tren harian (`MiniSparkline` dari kombinasi snapshot harian & fallback live) — **Omzet** dan **Laba** untuk `super_admin`, atau **Omzet** dan **Piutang** untuk `admin` operasional (tanpa data laba/HPP/biaya lain) — diikuti daftar **PO & Pekerjaan Aktif**, sementara analitik rincian lengkap (laporan 3 tingkat, beban, dan perbandingan harga) dilipat di dalam `<details>`. Command `ptmas:capture-daily-snapshot` dijadwalkan otomatis setiap pukul **23:55 WIB** (`Asia/Jakarta`) untuk menyimpan snapshot tutup buku harian idempoten (`global` dan `rs:{customer_id}`) ke tabel `daily_operational_snapshots`.
+
+Halaman **Harga Jual** (`/admin/price-periods`) mengelompokkan daftar periode harga per Rumah Sakit dengan dropdown filter RS (publikasi kontrak dibatasi khusus `super_admin`). Pada **Beranda Gudang** (`/gudang/dashboard`), staf Gudang dapat memfilter RS dan langsung masuk ke 1 menu **Belanja & Packing** yang memiliki 2 tab (**Belanja & Packing** | **Surat Jalan Hari Ini**) serta **Penerimaan Fisik**, dapat menginput harga beli pasar (AI/manual), dan tetap 100% bebas harga jual/kontrak di layar maupun PDF Surat Jalan.
+
+Halaman operasional Admin (`PO Masuk`, `Belanja`, `Timbang`, `Nota Harian`, `Invoice`) menyediakan stepper horizontal ringkas di bawah judul halaman untuk berpindah tahap. Filter bulan laporan digunakan untuk membaca kinerja usaha.
 3. **Dashboard Margin & Analitik BI** (`/admin/margin` & `/admin/dashboard`):
    - **Riwayat & Indikator Risiko Harga (`FR-08.01`, `FR-08.02`)**: Menghitung harga beli terakhir, minimum, maksimum, rata-rata tertimbang periode, dan jumlah transaksi dari `material_receipts` terkonfirmasi terhadap harga jual terbit pada akhir bulan terpilih (atau hari ini bila lebih awal). Seluruh transaksi di hari yang sama dipertahankan, dan bila harga pada tanggal beli terakhir berbeda, sistem menahan harga terakhir serta indikator margin sampai urutannya jelas. Panel tren harga beli aktual vs kontrak dan ringkasan kontribusi RS memakai ambang risiko PRD seragam (`15% / 10% / 0%` berbasis nilai mentah sebelum pembulatan, serta membedakan harga jual kosong vs nol).
    - **Biaya Operasional (`FR-08.03`)**: Kategori `shipping` (ongkir), `manpower`, `waste`, `transport`, dan `other` dicatat di tingkat usaha menurut `expense_date` tanpa dibagi ke RS/barang.

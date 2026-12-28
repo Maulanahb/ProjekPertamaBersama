@@ -22,7 +22,7 @@ class AdminFlowUxTest extends TestCase
 
     public function test_admin_flow_counts_menu_and_role_isolation(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $customer = Customer::factory()->create(['is_active' => true]);
         $inactiveCustomer = Customer::factory()->create(['is_active' => false]);

@@ -18,7 +18,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_view_users_list(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         User::factory()->gudang()->create(['name' => 'Staf Gudang 1']);
 
         $response = $this->actingAs($admin)->get(route('admin.users.index'));
@@ -52,7 +52,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_filter_users_by_search_and_role(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         User::factory()->gudang()->create(['name' => 'Budi Gudang', 'email' => 'budi@test.com']);
         User::factory()->customer()->create(['name' => 'RS Portal', 'email' => 'rs@test.com']);
 
@@ -73,21 +73,21 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_view_create_user_form(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
 
         $response = $this->actingAs($admin)->get(route('admin.users.create'));
 
         $response->assertStatus(200);
         $response->assertInertia(fn (Assert $page): Assert => $page
             ->component('Admin/Users/Create')
-            ->has('roles', 3)
+            ->has('roles', 4)
             ->has('statuses', 2)
         );
     }
 
     public function test_admin_can_register_new_user_with_role(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['name' => 'RSUD Kepanjen']);
 
         $response = $this->actingAs($admin)->post(route('admin.users.store'), [
@@ -113,7 +113,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_cannot_register_user_with_duplicate_email(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         User::factory()->create(['email' => 'duplikat@foodflow.test']);
 
         $response = $this->actingAs($admin)->post(route('admin.users.store'), [
@@ -129,7 +129,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_view_edit_user_form(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $targetUser = User::factory()->gudang()->create();
 
         $response = $this->actingAs($admin)->get(route('admin.users.edit', $targetUser));
@@ -148,7 +148,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_update_user_information_and_role(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $targetUser = User::factory()->gudang()->create();
 
         $response = $this->actingAs($admin)->put(route('admin.users.update', $targetUser), [
@@ -168,7 +168,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_toggle_user_status_between_active_and_inactive(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $targetUser = User::factory()->create(['status' => UserStatus::Aktif]);
 
         // Nonaktifkan
@@ -186,7 +186,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_cannot_deactivate_own_account(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
 
         $response = $this->actingAs($admin)->patch(route('admin.users.toggle-status', $admin));
 
@@ -197,7 +197,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_reset_user_password(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $targetUser = User::factory()->create(['password' => Hash::make('old-password')]);
 
         $response = $this->actingAs($admin)->put(route('admin.users.reset-password', $targetUser), [
@@ -213,7 +213,7 @@ class UserManagementTest extends TestCase
 
     public function test_generated_password_is_only_shown_on_the_first_visit_after_reset(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->gudang()->create();
 
         $this->actingAs($admin)->put(route('admin.users.reset-password', $user), ['mode' => 'auto'])
@@ -235,7 +235,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_register_google_only_user_without_manual_password(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
 
         $response = $this->actingAs($admin)->post(route('admin.users.store'), [
             'name' => 'Rina Google SSO',
@@ -259,7 +259,7 @@ class UserManagementTest extends TestCase
 
     public function test_updating_user_email_resets_existing_google_sso_link(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $targetUser = User::factory()->gudang()->create([
             'email' => 'lama@gmail.com',
             'google_id' => 'google-uid-old',
@@ -284,7 +284,7 @@ class UserManagementTest extends TestCase
 
     public function test_admin_can_unlink_google_sso_from_user_account(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $targetUser = User::factory()->gudang()->create([
             'google_id' => 'google-uid-123',
             'avatar' => 'https://example.com/avatar.png',

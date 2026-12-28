@@ -159,9 +159,10 @@ Proyek ini adalah transformasi FoodFlow menjadi sistem ERP & Portal Rumah Sakit 
 - **Mutiara Inayah Maylafaiza (`Mutiara`)**: Quality Assurance & Dokumenter (PHPUnit, E2E/UAT, bug tracker).
 - **Yola Aida (`Yola`)**: Frontend (komponen UI React TS + Tailwind v3, Portal RS, responsivitas).
 
-## 2. Invarian Keamanan & Isolasi 3 Role
-- **`admin`**: Akses penuh ERP, harga beli (`standard_price`), harga kontrak (`selling_price` & `customer_item_prices`), PO vendor, review/approve PO RS, billing, margin BI, dan manajemen user.
-- **`gudang`**: Stok, penerimaan fisik (`material-receipts`), kartu stok, pemenuhan kirim (`supply-orders`). **WAJIB bebas harga beli** (`standard_price`/`unit_price`) di semua props Inertia, ekspor CSV/Excel/Queue, dan print/PDF. Impor CSV master bahan khusus `admin`.
+## 2. Invarian Keamanan & Isolasi 4 Role
+- **`super_admin`** (Pemilik): Akses penuh ERP, harga beli (`standard_price`), harga kontrak (`selling_price` & `customer_item_prices`, termasuk `publish`), PO vendor, review/approve PO RS, billing & verifikasi lunas invoice, koreksi nota final, dashboard margin/HPP/laba BI, input biaya lain, riwayat transaksi, dan manajemen akun.
+- **`admin`** (Admin Operasional): Operasional harian PO RS, revisi, Belanja & Packing, Nota Harian, persiapan/pengiriman Invoice, Katalog Bahan, Harga Jual (lihat/draft/impor, tanpa `publish`), dan Inventori. **DILARANG** mengakses Manajemen Akun, Dashboard Laba/Margin/HPP/Biaya Lain, `publish` kontrak, verifikasi lunas invoice, atau koreksi nota final.
+- **`gudang`** (Staf Gudang & Pengiriman): Beranda Gudang, Belanja & Packing (2 tab: `Belanja & Packing` | `Surat Jalan Hari Ini`), Penerimaan Fisik, Stok Bahan Baku, Kartu Stok, dan Cetak Laporan non-finansial. **Diizinkan** menginput harga pasar & mengunggah nota belanja AI saat belanja/packing, **WAJIB bebas 100% harga jual/kontrak** (`unit_sell_price`, `selling_price`, tagihan, margin, HPP, invoice) dan bebas `standard_price` katalog master di semua props Inertia, ekspor CSV/Excel/Queue, serta PDF Surat Jalan. Impor CSV master bahan bukan untuk `gudang`.
 - **`customer`**: Portal RS terikat `users.customer_id` + status aktif user & RS. **WAJIB bebas `cost_price`/harga beli dan data RS lain**.
 - Seluruh rute auth web & API wajib melewati `EnsureUserIsActive`; pencabutan sesi/token terpusat melalui `UserSessionRevocationService`; login API Sanctum memblokir akun ber-2FA aktif.
 
