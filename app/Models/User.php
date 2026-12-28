@@ -73,9 +73,14 @@ class User extends Authenticatable
         return $this->isSuperAdmin();
     }
 
+    public function canAccessWarehouse(): bool
+    {
+        return in_array($this->role, [UserRole::SuperAdmin, UserRole::Gudang], true);
+    }
+
     public function canInputMarketPrice(): bool
     {
-        return in_array($this->role, [UserRole::SuperAdmin, UserRole::Admin, UserRole::Gudang], true);
+        return $this->canAccessWarehouse();
     }
 
     public function isGudang(): bool

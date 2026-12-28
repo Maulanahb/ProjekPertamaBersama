@@ -23,12 +23,17 @@ class ReportController extends Controller
      */
     public function index(Request $request): InertiaResponse
     {
-        $isAdmin = (bool) $request->user()?->isAdmin();
+        $user = $request->user();
+        $isAdmin = (bool) $user?->isAdmin();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
         $now = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
 
-        $pageTitle = $isAdmin
-            ? 'Pusat Cetak Laporan Operasional & Pengadaan'
-            : 'Pusat Cetak Laporan Gudang & Persediaan';
+        $pageTitle = match (true) {
+            $isSuperAdmin => 'Pusat Cetak Laporan Operasional & Pengadaan',
+            $isAdmin => 'Pusat Cetak Laporan Operasional RS',
+            default => 'Pusat Cetak Laporan Gudang & Persediaan',
+        };
 
         $pageEyebrow = $isAdmin ? 'Laporan PT MAS' : 'Laporan Gudang';
 
@@ -50,23 +55,26 @@ class ReportController extends Controller
                 'routeName' => 'reports.inventory',
                 'button' => 'Cetak Laporan Persediaan (PDF)',
             ],
-            [
+        ];
+
+        if ($canAccessWarehouse) {
+            $reports[] = [
                 'icon' => 'bar',
                 'title' => 'Laporan Kartu Stok',
                 'description' => 'Riwayat kronologis mutasi masuk, keluar pengiriman RS, dan penyesuaian stok gudang.',
                 'routeName' => 'reports.stock-cards',
                 'button' => 'Cetak Kartu Stok (PDF)',
-            ],
-            [
+            ];
+            $reports[] = [
                 'icon' => 'inbox',
                 'title' => 'Laporan Penerimaan Bahan Vendor',
                 'description' => 'Rekap penerimaan dari Pesanan Pembelian (PO) vendor atau pasar langsung beserta kondisi barang.',
                 'routeName' => 'reports.material-receipts',
                 'button' => 'Cetak Laporan Penerimaan (PDF)',
-            ],
-        ];
+            ];
+        }
 
-        if ($isAdmin) {
+        if ($isSuperAdmin) {
             $reports[] = [
                 'icon' => 'file',
                 'title' => 'Laporan Pesanan Pembelian (PO Vendor)',

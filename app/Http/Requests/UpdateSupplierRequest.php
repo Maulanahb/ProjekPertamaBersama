@@ -20,7 +20,7 @@ class UpdateSupplierRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && $user->role === UserRole::Admin;
+        return $user !== null && $user->role === UserRole::SuperAdmin;
     }
 
     /**

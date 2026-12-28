@@ -37,6 +37,10 @@ class ExportController extends Controller
             abort(403, 'Akses Ditolak: Data rumah sakit/klien hanya dapat diekspor oleh Admin.');
         }
 
+        if ($module === 'suppliers' && ! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Data pemasok hanya dapat diekspor oleh Super Admin atau Gudang.');
+        }
+
         $includeBuyPrice = (bool) $request->user()?->isAdmin();
 
         if ($format === 'queue') {

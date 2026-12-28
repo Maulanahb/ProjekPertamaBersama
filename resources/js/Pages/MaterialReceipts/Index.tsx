@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
+import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
 import RowActionButton from '@/Components/Tables/RowActionButton';
 import SortableHeader, { type SortDirection } from '@/Components/Tables/SortableHeader';
 import Badge from '@/Components/Ui/Badge';
@@ -268,6 +269,7 @@ export default function Index({
                     </div>
                 }
             />
+            <ProcurementTabs current="material-receipts.index" />
             <div className="space-y-5">
                 <FlashAlert />
 

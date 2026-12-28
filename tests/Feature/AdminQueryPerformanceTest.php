@@ -24,7 +24,7 @@ class AdminQueryPerformanceTest extends TestCase
 
     public function test_material_receipts_index_uses_single_group_by_query_for_status_counts(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => 'aktif']);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => 'aktif']);
         $supplier = Supplier::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['is_active' => true]);
 

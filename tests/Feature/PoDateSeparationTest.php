@@ -63,7 +63,7 @@ class PoDateSeparationTest extends TestCase
     public function test_admin_po_dated_jan_31_entered_feb_1_uses_jan_price_and_realization_in_feb_bills_in_feb(): void
     {
         $this->travelTo('2026-02-01 09:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['nota_code' => 'HJAN', 'is_active' => true]);
         $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 50, 'is_active' => true]);
         [$janPeriodId] = $this->publishJanFebPeriods($admin, $rs->id, [$ayam->id => 40000], [$ayam->id => 50000]);

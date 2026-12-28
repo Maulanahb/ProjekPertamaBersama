@@ -197,17 +197,17 @@ class NavigationMenuService
             );
 
             $badges = [
-                'purchase-orders.index' => (int) ($row->open_purchase_orders ?? 0),
-                'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
-                'shopping-list.index' => (int) ($row->shopping_today ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
                 'supply-orders.nota' => (int) ($row->nota_today ?? 0),
                 'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
             ];
 
             if ($role === 'super_admin') {
+                $badges['purchase-orders.index'] = (int) ($row->open_purchase_orders ?? 0);
+                $badges['material-receipts.index'] = (int) ($row->material_receipts ?? 0);
+                $badges['shopping-list.index'] = (int) ($row->shopping_today ?? 0);
                 $badges['admin.users.index'] = (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0);
                 $badges['admin.account-requests.index'] = (int) ($row->account_requests ?? 0);
                 $badges['admin.password-resets.index'] = (int) ($row->password_resets ?? 0);
@@ -284,12 +284,15 @@ class NavigationMenuService
             }
             if ($request->routeIs('supply-orders.index')) {
                 if ($query['tab'] === 'nota') {
-                    return $request->query('tab') !== 'timbang';
+                    return $role === 'admin' || $request->query('tab') !== 'timbang';
                 }
 
                 return $request->query('tab') === $query['tab'];
             }
             if ($request->routeIs('supply-orders.show')) {
+                if ($role === 'admin' && $query['tab'] === 'nota') {
+                    return true;
+                }
                 $order = $request->route('supplyOrder');
                 if ($order instanceof SupplyOrder) {
                     return $query['tab'] === 'nota'
@@ -299,6 +302,14 @@ class NavigationMenuService
             }
 
             return false;
+        }
+
+        if ($routeName === 'material-receipts.index' && $role === 'super_admin') {
+            return $request->routeIs('material-receipts.*', 'purchase-orders.*', 'suppliers.*');
+        }
+
+        if ($routeName === 'ingredients.index' && $role === 'gudang') {
+            return $request->routeIs('ingredients.*', 'stock-cards.*', 'stock-adjustments.*');
         }
 
         if ($routeName === 'admin.users.index') {

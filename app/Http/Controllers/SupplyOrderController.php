@@ -328,7 +328,7 @@ class SupplyOrderController extends Controller
             'canViewMargin' => $canViewMargin,
             'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
-            'canFulfill' => ($user->isGudang() || $user->isAdmin())
+            'canFulfill' => $user->canAccessWarehouse()
                 && $supplyOrder->monthly_invoice_id === null
                 && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isSuperAdmin() && $supplyOrder->status === 'delivered')),
             'corrections' => $user->isAdmin()

@@ -241,7 +241,7 @@ class SecurityWaveAHardeningTest extends TestCase
 
     public function test_po_cannot_be_marked_received_prematurely_or_cancelled_after_confirmed_receipt(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => UserStatus::Aktif]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => UserStatus::Aktif]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang, 'status' => UserStatus::Aktif]);
         $vendor = Supplier::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['current_stock' => 0, 'unit' => 'kg']);

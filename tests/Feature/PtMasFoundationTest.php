@@ -135,8 +135,9 @@ class PtMasFoundationTest extends TestCase
         $this->assertNotContains('Menu & Gizi', $adminLabels);
         $this->assertNotContains('Monitoring Produksi', $adminLabels);
         $this->assertContains('Pesanan RS', $adminLabels);
-        $this->assertContains('Belanja & Packing', $adminLabels);
-        $this->assertNotContains('Nota & Invoice', $adminLabels);
+        $this->assertNotContains('Belanja & Packing', $adminLabels);
+        $this->assertContains('Nota & Invoice', $adminLabels);
+        $this->assertNotContains('Pengadaan Vendor', $adminLabels);
         $this->assertNotContains('Pesanan & Nota Kirim', $adminLabels);
         $this->assertNotContains('Nota', $adminLabels);
         $this->assertContains('Katalog Bahan (SKU)', $adminLabels);
@@ -148,6 +149,7 @@ class PtMasFoundationTest extends TestCase
         $this->assertNotContains('Antrean Kirim RS', $gudangLabels);
         $this->assertContains('Belanja & Packing', $gudangLabels);
         $this->assertContains('Penerimaan Fisik', $gudangLabels);
+        $this->assertContains('Stok & Kartu Stok', $gudangLabels);
 
         $this->assertNotEmpty($customerLabels);
         $this->assertContains('Kirim Pesanan', $customerLabels);

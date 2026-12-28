@@ -25,7 +25,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_requires_confirmation_and_each_order_item_exactly_once(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $ingredient = Ingredient::factory()->sufficientStock()->create();
         $order = SupplyOrder::query()->create([
             'customer_id' => Customer::factory()->create()->id, 'order_number' => 'SO-CHECK',
@@ -229,7 +229,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_gudang_supply_orders_and_receipts_hide_billing_and_admin_price_notes(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Isolasi Gudang', 'is_active' => true]);
         $ing = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'kg']);
@@ -377,6 +377,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
     public function test_fulfillment_requires_weight_confirmation_and_preserves_ordered_totals_for_preparing_drafts(): void
     {
         $admin = User::factory()->admin()->create();
+        $superAdmin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $ayam = Ingredient::query()->create([
@@ -479,13 +480,13 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertEquals(54000.0, (float) $order->total_cost_amount);
         $this->assertEquals(18.2, (float) $ayam->refresh()->current_stock);
 
-        $this->actingAs($admin)->post($fulfillUrl, [
+        $this->actingAs($superAdmin)->post($fulfillUrl, [
             'version' => 1,
             'status' => 'delivered',
             'reason' => 'Timbang ulang',
             'items' => [['id' => $item->id, 'delivered_quantity' => 1.5]],
         ])->assertSessionHasErrors('weight_confirmed');
-        $this->actingAs($admin)->post($fulfillUrl, [
+        $this->actingAs($superAdmin)->post($fulfillUrl, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => false,
@@ -502,7 +503,6 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             'reason' => '0',
             'items' => [['id' => $item->id, 'delivered_quantity' => 1.5]],
         ])->assertForbidden();
-        $superAdmin = User::factory()->superAdmin()->create();
         $this->actingAs($superAdmin)->post($fulfillUrl, [
             'version' => 1,
             'status' => 'delivered',
@@ -630,7 +630,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Pecahan', 'is_active' => true]);
         $item = Ingredient::query()->create([

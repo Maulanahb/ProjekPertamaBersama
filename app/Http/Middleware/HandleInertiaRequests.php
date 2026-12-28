@@ -134,6 +134,7 @@ class HandleInertiaRequests extends Middleware
         $isAdmin = $user->isAdmin();
         $isGudang = $user->isGudang();
         $isCustomer = $user->isCustomer();
+        $canAccessWarehouse = $user->canAccessWarehouse();
 
         return [
             'user' => [
@@ -147,9 +148,10 @@ class HandleInertiaRequests extends Middleware
                 'initials' => $initials !== '' ? $initials : Str::upper(Str::substr($user->name, 0, 1)),
             ],
             'permissions' => [
+                'warehouse.access' => $canAccessWarehouse,
                 'ptmas.intake.manage' => $isAdmin,
                 'ptmas.orders.view' => $isAdmin || $isGudang,
-                'ptmas.orders.fulfill' => $isAdmin || $isGudang,
+                'ptmas.orders.fulfill' => $canAccessWarehouse,
                 'ptmas.invoices.manage' => $isAdmin,
                 'ptmas.invoices.mark_paid' => $isSuperAdmin,
                 'ptmas.margin.view' => $isSuperAdmin,
@@ -162,18 +164,18 @@ class HandleInertiaRequests extends Middleware
                 'customers.update' => $isAdmin,
                 'customers.toggle' => $isAdmin,
                 'customers.delete' => $isAdmin,
-                'suppliers.view' => $isAdmin || $isGudang,
-                'suppliers.manage' => $isAdmin,
+                'suppliers.view' => $canAccessWarehouse,
+                'suppliers.manage' => $isSuperAdmin,
                 'ingredients.view' => $isAdmin || $isGudang,
                 'ingredients.manage' => $isAdmin,
                 'admin.users.manage' => $isSuperAdmin,
-                'purchase-orders.view' => $isAdmin,
-                'purchase-orders.manage' => $isAdmin,
-                'material-receipts.view' => $isAdmin || $isGudang,
-                'material-receipts.create' => $isAdmin,
-                'material-receipts.confirm' => $isAdmin || $isGudang,
-                'stock-cards.view' => $isAdmin || $isGudang,
-                'stock-adjustments.create' => $isAdmin || $isGudang,
+                'purchase-orders.view' => $isSuperAdmin,
+                'purchase-orders.manage' => $isSuperAdmin,
+                'material-receipts.view' => $canAccessWarehouse,
+                'material-receipts.create' => $isSuperAdmin,
+                'material-receipts.confirm' => $canAccessWarehouse,
+                'stock-cards.view' => $canAccessWarehouse,
+                'stock-adjustments.create' => $canAccessWarehouse,
                 'profile.edit' => Route::has('profile.edit'),
             ],
         ];

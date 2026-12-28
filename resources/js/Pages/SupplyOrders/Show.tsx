@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { DateInput, parseDate, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import OrderRevision from '@/Components/Forms/OrderRevision';
@@ -179,6 +179,8 @@ function SupplyOrderDetail({
     fallbackLabel,
     restoreDraftFocusRef,
 }: Props & { restoreDraftFocusRef: MutableRefObject<boolean> }) {
+    const { auth } = usePage().props;
+    const canAccessWarehouse = Boolean(auth.permissions?.['warehouse.access']);
     const showMargin = Boolean(canViewMargin);
     const meta = getSupplyOrderStatus(order.status);
     const isCorrection = order.status === 'delivered';
@@ -844,7 +846,7 @@ function SupplyOrderDetail({
             />
 
             <NotaInvoiceTabs
-                active={order.status === 'delivered' ? 'nota' : 'belanja'}
+                active={order.status === 'delivered' || !canAccessWarehouse ? 'nota' : 'belanja'}
                 mode={canViewFinancials ? 'admin' : 'gudang'}
                 customerId={order.customer_id}
                 billingPeriod={(order.realization_date || order.delivery_date).slice(0, 7)}
@@ -922,17 +924,19 @@ function SupplyOrderDetail({
                                 </a>
                             </>
                         )}
-                        <AppLink
-                            href={
-                                order.customer_id
-                                    ? `/shopping-list?customer_id=${order.customer_id}`
-                                    : '/shopping-list'
-                            }
-                            routeName="shopping-list.index"
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                            <span>Kerjakan Pesanan Berikutnya</span>
-                        </AppLink>
+                        {canAccessWarehouse && (
+                            <AppLink
+                                href={
+                                    order.customer_id
+                                        ? `/shopping-list?customer_id=${order.customer_id}`
+                                        : '/shopping-list'
+                                }
+                                routeName="shopping-list.index"
+                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                                <span>Kerjakan Pesanan Berikutnya</span>
+                            </AppLink>
+                        )}
                         <AppLink
                             href={invoiceNextHref}
                             routeName={order.monthly_invoice_id ? 'monthly-invoices.show' : 'monthly-invoices.index'}

@@ -54,6 +54,12 @@ class ExportDataJob implements ShouldQueue
             return;
         }
 
+        if ($this->module === 'suppliers' && ! $actor->canAccessWarehouse()) {
+            Log::warning("ExportDataJob dibatalkan: aktor #{$this->userId} tidak berwenang mengekspor modul suppliers.");
+
+            return;
+        }
+
         $effectiveIncludeBuyPrice = $this->includeBuyPrice && $actor->isAdmin();
 
         Log::info("Worker memulai proses latar belakang ekspor {$this->module} ({$this->format}) untuk user ID {$this->userId}");

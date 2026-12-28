@@ -19,6 +19,7 @@ export function buildFlowTabs(
     billingPeriod: string | undefined,
     periodFull: string,
     customerId?: string | number | null,
+    includeWarehouse = true,
 ): FlowTabItem[] {
     const cid = customerId ? String(customerId).trim() : '';
 
@@ -41,26 +42,27 @@ export function buildFlowTabs(
         ? `/monthly-invoices?${invoiceParams.toString()}`
         : '/monthly-invoices';
 
-    return [
+    const items: Array<Omit<FlowTabItem, 'step'>> = [
         {
             key: 'po_masuk',
-            step: 1,
             label: 'Pesanan RS',
             href: poHref,
             routeName: 'order-intakes.index',
             scopeTitle: 'Semua PO yang perlu ditinjau',
         },
-        {
-            key: 'belanja',
-            step: 2,
-            label: 'Belanja & Packing',
-            href: shoppingHref,
-            routeName: 'shopping-list.index',
-            scopeTitle: `Belanja & packing terjadwal hari ini (${dateShort})`,
-        },
+        ...(includeWarehouse
+            ? [
+                  {
+                      key: 'belanja' as const,
+                      label: 'Belanja & Packing',
+                      href: shoppingHref,
+                      routeName: 'shopping-list.index',
+                      scopeTitle: `Belanja & packing terjadwal hari ini (${dateShort})`,
+                  },
+              ]
+            : []),
         {
             key: 'nota',
-            step: 3,
             label: 'Nota Harian',
             href: `/supply-orders?${notaParams.toString()}`,
             routeName: 'supply-orders.index',
@@ -68,13 +70,14 @@ export function buildFlowTabs(
         },
         {
             key: 'invoice',
-            step: 4,
             label: 'Invoice Bulanan',
             href: invoiceHref,
             routeName: 'monthly-invoices.index',
             scopeTitle: `Nota siap ditagih RS aktif periode ${periodFull}`,
         },
     ];
+
+    return items.map((item, idx) => ({ ...item, step: idx + 1 }));
 }
 
 function getPathname(url: string): string {
@@ -240,7 +243,8 @@ export default function AdminFlowTabs({ autoPlaced }: AdminFlowTabsProps = {}) {
     const dateShort = app.operationalDateShort;
     const periodFull = app.operationalPeriodFull ?? app.operationalPeriodLabel ?? 'bulan berjalan';
     const contextCustomerId = resolveContextCustomerId(url, props as Record<string, unknown>);
-    const flowTabs = buildFlowTabs(dateShort, app.operationalPeriod, periodFull, contextCustomerId);
+    const canAccessWarehouse = Boolean(auth.permissions?.['warehouse.access']);
+    const flowTabs = buildFlowTabs(dateShort, app.operationalPeriod, periodFull, contextCustomerId, canAccessWarehouse);
 
     return (
         <nav
