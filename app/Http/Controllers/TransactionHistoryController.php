@@ -38,6 +38,23 @@ class TransactionHistoryController extends Controller
         $search = mb_strtolower(trim((string) ($validated['search'] ?? '')));
 
         $entries = [];
+        $fromBoundary = $from !== null
+            ? Carbon::createFromFormat('Y-m-d', $from, $tz)->startOfDay()->format('Y-m-d H:i:s')
+            : null;
+        $toBoundary = $to !== null
+            ? Carbon::createFromFormat('Y-m-d', $to, $tz)->endOfDay()->format('Y-m-d H:i:s')
+            : null;
+
+        $applySqlDateRange = static function ($query, string $coalesceExpr) use ($fromBoundary, $toBoundary) {
+            if ($fromBoundary !== null) {
+                $query->whereRaw("{$coalesceExpr} >= ?", [$fromBoundary]);
+            }
+            if ($toBoundary !== null) {
+                $query->whereRaw("{$coalesceExpr} <= ?", [$toBoundary]);
+            }
+
+            return $query;
+        };
 
         $inDateRange = static function (?Carbon $timestamp) use ($from, $to, $tz): bool {
             if (! $timestamp instanceof Carbon) {
@@ -56,13 +73,12 @@ class TransactionHistoryController extends Controller
 
         // 1. Riwayat PO (OrderIntake)
         if ($type === 'all' || $type === 'po') {
-            $intakes = OrderIntake::query()
+            $intakesQuery = OrderIntake::query()
                 ->where('status', '!=', 'customer_draft')
                 ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
-                ->with(['customer:id,name', 'uploader:id,name', 'reviewer:id,name', 'approver:id,name'])
-                ->latest('id')
-                ->limit(100)
-                ->get();
+                ->with(['customer:id,name', 'uploader:id,name', 'reviewer:id,name', 'approver:id,name']);
+            $applySqlDateRange($intakesQuery, 'COALESCE(approved_at, reviewed_at, created_at)');
+            $intakes = $intakesQuery->latest('id')->limit(100)->get();
 
             foreach ($intakes as $intake) {
                 $ts = $intake->approved_at ?? $intake->reviewed_at ?? $intake->created_at;
@@ -103,11 +119,10 @@ class TransactionHistoryController extends Controller
 
         // 2. Riwayat Pembelian (MaterialReceipt — hanya ketika tidak memfilter RS tertentu)
         if (($type === 'all' || $type === 'purchase') && $customerId === null) {
-            $receipts = MaterialReceipt::query()
-                ->with(['supplier:id,name', 'creator:id,name', 'confirmer:id,name', 'details:id,material_receipt_id,quantity,unit_price,ingredient_name_snapshot'])
-                ->latest('id')
-                ->limit(100)
-                ->get();
+            $receiptsQuery = MaterialReceipt::query()
+                ->with(['supplier:id,name', 'creator:id,name', 'confirmer:id,name', 'details:id,material_receipt_id,quantity,unit_price,ingredient_name_snapshot']);
+            $applySqlDateRange($receiptsQuery, 'COALESCE(confirmed_at, created_at)');
+            $receipts = $receiptsQuery->latest('id')->limit(100)->get();
 
             foreach ($receipts as $receipt) {
                 $ts = $receipt->confirmed_at ?? $receipt->created_at;
@@ -140,13 +155,12 @@ class TransactionHistoryController extends Controller
 
         // 3. Riwayat Packing & Nota (SupplyOrder)
         if ($type === 'all' || $type === 'delivery') {
-            $orders = SupplyOrder::query()
+            $ordersQuery = SupplyOrder::query()
                 ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
                 ->with(['customer:id,name', 'confirmer:id,name', 'creator:id,name'])
-                ->withCount('items')
-                ->latest('id')
-                ->limit(100)
-                ->get();
+                ->withCount('items');
+            $applySqlDateRange($ordersQuery, 'COALESCE(delivered_at, confirmed_at, created_at)');
+            $orders = $ordersQuery->latest('id')->limit(100)->get();
 
             $delivererIds = $orders->pluck('delivered_by')->filter()->unique()->all();
             $delivererNames = $delivererIds !== []
@@ -191,12 +205,10 @@ class TransactionHistoryController extends Controller
 
         // 4. Riwayat Perubahan Harga (IngredientPriceLog)
         if (($type === 'all' || $type === 'price') && $customerId === null) {
-            $priceLogs = IngredientPriceLog::query()
-                ->with(['ingredient:id,name,unit', 'changer:id,name'])
-                ->latest('recorded_at')
-                ->latest('id')
-                ->limit(100)
-                ->get();
+            $priceLogsQuery = IngredientPriceLog::query()
+                ->with(['ingredient:id,name,unit', 'changer:id,name']);
+            $applySqlDateRange($priceLogsQuery, 'COALESCE(recorded_at, created_at)');
+            $priceLogs = $priceLogsQuery->latest('recorded_at')->latest('id')->limit(100)->get();
 
             foreach ($priceLogs as $log) {
                 $ts = $log->recorded_at ?? $log->created_at;
@@ -233,12 +245,11 @@ class TransactionHistoryController extends Controller
 
         // 5. Riwayat Invoice & Pembayaran (MonthlyInvoice)
         if ($type === 'all' || $type === 'invoice') {
-            $invoices = MonthlyInvoice::query()
+            $invoicesQuery = MonthlyInvoice::query()
                 ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
-                ->with(['customer:id,name', 'creator:id,name', 'issuer:id,name', 'sender:id,name', 'payer:id,name'])
-                ->latest('id')
-                ->limit(100)
-                ->get();
+                ->with(['customer:id,name', 'creator:id,name', 'issuer:id,name', 'sender:id,name', 'payer:id,name']);
+            $applySqlDateRange($invoicesQuery, 'COALESCE(paid_at, sent_at, issued_at, created_at)');
+            $invoices = $invoicesQuery->latest('id')->limit(100)->get();
 
             foreach ($invoices as $invoice) {
                 $ts = $invoice->paid_at ?? $invoice->sent_at ?? $invoice->issued_at ?? $invoice->created_at;

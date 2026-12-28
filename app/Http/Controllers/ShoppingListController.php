@@ -437,7 +437,7 @@ class ShoppingListController extends Controller
 
             // Hitung total susut per ingredient jika pengguna memilih "Susut" untuk selisih (dibeli > dikirim).
             $wasteByIngredient = [];
-            $lineByIngredient = [];
+            $linesByIngredient = [];
             $inlineBoughtRows = [];
 
             foreach ($validated['items'] as $row) {
@@ -457,15 +457,15 @@ class ShoppingListController extends Controller
                     : 0.0;
                 $remainderAction = (string) ($row['remainder_action'] ?? 'stock');
 
-                $lineByIngredient[$ingId] = [
+                $linesByIngredient[$ingId][] = [
                     'item' => $item,
                     'delivered' => $delivered,
                     'bought' => $bought,
                 ];
 
                 if ($bought > $delivered + 0.0001 && $remainderAction === 'waste') {
-                    $wasteQty = round($bought - $delivered, 2);
-                    $wasteByIngredient[$ingId] = round(($wasteByIngredient[$ingId] ?? 0.0) + $wasteQty, 2);
+                    $wasteQty = round($bought - $delivered, 3);
+                    $wasteByIngredient[$ingId] = round(($wasteByIngredient[$ingId] ?? 0.0) + $wasteQty, 3);
                 }
 
                 if ($bought > 0.0001) {
@@ -477,7 +477,7 @@ class ShoppingListController extends Controller
                         ? $delivered
                         : $bought;
                     $damagedQty = $remainderAction === 'waste' && $bought > $delivered + 0.0001
-                        ? round($bought - $delivered, 2)
+                        ? round($bought - $delivered, 3)
                         : 0.0;
 
                     $inlineBoughtRows[] = [
@@ -508,10 +508,10 @@ class ShoppingListController extends Controller
                         $qty = round((float) $rItem['quantity'], 3);
                         $wasteTake = 0.0;
                         if (($remainingWaste[$ingId] ?? 0.0) > 0.0001) {
-                            $wasteTake = min($qty, round((float) $remainingWaste[$ingId], 2));
-                            $remainingWaste[$ingId] = round((float) $remainingWaste[$ingId] - $wasteTake, 2);
+                            $wasteTake = min($qty, round((float) $remainingWaste[$ingId], 3));
+                            $remainingWaste[$ingId] = round((float) $remainingWaste[$ingId] - $wasteTake, 3);
                         }
-                        $goodQty = max(0.0, round($qty - $wasteTake, 2));
+                        $goodQty = max(0.0, round($qty - $wasteTake, 3));
                         $receiptItems[] = [
                             'ingredient_id' => $ingId,
                             'unit' => (string) $rItem['unit'],
@@ -558,38 +558,47 @@ class ShoppingListController extends Controller
                 $createdReceipts[] = $confirmedReceipt;
             }
 
-            // Tautkan alokasi penerimaan ke item PO untuk ketertelusuran sumber pembelian (tanpa memotong stok dua kali).
-            $allocatedRemainingByIng = [];
-            foreach ($lineByIngredient as $ingId => $info) {
-                $allocatedRemainingByIng[$ingId] = $info['delivered'];
+            // Tautkan alokasi penerimaan ke seluruh baris PO per SKU (termasuk jika ada >1 baris dengan SKU sama).
+            $allocatedRemainingByItem = [];
+            foreach ($linesByIngredient as $ingLines) {
+                foreach ($ingLines as $info) {
+                    $allocatedRemainingByItem[$info['item']->id] = $info['delivered'];
+                }
             }
             foreach ($createdReceipts as $confirmedReceipt) {
                 foreach ($confirmedReceipt->details as $detail) {
                     $ingId = (int) $detail->ingredient_id;
-                    if (! $detail->condition->isAccepted() || ! isset($lineByIngredient[$ingId])) {
+                    if (! $detail->condition->isAccepted() || ! isset($linesByIngredient[$ingId])) {
                         continue;
                     }
-                    $needAlloc = round((float) ($allocatedRemainingByIng[$ingId] ?? 0.0), 3);
-                    if ($needAlloc <= 0.0001) {
-                        continue;
+                    $detailRemaining = round((float) $detail->quantity, 3);
+                    foreach ($linesByIngredient[$ingId] as $info) {
+                        if ($detailRemaining <= 0.0001) {
+                            break;
+                        }
+                        /** @var SupplyOrderItem $orderItem */
+                        $orderItem = $info['item'];
+                        $needAlloc = round((float) ($allocatedRemainingByItem[$orderItem->id] ?? 0.0), 3);
+                        if ($needAlloc <= 0.0001) {
+                            continue;
+                        }
+                        $allocQty = min($detailRemaining, $needAlloc);
+                        if ($allocQty <= 0.0001) {
+                            continue;
+                        }
+                        DB::table('receipt_allocations')->insert([
+                            'material_receipt_detail_id' => $detail->id,
+                            'supply_order_item_id' => $orderItem->id,
+                            'quantity' => $allocQty,
+                            'created_by' => $actor->id,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                        $orderItem->reserved_quantity = round(min((float) $orderItem->quantity, (float) $orderItem->reserved_quantity + $allocQty), 3);
+                        $orderItem->save();
+                        $allocatedRemainingByItem[$orderItem->id] = round($needAlloc - $allocQty, 3);
+                        $detailRemaining = round($detailRemaining - $allocQty, 3);
                     }
-                    $allocQty = min(round((float) $detail->quantity, 3), $needAlloc);
-                    if ($allocQty <= 0.0001) {
-                        continue;
-                    }
-                    /** @var SupplyOrderItem $orderItem */
-                    $orderItem = $lineByIngredient[$ingId]['item'];
-                    DB::table('receipt_allocations')->insert([
-                        'material_receipt_detail_id' => $detail->id,
-                        'supply_order_item_id' => $orderItem->id,
-                        'quantity' => $allocQty,
-                        'created_by' => $actor->id,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                    $orderItem->reserved_quantity = round(min((float) $orderItem->quantity, (float) $orderItem->reserved_quantity + $allocQty), 3);
-                    $orderItem->save();
-                    $allocatedRemainingByIng[$ingId] = round($needAlloc - $allocQty, 3);
                 }
             }
 
