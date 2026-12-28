@@ -37,6 +37,7 @@ interface Props {
         customer_id?: string;
         sort?: string;
         dir?: string;
+        view?: string;
     };
     stats: {
         needs_review: number;
@@ -169,6 +170,7 @@ export default function OrderIntakesIndex({
             customer_id: string;
             sort: string;
             dir: string;
+            view: string;
         }>,
     ) => {
         const nextStatus = patch.status ?? filters.status ?? "needs_review";
@@ -179,8 +181,10 @@ export default function OrderIntakesIndex({
             patch.dir ??
             filters.dir ??
             (nextSort === "customer" ? "asc" : "desc");
+        const nextView = patch.view ?? filters.view ?? "preview";
 
         const query: Record<string, string> = { status: nextStatus };
+        if (nextView === "all") query.view = "all";
         if (nextSearch !== "") query.search = nextSearch;
         if (nextCustomer !== "") query.customer_id = nextCustomer;
         if (nextSort !== "latest" || nextDir !== "desc") {
@@ -304,43 +308,63 @@ export default function OrderIntakesIndex({
                     <div className="grid w-full grid-cols-3 gap-3.5 sm:w-auto">
                         {[
                             {
+                                status: "needs_review",
                                 label: "Ditinjau",
                                 value: stats.needs_review,
                                 note: "siap proses",
                                 color: "text-[#8B5E4A]",
                             },
                             {
+                                status: "approved",
                                 label: "Pesanan",
                                 value: stats.approved,
                                 note: "nota dibuat",
                                 color: "text-[#1F6F5C]",
                             },
                             {
+                                status: "rejected",
                                 label: "Ditolak",
                                 value: stats.rejected,
                                 note: "arsip duplikat",
                                 color: "text-ink",
                             },
-                        ].map((item) => (
-                            <div
-                                key={item.label}
-                                className="min-w-0 rounded-xl border border-line bg-white px-3 py-3 sm:min-w-[162px] sm:px-[18px]"
-                            >
-                                <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
-                                    {item.label}
-                                </p>
-                                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
-                                    <span
-                                        className={`text-2xl font-semibold tabular-nums ${item.color}`}
-                                    >
-                                        {item.value}
-                                    </span>
-                                    <span className="text-[13px] text-muted">
-                                        {item.note}
-                                    </span>
-                                </div>
-                            </div>
-                        ))}
+                        ].map((item) => {
+                            const active =
+                                filters.status === item.status &&
+                                filters.view === "all";
+                            return (
+                                <button
+                                    key={item.label}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                        applyFilters({
+                                            status: item.status,
+                                            view: "all",
+                                        })
+                                    }
+                                    className={`min-w-0 rounded-xl border bg-white px-3 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-w-[162px] sm:px-[18px] ${
+                                        active
+                                            ? "border-primary ring-1 ring-primary/25"
+                                            : "border-line hover:border-primary/50"
+                                    }`}
+                                >
+                                    <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
+                                        {item.label}
+                                    </p>
+                                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
+                                        <span
+                                            className={`text-2xl font-semibold tabular-nums ${item.color}`}
+                                        >
+                                            {item.value}
+                                        </span>
+                                        <span className="text-[13px] text-muted">
+                                            {item.note}
+                                        </span>
+                                    </div>
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
             </div>
@@ -844,7 +868,25 @@ export default function OrderIntakesIndex({
                     )}
                 </div>
 
-                {paginatedData && <Pagination paginated={paginatedData} />}
+                {filters.view === "all" ? (
+                    paginatedData && <Pagination paginated={paginatedData} />
+                ) : (
+                    pagination &&
+                    pagination.total > intakes.length && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm sm:px-6">
+                            <span className="text-muted tabular-nums">
+                                {`Menampilkan ${intakes.length} dari ${pagination.total} PO`}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => applyFilters({ view: "all" })}
+                                className="font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            >
+                                Lihat semua
+                            </button>
+                        </div>
+                    )
+                )}
             </div>
 
             <Dialog
