@@ -20,6 +20,7 @@ use App\Services\MaterialReceiptService;
 use App\Services\PtMas\UnitNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -248,14 +249,23 @@ class MaterialReceiptController extends Controller
     }
 
     /**
-     * Menampilkan formulir input draft penerimaan bahan (khusus Admin).
+     * Tambahkan vendor aktif dari formulir pembelian.
      */
+    public function storeVendor(Request $request): JsonResponse
+    {
+        $data = $request->validate(['name' => ['required', 'string', 'max:255', 'unique:vendors,name']]);
+        $vendor = Supplier::create([...$data, 'is_active' => true]);
+
+        return response()->json($vendor->only(['id', 'name']), 201);
+    }
+
     public function create(Request $request): InertiaResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
-        }
 
+        $owner = $request->user()->isSuperAdmin();
+        $adminOnly = ! $request->user()->canAccessWarehouse();
+        abort_if(! $owner && $request->filled('purchase_order_id'), 403);
+        abort_if($adminOnly && ($request->filled('shopping') || $request->filled('from')), 403);
         $shoppingItems = [];
         if ($request->filled('shopping') && ! $request->integer('purchase_order_id')) {
             $request->validate(['shopping' => ['string', 'max:16000', 'regex:/^\d+(,\d+)*$/D']]);
@@ -289,14 +299,16 @@ class MaterialReceiptController extends Controller
 
         return Inertia::render('MaterialReceipts/Create', [
             'shoppingItems' => array_values($shoppingItems),
-            ...$this->formOptions(),
+            ...$this->formOptions($owner),
+            'personalHistory' => $adminOnly ? MaterialReceipt::where('created_by', $request->user()->id)
+                ->latest('id')->limit(25)->get(['id', 'receipt_number', 'receipt_date', 'status']) : null,
             'selectedPoId' => $selectedPoId,
             'initialItems' => $initialItems,
             'focusOrderContext' => $focusOrderContext,
             'today' => now()->format('Y-m-d'),
             'flowContext' => $flowContext,
-            'backUrl' => $backUrl,
-            'backLabel' => $backLabel,
+            'backUrl' => $adminOnly ? route('admin.dashboard') : $backUrl,
+            'backLabel' => $adminOnly ? 'Beranda' : $backLabel,
         ]);
     }
 
@@ -447,9 +459,6 @@ class MaterialReceiptController extends Controller
 
     public function store(StoreMaterialReceiptRequest $request): RedirectResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
-        }
 
         $data = $request->validated();
         $file = $request->file('evidence');
@@ -474,6 +483,9 @@ class MaterialReceiptController extends Controller
                 : ['separate_purchase' => "Rincian pembelian sama. $message"]);
         }
 
+        if (! $request->user()->canAccessWarehouse()) {
+            return redirect()->route('material-receipts.create')->with('success', "Pembelian {$receipt->receipt_number} dikirim ke Gudang.");
+        }
         $flowContext = $this->extractFlowContext($request);
 
         return redirect()
@@ -1059,9 +1071,10 @@ class MaterialReceiptController extends Controller
      *     conditions: list<array{value: string, label: string}>
      * }
      */
-    private function formOptions(): array
+    private function formOptions(bool $owner = true): array
     {
         $purchaseOrders = PurchaseOrder::query()
+            ->when(! $owner, fn (Builder $query): Builder => $query->whereRaw('1 = 0'))
             ->with(['vendor', 'details.ingredient', 'materialReceipts.details'])
             ->whereIn('status', [
                 PurchaseOrderStatus::Ordered,
@@ -1111,7 +1124,7 @@ class MaterialReceiptController extends Controller
                 'id' => $ingredient->id,
                 'name' => $ingredient->name,
                 'unit' => $ingredient->unit,
-                'standard_price' => (float) $ingredient->standard_price > 0 ? (string) (float) $ingredient->standard_price : '',
+                ...($owner ? ['standard_price' => (float) $ingredient->standard_price > 0 ? (string) (float) $ingredient->standard_price : ''] : []),
             ])->all(),
             'conditions' => collect(MaterialCondition::cases())
                 ->reject(fn (MaterialCondition $condition): bool => $condition->isAccepted())

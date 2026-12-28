@@ -172,7 +172,7 @@ class HandleInertiaRequests extends Middleware
                 'purchase-orders.view' => $isSuperAdmin,
                 'purchase-orders.manage' => $isSuperAdmin,
                 'material-receipts.view' => $canAccessWarehouse,
-                'material-receipts.create' => $isSuperAdmin,
+                'material-receipts.create' => $isAdmin || $isGudang,
                 'material-receipts.confirm' => $canAccessWarehouse,
                 'stock-cards.view' => $canAccessWarehouse,
                 'stock-adjustments.create' => $canAccessWarehouse,

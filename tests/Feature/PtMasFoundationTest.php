@@ -148,7 +148,7 @@ class PtMasFoundationTest extends TestCase
         $this->assertNotContains('Verifikasi Permintaan', $gudangLabels);
         $this->assertNotContains('Antrean Kirim RS', $gudangLabels);
         $this->assertContains('Belanja & Packing', $gudangLabels);
-        $this->assertContains('Penerimaan Fisik', $gudangLabels);
+        $this->assertContains('Pembelian Bahan Baku', $gudangLabels);
         $this->assertContains('Stok & Kartu Stok', $gudangLabels);
 
         $this->assertNotEmpty($customerLabels);

@@ -6,7 +6,16 @@ import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
 import type { SupplierProps } from '@/types/supplier';
 
-export default function Show({ supplier }: SupplierProps) {
+import { formatCompactDate, formatRupiah } from '@/lib/units';
+
+type Price = { ingredient_id: number; ingredient: string; vendor: string; price: number | string; purchased: string; unit: string };
+type Purchases = {
+    summary: { receipts: number; total: number | string | null; unpriced: number };
+    prices: { last: Price; previous: number | string | null; other: Price | null }[];
+    receipts: { id: number; receipt_number: string; receipt_date: string; supplier_name_snapshot: string; issues: number; amount: number | string | null }[];
+};
+
+export default function Show({ supplier, purchases }: SupplierProps & { purchases?: Purchases }) {
     const { auth } = usePage().props;
 
     return (
@@ -134,6 +143,30 @@ export default function Show({ supplier }: SupplierProps) {
                         </div>
                     </dl>
                 </Card>
+                {purchases && <Card className="mt-5 min-w-0 space-y-4 p-4 sm:p-6">
+                    <h2 className="text-lg font-semibold">Pembelian terkonfirmasi</h2>
+                    <p>{purchases.summary.receipts} penerimaan ? Total harga tercatat {formatRupiah(Number(purchases.summary.total))}</p>
+                    {Number(purchases.summary.unpriced) > 0 && <p>{purchases.summary.unpriced} baris tanpa harga tidak masuk total.</p>}
+                    <h3 className="font-semibold">Harga terakhir per bahan</h3>
+                    <p className="text-sm text-muted">Hanya bahan berkondisi baik dengan harga positif. Pembanding memakai harga terakhir terendah dari vendor lain untuk satuan yang sama.</p>
+                    {!purchases.prices.length && <p>Belum ada harga yang bisa dibandingkan.</p>}
+                    {purchases.prices.map(({ last, previous, other }) => {
+                        const change = Number(last.price) - Number(previous);
+                        return <div key={last.ingredient_id + last.unit} className="grid gap-2 border-t border-line py-3 sm:grid-cols-3">
+                            <strong>{last.ingredient} / {last.unit}</strong>
+                            <div>{formatRupiah(Number(last.price))} ? {formatCompactDate(last.purchased)}
+                                <p className="text-sm">{previous == null ? 'Harga pertama' : change === 0 ? 'Tetap' : (change > 0 ? 'Naik ' : 'Turun ') + formatRupiah(Math.abs(change))}</p>
+                            </div>
+                            <div>{other ? <>{other.vendor} ? {formatRupiah(Number(other.price))} ? {formatCompactDate(other.purchased)}</> : 'Belum ada pembanding'}</div>
+                        </div>;
+                    })}
+                    <h3 className="font-semibold">25 penerimaan terakhir</h3>
+                    {purchases.receipts.map(row => <AppLink key={row.id} routeName="material-receipts.show" href={route('material-receipts.show', row.id)}
+                        className="block border-t border-line py-3 text-primary hover:underline">
+                        {row.receipt_number} ? {formatCompactDate(row.receipt_date)} ? {row.supplier_name_snapshot} ? {row.amount == null ? 'Tanpa harga' : formatRupiah(Number(row.amount))}
+                        <span className="block text-sm text-muted">{row.issues} baris bermasalah (rusak, kedaluwarsa, atau tidak sesuai)</span>
+                    </AppLink>)}
+                </Card>}
             </div>
         </ErpLayout>
     );

@@ -195,12 +195,14 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
         ->middleware('role:super_admin,gudang')
         ->name('material-receipts.index');
-    Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])
-        ->middleware('role:super_admin')
-        ->name('material-receipts.create');
-    Route::post('/material-receipts', [MaterialReceiptController::class, 'store'])
-        ->middleware('role:super_admin')
-        ->name('material-receipts.store');
+    Route::middleware('role:super_admin,admin,gudang')->group(function (): void {
+        Route::post('/material-receipts/vendors', [MaterialReceiptController::class, 'storeVendor'])->middleware('throttle:20,1')->name('material-receipts.vendors.store');
+        Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
+        Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])
+            ->name('material-receipts.create');
+        Route::post('/material-receipts', [MaterialReceiptController::class, 'store'])
+            ->name('material-receipts.store');
+    });
     Route::get('/material-receipts/{materialReceipt}', [MaterialReceiptController::class, 'show'])
         ->middleware('role:super_admin,gudang')
         ->name('material-receipts.show');
@@ -273,7 +275,6 @@ Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->group(function
     Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
     Route::post('/shopping-list/{supplyOrder}/complete-packing', [ShoppingListController::class, 'completePacking'])->name('shopping-list.complete-packing');
-    Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin'])->group(function (): void {
