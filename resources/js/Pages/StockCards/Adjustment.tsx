@@ -2,7 +2,7 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField, RequiredFieldsLegend, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -10,6 +10,7 @@ import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { AdjustmentProps } from '@/types/inventory';
 
 const stockFormat = new Intl.NumberFormat('id-ID', {
@@ -18,11 +19,27 @@ const stockFormat = new Intl.NumberFormat('id-ID', {
 });
 
 export default function Adjustment({ ingredients, selectedIngredientId, today }: AdjustmentProps) {
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, processing, errors, isDirty } = useForm({
         ingredient_id: String(selectedIngredientId ?? ''),
         physical_count: '',
         adjustment_date: today,
         notes: '',
+    });
+    const draftKey = selectedIngredientId
+        ? `stock-adjustment:create:ingredient:${selectedIngredientId}`
+        : 'stock-adjustment:create';
+    const { clearDraft, notice } = useFormDraft({
+        key: draftKey,
+        data,
+        dirty: isDirty,
+        restore: (saved) => {
+            setData({
+                ingredient_id: typeof saved.ingredient_id === 'string' ? saved.ingredient_id : '',
+                physical_count: typeof saved.physical_count === 'string' ? saved.physical_count : '',
+                adjustment_date: typeof saved.adjustment_date === 'string' ? saved.adjustment_date : today,
+                notes: typeof saved.notes === 'string' ? saved.notes : '',
+            });
+        },
     });
     const ingredient = ingredients.find((entry) => String(entry.id) === data.ingredient_id);
     const currentStock = ingredient?.current_stock ?? 0;
@@ -34,7 +51,9 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        post(route('stock-adjustments.store'));
+        post(route('stock-adjustments.store'), {
+            onSuccess: () => clearDraft(),
+        });
     }
 
     return (
@@ -62,6 +81,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
             <div className="mx-auto max-w-4xl space-y-5">
                 <FlashAlert />
                 <ErrorSummary errors={errors} />
+                {notice}
                 <Card>
                     <div className="mb-6 flex items-start gap-3 rounded-input bg-info-bg p-4 text-small text-info-text">
                         <Icon name="info" className="h-5 w-5 shrink-0" />
@@ -71,6 +91,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                         </p>
                     </div>
                     <form onSubmit={submit} className="space-y-6">
+                        <RequiredFieldsLegend />
                         <FormField
                             htmlFor="ingredient_id"
                             label="Pilih Bahan Baku"
@@ -79,6 +100,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                         >
                             <Combobox
                                 id="ingredient_id"
+                                required
                                 value={data.ingredient_id}
                                 onValueChange={(value) => setData('ingredient_id', value)}
                                 placeholder="Belum ada bahan baku aktif"

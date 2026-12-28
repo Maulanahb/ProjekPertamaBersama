@@ -1,5 +1,5 @@
 ﻿import { router } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
@@ -12,6 +12,7 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 
 type Line = ShoppingLine;
 type Order = ShoppingOrder;
@@ -39,6 +40,7 @@ type Props = {
     customers?: CustomerFilterOption[];
     selectedCustomerId?: string;
     activeOrderId?: number | null;
+    initialSearch?: string;
     today: string;
     tomorrow: string;
     from: string;
@@ -89,9 +91,9 @@ type DateHospitalGroup = {
 };
 
 const pillBtn =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-outline bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50';
 const pillActive =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-primary/40 bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
 
 const toMilli = (n: number) => Math.round(n * 1000);
 const fromMilli = (m: number) => m / 1000;
@@ -307,7 +309,7 @@ function Stock({ line, order }: { line: Line; order: Order }) {
                             max={max}
                             step="0.001"
                             defaultValue={line.reserved > 0 ? line.reserved : max}
-                            className="mt-1 block w-32 rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-ink tabular-nums"
+                            className="mt-1 block w-32 rounded-lg border border-outline bg-white px-3 py-1.5 text-sm text-ink tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         />
                     </label>
                     <p className="text-muted">Kurangi angka untuk memakai sebagian. Isi 0 untuk melepas cadangan.</p>
@@ -393,7 +395,7 @@ function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'source
                 Hanya penerimaan kondisi baik yang sudah dikonfirmasi gudang. Alokasi dibatasi sisa nota dan saldo bebas bersama (tidak dihitung ganda).
             </p>
             <select
-                className="mt-2 block w-full rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-ink"
+                className="mt-2 block w-full rounded-xl border border-outline bg-white px-3 py-2 text-xs font-medium text-ink focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 aria-label="Nota pembelian"
                 value={id}
                 onChange={(e) => {
@@ -464,7 +466,7 @@ function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'source
                                     <div className="flex items-center gap-2">
                                         <input
                                             type="number"
-                                            className="w-24 rounded-lg border border-line bg-white px-2.5 py-1 text-right text-xs tabular-nums"
+                                            className="w-24 rounded-lg border border-outline bg-white px-2.5 py-1 text-right text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             required
                                             min="0"
                                             max={need}
@@ -505,6 +507,7 @@ export default function ShoppingList({
     customers = [],
     selectedCustomerId = '',
     activeOrderId = null,
+    initialSearch = '',
     today,
     tomorrow,
     from,
@@ -518,12 +521,30 @@ export default function ShoppingList({
 }: Props) {
     const allowMarketPrice = canInputMarketPrice ?? admin;
     const [viewMode, setViewMode] = useState<ViewMode>('per_rs');
+    const viewTabRefs = useRef<Partial<Record<ViewMode, HTMLButtonElement | null>>>({});
+    const viewModes: readonly ViewMode[] = ['per_rs', 'gabungan'];
+
+    const handleViewModeKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+        let nextIndex: number | null = null;
+        if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % viewModes.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + viewModes.length) % viewModes.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = viewModes.length - 1;
+
+        if (nextIndex !== null) {
+            event.preventDefault();
+            const nextMode = viewModes[nextIndex];
+            setViewMode(nextMode);
+            viewTabRefs.current[nextMode]?.focus();
+        }
+    };
+
     const [showDatePicker, setShowDatePicker] = useState(
         !all && !overdue && (from !== today || to !== today) && (from !== tomorrow || to !== tomorrow),
     );
     const [showPoPicker, setShowPoPicker] = useState(false);
     const [showAllocation, setShowAllocation] = useState(false);
-    const [query, setQuery] = useState('');
+    const [query, setQuery] = useState(initialSearch);
     const [selected, setSelected] = useState<number[]>(() => rows.filter((o) => o.selected).map((o) => o.id));
     const [savingSelection, setSavingSelection] = useState(false);
     const [openPackingOrderId, setOpenPackingOrderId] = useState<number | null>(() => {
@@ -549,8 +570,12 @@ export default function ShoppingList({
     );
 
     const rowsSignature = `${from}|${to}|${all ? 1 : 0}|${overdue ? 1 : 0}|${selectedCustomerId}|${rows.map((r) => `${r.id}:${r.selected ? 1 : 0}`).join(',')}`;
+    const prevRowsSignatureRef = useRef(rowsSignature);
     useEffect(() => {
-        setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+        if (prevRowsSignatureRef.current !== rowsSignature) {
+            prevRowsSignatureRef.current = rowsSignature;
+            setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+        }
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             setOpenPackingOrderId(activeOrderId);
         } else if (rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
@@ -558,7 +583,43 @@ export default function ShoppingList({
         } else if (rows.length === 0) {
             setOpenPackingOrderId(null);
         }
-    }, [rowsSignature, activeOrderId, selectedCustomerId]);
+    }, [rowsSignature, rows, activeOrderId, selectedCustomerId]);
+
+    useEffect(() => {
+        setQuery(initialSearch);
+    }, [initialSearch, from, to, all, overdue, selectedCustomerId]);
+
+    const draftContextKey = `${overdue ? 'overdue' : all ? 'all' : `${from}:${to}`}:rs-${selectedCustomerId || 'all'}`;
+    const validOrderIds = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
+    const selectionDraftData = useMemo(() => ({ selectedIds: selected }), [selected]);
+    const allRowsSelectionDirty = rows.some((o) => selected.includes(o.id) !== o.selected);
+
+    const {
+        clearDraft: clearSelectionDraft,
+        discardDraft: discardSelectionDraft,
+        notice: selectionDraftNotice,
+    } = useFormDraft<{ selectedIds: number[] }>({
+        key: `shopping-list:selection:${draftContextKey}`,
+        data: selectionDraftData,
+        dirty: allRowsSelectionDirty,
+        version: rowsSignature,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object' || !Array.isArray(saved.selectedIds)) {
+                return;
+            }
+            const nextIds = Array.from(
+                new Set(
+                    saved.selectedIds.filter(
+                        (id): id is number => typeof id === 'number' && validOrderIds.has(id),
+                    ),
+                ),
+            );
+            setSelected(nextIds);
+        },
+        onDiscard: () => {
+            setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+        },
+    });
 
     const visitShoppingList = (params: Record<string, string | number | undefined>) => {
         const clean: Record<string, string | number> = {};
@@ -610,6 +671,26 @@ export default function ShoppingList({
         ? { shopping: chosen.map((order) => order.id).join(',') }
         : {}) : '';
     const unselectedMatches = matches.filter((o) => !selected.includes(o.id));
+    const selectionDirty = matches.some((o) => selected.includes(o.id) !== o.selected);
+
+    const buildOrderShowHref = (orderId: number): string => {
+        const params = new URLSearchParams({ from: 'shopping-list' });
+        if (overdue) {
+            params.set('sl_overdue', '1');
+        } else if (all) {
+            params.set('sl_all', '1');
+        } else {
+            params.set('sl_from', from);
+            params.set('sl_to', to);
+        }
+        if (selectedCustomerId) {
+            params.set('sl_customer_id', selectedCustomerId);
+        }
+        if (query.trim() !== '') {
+            params.set('sl_search', query.trim().slice(0, 120));
+        }
+        return `/supply-orders/${orderId}?${params.toString()}`;
+    };
 
     const dateRsGroups = groupOrdersByDateAndCustomer(matches);
     const chosenDateRsGroups = groupOrdersByDateAndCustomer(chosen);
@@ -645,6 +726,12 @@ export default function ShoppingList({
             {
                 preserveScroll: true,
                 preserveState: false,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearSelectionDraft();
+                    }
+                },
                 onFinish: () => setSavingSelection(false),
             },
         );
@@ -791,7 +878,7 @@ export default function ShoppingList({
                         id="shopping-hospital-filter"
                         value={selectedCustomerId}
                         onChange={(e) => handleHospitalChange(e.target.value)}
-                        className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        className="mt-1 block w-full max-w-md rounded-xl border border-outline bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
                     >
                         <option value="">Semua Rumah Sakit</option>
                         {customers.map((rs) => (
@@ -866,7 +953,7 @@ export default function ShoppingList({
                     </span>
                     <button
                         type="button"
-                        className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3.5 py-1 font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         onClick={() => visitShoppingList({ customer_id: selectedCustomerId || undefined })}
                     >
                         Kembali ke Hari ini
@@ -880,7 +967,7 @@ export default function ShoppingList({
                         </span>
                         <button
                             type="button"
-                            className="inline-flex min-h-8 items-center rounded-full border border-danger-border bg-white px-3.5 py-1 font-semibold text-danger-text hover:bg-red-50"
+                            className="inline-flex min-h-8 items-center rounded-full border border-danger-text bg-white px-3.5 py-1 font-semibold text-danger-text hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             onClick={() => visitShoppingList({ overdue: 1, customer_id: selectedCustomerId || undefined })}
                         >
                             Lihat PO Terlambat
@@ -931,30 +1018,37 @@ export default function ShoppingList({
                         <div
                             role="tablist"
                             aria-label="Mode tampilan daftar belanja"
-                            className="inline-flex w-full rounded-full border border-line bg-[#F5F7FA] p-1 sm:w-auto"
+                            className="inline-flex w-full gap-1 rounded-full border border-line bg-[#F5F7FA] p-1 sm:w-auto"
                         >
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={viewMode === 'per_rs'}
-                                onClick={() => setViewMode('per_rs')}
-                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-                                    viewMode === 'per_rs' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Per RS
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={viewMode === 'gabungan'}
-                                onClick={() => setViewMode('gabungan')}
-                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-                                    viewMode === 'gabungan' ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Gabungan
-                            </button>
+                            {([
+                                ['per_rs', 'Per RS', 'shopping-tab-per-rs', 'shopping-panel-per-rs'],
+                                ['gabungan', 'Gabungan', 'shopping-tab-gabungan', 'shopping-panel-gabungan'],
+                            ] as const).map(([mode, label, tabId, panelId], index) => {
+                                const isTabSelected = viewMode === mode;
+                                return (
+                                    <button
+                                        key={mode}
+                                        ref={(el) => {
+                                            viewTabRefs.current[mode] = el;
+                                        }}
+                                        id={tabId}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isTabSelected}
+                                        aria-controls={panelId}
+                                        tabIndex={isTabSelected ? 0 : -1}
+                                        onClick={() => setViewMode(mode)}
+                                        onKeyDown={(event) => handleViewModeKeyDown(event, index)}
+                                        className={`flex-1 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-none ${
+                                            isTabSelected
+                                                ? 'border-primary bg-white text-primary shadow-sm'
+                                                : 'border-outline bg-transparent text-muted hover:border-primary hover:bg-white/70 hover:text-ink'
+                                        }`}
+                                    >
+                                        {label}
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         {matches.length > 0 && (
@@ -1036,7 +1130,7 @@ export default function ShoppingList({
                         placeholder="Cari nama RS, nomor PO, atau peruntukan..."
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        className="w-full rounded-full border border-line bg-[#F8FAFC] px-4 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        className="w-full rounded-full border border-outline bg-[#F8FAFC] px-4 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />
                 </search>
 
@@ -1115,14 +1209,65 @@ export default function ShoppingList({
                 )}
             </section>
 
-            {/* Daftar Utama: Per RS (Tanggal -> RS -> PO -> Barang) atau Gabungan */}
-            {!matches.length ? (
-                <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
-                    {rows.length === 0
-                        ? 'Tidak ada pesanan berstatus Siap Disiapkan atau Sedang Disiapkan pada periode ini.'
-                        : 'Tidak ada RS, nomor PO, atau peruntukan yang cocok dengan pencarian.'}
+            <div className="print:hidden">{selectionDraftNotice}</div>
+
+            {selectionDirty && matches.length > 0 && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-xs text-warning-text print:hidden"
+                >
+                    <span className="font-semibold">
+                        {admin
+                            ? `Perubahan pilihan PO belum disimpan untuk Gudang (${chosen.length}/${matches.length} PO terpilih).`
+                            : `Pilihan centang diubah sementara (${chosen.length}/${matches.length} PO) untuk tampilan, cetak, dan TXT ini.`}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {admin && (
+                            <button
+                                type="button"
+                                disabled={savingSelection}
+                                onClick={handleSaveSelection}
+                                className="inline-flex min-h-8 items-center rounded-full bg-primary px-3.5 py-1 font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                            >
+                                {savingSelection
+                                    ? 'Menyimpan...'
+                                    : `Simpan pilihan untuk Gudang (${chosen.length} PO)`}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={discardSelectionDraft}
+                            className="inline-flex min-h-8 items-center rounded-full border border-warning-text bg-white px-3 py-1 font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            Batalkan Perubahan
+                        </button>
+                    </div>
                 </div>
-            ) : viewMode === 'per_rs' ? (
+            )}
+
+            {/* Daftar Utama: Per RS (Tanggal -> RS -> PO -> Barang) atau Gabungan */}
+            {(() => {
+                const hasDateHeading = dateRsGroups.length > 1 || all || overdue;
+                const HospitalHeading = hasDateHeading ? 'h3' : 'h2';
+                const emptyText =
+                    rows.length === 0
+                        ? 'Tidak ada pesanan berstatus Siap Disiapkan atau Sedang Disiapkan pada periode ini.'
+                        : 'Tidak ada RS, nomor PO, atau peruntukan yang cocok dengan pencarian.';
+
+                return (
+                    <>
+                        <div
+                            id="shopping-panel-per-rs"
+                            role="tabpanel"
+                            aria-labelledby="shopping-tab-per-rs"
+                            hidden={viewMode !== 'per_rs'}
+                            tabIndex={viewMode === 'per_rs' && !matches.length ? 0 : undefined}
+                        >
+                            {!matches.length ? (
+                                <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
+                                    {emptyText}
+                                </div>
+                            ) : (
                 <div className="space-y-5">
                     {unselectedMatches.length > 0 && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
@@ -1135,7 +1280,7 @@ export default function ShoppingList({
 
                     {dateRsGroups.map((dateGroup) => (
                         <div key={dateGroup.date} className="space-y-3">
-                            {(dateRsGroups.length > 1 || all || overdue) && (
+                            {hasDateHeading && (
                                 <div className="flex items-center justify-between gap-2 px-1">
                                     <h2 className="text-xs font-bold uppercase tracking-wider text-muted">
                                         {`Tanggal Kirim ${formatDate(dateGroup.date)}${dateGroup.date < today ? ' · Terlambat' : ''}`}
@@ -1150,7 +1295,9 @@ export default function ShoppingList({
                                 >
                                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-[#F8FAFC] px-4 py-3">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="text-base font-bold text-ink">{hospital.rsName}</h3>
+                                            <HospitalHeading className="text-base font-bold text-ink">
+                                                {hospital.rsName}
+                                            </HospitalHeading>
                                             <span className="rounded-full bg-[#E4EDF9] px-2.5 py-0.5 text-xs font-semibold text-[#24457A] tabular-nums">
                                                 {`${hospital.orders.length} PO`}
                                             </span>
@@ -1163,7 +1310,7 @@ export default function ShoppingList({
                                     <div className="divide-y divide-line">
                                         {hospital.orders.map((order) => {
                                             const isSelected = selected.includes(order.id);
-                                            const orderUrl = order.order_url ?? `/supply-orders/${order.id}`;
+                                            const orderUrl = buildOrderShowHref(order.id);
 
                                             return (
                                                 <div
@@ -1219,7 +1366,7 @@ export default function ShoppingList({
                                                             <AppLink
                                                                 href={orderUrl}
                                                                 routeName="supply-orders.show"
-                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-canvas"
+                                                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                             >
                                                                 Detail PO
                                                             </AppLink>
@@ -1317,7 +1464,20 @@ export default function ShoppingList({
                         </div>
                     ))}
                 </div>
-            ) : (
+                            )}
+                        </div>
+                        <div
+                            id="shopping-panel-gabungan"
+                            role="tabpanel"
+                            aria-labelledby="shopping-tab-gabungan"
+                            hidden={viewMode !== 'gabungan'}
+                            tabIndex={viewMode === 'gabungan' && (!matches.length || !combinedItems.length) ? 0 : undefined}
+                        >
+                            {!matches.length ? (
+                                <div className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">
+                                    {emptyText}
+                                </div>
+                            ) : (
                 <div className="space-y-3">
                     {unselectedMatches.length > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
@@ -1329,7 +1489,7 @@ export default function ShoppingList({
                             </span>
                             <button
                                 type="button"
-                                className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100 print:hidden"
+                                className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3 py-1 font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary print:hidden"
                                 onClick={() => setShowPoPicker(true)}
                             >
                                 Ubah Pilihan PO
@@ -1354,9 +1514,9 @@ export default function ShoppingList({
                                     <article key={item.key} className="break-inside-avoid p-4 text-sm">
                                         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7.5rem] sm:items-baseline">
                                             <div className="min-w-0">
-                                                <h3 className="break-words font-semibold text-ink">
+                                                <h2 className="break-words font-semibold text-ink">
                                                     {formatItemUnit(item.name, item.unit)}
-                                                </h3>
+                                                </h2>
                                                 <p className="text-xs text-muted">
                                                     {`Kirim ${formatDate(item.day)}${item.day < today ? ' · Terlambat' : ''}`}
                                                 </p>
@@ -1412,7 +1572,7 @@ export default function ShoppingList({
                                                             </strong>
                                                         </span>
                                                         <AppLink
-                                                            href={origin.orderUrl}
+                                                            href={buildOrderShowHref(origin.orderId)}
                                                             routeName="supply-orders.show"
                                                             className="font-semibold text-primary hover:underline print:hidden"
                                                         >
@@ -1428,7 +1588,11 @@ export default function ShoppingList({
                         </div>
                     )}
                 </div>
-            )}
+                            )}
+                        </div>
+                    </>
+                );
+            })()}
         </ErpLayout>
     );
 }

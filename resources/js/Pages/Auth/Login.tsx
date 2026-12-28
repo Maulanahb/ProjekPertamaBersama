@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import {
     Dialog,
@@ -24,6 +24,8 @@ export default function Login({
         password: '',
     });
 
+    const emailRef = useRef<HTMLInputElement>(null);
+    const passwordRef = useRef<HTMLInputElement>(null);
     const [showPassword, setShowPassword] = useState(false);
     const [clientEmailError, setClientEmailError] = useState('');
     const [clientPasswordError, setClientPasswordError] = useState('');
@@ -56,6 +58,30 @@ export default function Login({
     const showEmailFieldError = Boolean(
         form.errors.email && form.errors.email !== bannerErrorMessage,
     );
+    const showPasswordFieldError = Boolean(
+        form.errors.password && form.errors.password !== bannerErrorMessage,
+    );
+    const emailInlineError =
+        clientEmailError || (showEmailFieldError ? form.errors.email ?? '' : '');
+    const passwordInlineError =
+        clientPasswordError ||
+        (showPasswordFieldError ? form.errors.password ?? '' : '');
+    const emailInvalid = Boolean(clientEmailError || form.errors.email);
+    const passwordInvalid = Boolean(clientPasswordError || form.errors.password);
+    const emailDescribedBy = emailInlineError
+        ? 'email-error'
+        : !googleAlert &&
+            form.errors.email &&
+            form.errors.email === bannerErrorMessage
+          ? 'login-error-banner'
+          : undefined;
+    const passwordDescribedBy = passwordInlineError
+        ? 'password-error'
+        : !googleAlert &&
+            form.errors.password &&
+            form.errors.password === bannerErrorMessage
+          ? 'login-error-banner'
+          : undefined;
 
     const hasPendingGoogleRequest = Boolean(googleAlert?.has_pending_request);
     const requestAccountUrl = googleAlert?.email
@@ -86,12 +112,25 @@ export default function Login({
         }
 
         if (nextEmailError || nextPasswordError) {
+            form.clearErrors();
             setClientEmailError(nextEmailError);
             setClientPasswordError(nextPasswordError);
+            if (nextEmailError) {
+                emailRef.current?.focus();
+            } else {
+                passwordRef.current?.focus();
+            }
             return;
         }
 
         form.post(route('login'), {
+            onError: (errors) => {
+                if (errors.email) {
+                    emailRef.current?.focus();
+                } else if (errors.password) {
+                    passwordRef.current?.focus();
+                }
+            },
             onFinish: () => {
                 form.reset('password');
             },
@@ -227,6 +266,7 @@ export default function Login({
             ) : (
                 bannerErrorMessage && (
                     <div
+                        id="login-error-banner"
                         className="mb-5 flex gap-3 rounded-lg border border-danger-text/20 bg-danger-bg p-3.5 text-xs text-danger-text"
                         role="alert"
                     >
@@ -256,39 +296,36 @@ export default function Login({
                             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                         />
                         <input
+                            ref={emailRef}
                             id="email"
                             type="email"
                             name="email"
                             value={form.data.email}
                             onChange={(event) => {
                                 form.setData('email', event.target.value);
+                                form.clearErrors('email');
                                 setClientEmailError('');
                             }}
                             required
                             autoFocus
                             autoComplete="email"
+                            aria-invalid={emailInvalid ? true : undefined}
+                            aria-describedby={emailDescribedBy}
                             placeholder="nama@email.com"
-                            className={`h-11 w-full rounded-full border border-line bg-white pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 ${
-                                clientEmailError || showEmailFieldError
+                            className={`h-11 w-full rounded-full border bg-white pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:bg-white focus:outline-none focus:ring-2 ${
+                                emailInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : ''
+                                    : 'border-outline focus:border-primary focus:ring-primary/20'
                             }`}
                         />
                     </div>
-                    {clientEmailError && (
+                    {emailInlineError && (
                         <p
+                            id="email-error"
                             className="mt-1.5 text-xs font-medium text-danger-text"
                             role="alert"
                         >
-                            {clientEmailError}
-                        </p>
-                    )}
-                    {showEmailFieldError && form.errors.email && (
-                        <p
-                            className="mt-1.5 text-xs font-medium text-danger-text"
-                            role="alert"
-                        >
-                            {form.errors.email}
+                            {emailInlineError}
                         </p>
                     )}
                 </div>
@@ -306,21 +343,25 @@ export default function Login({
                             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                         />
                         <input
+                            ref={passwordRef}
                             id="password"
                             name="password"
                             type={showPassword ? 'text' : 'password'}
                             value={form.data.password}
                             onChange={(event) => {
                                 form.setData('password', event.target.value);
+                                form.clearErrors('password');
                                 setClientPasswordError('');
                             }}
                             required
                             autoComplete="current-password"
+                            aria-invalid={passwordInvalid ? true : undefined}
+                            aria-describedby={passwordDescribedBy}
                             placeholder="••••••••"
-                            className={`h-11 w-full rounded-full border border-line bg-white pl-10 pr-11 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 ${
-                                clientPasswordError || form.errors.password
+                            className={`h-11 w-full rounded-full border bg-white pl-10 pr-11 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:bg-white focus:outline-none focus:ring-2 ${
+                                passwordInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : ''
+                                    : 'border-outline focus:border-primary focus:ring-primary/20'
                             }`}
                         />
                         <button
@@ -339,23 +380,15 @@ export default function Login({
                             />
                         </button>
                     </div>
-                    {clientPasswordError && (
+                    {passwordInlineError && (
                         <p
+                            id="password-error"
                             className="mt-1.5 text-xs font-medium text-danger-text"
                             role="alert"
                         >
-                            {clientPasswordError}
+                            {passwordInlineError}
                         </p>
                     )}
-                    {form.errors.password &&
-                        form.errors.password !== bannerErrorMessage && (
-                            <p
-                                className="mt-1.5 text-xs font-medium text-danger-text"
-                                role="alert"
-                            >
-                                {form.errors.password}
-                            </p>
-                        )}
                 </div>
 
                 {canResetPassword && (
@@ -405,7 +438,7 @@ export default function Login({
                 {/* Tombol Google Socialite SSO: wajib full browser navigation (<a>) */}
                 <a
                     href={route('auth.google')}
-                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-line bg-white text-sm font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] active:scale-[0.99]"
+                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-outline bg-white text-sm font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] active:scale-[0.99]"
                 >
                     <svg
                         aria-hidden="true"

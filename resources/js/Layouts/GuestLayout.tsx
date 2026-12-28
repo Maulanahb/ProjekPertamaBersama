@@ -82,10 +82,10 @@ export default function GuestLayout({
                 <aside
                     onMouseMove={handleMouseMove}
                     onMouseLeave={handleMouseLeave}
-                    className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-br from-[#BAE6FD] via-[#93C5FD] to-[#60A5FA] px-10 py-10 text-white lg:flex lg:px-12"
+                    className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-br from-[#0F2557] via-[#1B3A75] to-[#1E40AF] px-10 py-10 text-white lg:flex lg:px-12"
                 >
                     <div
-                        className="pointer-events-none absolute -bottom-24 -left-20 h-[440px] w-[440px] rounded-full bg-[#0F2557]/75 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
+                        className="pointer-events-none absolute -bottom-24 -left-20 h-[440px] w-[440px] rounded-full bg-[#0B1F44]/75 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
                         style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
                     />
                     <div
@@ -93,7 +93,7 @@ export default function GuestLayout({
                         style={{ transform: `translate3d(${offset.x * 1.25}px, ${offset.y * 1.25}px, 0)` }}
                     />
                     <div
-                        className="pointer-events-none absolute bottom-10 right-1/4 h-80 w-80 rounded-full bg-[#172554]/65 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
+                        className="pointer-events-none absolute bottom-10 right-1/4 h-80 w-80 rounded-full bg-[#172554]/70 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
                         style={{ transform: `translate3d(${offset.x * 0.8}px, ${offset.y * 0.8}px, 0)` }}
                     />
 
@@ -115,7 +115,7 @@ export default function GuestLayout({
                             <span className="flex items-center gap-2 font-sans text-2xl font-bold tracking-tight text-white">
                                 PT MAS Supply
                             </span>
-                            <span className="text-xs text-white/80">
+                            <span className="text-xs text-white/90">
                                 Pemasok Pangan Rumah Sakit
                             </span>
                         </div>
@@ -143,7 +143,7 @@ export default function GuestLayout({
                             {HIGHLIGHTS.map((item) => (
                                 <div
                                     key={item.title}
-                                    className="flex items-start gap-3 rounded-[20px] border border-white/20 bg-[#0F2557]/35 p-3.5 backdrop-blur-md"
+                                    className="flex items-start gap-3 rounded-[20px] border border-white/20 bg-[#0F2557]/45 p-3.5 backdrop-blur-md"
                                 >
                                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
                                         <Icon
@@ -155,7 +155,7 @@ export default function GuestLayout({
                                         <div className="text-sm font-semibold text-white">
                                             {item.title}
                                         </div>
-                                        <div className="mt-0.5 text-xs leading-relaxed text-white/85">
+                                        <div className="mt-0.5 text-xs leading-relaxed text-white/90">
                                             {item.desc}
                                         </div>
                                     </div>
@@ -164,7 +164,7 @@ export default function GuestLayout({
                         </div>
                     </div>
 
-                    <div className="relative flex items-center justify-between border-t border-white/20 pt-5 text-xs text-white/85">
+                    <div className="relative flex items-center justify-between border-t border-white/20 pt-5 text-xs text-white/90">
                         <span>&copy; {currentYear} PT MAS Supply</span>
                         <span>Keamanan Terenkripsi &amp; Audit Aktif</span>
                     </div>

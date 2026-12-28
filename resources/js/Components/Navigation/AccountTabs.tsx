@@ -26,15 +26,18 @@ export default function AccountTabs({ current }: { current: typeof tabs[number][
                         href={route(routeName)}
                         routeName={routeName}
                         aria-current={active ? 'page' : undefined}
-                        className={`inline-flex min-h-[44px] items-center gap-2 border-b-2 px-1 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-primary ${
+                        className={`inline-flex min-h-[44px] items-center gap-2 rounded-t border-b-2 px-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                             active ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'
                         }`}
                     >
                         {label}
                         {pending > 0 && (
-                            <span className="rounded-full bg-primary-soft px-2 text-xs leading-5 tabular-nums text-primary-dark">
-                                {pending}<span className="sr-only"> menunggu</span>
-                            </span>
+                            <>
+                                {' '}
+                                <span className="rounded-full bg-primary-soft px-2 text-xs leading-5 tabular-nums text-primary-dark">
+                                    {pending}<span className="sr-only"> menunggu</span>
+                                </span>
+                            </>
                         )}
                     </AppLink>
                 );

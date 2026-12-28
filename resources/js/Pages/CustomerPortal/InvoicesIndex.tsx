@@ -55,6 +55,26 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                 eyebrow={`Portal ${customerName}`}
                 title="Invoice Bulanan"
                 subtitle="Unduh invoice resmi, pantau status jatuh tempo maupun verifikasi bukti transfer, dan cocokkan tagihan dengan nota pengiriman rumah sakit Anda."
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <AppLink
+                            href="/portal/orders"
+                            routeName="portal.orders.index"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="file" className="h-3.5 w-3.5 text-slate-500" />
+                            <span>Riwayat &amp; Nota</span>
+                        </AppLink>
+                        <AppLink
+                            href="/portal/dashboard"
+                            routeName="portal.dashboard"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="arrow-left" className="h-3.5 w-3.5 text-slate-500" />
+                            <span>Ringkasan RS</span>
+                        </AppLink>
+                    </div>
+                }
             />
 
             <dl className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -154,7 +174,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                             target="_blank"
                                             rel="noreferrer"
                                             aria-label={`Unduh PDF invoice ${inv.invoice_number}`}
-                                            className="min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 whitespace-nowrap rounded-btn border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                            className="min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 whitespace-nowrap rounded-btn border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                                         >
                                             <Icon name="printer" className="h-4 w-4" />
                                             Unduh PDF
@@ -229,7 +249,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                                 target="_blank"
                                                 rel="noreferrer"
                                                 aria-label={`Unduh PDF invoice ${inv.invoice_number}`}
-                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 whitespace-nowrap rounded-btn border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 whitespace-nowrap rounded-btn border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                                             >
                                                 <Icon name="printer" className="h-4 w-4" />
                                                 Unduh PDF

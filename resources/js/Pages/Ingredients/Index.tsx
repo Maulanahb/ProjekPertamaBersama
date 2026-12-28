@@ -179,7 +179,7 @@ export default function Index({
                             href={exportUrl('excel')}
                             target="_blank"
                             rel="noreferrer"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Ekspor format Excel / Spreadsheet"
                         >
                             <Icon
@@ -192,7 +192,7 @@ export default function Index({
                             href={exportUrl('pdf')}
                             target="_blank"
                             rel="noreferrer"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Cetak Laporan / Simpan PDF"
                         >
                             <Icon
@@ -205,7 +205,7 @@ export default function Index({
                             <button
                                 type="button"
                                 onClick={() => setImportOpen(true)}
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                                 title="Impor bahan baku dari berkas CSV"
                             >
                                 <Icon
@@ -292,7 +292,7 @@ export default function Index({
                                     }
                                     placeholder="Cari nama bahan atau catatan..."
                                     aria-label="Cari nama bahan atau catatan"
-                                    className="block w-full rounded-full border-0 bg-primary/5 py-3 pl-12 pr-4 text-body text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
+                                    className="block w-full rounded-full border border-outline bg-white py-3 pl-12 pr-4 text-body text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
                                 />
                             </div>
 
@@ -305,7 +305,7 @@ export default function Index({
                                     })
                                 }
                                 aria-label="Kategori"
-                                className="rounded-full border-0 bg-primary/5 px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-48"
+                                className="rounded-full border border-outline bg-white px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-48"
                             >
                                 <option value="">Semua Kategori</option>
                                 {categories.map((cat) => (
@@ -324,7 +324,7 @@ export default function Index({
                                     })
                                 }
                                 aria-label="Kondisi stok"
-                                className="rounded-full border-0 bg-primary/5 px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-52"
+                                className="rounded-full border border-outline bg-white px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-52"
                             >
                                 <option value="">Semua Kondisi Stok</option>
                                 <option value="low_stock">
@@ -336,7 +336,7 @@ export default function Index({
                                 <option value="sufficient">Stok Aman</option>
                             </select>
 
-                            <button type="submit" className="sr-only">
+                            <button type="submit" tabIndex={-1} className="sr-only">
                                 Cari
                             </button>
                         </form>

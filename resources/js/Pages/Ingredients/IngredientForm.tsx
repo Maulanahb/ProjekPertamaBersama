@@ -1,17 +1,19 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
     FORM_INPUT_CLASS,
     FormField,
+    RequiredFieldsLegend,
     TextareaInput,
     TextInput,
 } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { Ingredient } from '@/types/ingredient';
 
 type UnitGroupKey = 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
@@ -85,7 +87,7 @@ export default function IngredientForm({
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const { data, setData, post, put, processing, errors } = useForm({
+    const initialValues = {
         name: ingredient?.name ?? '',
         category: ingredient?.category ?? '',
         unit: initialUnit,
@@ -96,6 +98,66 @@ export default function IngredientForm({
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',
+    };
+
+    const { data, setData, post, put, processing, errors, isDirty } =
+        useForm(initialValues);
+
+    const draftData = useMemo(
+        () =>
+            canManagePrices
+                ? data
+                : {
+                      name: data.name,
+                      category: data.category,
+                      unit: data.unit,
+                      minimum_stock: data.minimum_stock,
+                      current_stock: data.current_stock,
+                      notes: data.notes,
+                  },
+        [canManagePrices, data],
+    );
+
+    const { clearDraft, notice } = useFormDraft<Partial<typeof initialValues>>({
+        key: isEdit ? `ingredient:edit:${ingredient.id}` : 'ingredient:create',
+        data: draftData,
+        dirty: isDirty,
+        restore: (saved) => {
+            const nextUnit =
+                typeof saved.unit === 'string'
+                    ? saved.unit
+                    : initialValues.unit;
+            const nextGroup = detectUnitGroup(nextUnit);
+            setUnitGroup(nextGroup);
+            setCustomUnit(nextGroup === 'lainnya' ? nextUnit : '');
+            setData({
+                name:
+                    typeof saved.name === 'string'
+                        ? saved.name
+                        : initialValues.name,
+                category:
+                    typeof saved.category === 'string'
+                        ? saved.category
+                        : initialValues.category,
+                unit: nextUnit,
+                minimum_stock:
+                    typeof saved.minimum_stock === 'string'
+                        ? saved.minimum_stock
+                        : initialValues.minimum_stock,
+                current_stock:
+                    typeof saved.current_stock === 'string'
+                        ? saved.current_stock
+                        : initialValues.current_stock,
+                standard_price:
+                    canManagePrices && typeof saved.standard_price === 'string'
+                        ? saved.standard_price
+                        : initialValues.standard_price,
+                notes:
+                    typeof saved.notes === 'string'
+                        ? saved.notes
+                        : initialValues.notes,
+            });
+        },
     });
 
     const handleGroupChange = (nextGroup: UnitGroupKey) => {
@@ -112,10 +174,14 @@ export default function IngredientForm({
         if (isEdit) {
             put(route('ingredients.update', ingredient.id), {
                 preserveScroll: true,
+                onSuccess: () => clearDraft(),
             });
             return;
         }
-        post(route('ingredients.store'), { preserveScroll: true });
+        post(route('ingredients.store'), {
+            preserveScroll: true,
+            onSuccess: () => clearDraft(),
+        });
     };
 
     const handleDelete = () => {
@@ -124,6 +190,7 @@ export default function IngredientForm({
         }
         setDeleting(true);
         router.delete(route('ingredients.destroy', ingredient.id), {
+            onSuccess: () => clearDraft(),
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -137,8 +204,10 @@ export default function IngredientForm({
                 <div className="mb-6">
                     <ErrorSummary errors={errors} />
                 </div>
+                {notice}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
+                    <RequiredFieldsLegend />
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <div className="md:col-span-2">
                             <FormField
@@ -191,7 +260,6 @@ export default function IngredientForm({
                                 <FormField
                                     htmlFor="unit_group"
                                     label="Kelompok Takaran / Satuan"
-                                    required
                                 >
                                     <select
                                         id="unit_group"
@@ -236,11 +304,12 @@ export default function IngredientForm({
                                     {unitGroup !== 'lainnya' ? (
                                         <select
                                             id="unit_select"
+                                            required
+                                            aria-required="true"
                                             value={data.unit}
                                             onChange={(e) =>
                                                 setData('unit', e.target.value)
                                             }
-                                            aria-label="Satuan bahan baku"
                                             className={FORM_INPUT_CLASS}
                                         >
                                             {UNITS_BY_GROUP[unitGroup].map(
@@ -258,6 +327,7 @@ export default function IngredientForm({
                                         <TextInput
                                             id="unit_select"
                                             type="text"
+                                            required
                                             value={customUnit}
                                             onChange={(e) => {
                                                 setCustomUnit(e.target.value);

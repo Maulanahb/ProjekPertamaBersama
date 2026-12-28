@@ -1,6 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { Command } from 'cmdk';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Badge from '@/Components/Ui/Badge';
 import {
     Dialog,
@@ -15,6 +15,7 @@ import { getSupplyOrderStatus } from '@/lib/statuses';
 export interface CommandPaletteProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    onRestoreFocus?: () => void;
 }
 
 interface QuickActionItem {
@@ -158,12 +159,14 @@ const LOOKUP_GROUP_CLASS =
 export default function CommandPalette({
     open,
     onOpenChange,
+    onRestoreFocus,
 }: CommandPaletteProps) {
     const { auth, navigation, navBadges, migratedRoutes } = usePage().props;
     const [query, setQuery] = useState('');
     const [loadingLookup, setLoadingLookup] = useState(false);
     const [ingredients, setIngredients] = useState<LookupIngredient[]>([]);
     const [orders, setOrders] = useState<LookupOrder[]>([]);
+    const navigatingRef = useRef(false);
 
     const canSearchIngredients = Boolean(auth.permissions['ingredients.view']);
     const canSearchStaffOrders = Boolean(auth.permissions['ptmas.orders.view']);
@@ -204,12 +207,14 @@ export default function CommandPalette({
     );
 
     useEffect(() => {
-        if (!open) {
-            setQuery('');
-            setIngredients([]);
-            setOrders([]);
-            setLoadingLookup(false);
+        if (open) {
+            navigatingRef.current = false;
+            return;
         }
+        setQuery('');
+        setIngredients([]);
+        setOrders([]);
+        setLoadingLookup(false);
     }, [open]);
 
     useEffect(() => {
@@ -311,6 +316,7 @@ export default function CommandPalette({
     ]);
 
     const navigateTo = (href: string, routeName?: string | null) => {
+        navigatingRef.current = true;
         onOpenChange(false);
 
         if (shouldUseInertiaNavigation(migratedRoutes, routeName, href)) {
@@ -335,7 +341,15 @@ export default function CommandPalette({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-xl overflow-hidden p-0">
+            <DialogContent
+                className="max-w-xl overflow-hidden p-0"
+                onCloseAutoFocus={(event) => {
+                    if (!navigatingRef.current && onRestoreFocus) {
+                        event.preventDefault();
+                        onRestoreFocus();
+                    }
+                }}
+            >
                 <DialogTitle className="sr-only">
                     Pencarian Cepat Navigasi &amp; Data PT MAS
                 </DialogTitle>
