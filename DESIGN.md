@@ -29,6 +29,8 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 | Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
 | Ink | `ink` | `#0F172A` | Teks utama & judul |
 | Muted | `muted` | `#475569` | Label sekunder & metadata (kontras >=7:1 pada `#F8FAFC`/`#FFFFFF`) |
+| Batas kontrol | `outline` / `--control-border` | `#6B7B8F` | Input, tombol sekunder, dan batas langkah nonaktif di permukaan terang (kontras >=3:1). Garis pemisah tabel dan kartu tetap halus. |
+| Petunjuk isian | `--placeholder-color` | `#526074` | Contoh format pada kolom kosong (kontras >=4,5:1). Label tetap terlihat saat kolom terisi. |
 | Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
 | Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
 | Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
@@ -102,7 +104,7 @@ Gunakan ulang komponen berikut sebelum membuat elemen baru:
 
 ## 6. Standar Aksesibilitas, Responsivitas & Anti-Slop
 
-- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), dialog mendukung tombol `Escape` dan focus trap (Radix Dialog), dan frasa dinamis di dalam `Badge`/elemen `inline-flex` dirender sebagai satu string utuh agar pembaca layar tidak menggabungkan kata tanpa spasi.
+- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), tersedia skip link `Lewati ke konten utama` ke `#main-content`, drawer mobile memakai `role="dialog"`, `aria-modal="true"`, dan `inert` pada latar dengan pemulihan fokus saat ditutup via tombol/backdrop/`Escape`, grup sidebar collapsible mempertahankan elemen `aria-controls` dengan `hidden` saat tertutup, dialog (Radix Dialog & `CommandPalette`) mendukung `Escape` serta pemulihan fokus, batas tombol sidebar gelap (`Profil` `border-slate-400`, `Keluar` `border-[#F08C8E]`) dan pencarian cepat (`border-outline`) memenuhi kontras non-teks >=3:1, strip horizontal (`AdminFlowTabs`, `NotaInvoiceTabs`) menggulir otomatis item yang difokuskan pada layar kecil (390px), dan frasa dinamis di dalam `Badge`/elemen `inline-flex` dirender dengan spasi/string utuh agar pembaca layar tidak menggabungkan kata tanpa spasi.
 - **Reduced Motion**: patuhi `@media (prefers-reduced-motion: reduce)` yang sudah tersedia di `resources/css/app.css`.
 - **Responsivitas**: uji pada desktop (`>=1280px`), laptop kompak (`1024px–1279px`, padding tabel otomatis dikompakkan oleh `.table-region`), tablet (`768px`), dan mobile (`360px–430px`).
 - **Anti-Slop**:
