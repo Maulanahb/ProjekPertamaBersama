@@ -181,6 +181,10 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 
 ## 6. Alur Inti 4: Rekap Invoice Bulanan (FR-07) & Dashboard Margin BI
 
+Admin dan Super Admin dapat mengubah termin RS (0–180 hari). Termin 0 berarti jatuh tempo pada tanggal terbit. Invoice yang sudah terbit mempertahankan termin historisnya.
+
+Koreksi dengan nominal bertanda dan alasan yang sama pada satu invoice ditolak meski ID operasi baru. Perbedaan kapitalisasi dan spasi diabaikan. Pengiriman ulang operasi yang sama tidak mengubah saldo.
+
 1. **Seleksi Nota & Draf Invoice** (`GET /monthly-invoices`, `POST /monthly-invoices/generate`, dan jadwal otomatis akhir bulan `ptmas:generate-monthly-invoice-drafts`): Admin memilih RS dan bulan realisasi (`delivered_at`, cadangan `delivery_date` berlabel jadwal lama untuk nota Delivered tanpa realisasi, format `YYYY-MM`). Sistem mengelompokkan pesanan menjadi **Siap Ditagih**, **Nota Batal**, **Sudah Tertagih**, **Masih Berselisih** (`supply_orders.billing_dispute_reason`), dan **Belum Terkirim**. Rekap ulang hanya menarik nota layak baru tanpa membuat invoice kosong atau duplikasi. Hitungan siap ditagih mencakup nota terkirim untuk RS aktif yang belum masuk invoice dan bebas sengketa. Daftar pesanan memakai bulan berjalan, sedangkan dasbor mengikuti bulan pilihan.
 2. **Siklus Status & Penerbitan** (`Draf` -> `Diterbitkan` -> `Terkirim` -> `Lunas`):
    - `POST /monthly-invoices/{id}/refresh-draft`: menyinkronkan ulang nota pada draf (melepas nota batal/berselisih dan menarik nota layak baru, serta menolak bila hasil kosong/negatif). Jika tidak ada lagi nota layak tersisa, Admin dapat membuang draf melalui `DELETE /monthly-invoices/{id}/draft` untuk melepas seluruh nota terkait secara atomik.

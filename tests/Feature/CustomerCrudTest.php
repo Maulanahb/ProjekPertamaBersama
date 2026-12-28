@@ -168,6 +168,18 @@ class CustomerCrudTest extends TestCase
         $this->actingAs($this->customerUser)->post(route('customers.store'), $payload)->assertForbidden();
     }
 
+    public function test_super_admin_can_save_zero_and_fourteen_day_terms(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $customer = Customer::factory()->create(['payment_term_days' => 30]);
+        foreach ([0, 14] as $days) {
+            $this->actingAs($owner)->put(route('customers.update', $customer), [
+                'name' => $customer->name, 'payment_term_days' => $days, 'is_active' => true,
+            ])->assertSessionHas('success');
+            $this->assertSame($days, $customer->refresh()->payment_term_days);
+        }
+    }
+
     public function test_admin_can_update_customer(): void
     {
         $customer = Customer::factory()->create([
