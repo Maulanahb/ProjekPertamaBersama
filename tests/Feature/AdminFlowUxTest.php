@@ -187,11 +187,9 @@ class AdminFlowUxTest extends TestCase
                 ->has('navigation.groups.1.items', 5)
                 ->where('navigation.groups.2.title', 'Gudang & Pengadaan')
                 ->where('navigation.groups.2.isDropdown', true)
-                ->where('navigation.groups.2.items.0.label', 'Beranda Gudang')
-                ->where('navigation.groups.2.items.1.label', 'Pembelian & Penerimaan')
-                ->where('navigation.groups.2.items.2.label', 'Kartu Stok')
-                ->where('navigation.groups.2.items.3.label', 'Pembelian Vendor')
-                ->where('navigation.groups.2.items.4.label', 'Pemasok')
+                ->has('navigation.groups.2.items', 2)
+                ->where('navigation.groups.2.items.0.label', 'Pengadaan Vendor')
+                ->where('navigation.groups.2.items.1.label', 'Kartu Stok')
                 ->where('navigation.groups.3.title', 'Master Data')
                 ->has('navigation.groups.3.items', 2)
                 ->where('navigation.groups.3.items.0.label', 'Manajemen Akun')
@@ -216,14 +214,13 @@ class AdminFlowUxTest extends TestCase
                 ->where('selection.eligible_count', 1)
             );
 
-        // Admin opening Gudang dashboard activates Gudang & Pengadaan collapsible group
         $this->actingAs($admin)
             ->get('/gudang/dashboard')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('navigation.groups.0.items.0.active', false)
-                ->where('navigation.groups.2.active', true)
-                ->where('navigation.groups.2.items.0.active', true)
+                ->where('navigation.groups.2.active', false)
+                ->where('navigation.groups.2.items.0.active', false)
                 ->where('stats.ready_to_fulfill', 3)
                 ->where('stats.shopping_today_count', 1)
                 ->where('stats.overdue_fulfillment_count', 1)
@@ -288,7 +285,7 @@ class AdminFlowUxTest extends TestCase
 
     public function test_shopping_list_and_supply_order_tabs_match_admin_flow_counts(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $customer = Customer::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);

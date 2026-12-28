@@ -109,16 +109,40 @@ class FourRoleAndDailySnapshotTest extends TestCase
                 ->where('expenses', [])
             );
 
-        // 3. Admin Operasional tetap boleh akses operasional harian
+        // 1b. Admin Operasional: 403 pada seluruh rute Gudang & Pengadaan Vendor
+        $this->actingAs($admin)->get(route('gudang.dashboard'))->assertForbidden();
+        $this->actingAs($admin)->get(route('shopping-list.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('material-receipts.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('material-receipts.create'))->assertForbidden();
+        $this->actingAs($admin)->get(route('stock-cards.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('stock-adjustments.create'))->assertForbidden();
+        $this->actingAs($admin)->get(route('purchase-orders.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('purchase-orders.create'))->assertForbidden();
+        $this->actingAs($admin)->get(route('suppliers.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('reports.stock-cards'))->assertForbidden();
+        $this->actingAs($admin)->get(route('reports.material-receipts'))->assertForbidden();
+        $this->actingAs($admin)->get(route('reports.purchase-orders'))->assertForbidden();
+        $this->actingAs($admin)->get(route('reports.suppliers'))->assertForbidden();
+        $this->actingAs($admin)->get(route('export.data', ['module' => 'suppliers', 'format' => 'csv']))->assertForbidden();
+
+        // 3. Admin Operasional tetap boleh akses operasional RS (Pesanan, Nota, Invoice, Harga Jual, Katalog, RS, Laporan RS)
         $this->actingAs($admin)->get(route('order-intakes.index'))->assertOk();
-        $this->actingAs($admin)->get(route('shopping-list.index'))->assertOk();
+        $this->actingAs($admin)->get(route('supply-orders.index', ['tab' => 'nota']))->assertOk();
         $this->actingAs($admin)->get(route('admin.price-periods.index'))->assertOk();
         $this->actingAs($admin)->get(route('monthly-invoices.index'))->assertOk();
+        $this->actingAs($admin)->get(route('ingredients.index'))->assertOk();
+        $this->actingAs($admin)->get(route('customers.index'))->assertOk();
+        $this->actingAs($admin)->get(route('reports.index'))->assertOk();
 
-        // 4. Super Admin boleh akses seluruh rute pemilik & melihat laba di Dashboard
+        // 4. Super Admin boleh akses seluruh rute pemilik, gudang & pengadaan, serta melihat laba di Dashboard
         $this->actingAs($superAdmin)->get(route('admin.users.index'))->assertOk();
         $this->actingAs($superAdmin)->get(route('admin.margin.index'))->assertOk();
         $this->actingAs($superAdmin)->get(route('transaction-history.index'))->assertOk();
+        $this->actingAs($superAdmin)->get(route('shopping-list.index'))->assertOk();
+        $this->actingAs($superAdmin)->get(route('material-receipts.index'))->assertOk();
+        $this->actingAs($superAdmin)->get(route('purchase-orders.index'))->assertOk();
+        $this->actingAs($superAdmin)->get(route('suppliers.index'))->assertOk();
+        $this->actingAs($superAdmin)->get(route('stock-cards.index'))->assertOk();
         $this->actingAs($superAdmin)
             ->get(route('admin.dashboard'))
             ->assertOk()
@@ -130,13 +154,16 @@ class FourRoleAndDailySnapshotTest extends TestCase
                 ->has('dailyTrend.points')
             );
 
-        // 5. Gudang: 403 di PO Masuk, Harga Jual, Invoice, Manajemen Akun, Margin, Riwayat Transaksi
+        // 5. Gudang: 403 di PO Masuk, Harga Jual, Invoice, Manajemen Akun, Margin, Riwayat Transaksi; akses sidebar ringkas Stok & Kartu Stok
         $this->actingAs($gudang)->get(route('order-intakes.index'))->assertForbidden();
         $this->actingAs($gudang)->get(route('admin.price-periods.index'))->assertForbidden();
         $this->actingAs($gudang)->get(route('monthly-invoices.index'))->assertForbidden();
         $this->actingAs($gudang)->get(route('admin.users.index'))->assertForbidden();
         $this->actingAs($gudang)->get(route('admin.margin.index'))->assertForbidden();
         $this->actingAs($gudang)->get(route('transaction-history.index'))->assertForbidden();
+        $this->actingAs($gudang)->get(route('ingredients.index'))->assertOk();
+        $this->actingAs($gudang)->get(route('stock-cards.index'))->assertOk();
+        $this->actingAs($gudang)->get(route('material-receipts.index'))->assertOk();
 
         // 6. Customer tetap terisolasi penuh
         $this->actingAs($customerUser)->get(route('shopping-list.index'))->assertForbidden();

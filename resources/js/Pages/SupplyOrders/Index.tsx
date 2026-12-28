@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -51,6 +51,8 @@ export default function SupplyOrdersIndex({
         setSearch(filters.search ?? '');
     }, [filters.search, filters.tab, filters.status, filters.customer_id]);
 
+    const { auth } = usePage().props;
+    const canAccessWarehouse = Boolean(auth.permissions?.['warehouse.access']);
     const totalOrders = pagination?.total ?? orders.length;
     const todayLabel = today ? formatCompactDate(today) : 'Hari ini';
     const visibleNotaTotal = orders.reduce((sum, o) => sum + (o.total_sell_amount ?? 0), 0);
@@ -240,7 +242,7 @@ export default function SupplyOrdersIndex({
                                     </AppLink>
                                 )}
                             </>
-                        ) : (
+                        ) : canAccessWarehouse ? (
                             <AppLink
                                 href="/shopping-list"
                                 routeName="shopping-list.index"
@@ -249,7 +251,7 @@ export default function SupplyOrdersIndex({
                                 <Icon name="clipboard" className="h-4 w-4" />
                                 Buka Daftar Belanja
                             </AppLink>
-                        )}
+                        ) : null}
                     </div>
                 }
             />

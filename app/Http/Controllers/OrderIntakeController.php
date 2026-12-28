@@ -1033,7 +1033,7 @@ class OrderIntakeController extends Controller
                 .$orders->map(static fn (SupplyOrder $o): string => ($o->nota_number ?: $o->order_number).($o->nota_category ? " ({$o->nota_category})" : ''))->implode(', ').'.'
             : "PO masuk resmi menjadi Order {$primary->order_number} & Nota {$primary->nota_number}.";
 
-        if (($validated['next_step'] ?? null) === 'shopping') {
+        if (($validated['next_step'] ?? null) === 'shopping' && $actor->canAccessWarehouse()) {
             return redirect()
                 ->route('shopping-list.index', [
                     'customer_id' => $primary->customer_id,

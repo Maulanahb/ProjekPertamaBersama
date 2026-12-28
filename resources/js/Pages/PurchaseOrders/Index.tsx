@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
+import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
 import SortableHeader from '@/Components/Tables/SortableHeader';
@@ -136,6 +137,8 @@ export default function Index({
                     </div>
                 }
             />
+
+            <ProcurementTabs current="purchase-orders.index" />
 
             <div className="space-y-6">
                 <FlashAlert />

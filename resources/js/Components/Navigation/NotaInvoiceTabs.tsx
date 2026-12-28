@@ -10,7 +10,8 @@ interface Props {
 }
 
 export default function NotaInvoiceTabs({ active, mode = 'admin', customerId, billingPeriod }: Props) {
-    const { app, adminFlowCounts } = usePage().props;
+    const { auth, app, adminFlowCounts } = usePage().props;
+    const canAccessWarehouse = Boolean(auth.permissions?.['warehouse.access']);
     const scrollerRef = useRef<HTMLElement>(null);
 
     const ensureLinkFullyVisible = useCallback((link: HTMLElement) => {
@@ -120,7 +121,12 @@ export default function NotaInvoiceTabs({ active, mode = 'admin', customerId, bi
         },
     ];
 
-    const tabs = mode === 'gudang' ? allTabs.filter((t) => t.key !== 'invoice') : allTabs;
+    const tabs =
+        mode === 'gudang'
+            ? allTabs.filter((t) => t.key !== 'invoice')
+            : canAccessWarehouse
+              ? allTabs
+              : allTabs.filter((t) => t.key !== 'belanja');
 
     return (
         <nav
@@ -128,7 +134,9 @@ export default function NotaInvoiceTabs({ active, mode = 'admin', customerId, bi
             aria-label={
                 mode === 'gudang'
                     ? 'Tab Belanja & Packing dan Surat Jalan Hari Ini'
-                    : 'Tab Belanja, Nota Harian, dan Invoice Bulanan'
+                    : canAccessWarehouse
+                      ? 'Tab Belanja, Nota Harian, dan Invoice Bulanan'
+                      : 'Tab Nota Harian dan Invoice Bulanan'
             }
             onFocus={(event) => {
                 const link =

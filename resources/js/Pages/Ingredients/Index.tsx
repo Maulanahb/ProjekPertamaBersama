@@ -5,6 +5,7 @@ import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
+import InventoryTabs from '@/Components/Navigation/InventoryTabs';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
 import SortableHeader from '@/Components/Tables/SortableHeader';
@@ -227,6 +228,8 @@ export default function Index({
                     </div>
                 }
             />
+
+            <InventoryTabs current="ingredients.index" />
 
             <div className="space-y-6">
                 <FlashAlert />

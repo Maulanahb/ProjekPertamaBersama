@@ -20,7 +20,7 @@ class PurchaseOrderMaterialReceiptVisibilityTest extends TestCase
     public function test_ordered_and_partially_received_pos_appear_in_material_receipts_page_for_gudang_and_admin(): void
     {
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $supplier = Supplier::factory()->create(['name' => 'CV Sumber Bahan', 'is_active' => true]);
         $ingredient = Ingredient::factory()->create(['name' => 'Ayam Kampung', 'unit' => 'kg', 'is_active' => true]);
 
@@ -69,7 +69,7 @@ class PurchaseOrderMaterialReceiptVisibilityTest extends TestCase
 
     public function test_po_status_cannot_be_manually_changed_to_partially_received_without_confirmed_receipt(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $supplier = Supplier::factory()->create(['is_active' => true]);
 
         $po = PurchaseOrder::create([

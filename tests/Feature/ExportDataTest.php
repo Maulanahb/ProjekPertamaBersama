@@ -22,7 +22,7 @@ class ExportDataTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
     }
 
     public function test_guest_cannot_access_export(): void

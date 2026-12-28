@@ -314,6 +314,7 @@ export default function OrderIntakeReview({
     const { errors, app, auth } = usePage().props;
     const isLocked = intake.status !== 'needs_review';
     const canPublishPricePeriod = Boolean(auth.permissions['ptmas.prices.publish']);
+    const canAccessWarehouse = Boolean(auth.permissions['warehouse.access']);
     const canSaveToCurrentMonthContract =
         canPublishPricePeriod &&
         !isLocked &&
@@ -803,7 +804,7 @@ export default function OrderIntakeReview({
                     nota_category: r.nota_category.trim() || null,
                     notes: r.notes || null,
                 })),
-                next_step: 'shopping',
+                next_step: canAccessWarehouse ? 'shopping' : 'order',
             },
             {
                 preserveState: true,
@@ -1115,14 +1116,16 @@ export default function OrderIntakeReview({
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali ke Antrean PO
                         </AppLink>
-                        <AppLink
-                            href="/shopping-list"
-                            routeName="shopping-list.index"
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                            <span>Lanjut ke Belanja</span>
-                            <Icon name="arrow-right" className="h-3.5 w-3.5" />
-                        </AppLink>
+                        {canAccessWarehouse && (
+                            <AppLink
+                                href="/shopping-list"
+                                routeName="shopping-list.index"
+                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                                <span>Lanjut ke Belanja</span>
+                                <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                            </AppLink>
+                        )}
                     </div>
                 }
             />
@@ -2237,9 +2240,13 @@ export default function OrderIntakeReview({
                                         aria-describedby={approvalReason ? 'approval-reason' : undefined}
                                     >
                                         <Icon name="check" className="h-4 w-4" />
-                                        {splitPreviewGroups.length > 1
-                                            ? `Setujui & Lanjut Belanja (${splitPreviewGroups.length} Nota)`
-                                            : 'Setujui & Lanjut Belanja'}
+                                        {canAccessWarehouse
+                                            ? splitPreviewGroups.length > 1
+                                                ? `Setujui & Lanjut Belanja (${splitPreviewGroups.length} Nota)`
+                                                : 'Setujui & Lanjut Belanja'
+                                            : splitPreviewGroups.length > 1
+                                              ? `Setujui Pesanan (${splitPreviewGroups.length} Nota)`
+                                              : 'Setujui Pesanan'}
                                     </Button>
                                 </>
                             )}

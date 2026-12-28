@@ -85,8 +85,8 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
 });
 
-// 2. Staff Gudang & Pengiriman
-Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->prefix('gudang')->name('gudang.')->group(function () {
+// 2. Staff Gudang & Pengiriman (khusus Super Admin & Gudang)
+Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->prefix('gudang')->name('gudang.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'gudang'])->name('dashboard');
 });
 
@@ -96,16 +96,19 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang', 'throttle:
     Route::get('/orders', [LookupController::class, 'orders'])->name('orders');
 });
 
-// Pusat Cetak Laporan (Super Admin, Admin & Gudang)
+// Pusat Cetak Laporan (Super Admin, Admin & Gudang; laporan gudang/pengadaan terisolasi per role)
 Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [ReportController::class, 'index'])->name('index');
     Route::get('/supply-orders', [ReportController::class, 'supplyOrders'])->name('supply-orders');
     Route::get('/inventory', [ReportController::class, 'inventory'])->name('inventory');
+});
+
+Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/stock-cards', [ReportController::class, 'stockCards'])->name('stock-cards');
     Route::get('/material-receipts', [ReportController::class, 'materialReceipts'])->name('material-receipts');
 });
 
-Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('reports')->name('reports.')->group(function () {
+Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/purchase-orders', [ReportController::class, 'purchaseOrders'])->name('purchase-orders');
     Route::get('/suppliers', [ReportController::class, 'suppliers'])->name('suppliers');
 });
@@ -141,24 +144,24 @@ Route::middleware(['auth', 'active'])->group(function () {
     });
 });
 
-// Master Vendor / Pasar Pemasok (Super Admin & Admin kelola penuh; Gudang hanya lihat)
+// Master Vendor / Pasar Pemasok (Super Admin kelola penuh; Gudang hanya lihat; Admin diblokir)
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/suppliers', [SupplierController::class, 'index'])
-        ->middleware('role:super_admin,admin,gudang')
+        ->middleware('role:super_admin,gudang')
         ->name('suppliers.index');
 
     Route::get('/suppliers/create', [SupplierController::class, 'create'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('suppliers.create');
     Route::post('/suppliers', [SupplierController::class, 'store'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('suppliers.store');
 
     Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])
-        ->middleware('role:super_admin,admin,gudang')
+        ->middleware('role:super_admin,gudang')
         ->name('suppliers.show');
 
-    Route::middleware('role:super_admin,admin')->group(function () {
+    Route::middleware('role:super_admin')->group(function () {
         Route::get('/suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->name('suppliers.edit');
         Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->name('suppliers.update');
         Route::patch('/suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])->name('suppliers.toggle-status');
@@ -178,8 +181,8 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function 
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 });
 
-// Purchase Order Pengadaan ke Vendor / Pasar (Super Admin & Admin)
-Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function () {
+// Purchase Order Pengadaan ke Vendor / Pasar (khusus Super Admin)
+Route::middleware(['auth', 'active', 'role:super_admin'])->group(function () {
     Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
     Route::get('/purchase-orders/create', [PurchaseOrderController::class, 'create'])->name('purchase-orders.create');
     Route::post('/purchase-orders', [PurchaseOrderController::class, 'store'])->name('purchase-orders.store');
@@ -187,48 +190,42 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function 
     Route::patch('/purchase-orders/{purchaseOrder}/status', [PurchaseOrderController::class, 'updateStatus'])->name('purchase-orders.update-status');
 });
 
-// Penerimaan Bahan Baku dari Vendor & Konfirmasi Fisik Gudang
+// Penerimaan Bahan Baku dari Vendor & Konfirmasi Fisik Gudang (khusus Super Admin & Gudang)
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
-        ->middleware('role:super_admin,admin,gudang')
+        ->middleware('role:super_admin,gudang')
         ->name('material-receipts.index');
     Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('material-receipts.create');
     Route::post('/material-receipts', [MaterialReceiptController::class, 'store'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('material-receipts.store');
     Route::get('/material-receipts/{materialReceipt}', [MaterialReceiptController::class, 'show'])
-        ->middleware('role:super_admin,admin,gudang')
+        ->middleware('role:super_admin,gudang')
         ->name('material-receipts.show');
     Route::get('/material-receipts/{materialReceipt}/edit', [MaterialReceiptController::class, 'edit'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('material-receipts.edit');
     Route::put('/material-receipts/{materialReceipt}', [MaterialReceiptController::class, 'update'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('material-receipts.update');
     Route::patch('/material-receipts/{materialReceipt}/cancel', [MaterialReceiptController::class, 'cancel'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('role:super_admin')
         ->name('material-receipts.cancel');
     Route::post('/material-receipts/{materialReceipt}/confirm', [MaterialReceiptController::class, 'confirm'])
-        ->middleware('role:super_admin,admin,gudang')
+        ->middleware('role:super_admin,gudang')
         ->name('material-receipts.confirm');
     Route::post('/material-receipts/{materialReceipt}/reject', [MaterialReceiptController::class, 'reject'])
-        ->middleware('role:super_admin,admin,gudang')
+        ->middleware('role:super_admin,gudang')
         ->name('material-receipts.reject');
 });
 
-// Kartu Mutasi Stok Bahan & Stock Opname Fisik (Super Admin, Admin & Gudang)
-Route::middleware(['auth', 'active'])->group(function () {
-    Route::get('/stock-cards', [StockCardController::class, 'index'])
-        ->middleware('role:super_admin,admin,gudang')
-        ->name('stock-cards.index');
-    Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])
-        ->middleware('role:super_admin,admin,gudang')
-        ->name('stock-adjustments.create');
-    Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])
-        ->middleware('role:super_admin,admin,gudang')
-        ->name('stock-adjustments.store');
+// Kartu Mutasi Stok Bahan & Stock Opname Fisik (khusus Super Admin & Gudang)
+Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->group(function () {
+    Route::get('/stock-cards', [StockCardController::class, 'index'])->name('stock-cards.index');
+    Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])->name('stock-adjustments.create');
+    Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])->name('stock-adjustments.store');
 });
 
 Route::middleware(['auth', 'active'])->group(function () {
@@ -272,14 +269,14 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('supply-
     Route::post('/{revision}/{decision}', [OrderRevisionController::class, 'decide'])->whereNumber('revision')->whereIn('decision', ['approve', 'reject'])->name('revisions.decide');
 });
 
-Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->group(function (): void {
+Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->group(function (): void {
     Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
     Route::post('/shopping-list/{supplyOrder}/complete-packing', [ShoppingListController::class, 'completePacking'])->name('shopping-list.complete-packing');
     Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
 });
 
-Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function (): void {
+Route::middleware(['auth', 'active', 'role:super_admin'])->group(function (): void {
     Route::get('/operational-evidence/{id}', [OperationalEvidence::class, 'download'])->whereNumber('id')->name('operational-evidence.download');
     Route::post('/shopping-list/selection', [ShoppingListController::class, 'selection'])->name('shopping-list.selection');
     Route::post('/shopping-list/allocate', [ReceiptAllocationController::class, 'store'])->name('shopping-list.allocate');
@@ -295,7 +292,9 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->prefix('
 
     Route::get('/', [SupplyOrderController::class, 'index'])->name('index');
     Route::get('/{supplyOrder}', [SupplyOrderController::class, 'show'])->name('show');
-    Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])->name('fulfill');
+    Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])
+        ->middleware('role:super_admin,gudang')
+        ->name('fulfill');
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function () {

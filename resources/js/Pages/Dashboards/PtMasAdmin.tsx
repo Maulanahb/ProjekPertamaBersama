@@ -428,7 +428,8 @@ export default function PtMasAdminDashboard({
     volatileOptions = [],
 }: Props) {
     const { url, props: pageProps } = usePage();
-    const { errors, app, adminFlowCounts } = pageProps;
+    const { auth, errors, app, adminFlowCounts } = pageProps;
+    const canAccessWarehouse = Boolean(auth.permissions?.["warehouse.access"]);
     const isMarginPage = url.startsWith("/admin/margin");
     const safeActiveOrders = Array.isArray(activeOrders) ? activeOrders : [];
     const safeComparisonCustomers = Array.isArray(comparisonCustomers)
@@ -1039,6 +1040,8 @@ export default function PtMasAdminDashboard({
                     todayLabel,
                     app.operationalPeriod,
                     operationalPeriodFull,
+                    undefined,
+                    canAccessWarehouse,
                 ).map((step) => {
                     switch (step.key) {
                         case "po_masuk":
@@ -1227,7 +1230,13 @@ export default function PtMasAdminDashboard({
                             aria-label="Tahap operasional hari ini"
                             className="mb-5"
                         >
-                            <ol className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                            <ol
+                                className={`grid grid-cols-2 gap-3 ${
+                                    priorityCards.length <= 3
+                                        ? "lg:grid-cols-3"
+                                        : "lg:grid-cols-4"
+                                }`}
+                            >
                                 {priorityCards.map((card, index) => (
                                     <li key={card.key} className="flex min-w-0">
                                         <AppLink
@@ -1295,15 +1304,16 @@ export default function PtMasAdminDashboard({
                                                 Buka PO Terlambat
                                             </AppLink>
                                         )}
-                                        {overdueOrdersCount > 0 && (
-                                            <AppLink
-                                                href="/shopping-list?overdue=1"
-                                                routeName="shopping-list.index"
-                                                className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                            >
-                                                Lihat Belanja Terlambat
-                                            </AppLink>
-                                        )}
+                                        {canAccessWarehouse &&
+                                            overdueOrdersCount > 0 && (
+                                                <AppLink
+                                                    href="/shopping-list?overdue=1"
+                                                    routeName="shopping-list.index"
+                                                    className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                >
+                                                    Lihat Belanja Terlambat
+                                                </AppLink>
+                                            )}
                                     </div>
                                 </div>
                             </Alert>
@@ -1353,7 +1363,9 @@ export default function PtMasAdminDashboard({
                                                     : "text-muted hover:text-ink"
                                             }`}
                                         >
-                                            {`Belanja, Packing & Nota (${safeActiveOrders.length})`}
+                                            {canAccessWarehouse
+                                                ? `Belanja, Packing & Nota (${safeActiveOrders.length})`
+                                                : `Pesanan & Nota Aktif (${safeActiveOrders.length})`}
                                         </button>
                                     </div>
                                 </div>
@@ -1365,13 +1377,23 @@ export default function PtMasAdminDashboard({
                                     >
                                         Semua PO Masuk
                                     </AppLink>
-                                    <AppLink
-                                        href="/shopping-list"
-                                        routeName="shopping-list.index"
-                                        className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                    >
-                                        Buka Belanja &amp; Packing
-                                    </AppLink>
+                                    {canAccessWarehouse ? (
+                                        <AppLink
+                                            href="/shopping-list"
+                                            routeName="shopping-list.index"
+                                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            Buka Belanja &amp; Packing
+                                        </AppLink>
+                                    ) : (
+                                        <AppLink
+                                            href="/supply-orders?tab=nota"
+                                            routeName="supply-orders.index"
+                                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            Buka Nota Harian
+                                        </AppLink>
+                                    )}
                                 </div>
                             </div>
 
@@ -1650,7 +1672,7 @@ export default function PtMasAdminDashboard({
                                                                     )}
                                                                 </td>
                                                                 <td className="px-4 py-3 text-right">
-                                                                    {isDone ? (
+                                                                    {isDone || !canAccessWarehouse ? (
                                                                         <AppLink
                                                                             href={
                                                                                 o.nota_url
@@ -1658,8 +1680,9 @@ export default function PtMasAdminDashboard({
                                                                             routeName="supply-orders.show"
                                                                             className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                                         >
-                                                                            Lihat
-                                                                            Nota
+                                                                            {isDone
+                                                                                ? "Lihat Nota"
+                                                                                : "Lihat Pesanan"}
                                                                         </AppLink>
                                                                     ) : (
                                                                         <AppLink

@@ -1,4 +1,4 @@
-﻿import { router, useForm } from "@inertiajs/react";
+﻿import { router, useForm, usePage } from "@inertiajs/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { DateInput, RequiredFieldsLegend } from "@/Components/Forms/FormInputs";
 import AppLink from "@/Components/Navigation/AppLink";
@@ -105,6 +105,8 @@ export default function OrderIntakesIndex({
     filters,
     stats,
 }: Props) {
+    const { auth } = usePage().props;
+    const canAccessWarehouse = Boolean(auth.permissions?.["warehouse.access"]);
     const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
     const [searchInput, setSearchInput] = useState(filters.search ?? "");
@@ -529,18 +531,33 @@ export default function OrderIntakesIndex({
                                 <Icon name="plus" className="h-4 w-4" />
                                 <span>Tambah Pesanan</span>
                             </Button>
-                            <AppLink
-                                href={
-                                    filters.customer_id
-                                        ? `/shopping-list?customer_id=${encodeURIComponent(filters.customer_id)}`
-                                        : "/shopping-list"
-                                }
-                                routeName="shopping-list.index"
-                                className="inline-flex h-10 items-center gap-2 rounded-full border border-outline bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            >
-                                <span>Lanjut ke Belanja &amp; Packing</span>
-                                <Icon name="arrow-right" className="h-4 w-4" />
-                            </AppLink>
+                            {canAccessWarehouse ? (
+                                <AppLink
+                                    href={
+                                        filters.customer_id
+                                            ? `/shopping-list?customer_id=${encodeURIComponent(filters.customer_id)}`
+                                            : "/shopping-list"
+                                    }
+                                    routeName="shopping-list.index"
+                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-outline bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <span>Lanjut ke Belanja &amp; Packing</span>
+                                    <Icon name="arrow-right" className="h-4 w-4" />
+                                </AppLink>
+                            ) : (
+                                <AppLink
+                                    href={
+                                        filters.customer_id
+                                            ? `/supply-orders?tab=nota&customer_id=${encodeURIComponent(filters.customer_id)}`
+                                            : "/supply-orders?tab=nota"
+                                    }
+                                    routeName="supply-orders.index"
+                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-outline bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <span>Buka Nota Harian</span>
+                                    <Icon name="arrow-right" className="h-4 w-4" />
+                                </AppLink>
+                            )}
                         </div>
                     </div>
 
