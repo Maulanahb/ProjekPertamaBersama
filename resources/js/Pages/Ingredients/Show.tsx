@@ -56,7 +56,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                     <AppLink
                         href={route('ingredients.index')}
                         routeName="ingredients.index"
-                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-input border border-outline bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                     >
                         <Icon name="arrow-left" className="h-4 w-4" />
                         Kembali ke Daftar

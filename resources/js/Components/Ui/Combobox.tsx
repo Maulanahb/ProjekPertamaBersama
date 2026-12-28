@@ -13,6 +13,10 @@ export interface ComboboxOption {
 
 export interface ComboboxProps {
     id?: string;
+    required?: boolean;
+    'aria-required'?: boolean;
+    'aria-invalid'?: boolean;
+    'aria-describedby'?: string;
     value: string;
     options: ComboboxOption[];
     onValueChange: (value: string) => void;
@@ -29,6 +33,10 @@ export interface ComboboxProps {
 
 export default function Combobox({
     id,
+    required = false,
+    'aria-required': ariaRequired,
+    'aria-invalid': invalid,
+    'aria-describedby': describedBy,
     value,
     options,
     onValueChange,
@@ -70,9 +78,12 @@ export default function Combobox({
                     type="button"
                     role="combobox"
                     aria-expanded={open}
+                    aria-required={required || ariaRequired ? true : undefined}
+                    aria-invalid={invalid}
+                    aria-describedby={describedBy}
                     disabled={disabled}
                     className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-input border border-line bg-white px-3 py-2 text-left text-body text-ink shadow-sm transition hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted',
+                        'flex w-full items-center justify-between gap-2 rounded-input border border-outline bg-white px-3 py-2 text-left text-body text-ink shadow-sm transition hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted',
                         className,
                     )}
                 >

@@ -56,9 +56,9 @@ export default function FilterBar({
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder={placeholder}
                         aria-label={placeholder}
-                        className="h-10 w-full rounded-lg border border-line bg-slate-50 pl-10 pr-4 text-sm text-ink placeholder:text-muted/70 focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary"
+                        className="h-10 w-full rounded-lg border border-outline bg-slate-50 pl-10 pr-4 text-sm text-ink placeholder:text-muted focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary"
                     />
-                    <button type="submit" className="sr-only">
+                    <button type="submit" tabIndex={-1} className="sr-only">
                         Cari
                     </button>
                 </form>

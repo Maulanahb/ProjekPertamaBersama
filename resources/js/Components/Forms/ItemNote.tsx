@@ -23,7 +23,7 @@ export default function ItemNote({ name, value, readOnly, onChange }: Props) {
                     readOnly={readOnly}
                     onChange={event => onChange(event.target.value)}
                     placeholder="Tambahkan catatan (opsional)"
-                    className="col-start-1 row-start-1 min-w-0 resize-none rounded-md border border-line px-2 py-1 text-xs leading-5 text-ink [overflow-wrap:anywhere] read-only:border-transparent read-only:bg-transparent"
+                    className="col-start-1 row-start-1 min-w-0 resize-none rounded-md border border-outline px-2 py-1 text-xs leading-5 text-ink [overflow-wrap:anywhere] read-only:border-transparent read-only:bg-transparent"
                 />
             </span>
         </label>

@@ -14,10 +14,18 @@ return new class extends Migration
 
         // Pada database eksisting yang belum memiliki super_admin, promosikan admin lama agar pemilik tidak terkunci.
         $hasSuperAdmin = DB::table('users')->where('role', 'super_admin')->exists();
-        if (! $hasSuperAdmin) {
-            DB::table('users')
-                ->where('role', 'admin')
-                ->update(['role' => 'super_admin']);
+        if ($hasSuperAdmin) {
+            return;
+        }
+
+        $admins = DB::table('users')->where('role', 'admin')->whereNull('deleted_at')
+            ->whereRaw('LOWER(email) NOT LIKE ?', ['%.invalid'])->orderBy('id');
+        $email = trim((string) env('PTMAS_SUPER_ADMIN_EMAIL', ''));
+        $adminId = $email !== '' ? (clone $admins)->where('email', $email)->value('id') : null;
+        $adminId ??= (clone $admins)->where('status', 'aktif')->value('id') ?? $admins->value('id');
+
+        if ($adminId !== null) {
+            DB::table('users')->where('id', $adminId)->where('role', 'admin')->update(['role' => 'super_admin']);
         }
     }
 

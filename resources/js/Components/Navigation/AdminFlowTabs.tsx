@@ -1,9 +1,9 @@
 import { usePage } from '@inertiajs/react';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import type { AdminFlowCounts } from '@/types/inertia';
 
-export type FlowTabKey = keyof AdminFlowCounts;
+export type FlowTabKey = 'po_masuk' | 'belanja' | 'timbang' | 'nota' | 'invoice';
 
 export interface FlowTabItem {
     key: FlowTabKey;
@@ -77,8 +77,12 @@ export function buildFlowTabs(
     ];
 }
 
+function getPathname(url: string): string {
+    return (url.split('?')[0] ?? '').replace(/\/+$/, '') || '/';
+}
+
 function resolveActiveTab(url: string, orderStatus?: string): FlowTabKey | null {
-    const path = url.split('?')[0] ?? '';
+    const path = getPathname(url);
     const queryString = url.includes('?') ? url.split('?')[1] : '';
     const params = new URLSearchParams(queryString);
 
@@ -86,14 +90,23 @@ function resolveActiveTab(url: string, orderStatus?: string): FlowTabKey | null 
     if (path.startsWith('/shopping-list')) return 'belanja';
     if (path.startsWith('/monthly-invoices')) return 'invoice';
     if (path.startsWith('/supply-orders')) {
+        const isDetailPage = /^\/supply-orders\/\d+/.test(path);
         const tabParam = params.get('tab');
-        if (tabParam === 'nota') return 'nota';
-        if (tabParam === 'timbang') return 'belanja';
-        if (orderStatus === 'delivered') return 'nota';
-        if (orderStatus === 'confirmed' || orderStatus === 'preparing') return 'belanja';
         const statusParam = params.get('status');
+
+        if (isDetailPage) {
+            if (orderStatus === 'delivered') return 'nota';
+            if (orderStatus === 'confirmed' || orderStatus === 'preparing') return 'belanja';
+            if (tabParam === 'nota') return 'nota';
+            if (tabParam === 'timbang') return 'belanja';
+            return null;
+        }
+
         if (statusParam === 'delivered') return 'nota';
         if (statusParam === 'confirmed' || statusParam === 'preparing') return 'belanja';
+        if (statusParam === 'pending' || statusParam === 'cancelled') return null;
+        if (tabParam === 'nota') return 'nota';
+        if (tabParam === 'timbang') return 'belanja';
     }
 
     return null;
@@ -134,7 +147,7 @@ function resolveContextCustomerId(url: string, props: Record<string, unknown>): 
 }
 
 export function isAdminFlowRoute(url: string): boolean {
-    const path = url.split('?')[0] ?? '';
+    const path = getPathname(url);
     return (
         path.startsWith('/order-intakes') ||
         path.startsWith('/shopping-list') ||
@@ -143,11 +156,34 @@ export function isAdminFlowRoute(url: string): boolean {
     );
 }
 
-export default function AdminFlowTabs() {
+export interface AdminFlowTabsProps {
+    autoPlaced?: 'after-header' | 'main-top';
+}
+
+export default function AdminFlowTabs({ autoPlaced }: AdminFlowTabsProps = {}) {
     const { url, props } = usePage();
     const { auth, app, adminFlowCounts } = props;
     const scrollerRef = useRef<HTMLOListElement | null>(null);
-    const isVisible = auth.user?.role === 'admin' && isAdminFlowRoute(url);
+    const scopeIdPrefix = useId();
+
+    const ensureLinkFullyVisible = useCallback((link: HTMLElement) => {
+        const scroller = scrollerRef.current;
+        if (!scroller) {
+            return;
+        }
+        const padding = 8;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const linkRect = link.getBoundingClientRect();
+        if (linkRect.left < scrollerRect.left + padding) {
+            scroller.scrollLeft -= scrollerRect.left + padding - linkRect.left;
+        } else if (linkRect.right > scrollerRect.right - padding) {
+            scroller.scrollLeft += linkRect.right - (scrollerRect.right - padding);
+        }
+    }, []);
+
+    const isAdminRole =
+        auth.user?.role === 'super_admin' || auth.user?.role === 'admin';
+    const isVisible = !autoPlaced && isAdminRole && isAdminFlowRoute(url);
     const orderStatus = (props as { order?: { status?: string } }).order?.status;
     const activeKey = isVisible ? resolveActiveTab(url, orderStatus) : null;
 
@@ -157,30 +193,37 @@ export default function AdminFlowTabs() {
             return;
         }
 
+        let cancelled = false;
         const alignActiveStep = () => {
+            if (cancelled) {
+                return;
+            }
             const activeLink = scroller.querySelector<HTMLElement>('a[aria-current="page"]');
             if (!activeLink) {
                 return;
             }
-            const scrollerRect = scroller.getBoundingClientRect();
-            const activeRect = activeLink.getBoundingClientRect();
-            if (activeRect.left < scrollerRect.left) {
-                scroller.scrollLeft -= scrollerRect.left - activeRect.left + 8;
-            } else if (activeRect.right > scrollerRect.right) {
-                scroller.scrollLeft += activeRect.right - scrollerRect.right + 8;
-            }
+            ensureLinkFullyVisible(activeLink);
         };
 
         alignActiveStep();
+        window.addEventListener('resize', alignActiveStep);
+        document.fonts?.ready.then(alignActiveStep).catch(() => {});
 
         if (typeof ResizeObserver === 'undefined') {
-            return;
+            return () => {
+                cancelled = true;
+                window.removeEventListener('resize', alignActiveStep);
+            };
         }
 
         const observer = new ResizeObserver(alignActiveStep);
         observer.observe(scroller);
-        return () => observer.disconnect();
-    }, [activeKey]);
+        return () => {
+            cancelled = true;
+            window.removeEventListener('resize', alignActiveStep);
+            observer.disconnect();
+        };
+    }, [activeKey, ensureLinkFullyVisible]);
 
     if (!isVisible) {
         return null;
@@ -206,40 +249,49 @@ export default function AdminFlowTabs() {
         >
             <ol
                 ref={scrollerRef}
-                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scroll-px-2 px-0.5 py-1 [-ms-overflow-style:none] [scrollbar-width:none] sm:gap-2 [&::-webkit-scrollbar]:hidden"
+                onFocus={(event) => {
+                    const link =
+                        event.target instanceof HTMLElement
+                            ? event.target.closest('a')
+                            : null;
+                    if (link && event.currentTarget.contains(link)) {
+                        ensureLinkFullyVisible(link);
+                    }
+                }}
+                className="relative flex flex-nowrap items-center gap-1.5 overflow-x-auto scroll-px-2 px-1.5 py-1 [-ms-overflow-style:none] [scrollbar-width:none] sm:gap-2 [&::-webkit-scrollbar]:hidden"
             >
                 {flowTabs.map((tab, index) => {
                     const active = activeKey === tab.key;
                     const count = counts[tab.key];
+                    const scopeId = `${scopeIdPrefix}-${tab.key}-scope`;
 
                     return (
                         <li
                             key={tab.key}
-                            className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+                            className="relative flex shrink-0 items-center gap-1.5 sm:gap-2"
                         >
                             <AppLink
                                 href={tab.href}
                                 routeName={tab.routeName}
                                 title={tab.scopeTitle}
-                                aria-label={`${tab.label}: ${count} (${tab.scopeTitle})`}
+                                aria-describedby={scopeId}
                                 aria-current={active ? 'page' : undefined}
-                                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3 ${
+                                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 sm:px-3 ${
                                     active
                                         ? 'border-primary bg-primary text-white shadow-sm'
-                                        : 'border-transparent text-muted hover:border-line hover:bg-white hover:text-ink'
+                                        : 'border-outline bg-white text-muted hover:border-primary hover:bg-primary-soft/40 hover:text-ink'
                                 }`}
                             >
                                 <span
-                                    aria-hidden="true"
                                     className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ${
                                         active
-                                            ? 'bg-white/20 text-white'
-                                            : 'border border-line bg-white text-muted'
+                                            ? 'bg-primary-dark text-white'
+                                            : 'bg-surface-low text-muted'
                                     }`}
                                 >
                                     {tab.step}
-                                </span>
-                                <span>{tab.label}</span>
+                                </span>{' '}
+                                <span>{tab.label}</span>{' '}
                                 <span
                                     data-flow-count={tab.key}
                                     className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
@@ -253,6 +305,9 @@ export default function AdminFlowTabs() {
                                     {count}
                                 </span>
                             </AppLink>
+                            <span id={scopeId} className="sr-only">
+                                {tab.scopeTitle}
+                            </span>
                             {index < flowTabs.length - 1 && (
                                 <span
                                     aria-hidden="true"

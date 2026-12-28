@@ -162,12 +162,14 @@ class MonthlyInvoiceController extends Controller
             return back()->with('warning', 'Tidak ada Nota terkirim yang memenuhi syarat dan belum masuk invoice pada periode tersebut (mencegah invoice kosong atau duplikasi).');
         }
 
+        $returnQuery = $this->extractReturnQuery($request);
+
         return redirect()
-            ->route('monthly-invoices.show', $invoice)
+            ->route('monthly-invoices.show', ['monthlyInvoice' => $invoice, ...$returnQuery])
             ->with('success', "Draf invoice {$invoice->invoice_number} disiapkan dari {$invoice->nota_count} Nota. Periksa rincian sebelum menerbitkan.");
     }
 
-    public function show(MonthlyInvoice $monthlyInvoice): InertiaResponse
+    public function show(Request $request, MonthlyInvoice $monthlyInvoice): InertiaResponse
     {
         $monthlyInvoice->load([
             'customer',
@@ -203,7 +205,29 @@ class MonthlyInvoiceController extends Controller
             && Storage::disk('local')->exists($monthlyInvoice->payment_proof_path);
         $canDiscardDraft = $monthlyInvoice->isDraft();
 
+        $returnQuery = $this->extractReturnQuery($request);
+        $listUrl = $returnQuery !== []
+            ? route('monthly-invoices.index', $returnQuery)
+            : route('monthly-invoices.index', [
+                'customer_id' => $monthlyInvoice->customer_id,
+                'billing_period' => $monthlyInvoice->billing_period,
+            ]);
+        $backUrl = $listUrl;
+        $backLabel = 'Kembali ke Daftar';
+
+        if ($request->query('from') === 'supply-order') {
+            $orderId = $request->integer('order_id');
+            if ($orderId > 0 && SupplyOrder::query()->whereKey($orderId)->exists()) {
+                $backUrl = route('supply-orders.show', $orderId);
+                $backLabel = 'Kembali ke Pesanan';
+            }
+        }
+
         return Inertia::render('MonthlyInvoices/Show', [
+            'backUrl' => $backUrl,
+            'backLabel' => $backLabel,
+            'listUrl' => $listUrl,
+            'returnQuery' => $returnQuery,
             'invoice' => [
                 'id' => $monthlyInvoice->id,
                 'invoice_number' => $monthlyInvoice->invoice_number,
@@ -295,10 +319,46 @@ class MonthlyInvoiceController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         $result = $this->invoiceService->discardDraft($monthlyInvoice, $actor);
+        $returnQuery = $this->extractReturnQuery($request);
 
         return redirect()
-            ->route('monthly-invoices.index')
+            ->route('monthly-invoices.index', $returnQuery)
             ->with('success', "Draf {$result['invoice_number']} dibuang dan {$result['detached_count']} nota dilepas kembali.");
+    }
+
+    /**
+     * Ekstrak parameter filter daftar invoice dan seleksi nota yang valid dari query URL untuk tautan kembali dan redirect.
+     *
+     * @return array<string, int|string>
+     */
+    private function extractReturnQuery(Request $request): array
+    {
+        $params = [];
+
+        $rawCustomerId = $request->query('customer_id');
+        if ((is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId) && (int) $rawCustomerId > 0) {
+            $params['customer_id'] = (int) $rawCustomerId;
+        }
+
+        $rawPeriod = trim((string) $request->query('billing_period', ''));
+        if (preg_match(MonthlyInvoiceService::PERIOD_PATTERN, $rawPeriod) === 1) {
+            $params['billing_period'] = $rawPeriod;
+        }
+
+        $rawStatus = trim((string) $request->query('status', ''));
+        $allowedStatuses = [
+            MonthlyInvoice::STATUS_DRAFT,
+            MonthlyInvoice::STATUS_ISSUED,
+            MonthlyInvoice::STATUS_SENT,
+            MonthlyInvoice::STATUS_PAID,
+            'overdue',
+            'awaiting_verification',
+        ];
+        if (in_array($rawStatus, $allowedStatuses, true)) {
+            $params['status'] = $rawStatus;
+        }
+
+        return $params;
     }
 
     public function issue(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse

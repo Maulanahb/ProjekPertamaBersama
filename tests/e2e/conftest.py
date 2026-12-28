@@ -8,6 +8,7 @@ expect.set_options(timeout=15000)
 
 ACCOUNTS = {
     "admin": ("admin@ptmas.test", "/admin/dashboard"),
+    "operasional": ("operasional@ptmas.test", "/admin/dashboard"),
     "gudang": ("gudang@ptmas.test", "/gudang/dashboard"),
     "customer": (os.getenv("E2E_CUSTOMER_EMAIL", "customer@rsmalang.test"), "/portal/dashboard"),
 }

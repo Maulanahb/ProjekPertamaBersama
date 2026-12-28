@@ -51,6 +51,7 @@ class ShoppingListController extends Controller
             'overdue' => 'sometimes|boolean',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'order_id' => 'nullable|integer',
+            'search' => 'nullable|string|max:120',
         ]);
         $today = today()->toDateString();
         $from = $filter['from'] ?? $today;
@@ -59,6 +60,7 @@ class ShoppingListController extends Controller
         $overdue = $request->boolean('overdue');
         $selectedCustomerId = isset($filter['customer_id']) ? (int) $filter['customer_id'] : null;
         $activeOrderId = isset($filter['order_id']) ? (int) $filter['order_id'] : null;
+        $initialSearch = trim((string) ($filter['search'] ?? ''));
 
         if ($activeOrderId !== null) {
             $targetOrder = SupplyOrder::query()
@@ -288,7 +290,7 @@ class ShoppingListController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'city']);
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin', 'customers') + [
+        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin', 'customers', 'initialSearch') + [
             'canInputMarketPrice' => $request->user()->canInputMarketPrice(),
             'tomorrow' => today()->addDay()->toDateString(),
             'selectedCustomerId' => $selectedCustomerId !== null ? (string) $selectedCustomerId : '',
@@ -364,6 +366,10 @@ class ShoppingListController extends Controller
             'weight_confirmed.accepted_if' => 'Konfirmasi hasil packing seluruh barang sebelum menerbitkan Nota Final.',
             'purchase_date.before_or_equal' => 'Tanggal belanja tidak boleh melebihi hari ini.',
             'realization_date.before_or_equal' => 'Tanggal realisasi tidak boleh melebihi hari ini.',
+            'items.*.delivered_quantity.required_if' => 'Jumlah kirim aktual wajib diisi untuk setiap barang sebelum finalisasi.',
+            'items.*.delivered_quantity.present' => 'Kolom jumlah kirim tidak terkirim. Periksa kembali draf sebelum menyimpan.',
+            'items.*.bought_quantity.numeric' => 'Jumlah dibeli harus berupa angka.',
+            'items.*.unit_buy_price.numeric' => 'Harga pasar satuan harus berupa angka.',
         ]);
 
         if ($validated['mode'] === 'draft') {
@@ -650,7 +656,16 @@ class ShoppingListController extends Controller
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse
     {
-        $data = $request->validate(['line' => 'required|integer', 'quantity' => 'required|numeric|decimal:0,3|min:0', 'free' => 'required|numeric|min:0', 'reserved' => 'required|numeric|min:0', 'needed' => 'required|numeric|min:0', 'checked' => 'accepted']);
+        $data = $request->validate([
+            'line' => 'required|integer',
+            'quantity' => 'required|numeric|decimal:0,3|min:0',
+            'free' => 'required|numeric|min:0',
+            'reserved' => 'required|numeric|min:0',
+            'needed' => 'required|numeric|min:0',
+            'checked' => 'accepted',
+        ], [
+            'checked.accepted' => 'Centang konfirmasi pemeriksaan stok terlebih dahulu.',
+        ]);
         DB::transaction(function () use ($data, $supplyOrder): void {
             $order = SupplyOrder::lockForUpdate()->findOrFail($supplyOrder->id);
             $item = $order->items()->lockForUpdate()->find($data['line']);

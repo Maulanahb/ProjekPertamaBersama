@@ -1,7 +1,7 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import ItemNote from '@/Components/Forms/ItemNote';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -22,6 +22,7 @@ import {
     parseLocaleDecimal,
     parseRupiahInput,
 } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface PricePeriodMeta {
@@ -128,6 +129,10 @@ function parseSafeQueueUrl(rawBackUrl?: string): {
         const status = parsed.searchParams.get('status');
         if (status && ALLOWED_QUEUE_STATUSES.has(status)) {
             clean.set('status', status);
+        }
+        const overdue = parsed.searchParams.get('overdue');
+        if (overdue === '1' || overdue === 'true') {
+            clean.set('overdue', '1');
         }
         const search = parsed.searchParams.get('search')?.trim();
         if (search) {
@@ -336,6 +341,7 @@ export default function OrderIntakeReview({
     const rowNameInputRefs = useRef<Array<HTMLInputElement | null>>([]);
     const manualTableHeadingRef = useRef<HTMLHeadingElement>(null);
     const conflictBannerRef = useRef<HTMLDivElement>(null);
+    const clearDraftRef = useRef<() => void>(() => {});
 
     const skuOptions = useMemo(
         () => [
@@ -680,6 +686,7 @@ export default function OrderIntakeReview({
     }, [rows, notaCategory]);
 
     const handleReloadLatest = () => {
+        clearDraftRef.current();
         router.get(
             `/order-intakes/${intake.id}/review`,
             queryParams,
@@ -737,6 +744,10 @@ export default function OrderIntakeReview({
                 preserveState: true,
                 preserveScroll: true,
                 onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearDraftRef.current();
+                    }
                     const nextIntake = (page.props as unknown as Props).intake;
                     const nextVersion = nextIntake?.review_version ?? loadedVersion + 1;
                     setLoadedVersion(nextVersion);
@@ -794,6 +805,12 @@ export default function OrderIntakeReview({
             {
                 preserveState: true,
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearDraftRef.current();
+                    }
+                },
                 onError: (errs) => {
                     if (errs.review_version) {
                         setConflictMessage(errs.review_version);
@@ -816,6 +833,12 @@ export default function OrderIntakeReview({
             {
                 preserveState: true,
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearDraftRef.current();
+                    }
+                },
                 onError: (errs) => {
                     if (errs.review_version) {
                         setConflictMessage(errs.review_version);
@@ -979,6 +1002,87 @@ export default function OrderIntakeReview({
     const [savedSnapshot, setSavedSnapshot] = useState<string>(() => currentEditableSnapshot);
     const isDirty = !isLocked && currentEditableSnapshot !== savedSnapshot;
 
+    const reviewDraftData = useMemo(
+        () => ({
+            poNumber,
+            notaCategory,
+            correctingDate,
+            correctedOrderDate,
+            correctionReason,
+            deliveryDate,
+            notes,
+            rows,
+        }),
+        [poNumber, notaCategory, correctingDate, correctedOrderDate, correctionReason, deliveryDate, notes, rows],
+    );
+
+    const { clearDraft, notice: draftNotice } = useFormDraft<typeof reviewDraftData>({
+        key: `order-intake:review:${intake.id}`,
+        data: reviewDraftData,
+        dirty: isDirty,
+        enabled: !isLocked,
+        version: intake.review_version ?? 1,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            if (typeof saved.poNumber === 'string') setPoNumber(saved.poNumber);
+            if (typeof saved.notaCategory === 'string') setNotaCategory(saved.notaCategory);
+            if (typeof saved.correctingDate === 'boolean') setCorrectingDate(saved.correctingDate);
+            if (typeof saved.correctedOrderDate === 'string') setCorrectedOrderDate(saved.correctedOrderDate);
+            if (typeof saved.correctionReason === 'string') setCorrectionReason(saved.correctionReason);
+            if (typeof saved.deliveryDate === 'string') setDeliveryDate(saved.deliveryDate);
+            if (typeof saved.notes === 'string') setNotes(saved.notes);
+            if (Array.isArray(saved.rows)) {
+                setRows(
+                    saved.rows.map((row) => ({
+                        ...row,
+                        manual_price: typeof row.manual_price === 'string' ? row.manual_price : '',
+                        save_to_contract: Boolean(row.save_to_contract),
+                    })),
+                );
+            }
+        },
+        onDiscard: () => {
+            const draft = intake.status === 'needs_review' ? intake.review_draft ?? null : null;
+            const nextCorrecting = Boolean(
+                draft &&
+                    ((draft.corrected_order_date && draft.corrected_order_date !== baseOrderDate) ||
+                        draft.order_date_correction_reason),
+            );
+            const nextPo = draft
+                ? draft.external_po_number || intake.external_po_number || intake.po_number
+                : intake.external_po_number || intake.po_number;
+            const nextCat = draft ? draft.nota_category ?? '' : intake.nota_category ?? '';
+            const nextDelivery = draft ? draft.delivery_date ?? '' : intake.delivery_date;
+            const nextCorrectedDate = draft?.corrected_order_date || baseOrderDate;
+            const nextCorrectionReason = draft?.order_date_correction_reason ?? '';
+            const nextNotes = draft ? draft.notes ?? '' : intake.notes ?? '';
+            const nextRows = matchedItems.map(toRow);
+            setPoNumber(nextPo);
+            setNotaCategory(nextCat);
+            setCorrectingDate(nextCorrecting);
+            setCorrectedOrderDate(nextCorrectedDate);
+            setCorrectionReason(nextCorrectionReason);
+            setDeliveryDate(nextDelivery);
+            setNotes(nextNotes);
+            setRows(nextRows);
+            setSavedSnapshot(
+                serializeEditableDraft({
+                    poNumber: nextPo,
+                    notaCategory: nextCat,
+                    correctingDate: nextCorrecting,
+                    correctedOrderDate: nextCorrectedDate,
+                    correctionReason: nextCorrectionReason,
+                    deliveryDate: nextDelivery,
+                    notes: nextNotes,
+                    rows: nextRows,
+                }),
+            );
+        },
+    });
+    clearDraftRef.current = clearDraft;
+
     const activeSourceMeta = pricePeriodMeta ?? intake.approved_price_period ?? null;
 
     return (
@@ -994,7 +1098,7 @@ export default function OrderIntakeReview({
                             variant="outline"
                             size="sm"
                             aria-expanded={sourceOpen}
-                            aria-controls="intake-source-panel"
+                            aria-controls={sourceOpen ? 'intake-source-panel' : undefined}
                             onClick={() => setSourceOpen((prev) => !prev)}
                         >
                             <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
@@ -1003,17 +1107,7 @@ export default function OrderIntakeReview({
                         <AppLink
                             href={backHref}
                             routeName="order-intakes.index"
-                            onClick={(e) => {
-                                if (
-                                    isDirty &&
-                                    !window.confirm(
-                                        'Koreksi pada tinjauan PO belum disimpan sebagai draf. Tetap kembali ke Antrean PO?',
-                                    )
-                                ) {
-                                    e.preventDefault();
-                                }
-                            }}
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali ke Antrean PO
@@ -1021,17 +1115,7 @@ export default function OrderIntakeReview({
                         <AppLink
                             href="/shopping-list"
                             routeName="shopping-list.index"
-                            onClick={(e) => {
-                                if (
-                                    isDirty &&
-                                    !window.confirm(
-                                        'Perubahan pada tinjauan PO belum disimpan. Tetap lanjut ke Belanja?',
-                                    )
-                                ) {
-                                    e.preventDefault();
-                                }
-                            }}
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <span>Lanjut ke Belanja</span>
                             <Icon name="arrow-right" className="h-3.5 w-3.5" />
@@ -1197,6 +1281,8 @@ export default function OrderIntakeReview({
                 </div>
             )}
 
+            {draftNotice}
+
             {draftSavedNotice && !hasVersionConflict && (
                 <div
                     role="status"
@@ -1276,7 +1362,7 @@ export default function OrderIntakeReview({
                                         href={intake.file_url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-outline px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                         <Icon name="external" className="h-3.5 w-3.5" />
                                         Buka Asli
@@ -1285,7 +1371,7 @@ export default function OrderIntakeReview({
                                 <button
                                     type="button"
                                     onClick={() => setSourceOpen(false)}
-                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-medium text-muted hover:bg-slate-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-outline px-2.5 py-1 text-xs font-medium text-muted hover:bg-slate-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     Ciutkan
                                 </button>
@@ -1311,7 +1397,9 @@ export default function OrderIntakeReview({
                         {!isLocked && intake.source_type === 'manual' && (
                             <form onSubmit={readMessage} className="mb-4 space-y-3 rounded-lg border border-line p-4">
                                 <label htmlFor="gemini-message" className="block text-sm font-semibold">
-                                    Tambah barang dari pesan WhatsApp
+                                    Tambah barang dari pesan WhatsApp{' '}
+                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                    <span className="sr-only"> (wajib diisi)</span>
                                 </label>
                                 <p className="text-xs text-muted">
                                     Pesan dibaca AI satu kali dan ditambahkan di bawah baris manual tanpa persetujuan otomatis. Bila gagal, Anda dapat mencoba lagi atau melanjutkan isi manual.
@@ -1320,9 +1408,10 @@ export default function OrderIntakeReview({
                                     id="gemini-message"
                                     rows={5}
                                     required
+                                    aria-required="true"
                                     maxLength={20000}
                                     placeholder={'Ayam fillet 8 kg\nBayam 12 ikat'}
-                                    className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline text-sm focus-visible:ring-2 focus-visible:ring-primary"
                                     aria-describedby={messageReason ? 'gemini-reason' : undefined}
                                     disabled={gemini.processing || !geminiEnabled}
                                     value={gemini.data.raw_text}
@@ -1404,6 +1493,11 @@ export default function OrderIntakeReview({
                         sourceOpen ? 'lg:col-span-8' : 'lg:col-span-12'
                     }`}
                 >
+                    {!isLocked && (
+                        <div className="mb-3">
+                            <RequiredFieldsLegend />
+                        </div>
+                    )}
                     <div className="mb-4 grid gap-4 border-b border-line pb-4 sm:grid-cols-3">
                         <div>
                             <label htmlFor="review-external" className="mb-1 block text-xs font-semibold text-ink">
@@ -1414,7 +1508,7 @@ export default function OrderIntakeReview({
                                 readOnly
                                 type="text"
                                 value={poNumber}
-                                className="w-full cursor-default rounded-lg border border-line bg-slate-50 px-3 py-1.5 font-mono text-xs text-ink"
+                                className="w-full cursor-default rounded-lg border border-outline bg-slate-50 px-3 py-1.5 font-mono text-xs text-ink"
                             />
                         </div>
                         <div>
@@ -1426,6 +1520,13 @@ export default function OrderIntakeReview({
                         <div>
                             <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">
                                 Tanggal Pengiriman
+                                {!isLocked && (
+                                    <>
+                                        {' '}
+                                        <span aria-hidden="true" className="text-danger-text">*</span>
+                                        <span className="sr-only"> (wajib diisi)</span>
+                                    </>
+                                )}
                             </label>
                             <DateInput
                                 id="review-delivery"
@@ -1434,7 +1535,7 @@ export default function OrderIntakeReview({
                                 value={deliveryDate}
                                 onChange={setDeliveryDate}
                                 required
-                                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                                className="w-full rounded-lg border border-outline px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
                             />
                         </div>
                         <div className="sm:col-span-3">
@@ -1455,7 +1556,7 @@ export default function OrderIntakeReview({
                                 value={notaCategory}
                                 onChange={(e) => setNotaCategory(e.target.value)}
                                 placeholder="Pilih di bawah atau ketik peruntukan lain (isi per baris untuk PO campuran)"
-                                className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm"
+                                className="mt-1 block w-full rounded-lg border border-outline px-3 py-2 text-sm"
                             />
                             {!isLocked && (
                                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1471,7 +1572,7 @@ export default function OrderIntakeReview({
                                                 className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                     active
                                                         ? 'border-primary bg-primary text-white'
-                                                        : 'border-line bg-white text-ink hover:bg-slate-50'
+                                                        : 'border-outline bg-white text-ink hover:bg-slate-50'
                                                 }`}
                                             >
                                                 {preset}
@@ -1514,7 +1615,7 @@ export default function OrderIntakeReview({
                                     value={notes}
                                     onChange={(event) => setNotes(event.target.value)}
                                     placeholder="Contoh: Kirim sebelum pukul 06.00"
-                                    className="mt-2 w-full rounded-lg border border-line px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="mt-2 w-full rounded-lg border border-outline px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                             </details>
                         )}
@@ -1552,7 +1653,7 @@ export default function OrderIntakeReview({
                                             max={deliveryDate || undefined}
                                             value={correctedOrderDate}
                                             onChange={setCorrectedOrderDate}
-                                            className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs"
+                                            className="w-full rounded-lg border border-outline bg-white px-3 py-1.5 text-xs"
                                         />
                                     </div>
                                     <div>
@@ -1560,17 +1661,25 @@ export default function OrderIntakeReview({
                                             htmlFor="order-date-correction-reason"
                                             className="mb-1 block text-xs font-semibold text-ink"
                                         >
-                                            Alasan koreksi <span className="text-danger-text">*</span>
+                                            Alasan koreksi
+                                            {isDateCorrectionActive && (
+                                                <>
+                                                    {' '}
+                                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
+                                                </>
+                                            )}
                                         </label>
                                         <input
                                             id="order-date-correction-reason"
                                             type="text"
                                             maxLength={500}
                                             required={isDateCorrectionActive}
+                                            aria-required={isDateCorrectionActive || undefined}
                                             value={correctionReason}
                                             onChange={(e) => setCorrectionReason(e.target.value)}
                                             placeholder="Contoh: Tanggal cetak dokumen berbeda dari email RS"
-                                            className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                                            className="w-full rounded-lg border border-outline bg-white px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary"
                                         />
                                     </div>
                                 </div>
@@ -1639,7 +1748,7 @@ export default function OrderIntakeReview({
                                     <button
                                         type="button"
                                         onClick={() => jumpToFirstIssue()}
-                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-700 bg-white px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                         <span>Ke baris bermasalah pertama</span>
                                         <Icon name="arrow-down" className="h-3.5 w-3.5" />
@@ -1671,7 +1780,7 @@ export default function OrderIntakeReview({
                                                 className={`inline-flex min-h-7 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                     active
                                                         ? 'bg-amber-800 text-white'
-                                                        : 'border border-amber-300 bg-white text-amber-950 hover:bg-amber-100'
+                                                        : 'border border-amber-700 bg-white text-amber-950 hover:bg-amber-100'
                                                 }`}
                                             >
                                                 {label}
@@ -1686,25 +1795,53 @@ export default function OrderIntakeReview({
                         role="region"
                         aria-labelledby="intake-lines"
                         tabIndex={0}
-                        className="overflow-x-auto rounded-lg border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="relative overflow-x-auto rounded-lg border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         <table aria-labelledby="intake-lines" className="w-full min-w-[700px] text-left text-xs">
                             <thead className="border-b border-line bg-slate-50 font-semibold uppercase tracking-wider text-muted">
                                 <tr>
                                     <th scope="col" className="px-2.5 py-2">
                                         Nama di PO RS
+                                        {!isLocked && (
+                                            <>
+                                                {' '}
+                                                <span aria-hidden="true" className="text-danger-text">*</span>
+                                                <span className="sr-only"> (wajib diisi)</span>
+                                            </>
+                                        )}
                                     </th>
                                     <th scope="col" className="w-32 px-2.5 py-2">
                                         Harga Kontrak
                                     </th>
                                     <th scope="col" className="px-2.5 py-2">
                                         Barang katalog
+                                        {!isLocked && (
+                                            <>
+                                                {' '}
+                                                <span aria-hidden="true" className="text-danger-text">*</span>
+                                                <span className="sr-only"> (wajib diisi)</span>
+                                            </>
+                                        )}
                                     </th>
                                     <th scope="col" className="w-24 px-2.5 py-2">
                                         Jumlah
+                                        {!isLocked && (
+                                            <>
+                                                {' '}
+                                                <span aria-hidden="true" className="text-danger-text">*</span>
+                                                <span className="sr-only"> (wajib diisi)</span>
+                                            </>
+                                        )}
                                     </th>
                                     <th scope="col" className="w-20 px-2.5 py-2">
                                         Satuan
+                                        {!isLocked && (
+                                            <>
+                                                {' '}
+                                                <span aria-hidden="true" className="text-danger-text">*</span>
+                                                <span className="sr-only"> (wajib diisi)</span>
+                                            </>
+                                        )}
                                     </th>
                                     <th scope="col" className="w-28 px-2.5 py-2 text-right">
                                         Subtotal
@@ -1771,8 +1908,9 @@ export default function OrderIntakeReview({
                                                     type="text"
                                                     value={row.raw_name}
                                                     onChange={(e) => updateRow(idx, 'raw_name', e.target.value)}
-                                                    className="w-full rounded border border-line px-2 py-1 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                                                    className="w-full rounded border border-outline px-2 py-1 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
+                                                    aria-required={!isLocked || undefined}
                                                 />
                                                 <div className="mt-1 flex flex-wrap items-center gap-1">
                                                     {row.price_discrepancy && row.po_unit_price !== null && (
@@ -1805,9 +1943,10 @@ export default function OrderIntakeReview({
                                                     className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary ${
                                                         !canFillPrice
                                                             ? 'cursor-not-allowed border-blue-200 bg-blue-50/70 font-semibold text-blue-800'
-                                                            : 'border-amber-400 bg-white text-ink'
+                                                            : 'border-amber-700 bg-white text-ink'
                                                     }`}
-                                                    required
+                                                    required={canFillPrice}
+                                                    aria-required={canFillPrice || undefined}
                                                 />
                                                 {canFillPrice && (
                                                     <p className="mt-1 text-[11px] font-medium text-amber-800">
@@ -1826,6 +1965,7 @@ export default function OrderIntakeReview({
                                                         : 'Belum terpetakan'
                                                 ) : (
                                                     <Combobox
+                                                        aria-required
                                                         value={String(row.ingredient_id ?? '')}
                                                         options={options}
                                                         placeholder="Cari barang katalog"
@@ -1844,7 +1984,7 @@ export default function OrderIntakeReview({
                                                                 key={candidate.id}
                                                                 type="button"
                                                                 onClick={() => handleSelectSku(idx, String(candidate.id))}
-                                                                className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                className="rounded-md border border-primary bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                             >
                                                                 {`${candidate.name} (${candidate.unit})`}
                                                             </button>
@@ -1890,8 +2030,9 @@ export default function OrderIntakeReview({
                                                     inputMode="decimal"
                                                     value={row.quantity}
                                                     onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
-                                                    className="w-full rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
+                                                    className="w-full rounded border border-outline px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
+                                                    aria-required={!isLocked || undefined}
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
@@ -1901,8 +2042,9 @@ export default function OrderIntakeReview({
                                                     type="text"
                                                     value={row.unit}
                                                     onChange={(e) => updateRow(idx, 'unit', e.target.value)}
-                                                    className="w-full rounded border border-line px-2 py-1 font-mono text-xs focus-visible:ring-2 focus-visible:ring-primary"
+                                                    className="w-full rounded border border-outline px-2 py-1 font-mono text-xs focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
+                                                    aria-required={!isLocked || undefined}
                                                 />
                                             </td>
                                             <td className="px-2.5 py-2.5 text-right align-top font-mono text-xs font-semibold tabular-nums text-ink">
@@ -1986,7 +2128,7 @@ export default function OrderIntakeReview({
                                                             value={row.nota_category}
                                                             onChange={(e) => updateRow(idx, 'nota_category', e.target.value)}
                                                             placeholder={notaCategory || 'Ikut default PO'}
-                                                            className="w-36 rounded border border-line bg-white px-2 py-1 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary read-only:bg-slate-50"
+                                                            className="w-36 rounded border border-outline bg-white px-2 py-1 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary read-only:bg-slate-50"
                                                         />
                                                     </div>
                                                     {!isLocked && (
@@ -1998,8 +2140,8 @@ export default function OrderIntakeReview({
                                                             }
                                                             className={`inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                                 markedClarification
-                                                                    ? 'border-amber-400 bg-amber-100 text-amber-950'
-                                                                    : 'border-line bg-white text-muted hover:border-amber-300 hover:text-amber-900'
+                                                                    ? 'border-amber-700 bg-amber-100 text-amber-950'
+                                                                    : 'border-outline bg-white text-muted hover:border-amber-700 hover:text-amber-900'
                                                             }`}
                                                         >
                                                             <Icon name="alert-circle" className="h-3 w-3" />
@@ -2131,6 +2273,7 @@ export default function OrderIntakeReview({
                         periode. Periksa harga usulan dari PO. Barang tetap tersimpan meski PO ditolak.
                     </DialogDescription>
                     <form className="mt-4 space-y-3" onSubmit={saveIngredient}>
+                        <RequiredFieldsLegend />
                         {(['name', 'category', 'unit', 'selling_price'] as const).map((field) => (
                             <label key={field} className="block text-sm font-medium">
                                 {
@@ -2141,9 +2284,17 @@ export default function OrderIntakeReview({
                                         selling_price: 'Harga jual (Rp)',
                                     }[field]
                                 }
+                                {field !== 'category' && (
+                                    <>
+                                        {' '}
+                                        <span aria-hidden="true" className="text-danger-text">*</span>
+                                        <span className="sr-only"> (wajib diisi)</span>
+                                    </>
+                                )}
                                 <input
-                                    className="mt-1 block w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="mt-1 block w-full rounded-lg border border-outline text-sm focus-visible:ring-2 focus-visible:ring-primary"
                                     required={field !== 'category'}
+                                    aria-required={field !== 'category' || undefined}
                                     type={field === 'selling_price' ? 'number' : 'text'}
                                     min="0.01"
                                     step="0.01"
