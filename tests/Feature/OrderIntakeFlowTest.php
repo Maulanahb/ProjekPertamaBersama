@@ -307,14 +307,51 @@ class OrderIntakeFlowTest extends TestCase
             $createdIds[] = $intake->id;
         }
 
-        // Semua 51 PO dapat dicapai melalui paginasi tanpa duplikasi
+        // Default mode (preview) menampilkan 5 baris awal sebelum pengguna memilih Lihat semua
+        $this->actingAs($admin)
+            ->get(route('order-intakes.index', ['status' => 'needs_review']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $inertia) => $inertia
+                ->component('OrderIntakes/Index')
+                ->where('filters.view', 'preview')
+                ->where('pagination.total', 51)
+                ->where('pagination.per_page', 5)
+                ->where('pagination.last_page', 11)
+                ->has('intakes', 5)
+            );
+
+        // Nilai view selain 'all' tetap diturunkan ke preview (5 baris)
+        $this->actingAs($admin)
+            ->get(route('order-intakes.index', ['status' => 'needs_review', 'view' => 'invalid']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $inertia) => $inertia
+                ->where('filters.view', 'preview')
+                ->where('pagination.per_page', 5)
+                ->has('intakes', 5)
+            );
+
+        // URL lama ?page=2 tanpa view dipromosikan ke mode view=all (25 baris/halaman)
+        $legacyPage2 = $this->actingAs($admin)
+            ->get(route('order-intakes.index', ['status' => 'needs_review', 'page' => 2]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $inertia) => $inertia
+                ->where('filters.view', 'all')
+                ->where('pagination.per_page', 25)
+                ->where('pagination.current_page', 2)
+                ->where('pagination.last_page', 3)
+                ->has('intakes', 25)
+            );
+        $this->assertStringContainsString('view=all', (string) $legacyPage2->viewData('page')['props']['pagination']['next_page_url']);
+
+        // Semua 51 PO dapat dicapai melalui paginasi view=all tanpa duplikasi
         $seenIds = [];
         for ($page = 1; $page <= 3; $page++) {
             $res = $this->actingAs($admin)
-                ->get(route('order-intakes.index', ['status' => 'needs_review', 'page' => $page]))
+                ->get(route('order-intakes.index', ['status' => 'needs_review', 'view' => 'all', 'page' => $page]))
                 ->assertOk()
                 ->assertInertia(fn (Assert $inertia) => $inertia
                     ->component('OrderIntakes/Index')
+                    ->where('filters.view', 'all')
                     ->where('pagination.total', 51)
                     ->where('pagination.per_page', 25)
                     ->where('pagination.last_page', 3)
@@ -331,10 +368,11 @@ class OrderIntakeFlowTest extends TestCase
         $this->assertCount(51, array_unique($seenIds));
         $this->assertEqualsCanonicalizing($createdIds, $seenIds);
 
-        // Filter RS + pencarian + urutan dipertahankan pada tautan paginasi dan tidak menggandakan baris
+        // Filter RS + pencarian + urutan + view=all dipertahankan pada tautan paginasi dan tidak menggandakan baris
         $filteredPage1 = $this->actingAs($admin)
             ->get(route('order-intakes.index', [
                 'status' => 'needs_review',
+                'view' => 'all',
                 'customer_id' => $rsA->id,
                 'search' => 'PO-PAG-',
                 'sort' => 'delivery_date',
@@ -344,6 +382,7 @@ class OrderIntakeFlowTest extends TestCase
             ->assertInertia(fn (Assert $inertia) => $inertia
                 ->where('pagination.total', 30)
                 ->where('pagination.last_page', 2)
+                ->where('filters.view', 'all')
                 ->where('filters.customer_id', (string) $rsA->id)
                 ->where('filters.search', 'PO-PAG-')
                 ->where('filters.sort', 'delivery_date')
@@ -352,6 +391,7 @@ class OrderIntakeFlowTest extends TestCase
             );
 
         $nextUrl = (string) $filteredPage1->viewData('page')['props']['pagination']['next_page_url'];
+        $this->assertStringContainsString('view=all', $nextUrl);
         $this->assertStringContainsString('customer_id='.$rsA->id, $nextUrl);
         $this->assertStringContainsString('search=PO-PAG-', $nextUrl);
         $this->assertStringContainsString('sort=delivery_date', $nextUrl);
@@ -531,6 +571,7 @@ class OrderIntakeFlowTest extends TestCase
             'sort' => 'delivery_date',
             'dir' => 'asc',
             'page' => 2,
+            'view' => 'all',
         ];
         $expectedBack = route('order-intakes.index', $query, false);
 
@@ -576,6 +617,7 @@ class OrderIntakeFlowTest extends TestCase
                 'customer_id' => 'abc',
                 'sort' => 'malicious',
                 'dir' => 'sideways',
+                'view' => 'invalid',
                 'page' => 1,
             ]))
             ->assertOk()

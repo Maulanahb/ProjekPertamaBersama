@@ -93,6 +93,10 @@ class FourRoleAndDailySnapshotTest extends TestCase
                 ->missing('summary.gross_profit')
                 ->missing('summary.total_cogs')
                 ->missing('summary.total_expenses')
+                ->missing('summary.is_cost_complete')
+                ->missing('summary.period_purchases_total')
+                ->missing('summary.purchases_missing_price_count')
+                ->where('timeReconciliation', null)
                 ->where('ownerReport', null)
                 ->where('expenses', [])
             );

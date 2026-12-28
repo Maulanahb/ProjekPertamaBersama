@@ -135,8 +135,11 @@ class DashboardController extends Controller
                 'operating_margin_pct',
                 'incomplete_lines_count',
                 'incomplete_revenue',
+                'is_cost_complete',
                 'period_purchases_total',
                 'period_purchases_count',
+                'purchases_missing_price_count',
+                'purchases_fallback_receipt_date_count',
             ] as $secretKey) {
                 unset($data['summary'][$secretKey]);
             }
@@ -163,6 +166,7 @@ class DashboardController extends Controller
                 (array) ($data['revenueByHospital'] ?? []),
             );
 
+            $data['timeReconciliation'] = null;
             $data['ownerReport'] = null;
             $data['expenses'] = [];
             $data['purchasePriceAnalytics'] = null;

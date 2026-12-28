@@ -74,28 +74,40 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
                 <h2 className="font-display text-h3 text-ink">Rekonsiliasi Waktu</h2>
                 <p className="text-xs tabular-nums text-muted">{formatCompactDate(data.period_start)} hingga {formatCompactDate(data.period_end)}</p>
             </div>
-            <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                {entries.map(([label, basis, amount, count]) => (
-                    <div key={label} className="border-t border-line pt-3">
-                        <dt className="text-sm font-semibold text-ink">{label}</dt>
-                        <dd className="mt-1 text-xs text-muted">
-                            <span className="block break-words text-base font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
-                            {count}
-                            <span className="mt-1 block">{basis}</span>
+            <div className="mt-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Ringkasan Utama</h3>
+                <dl className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                    {entries.map(([label, basis, amount, count]) => (
+                        <div key={label} className="border-t border-line pt-3">
+                            <dt className="text-sm font-semibold text-ink">{label}</dt>
+                            <dd className="mt-1 text-xs text-muted">
+                                <span className="block break-words text-base font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
+                                <span className="mt-0.5 block">{count}</span>
+                                <span className="mt-1 block">{basis}</span>
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            </div>
+            <div className="mt-5 border-t border-line pt-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Pemeriksaan Penerimaan</h3>
+                <dl className="mt-2 grid gap-4 text-sm sm:grid-cols-2">
+                    <div>
+                        <dt className="font-semibold text-ink">Nilai Fisik Diterima</dt>
+                        <dd className="mt-1">
+                            <span className="block font-bold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</span>
+                            <span className="mt-0.5 block text-xs text-muted">Nilai fisik diterima (layak dan rusak)</span>
                         </dd>
                     </div>
-                ))}
-            </dl>
-            <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-sm sm:grid-cols-2">
-                <div>
-                    <dt className="text-muted">Nilai fisik diterima (layak dan rusak)</dt>
-                    <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</dd>
-                </div>
-                <div>
-                    <dt className="text-muted">Selisih pembelian dan penerimaan</dt>
-                    <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</dd>
-                </div>
-            </dl>
+                    <div>
+                        <dt className="font-semibold text-ink">Selisih Pembelian &amp; Penerimaan</dt>
+                        <dd className="mt-1">
+                            <span className="block font-bold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</span>
+                            <span className="mt-0.5 block text-xs text-muted">Selisih pembelian aktual terhadap fisik diterima</span>
+                        </dd>
+                    </div>
+                </dl>
+            </div>
             {(data.period_purchase_difference > 0 || data.purchases_missing_price_count > 0) && (
                 <Alert role="status" variant="warning" className="mt-3">
                     <AlertDescription>
