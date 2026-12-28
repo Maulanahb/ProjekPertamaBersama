@@ -18,17 +18,29 @@ class IngredientResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return [
+        $user = $request->user();
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
+
+        $data = [
             'id' => $this->id,
             'name' => $this->name,
             'category' => $this->category ?? 'Umum',
             'unit' => $this->unit,
-            'current_stock' => (float) $this->current_stock,
-            'minimum_stock' => (float) $this->minimum_stock,
-            'is_low_stock' => $this->current_stock <= $this->minimum_stock,
-            'price_per_unit' => $this->price_per_unit ? (float) $this->price_per_unit : null,
             'notes' => $this->notes,
             'is_active' => (bool) $this->is_active,
         ];
+
+        if ($canAccessWarehouse) {
+            $data['current_stock'] = (float) $this->current_stock;
+            $data['minimum_stock'] = (float) $this->minimum_stock;
+            $data['is_low_stock'] = $this->current_stock <= $this->minimum_stock;
+        }
+
+        if ($isSuperAdmin) {
+            $data['price_per_unit'] = $this->price_per_unit ? (float) $this->price_per_unit : null;
+        }
+
+        return $data;
     }
 }

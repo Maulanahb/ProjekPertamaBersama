@@ -15,10 +15,15 @@ class IngredientController extends Controller
      */
     public function index(Request $request): AnonymousResourceCollection
     {
+        $canAccessWarehouse = (bool) $request->user()?->canAccessWarehouse();
+        $allowedSortRule = $canAccessWarehouse
+            ? 'in:name,-name,current_stock,-current_stock,created_at,-created_at'
+            : 'in:name,-name,created_at,-created_at';
+
         $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
             'category' => ['nullable', 'string', 'max:100'],
-            'sort' => ['nullable', 'in:name,-name,current_stock,-current_stock,created_at,-created_at'],
+            'sort' => ['nullable', $allowedSortRule],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 

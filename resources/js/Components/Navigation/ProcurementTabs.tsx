@@ -10,7 +10,7 @@ export default function ProcurementTabs({ current }: { current: ProcurementTabRo
         auth.permissions?.['material-receipts.create']
             ? { routeName: 'material-receipts.create' as const, label: 'Catat Pembelian', badge: 0 }
             : null,
-        auth.permissions?.['material-receipts.view']
+        auth.permissions?.['material-receipts.view'] && auth.permissions?.['purchase-orders.view']
             ? {
                   routeName: 'material-receipts.index' as const,
                   label: 'Riwayat Pembelian',

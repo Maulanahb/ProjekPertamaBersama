@@ -195,20 +195,28 @@ class SupplyOrderController extends Controller
         $user = $request->user();
         $canViewFinancials = $user->isAdmin();
         $canViewMargin = $user->canViewProfitAndMargin();
+        $canAccessWarehouse = $user->canAccessWarehouse();
 
         $revisions = app(OrderRevisionService::class);
         // Read the version before the lines so a concurrent approval cannot label stale quantities as current.
         $version = $revisions->version($supplyOrder);
+        $ingredientRelation = $canAccessWarehouse
+            ? 'items.ingredient:id,name,unit,current_stock'
+            : 'items.ingredient:id,name,unit';
         $supplyOrder->load($canViewFinancials
-            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number', 'intake:id,parsed_payload,created_at']
-            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock', 'intake:id,parsed_payload,created_at']);
+            ? ['customer:id,name,city,address,phone,payment_term_days', $ingredientRelation, 'monthlyInvoice:id,invoice_number', 'intake:id,parsed_payload,created_at']
+            : ['customer:id,name,city,address,phone', $ingredientRelation, 'intake:id,parsed_payload,created_at']);
 
-        $reservedElsewhere = SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id);
-        $sources = DB::table('receipt_allocations as a')
-            ->join('material_receipt_details as d', 'd.id', '=', 'a.material_receipt_detail_id')
-            ->join('material_receipts as r', 'r.id', '=', 'd.material_receipt_id')
-            ->whereIn('a.supply_order_item_id', $supplyOrder->items->modelKeys())
-            ->get(['a.supply_order_item_id', 'a.quantity', 'r.receipt_number'])->groupBy('supply_order_item_id');
+        $reservedElsewhere = $canAccessWarehouse
+            ? SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id)
+            : [];
+        $sources = $canAccessWarehouse
+            ? DB::table('receipt_allocations as a')
+                ->join('material_receipt_details as d', 'd.id', '=', 'a.material_receipt_detail_id')
+                ->join('material_receipts as r', 'r.id', '=', 'd.material_receipt_id')
+                ->whereIn('a.supply_order_item_id', $supplyOrder->items->modelKeys())
+                ->get(['a.supply_order_item_id', 'a.quantity', 'r.receipt_number'])->groupBy('supply_order_item_id')
+            : collect();
         $isPreparing = $supplyOrder->status === 'preparing';
         $revisionView = $canViewFinancials ? $revisions->view($supplyOrder, true) : null;
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
@@ -259,11 +267,8 @@ class SupplyOrderController extends Controller
             'nota_pdf_url' => ($supplyOrder->hasDraftNota() || ($supplyOrder->status === 'delivered' && ! empty($supplyOrder->nota_number)))
                 ? route('supply-orders.nota-pdf', $supplyOrder)
                 : null,
-            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $canViewMargin, $reservedElsewhere, $sources, $isPreparing): array {
+            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $canViewMargin, $canAccessWarehouse, $reservedElsewhere, $sources, $isPreparing): array {
                 $itemRow = [
-                    'sources' => $sources->get($it->id, collect())->values(),
-                    'reserved_quantity' => (float) $it->reserved_quantity,
-                    'available_quantity' => max(0, round((float) $it->ingredient?->current_stock - ($reservedElsewhere[$it->ingredient_id] ?? 0), 3)),
                     'id' => $it->id,
                     'ingredient_id' => $it->ingredient_id,
                     'ingredient_name' => $it->ingredient?->name,
@@ -274,6 +279,12 @@ class SupplyOrderController extends Controller
                     'effective_quantity' => $it->effectiveQuantity(),
                     'notes' => $it->notes,
                 ];
+
+                if ($canAccessWarehouse) {
+                    $itemRow['sources'] = $sources->get($it->id, collect())->values();
+                    $itemRow['reserved_quantity'] = (float) $it->reserved_quantity;
+                    $itemRow['available_quantity'] = max(0, round((float) $it->ingredient?->current_stock - ($reservedElsewhere[$it->ingredient_id] ?? 0), 3));
+                }
 
                 if ($canViewFinancials) {
                     $itemRow['unit_sell_price'] = (float) $it->unit_sell_price;
@@ -311,11 +322,14 @@ class SupplyOrderController extends Controller
 
         [$backUrl, $backLabel, $originQuery] = $this->resolveBackContext($request, $user);
 
-        $shoppingListParams = ['customer_id' => $supplyOrder->customer_id];
-        if (in_array($supplyOrder->status, ['confirmed', 'preparing'], true)) {
-            $shoppingListParams['order_id'] = $supplyOrder->id;
+        $shoppingListUrl = null;
+        if ($canAccessWarehouse) {
+            $shoppingListParams = ['customer_id' => $supplyOrder->customer_id];
+            if (in_array($supplyOrder->status, ['confirmed', 'preparing'], true)) {
+                $shoppingListParams['order_id'] = $supplyOrder->id;
+            }
+            $shoppingListUrl = route('shopping-list.index', $shoppingListParams);
         }
-        $shoppingListUrl = route('shopping-list.index', $shoppingListParams);
 
         return Inertia::render('SupplyOrders/Show', [
             'revision' => $revisionView,
@@ -323,12 +337,12 @@ class SupplyOrderController extends Controller
             'backUrl' => $backUrl,
             'backLabel' => $backLabel,
             'originQuery' => $originQuery,
-            'shoppingListUrl' => $shoppingListUrl,
+            ...($canAccessWarehouse ? ['shoppingListUrl' => $shoppingListUrl] : []),
             'canViewFinancials' => $canViewFinancials,
             'canViewMargin' => $canViewMargin,
             'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
-            'canFulfill' => $user->canAccessWarehouse()
+            'canFulfill' => $canAccessWarehouse
                 && $supplyOrder->monthly_invoice_id === null
                 && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isSuperAdmin() && $supplyOrder->status === 'delivered')),
             'corrections' => $user->isAdmin()
@@ -350,11 +364,11 @@ class SupplyOrderController extends Controller
     {
         $from = trim((string) $request->query('from', ''));
 
-        if ($from === 'gudang-dashboard') {
+        if ($user->canAccessWarehouse() && $from === 'gudang-dashboard') {
             return [route('gudang.dashboard'), 'Kembali ke Beranda Gudang', ['from' => 'gudang-dashboard']];
         }
 
-        if ($from === 'shopping-list') {
+        if ($user->canAccessWarehouse() && $from === 'shopping-list') {
             $slParams = [];
             $origin = ['from' => 'shopping-list'];
 
@@ -397,7 +411,7 @@ class SupplyOrderController extends Controller
             return [route('shopping-list.index', $slParams), 'Kembali ke Belanja & Packing', $origin];
         }
 
-        if ($from === 'material-receipt') {
+        if ($user->canAccessWarehouse() && $from === 'material-receipt') {
             $receiptId = $request->integer('receipt_id');
             if ($receiptId > 0 && MaterialReceipt::query()->whereKey($receiptId)->exists()) {
                 return [

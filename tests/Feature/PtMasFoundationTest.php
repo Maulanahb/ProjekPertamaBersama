@@ -55,10 +55,11 @@ class PtMasFoundationTest extends TestCase
         $this->assertTrue($customerUser->isCustomer());
     }
 
-    public function test_gudang_cannot_modify_ingredient_buy_price_but_admin_can_with_audit_log(): void
+    public function test_gudang_cannot_modify_ingredient_buy_price_but_super_admin_can_with_audit_log(): void
     {
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $superAdmin = User::factory()->create(['role' => UserRole::SuperAdmin]);
 
         $ingredient = Ingredient::query()->create([
             'name' => 'Ayam Dada/Paha',
@@ -83,10 +84,32 @@ class PtMasFoundationTest extends TestCase
             ])
             ->assertForbidden();
 
-        $this->assertEquals(36000.0, (float) $ingredient->fresh()->standard_price);
-
-        // Admin mengubah harga beli -> berhasil dan tercatat di ingredient_price_logs
+        // Admin Operasional juga ditolak 403 saat mencoba ubah harga beli atau stok minimum
         $this->actingAs($admin)
+            ->put(route('ingredients.update', $ingredient), [
+                'name' => 'Ayam Dada/Paha',
+                'category' => 'Hewani & Frozen',
+                'unit' => 'kg',
+                'standard_price' => 99999,
+                'is_active' => true,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->put(route('ingredients.update', $ingredient), [
+                'name' => 'Ayam Dada/Paha',
+                'category' => 'Hewani & Frozen',
+                'unit' => 'kg',
+                'minimum_stock' => 99,
+                'is_active' => true,
+            ])
+            ->assertForbidden();
+
+        $this->assertEquals(36000.0, (float) $ingredient->fresh()->standard_price);
+        $this->assertEquals(10.0, (float) $ingredient->fresh()->minimum_stock);
+
+        // Super Admin mengubah harga beli -> berhasil dan tercatat di ingredient_price_logs
+        $this->actingAs($superAdmin)
             ->put(route('ingredients.update', $ingredient), [
                 'name' => 'Ayam Dada/Paha',
                 'category' => 'Hewani & Frozen',
@@ -104,7 +127,7 @@ class PtMasFoundationTest extends TestCase
             'price_type' => 'buy_market',
             'old_price' => 36000,
             'new_price' => 38500,
-            'changed_by' => $admin->id,
+            'changed_by' => $superAdmin->id,
         ]);
         $this->assertSame(1, IngredientPriceLog::query()->where('ingredient_id', $ingredient->id)->count());
     }
@@ -136,6 +159,7 @@ class PtMasFoundationTest extends TestCase
         $this->assertNotContains('Monitoring Produksi', $adminLabels);
         $this->assertContains('Pesanan RS', $adminLabels);
         $this->assertNotContains('Belanja & Packing', $adminLabels);
+        $this->assertNotContains('Pembelian Bahan Baku', $adminLabels);
         $this->assertContains('Nota & Invoice', $adminLabels);
         $this->assertNotContains('Pengadaan Vendor', $adminLabels);
         $this->assertNotContains('Pesanan & Nota Kirim', $adminLabels);
@@ -149,7 +173,8 @@ class PtMasFoundationTest extends TestCase
         $this->assertNotContains('Antrean Kirim RS', $gudangLabels);
         $this->assertContains('Belanja & Packing', $gudangLabels);
         $this->assertContains('Pembelian Bahan Baku', $gudangLabels);
-        $this->assertContains('Stok & Kartu Stok', $gudangLabels);
+        $this->assertContains('Persediaan', $gudangLabels);
+        $this->assertNotContains('Stok & Kartu Stok', $gudangLabels);
 
         $this->assertNotEmpty($customerLabels);
         $this->assertContains('Kirim Pesanan', $customerLabels);
@@ -158,6 +183,7 @@ class PtMasFoundationTest extends TestCase
     public function test_three_actor_dashboards_render_pt_mas_pages_and_legacy_catering_routes_return_404(): void
     {
         $rs = Customer::factory()->create(['name' => 'RSUD Kanjuruhan']);
+        $superAdmin = User::factory()->superAdmin()->create();
         $admin = User::factory()->admin()->create();
         $gudang = User::factory()->gudang()->create();
         $customer = User::factory()->customer($rs->id)->create();
@@ -189,13 +215,16 @@ class PtMasFoundationTest extends TestCase
             $this->actingAs($admin)->get($removedPath)->assertNotFound();
         }
 
-        // Laporan persediaan untuk Gudang wajib menyembunyikan harga beli pasar
+        // Laporan persediaan untuk Gudang wajib menyembunyikan harga beli pasar; Admin Operasional 403; Super Admin melihat penuh
         $this->actingAs($gudang)->get(route('reports.inventory'))
             ->assertOk()
             ->assertDontSee('Harga Beli Pasar')
             ->assertDontSee('Estimasi Nilai Stok');
 
         $this->actingAs($admin)->get(route('reports.inventory'))
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin)->get(route('reports.inventory'))
             ->assertOk()
             ->assertSee('Harga Beli Pasar');
     }

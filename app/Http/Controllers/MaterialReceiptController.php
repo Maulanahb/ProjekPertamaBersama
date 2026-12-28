@@ -45,7 +45,7 @@ class MaterialReceiptController extends Controller
             ? $rawStatus
             : 'all';
 
-        $canViewPrices = (bool) $request->user()?->isAdmin();
+        $canViewPrices = (bool) $request->user()?->isSuperAdmin();
 
         $applySearchAndDate = function (Builder $q) use ($request, $canViewPrices): void {
             if ($request->filled('search')) {
@@ -263,9 +263,7 @@ class MaterialReceiptController extends Controller
     {
 
         $owner = $request->user()->isSuperAdmin();
-        $adminOnly = ! $request->user()->canAccessWarehouse();
         abort_if(! $owner && $request->filled('purchase_order_id'), 403);
-        abort_if($adminOnly && ($request->filled('shopping') || $request->filled('from')), 403);
         $shoppingItems = [];
         if ($request->filled('shopping') && ! $request->integer('purchase_order_id')) {
             $request->validate(['shopping' => ['string', 'max:16000', 'regex:/^\d+(,\d+)*$/D']]);
@@ -300,15 +298,13 @@ class MaterialReceiptController extends Controller
         return Inertia::render('MaterialReceipts/Create', [
             'shoppingItems' => array_values($shoppingItems),
             ...$this->formOptions($owner),
-            'personalHistory' => $adminOnly ? MaterialReceipt::where('created_by', $request->user()->id)
-                ->latest('id')->limit(25)->get(['id', 'receipt_number', 'receipt_date', 'status']) : null,
             'selectedPoId' => $selectedPoId,
             'initialItems' => $initialItems,
             'focusOrderContext' => $focusOrderContext,
             'today' => now()->format('Y-m-d'),
             'flowContext' => $flowContext,
-            'backUrl' => $adminOnly ? route('admin.dashboard') : $backUrl,
-            'backLabel' => $adminOnly ? 'Beranda' : $backLabel,
+            'backUrl' => $backUrl,
+            'backLabel' => $backLabel,
         ]);
     }
 
@@ -483,9 +479,6 @@ class MaterialReceiptController extends Controller
                 : ['separate_purchase' => "Rincian pembelian sama. $message"]);
         }
 
-        if (! $request->user()->canAccessWarehouse()) {
-            return redirect()->route('material-receipts.create')->with('success', "Pembelian {$receipt->receipt_number} dikirim ke Gudang.");
-        }
         $flowContext = $this->extractFlowContext($request);
 
         return redirect()
@@ -498,8 +491,8 @@ class MaterialReceiptController extends Controller
      */
     public function edit(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat mengedit draft Penerimaan Bahan.');
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat mengedit draft Penerimaan Bahan.');
         }
 
         if (! $materialReceipt->isPendingConfirmation()) {
@@ -534,8 +527,8 @@ class MaterialReceiptController extends Controller
      */
     public function update(UpdateMaterialReceiptRequest $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat mengubah draft Penerimaan Bahan.');
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat mengubah draft Penerimaan Bahan.');
         }
 
         if (! $materialReceipt->isPendingConfirmation()) {
@@ -555,8 +548,8 @@ class MaterialReceiptController extends Controller
      */
     public function cancel(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat membatalkan draft Penerimaan Bahan.');
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat membatalkan draft Penerimaan Bahan.');
         }
 
         if (! $materialReceipt->isPendingConfirmation()) {
@@ -584,7 +577,7 @@ class MaterialReceiptController extends Controller
      */
     public function show(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
-        $canViewPrices = (bool) $request->user()?->isAdmin();
+        $canViewPrices = (bool) $request->user()?->isSuperAdmin();
 
         $materialReceipt->load([
             'purchaseOrder.vendor',
@@ -710,8 +703,8 @@ class MaterialReceiptController extends Controller
      */
     public function confirm(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang berhak mengonfirmasi penerimaan bahan.');
+        if (! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin atau petugas Gudang yang berhak mengonfirmasi penerimaan bahan.');
         }
 
         $validated = $request->validate([
@@ -737,8 +730,8 @@ class MaterialReceiptController extends Controller
      */
     public function reject(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang berhak menolak penerimaan bahan.');
+        if (! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin atau petugas Gudang yang berhak menolak penerimaan bahan.');
         }
 
         $validated = $request->validate([
@@ -770,7 +763,7 @@ class MaterialReceiptController extends Controller
     {
         /** @var User|null $user */
         $user = $request->user();
-        $isAdmin = (bool) $user?->isAdmin();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
         $from = trim((string) $request->query('from', ''));
         $allowedFrom = ['shopping-list', 'purchase-order', 'gudang-dashboard', 'material-receipts', 'stock-cards'];
 
@@ -778,7 +771,7 @@ class MaterialReceiptController extends Controller
             return [];
         }
 
-        if ($from === 'purchase-order' && ! $isAdmin) {
+        if ($from === 'purchase-order' && ! $isSuperAdmin) {
             return [];
         }
 
@@ -1067,7 +1060,7 @@ class MaterialReceiptController extends Controller
      * @return array{
      *     purchaseOrders: list<array<string, mixed>>,
      *     suppliers: list<array{id: int, name: string}>,
-     *     activeIngredients: list<array{id: int, name: string, unit: string, standard_price: string}>,
+     *     activeIngredients: list<array{id: int, name: string, unit: string, standard_price?: string}>,
      *     conditions: list<array{value: string, label: string}>
      * }
      */

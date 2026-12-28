@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
+import InventoryTabs from '@/Components/Navigation/InventoryTabs';
 import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
 import RowActionButton from '@/Components/Tables/RowActionButton';
 import SortableHeader, { type SortDirection } from '@/Components/Tables/SortableHeader';
@@ -162,6 +163,7 @@ export default function Index({
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
     const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
     const canViewPrices = Boolean(auth.permissions['ptmas.prices.manage']);
+    const isGudang = auth.user?.role === 'gudang';
     const filterBar = useRef<HTMLDivElement>(null);
     const orderSelect = useRef<HTMLSelectElement>(null);
     const submitFilters = () => filterBar.current?.querySelector('form')?.requestSubmit();
@@ -219,11 +221,15 @@ export default function Index({
     const sortProps = { currentSort: filters.sort, currentDir: filters.dir, onSort };
 
     return (
-        <ErpLayout title="Pembelian & Penerimaan">
+        <ErpLayout title={isGudang ? 'Penerimaan Fisik' : 'Pembelian & Penerimaan'}>
             <PageHeader
-                eyebrow="Pengadaan & Stok"
-                title="Pembelian & Penerimaan"
-                subtitle="Admin mencatat pembelian dari vendor atau pasar. Gudang memeriksa dan mengonfirmasi barang sebelum stok bertambah."
+                eyebrow={isGudang ? 'Persediaan' : 'Pengadaan & Stok'}
+                title={isGudang ? 'Penerimaan Fisik' : 'Pembelian & Penerimaan'}
+                subtitle={
+                    isGudang
+                        ? 'Periksa dan konfirmasi barang masuk dari vendor atau pasar sebelum saldo stok bertambah.'
+                        : 'Catat pembelian dari vendor atau pasar, lalu pantau konfirmasi fisik Gudang sebelum stok bertambah.'
+                }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         {backUrl && backLabel && (
@@ -259,17 +265,23 @@ export default function Index({
                         >
                             Daftar Belanja
                         </Button>
-                        <Button
-                            variant="outline"
-                            routeName="stock-cards.index"
-                            href={route('stock-cards.index')}
-                        >
-                            Kartu Stok
-                        </Button>
+                        {!isGudang && (
+                            <Button
+                                variant="outline"
+                                routeName="stock-cards.index"
+                                href={route('stock-cards.index')}
+                            >
+                                Kartu Stok
+                            </Button>
+                        )}
                     </div>
                 }
             />
-            <ProcurementTabs current="material-receipts.index" />
+            {isGudang ? (
+                <InventoryTabs current="material-receipts.index" />
+            ) : (
+                <ProcurementTabs current="material-receipts.index" />
+            )}
             <div className="space-y-5">
                 <FlashAlert />
 

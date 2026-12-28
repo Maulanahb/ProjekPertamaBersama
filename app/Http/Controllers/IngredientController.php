@@ -57,6 +57,9 @@ class IngredientController extends Controller
      */
     public function index(Request $request): InertiaResponse
     {
+        /** @var User|null $user */
+        $user = $request->user();
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
         $query = Ingredient::query();
 
         if ($request->filled('search')) {
@@ -90,7 +93,7 @@ class IngredientController extends Controller
             }
         }
 
-        if ($request->filled('stock_status')) {
+        if ($canAccessWarehouse && $request->filled('stock_status')) {
             $stockStatus = $request->string('stock_status')->toString();
             if ($stockStatus === 'low_stock') {
                 $query->lowStock();
@@ -101,7 +104,9 @@ class IngredientController extends Controller
             }
         }
 
-        $allowedSorts = ['name', 'category', 'current_stock', 'is_active', 'created_at'];
+        $allowedSorts = $canAccessWarehouse
+            ? ['name', 'category', 'current_stock', 'is_active', 'created_at']
+            : ['name', 'category', 'is_active', 'created_at'];
         $sort = in_array($request->query('sort'), $allowedSorts, true)
             ? (string) $request->query('sort')
             : 'name';
@@ -135,21 +140,24 @@ class IngredientController extends Controller
 
         $categories = $categories->sort()->values()->all();
 
-        $criticalCount = Ingredient::active()->lowStock()->count();
-
-        return Inertia::render('Ingredients/Index', [
+        $props = [
             'ingredients' => $ingredients,
             'categories' => $categories,
-            'criticalCount' => $criticalCount,
             'filters' => [
                 'search' => (string) $request->query('search', ''),
                 'category' => (string) $request->query('category', ''),
                 'status' => (string) $request->query('status', ''),
-                'stock_status' => (string) $request->query('stock_status', ''),
+                'stock_status' => $canAccessWarehouse ? (string) $request->query('stock_status', '') : '',
                 'sort' => $sort,
                 'dir' => $dir,
             ],
-        ]);
+        ];
+
+        if ($canAccessWarehouse) {
+            $props['criticalCount'] = Ingredient::active()->lowStock()->count();
+        }
+
+        return Inertia::render('Ingredients/Index', $props);
     }
 
     /**
@@ -178,6 +186,17 @@ class IngredientController extends Controller
             if ($submittedBuy || $submittedSell) {
                 abort(403, 'Akses Ditolak: Staf Gudang tidak diizinkan menetapkan harga beli maupun harga kontrak.');
             }
+            $data['standard_price'] = 0;
+            $data['selling_price'] = 0;
+        } elseif (! $actor->canAccessWarehouse()) {
+            $submittedBuy = isset($data['standard_price']) && (float) $data['standard_price'] > 0;
+            $submittedCurrentStock = isset($data['current_stock']) && (float) $data['current_stock'] > 0;
+            $submittedMinStock = isset($data['minimum_stock']) && (float) $data['minimum_stock'] > 0;
+            if ($submittedBuy || $submittedCurrentStock || $submittedMinStock) {
+                abort(403, 'Akses Ditolak: Admin Operasional tidak diizinkan menetapkan stok gudang maupun harga beli.');
+            }
+            $data['current_stock'] = 0;
+            $data['minimum_stock'] = 0;
             $data['standard_price'] = 0;
             $data['selling_price'] = 0;
         } else {
@@ -260,6 +279,24 @@ class IngredientController extends Controller
             }
 
             unset($data['standard_price'], $data['selling_price']);
+        } elseif (! $actor->canAccessWarehouse()) {
+            $buyPriceAttempted = array_key_exists('standard_price', $data)
+                && $data['standard_price'] !== null
+                && abs((float) $data['standard_price'] - $oldBuyPrice) > 0.009;
+
+            $minStockAttempted = array_key_exists('minimum_stock', $data)
+                && $data['minimum_stock'] !== null
+                && abs((float) $data['minimum_stock'] - (float) ($ingredient->minimum_stock ?? 0)) > 0.009;
+
+            $currentStockAttempted = array_key_exists('current_stock', $data)
+                && $data['current_stock'] !== null
+                && abs((float) $data['current_stock'] - (float) ($ingredient->current_stock ?? 0)) > 0.009;
+
+            if ($buyPriceAttempted || $minStockAttempted || $currentStockAttempted) {
+                abort(403, 'Akses Ditolak: Admin Operasional tidak diizinkan mengubah stok gudang maupun harga beli.');
+            }
+
+            unset($data['minimum_stock'], $data['current_stock'], $data['standard_price'], $data['selling_price']);
         } else {
             $data['standard_price'] = $data['standard_price'] ?? $oldBuyPrice;
             unset($data['selling_price']);
@@ -275,7 +312,7 @@ class IngredientController extends Controller
         DB::transaction(function () use ($ingredient, $data, $actor, $oldBuyPrice, $oldSellPrice): void {
             $ingredient->update($data);
 
-            if ($actor->isAdmin()) {
+            if ($actor->isSuperAdmin()) {
                 $newBuyPrice = (float) ($ingredient->standard_price ?? 0);
                 if (abs($newBuyPrice - $oldBuyPrice) > 0.009) {
                     IngredientPriceLog::create([
@@ -284,7 +321,7 @@ class IngredientController extends Controller
                         'old_price' => $oldBuyPrice,
                         'new_price' => $newBuyPrice,
                         'changed_by' => $actor->id,
-                        'reason' => 'Pembaruan master bahan baku oleh Admin',
+                        'reason' => 'Pembaruan master bahan baku oleh Super Admin',
                         'recorded_at' => now(),
                     ]);
                 }
@@ -297,7 +334,7 @@ class IngredientController extends Controller
                         'old_price' => $oldSellPrice,
                         'new_price' => $newSellPrice,
                         'changed_by' => $actor->id,
-                        'reason' => 'Pembaruan harga kontrak PT MAS oleh Admin',
+                        'reason' => 'Pembaruan harga kontrak PT MAS oleh Super Admin',
                         'recorded_at' => now(),
                     ]);
                 }
@@ -312,19 +349,26 @@ class IngredientController extends Controller
     /**
      * Unduh berkas template CSV resmi untuk import massal bahan baku.
      */
-    public function downloadImportTemplate(): StreamedResponse
+    public function downloadImportTemplate(Request $request): StreamedResponse
     {
         $filename = 'template-import-bahan-baku.csv';
+        $isSuperAdmin = (bool) $request->user()?->isSuperAdmin();
 
-        return response()->streamDownload(function (): void {
+        return response()->streamDownload(function () use ($isSuperAdmin): void {
             $output = fopen('php://output', 'w');
             if ($output === false) {
                 return;
             }
             fwrite($output, "\xEF\xBB\xBF");
-            fputcsv($output, ['name', 'category', 'unit', 'minimum_stock', 'current_stock', 'price_per_unit']);
-            fputcsv($output, ['Beras Premium', 'Bahan Pokok', 'kg', '10', '25', '15000']);
-            fputcsv($output, ['Minyak Goreng', 'Bahan Pokok', 'liter', '5', '12', '18000']);
+            if ($isSuperAdmin) {
+                fputcsv($output, ['name', 'category', 'unit', 'minimum_stock', 'current_stock', 'price_per_unit']);
+                fputcsv($output, ['Beras Premium', 'Bahan Pokok', 'kg', '10', '25', '15000']);
+                fputcsv($output, ['Minyak Goreng', 'Bahan Pokok', 'liter', '5', '12', '18000']);
+            } else {
+                fputcsv($output, ['name', 'category', 'unit']);
+                fputcsv($output, ['Beras Premium', 'Bahan Pokok', 'kg']);
+                fputcsv($output, ['Minyak Goreng', 'Bahan Pokok', 'liter']);
+            }
             fclose($output);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -437,7 +481,15 @@ class IngredientController extends Controller
             return back()->with('success', 'Berkas CSV berhasil diunggah dan sedang diproses di antrean latar belakang.');
         }
 
-        $result = app(IngredientImportService::class)->importRows($rows, $header, auth()->id());
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $result = app(IngredientImportService::class)->importRows(
+            $rows,
+            $header,
+            $actor?->id,
+            allowStock: (bool) $actor?->canAccessWarehouse(),
+            allowBuyPrice: (bool) $actor?->isSuperAdmin(),
+        );
         $created = $result['created'];
         $updated = $result['updated'];
         $skipped = $result['skipped'];
@@ -456,21 +508,25 @@ class IngredientController extends Controller
      *     category: string|null,
      *     category_label: string,
      *     unit: string,
-     *     current_stock: float,
-     *     minimum_stock: float,
+     *     current_stock?: float,
+     *     minimum_stock?: float,
      *     standard_price?: float,
      *     selling_price?: float,
      *     notes: string|null,
      *     is_active: bool,
-     *     is_out_of_stock: bool,
-     *     is_low_stock: bool,
-     *     stock_deficit: float,
+     *     is_out_of_stock?: bool,
+     *     is_low_stock?: bool,
+     *     stock_deficit?: float,
      *     created_at_formatted: string|null
      * }
      */
     private function serializeIngredient(Ingredient $ingredient): array
     {
-        $isAdmin = (bool) auth()->user()?->isAdmin();
+        /** @var User|null $user */
+        $user = auth()->user();
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
+        $isAdmin = (bool) $user?->isAdmin();
 
         $data = [
             'id' => (int) $ingredient->getKey(),
@@ -478,18 +534,24 @@ class IngredientController extends Controller
             'category' => $ingredient->category,
             'category_label' => $ingredient->category_label,
             'unit' => $ingredient->unit,
-            'current_stock' => (float) ($ingredient->current_stock ?? 0),
-            'minimum_stock' => (float) ($ingredient->minimum_stock ?? 0),
             'notes' => $ingredient->notes,
             'is_active' => $ingredient->isActive(),
-            'is_out_of_stock' => $ingredient->isOutOfStock(),
-            'is_low_stock' => $ingredient->isLowStock(),
-            'stock_deficit' => (float) $ingredient->getStockDeficit(),
             'created_at_formatted' => $ingredient->created_at?->locale('id')->translatedFormat('d F Y, H:i'),
         ];
 
-        if ($isAdmin) {
+        if ($canAccessWarehouse) {
+            $data['current_stock'] = (float) ($ingredient->current_stock ?? 0);
+            $data['minimum_stock'] = (float) ($ingredient->minimum_stock ?? 0);
+            $data['is_out_of_stock'] = $ingredient->isOutOfStock();
+            $data['is_low_stock'] = $ingredient->isLowStock();
+            $data['stock_deficit'] = (float) $ingredient->getStockDeficit();
+        }
+
+        if ($isSuperAdmin) {
             $data['standard_price'] = (float) ($ingredient->standard_price ?? 0);
+        }
+
+        if ($isAdmin) {
             $data['selling_price'] = (float) ($ingredient->selling_price ?? 0);
         }
 

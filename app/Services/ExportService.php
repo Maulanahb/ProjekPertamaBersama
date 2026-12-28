@@ -181,11 +181,19 @@ class ExportService
     /**
      * @return list<string>
      */
-    public function ingredientHeaders(bool $includeBuyPrice = true): array
+    public function ingredientHeaders(bool $includeBuyPrice = true, bool $includeStock = true, ?bool $includeSellPrice = null): array
     {
-        $headers = ['ID', 'Nama Bahan (SKU)', 'Kategori', 'Satuan', 'Stok Saat Ini', 'Stok Minimum', 'Status Stok'];
-        if ($includeBuyPrice) {
+        $includeSellPrice ??= $includeBuyPrice;
+        $headers = ['ID', 'Nama Bahan (SKU)', 'Kategori', 'Satuan'];
+        if ($includeStock) {
+            $headers[] = 'Stok Saat Ini';
+            $headers[] = 'Stok Minimum';
+            $headers[] = 'Status Stok';
+        }
+        if ($includeSellPrice) {
             $headers[] = 'Harga Jual Kontrak';
+        }
+        if ($includeBuyPrice) {
             $headers[] = 'Harga Beli Pasar';
         }
 
@@ -195,41 +203,49 @@ class ExportService
     /**
      * @return list<mixed>
      */
-    public function mapIngredient(Ingredient $i, bool $includeBuyPrice = true): array
+    public function mapIngredient(Ingredient $i, bool $includeBuyPrice = true, bool $includeStock = true, ?bool $includeSellPrice = null): array
     {
-        $status = 'Aman';
-        if ($i->current_stock <= 0) {
-            $status = 'Habis';
-        } elseif ($i->current_stock <= $i->minimum_stock) {
-            $status = 'Kritis';
-        }
+        $includeSellPrice ??= $includeBuyPrice;
 
         $row = [
             $i->id,
             $i->name,
             $i->category ?? 'Umum',
             $i->unit,
-            number_format((float) $i->current_stock, 2, ',', '.'),
-            number_format((float) $i->minimum_stock, 2, ',', '.'),
-            $status,
         ];
 
-        if ($includeBuyPrice) {
+        if ($includeStock) {
+            $status = 'Aman';
+            if ($i->current_stock <= 0) {
+                $status = 'Habis';
+            } elseif ($i->current_stock <= $i->minimum_stock) {
+                $status = 'Kritis';
+            }
+
+            $row[] = number_format((float) $i->current_stock, 2, ',', '.');
+            $row[] = number_format((float) $i->minimum_stock, 2, ',', '.');
+            $row[] = $status;
+        }
+
+        if ($includeSellPrice) {
             $row[] = (float) ($i->selling_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->selling_price, 0, ',', '.') : '-';
+        }
+
+        if ($includeBuyPrice) {
             $row[] = (float) ($i->standard_price ?? 0) > 0 ? 'Rp '.number_format((float) $i->standard_price, 0, ',', '.') : '-';
         }
 
         return $row;
     }
 
-    public function exportIngredients(?string $search = null, bool $includeBuyPrice = true): array
+    public function exportIngredients(?string $search = null, bool $includeBuyPrice = true, bool $includeStock = true, ?bool $includeSellPrice = null): array
     {
-        $headers = $this->ingredientHeaders($includeBuyPrice);
+        $headers = $this->ingredientHeaders($includeBuyPrice, $includeStock, $includeSellPrice);
         $rows = [];
         $data = [];
 
         foreach ($this->ingredientQuery($search)->lazyById(100) as $i) {
-            $rows[] = $this->mapIngredient($i, $includeBuyPrice);
+            $rows[] = $this->mapIngredient($i, $includeBuyPrice, $includeStock, $includeSellPrice);
             $data[] = $i;
         }
 

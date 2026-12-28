@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
@@ -28,6 +28,8 @@ function ImportModalForm({
     onClose: () => void;
     onProcessingChange: (processing: boolean) => void;
 }) {
+    const { auth } = usePage().props;
+    const isSuperAdmin = Boolean(auth.permissions['ptmas.margin.view']);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [hadFile, setHadFile] = useState(false);
     const { data, setData, post, processing, errors, reset, clearErrors, setError } =
@@ -183,8 +185,9 @@ function ImportModalForm({
                 <p className="mt-1 text-xs text-muted">
                     Format kolom yang didukung:{' '}
                     <code className="rounded bg-primary/5 px-1 py-0.5 text-primary">
-                        name, category, unit, minimum_stock, current_stock,
-                        price_per_unit
+                        {isSuperAdmin
+                            ? 'name, category, unit, minimum_stock, current_stock, price_per_unit'
+                            : 'name, category, unit'}
                     </code>{' '}
                     (wajib ada{' '}
                     <code className="rounded bg-primary/5 px-1 py-0.5 text-primary">

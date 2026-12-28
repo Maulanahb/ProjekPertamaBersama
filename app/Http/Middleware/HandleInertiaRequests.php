@@ -74,7 +74,7 @@ class HandleInertiaRequests extends Middleware
             'app' => fn (): array => $this->resolveAppMetadata($request->user()),
             'navigation' => fn (): array => $this->navigationMenuService->forUser($request->user(), $request),
             'adminFlowCounts' => fn (): ?array => ($request->user()?->isAdmin() && $this->isAdminFlowRoute($request))
-                ? $this->resolveAdminFlowCounts()
+                ? $this->resolveAdminFlowCounts($request->user())
                 : null,
             'navBadges' => match (true) {
                 $request->user() === null => [],
@@ -172,7 +172,7 @@ class HandleInertiaRequests extends Middleware
                 'purchase-orders.view' => $isSuperAdmin,
                 'purchase-orders.manage' => $isSuperAdmin,
                 'material-receipts.view' => $canAccessWarehouse,
-                'material-receipts.create' => $isAdmin || $isGudang,
+                'material-receipts.create' => $canAccessWarehouse,
                 'material-receipts.confirm' => $canAccessWarehouse,
                 'stock-cards.view' => $canAccessWarehouse,
                 'stock-adjustments.create' => $canAccessWarehouse,
@@ -273,8 +273,9 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array{po_masuk: int, belanja: int, timbang: int, nota: int, invoice: int}
      */
-    private function resolveAdminFlowCounts(): array
+    private function resolveAdminFlowCounts(?User $user): array
     {
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
         $now = now((string) config('app.timezone', 'Asia/Jakarta'));
         $today = $now->toDateString();
         $tomorrow = $now->copy()->addDay()->toDateString();
@@ -285,14 +286,13 @@ class HandleInertiaRequests extends Middleware
         $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
         $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
 
-        $row = DB::selectOne(
-            "SELECT
-                (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
-            [
+        $warehouseSelect = $canAccessWarehouse
+            ? "(SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,"
+            : '0 AS belanja, 0 AS timbang,';
+
+        $bindings = $canAccessWarehouse
+            ? [
                 $today,
                 $tomorrow,
                 $todayStart,
@@ -304,13 +304,32 @@ class HandleInertiaRequests extends Middleware
                 $nextMonthStartTs,
                 $monthStartDate,
                 $nextMonthStartDate,
-            ],
+            ]
+            : [
+                $todayStart,
+                $tomorrowStart,
+                $today,
+                $tomorrow,
+                true,
+                $monthStartTs,
+                $nextMonthStartTs,
+                $monthStartDate,
+                $nextMonthStartDate,
+            ];
+
+        $row = DB::selectOne(
+            "SELECT
+                (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
+                {$warehouseSelect}
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
+            $bindings,
         );
 
         return [
             'po_masuk' => (int) ($row->po_masuk ?? 0),
-            'belanja' => (int) ($row->belanja ?? 0),
-            'timbang' => (int) ($row->timbang ?? 0),
+            'belanja' => $canAccessWarehouse ? (int) ($row->belanja ?? 0) : 0,
+            'timbang' => $canAccessWarehouse ? (int) ($row->timbang ?? 0) : 0,
             'nota' => (int) ($row->nota ?? 0),
             'invoice' => (int) ($row->invoice ?? 0),
         ];

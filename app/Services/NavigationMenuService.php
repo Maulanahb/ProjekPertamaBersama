@@ -162,7 +162,40 @@ class NavigationMenuService
         $today = $now->toDateString();
         $tomorrow = $now->copy()->addDay()->toDateString();
 
-        if (in_array($role, ['super_admin', 'admin'], true)) {
+        if ($role === 'admin') {
+            $todayStart = $now->copy()->startOfDay()->toDateTimeString();
+            $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
+            $monthStartDate = $now->copy()->startOfMonth()->toDateString();
+            $nextMonthStartDate = $now->copy()->startOfMonth()->addMonth()->toDateString();
+            $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
+            $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
+
+            $row = DB::selectOne(
+                "SELECT
+                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota_today,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS unbilled_current_month",
+                [
+                    $todayStart,
+                    $tomorrowStart,
+                    $today,
+                    $tomorrow,
+                    true,
+                    $monthStartTs,
+                    $nextMonthStartTs,
+                    $monthStartDate,
+                    $nextMonthStartDate,
+                ],
+            );
+
+            return array_filter([
+                'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
+                'supply-orders.nota' => (int) ($row->nota_today ?? 0),
+                'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
+            ], static fn (int $count): bool => $count > 0);
+        }
+
+        if ($role === 'super_admin') {
             $todayStart = $now->copy()->startOfDay()->toDateTimeString();
             $tomorrowStart = $now->copy()->addDay()->startOfDay()->toDateTimeString();
             $monthStartDate = $now->copy()->startOfMonth()->toDateString();
@@ -196,24 +229,19 @@ class NavigationMenuService
                 ),
             );
 
-            $badges = [
+            return array_filter([
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
                 'supply-orders.nota' => (int) ($row->nota_today ?? 0),
                 'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
-            ];
-
-            if ($role === 'super_admin') {
-                $badges['purchase-orders.index'] = (int) ($row->open_purchase_orders ?? 0);
-                $badges['material-receipts.index'] = (int) ($row->material_receipts ?? 0);
-                $badges['shopping-list.index'] = (int) ($row->shopping_today ?? 0);
-                $badges['admin.users.index'] = (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0);
-                $badges['admin.account-requests.index'] = (int) ($row->account_requests ?? 0);
-                $badges['admin.password-resets.index'] = (int) ($row->password_resets ?? 0);
-            }
-
-            return array_filter($badges, static fn (int $count): bool => $count > 0);
+                'purchase-orders.index' => (int) ($row->open_purchase_orders ?? 0),
+                'material-receipts.index' => (int) ($row->material_receipts ?? 0),
+                'shopping-list.index' => (int) ($row->shopping_today ?? 0),
+                'admin.users.index' => (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0),
+                'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
+                'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
+            ], static fn (int $count): bool => $count > 0);
         }
 
         if ($role === 'gudang') {
@@ -226,9 +254,13 @@ class NavigationMenuService
                 array_merge($receiptPendingVals, [true, $today, $tomorrow]),
             );
 
+            $pendingReceipts = (int) ($row->material_receipts ?? 0);
+            $lowIngredients = (int) ($row->low_ingredients ?? 0);
+
             return array_filter([
-                'material-receipts.index' => (int) ($row->material_receipts ?? 0),
-                'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+                'material-receipts.index' => $pendingReceipts,
+                'ingredients.index' => $lowIngredients,
+                'persediaan.index' => $lowIngredients + $pendingReceipts,
                 'shopping-list.index' => (int) ($row->shopping_today ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);
@@ -305,11 +337,27 @@ class NavigationMenuService
         }
 
         if ($routeName === 'material-receipts.create') {
+            if ($role === 'gudang') {
+                return $request->routeIs(
+                    'material-receipts.create',
+                    'material-receipts.store',
+                    'material-receipts.vendors.*',
+                    'material-receipts.interpret',
+                    'suppliers.*',
+                );
+            }
+
             return $request->routeIs('material-receipts.*', 'purchase-orders.*', 'suppliers.*');
         }
 
         if ($routeName === 'ingredients.index' && $role === 'gudang') {
-            return $request->routeIs('ingredients.*', 'stock-cards.*', 'stock-adjustments.*');
+            return $request->routeIs(
+                'ingredients.*',
+                'stock-cards.*',
+                'stock-adjustments.*',
+                'material-receipts.index',
+                'material-receipts.show',
+            );
         }
 
         if ($routeName === 'admin.users.index') {

@@ -49,7 +49,6 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('admin')
 
     Route::get('/price-periods', [PricePeriodController::class, 'index'])->name('price-periods.index');
     Route::get('/price-periods/lookup', [PricePeriodController::class, 'lookup'])->name('price-periods.lookup');
-    Route::get('/price-periods/purchase-reference', [PricePeriodController::class, 'purchaseReference'])->middleware('throttle:60,1')->name('price-periods.purchase-reference');
     Route::post('/price-periods/import-preview', [PricePeriodController::class, 'importPreview'])->middleware('throttle:30,1')->name('price-periods.import-preview');
     Route::post('/price-periods', [PricePeriodController::class, 'save'])->name('price-periods.save');
     Route::get('/price-periods/{id}/pdf', [PricePeriodController::class, 'pdf'])->whereNumber('id')->name('price-periods.pdf');
@@ -77,6 +76,7 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
     Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
 
+    Route::get('/price-periods/purchase-reference', [PricePeriodController::class, 'purchaseReference'])->middleware('throttle:60,1')->name('price-periods.purchase-reference');
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
@@ -100,10 +100,10 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang', 'throttle:
 Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [ReportController::class, 'index'])->name('index');
     Route::get('/supply-orders', [ReportController::class, 'supplyOrders'])->name('supply-orders');
-    Route::get('/inventory', [ReportController::class, 'inventory'])->name('inventory');
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
+    Route::get('/inventory', [ReportController::class, 'inventory'])->name('inventory');
     Route::get('/stock-cards', [ReportController::class, 'stockCards'])->name('stock-cards');
     Route::get('/material-receipts', [ReportController::class, 'materialReceipts'])->name('material-receipts');
 });
@@ -195,7 +195,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
         ->middleware('role:super_admin,gudang')
         ->name('material-receipts.index');
-    Route::middleware('role:super_admin,admin,gudang')->group(function (): void {
+    Route::middleware('role:super_admin,gudang')->group(function (): void {
         Route::post('/material-receipts/vendors', [MaterialReceiptController::class, 'storeVendor'])->middleware('throttle:20,1')->name('material-receipts.vendors.store');
         Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
         Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])

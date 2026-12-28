@@ -164,7 +164,7 @@ interface ActiveOrderRow {
     status: string;
     items_count: number;
     total_sell_amount: number;
-    shopping_url: string;
+    shopping_url?: string;
     nota_url: string;
 }
 
@@ -273,7 +273,7 @@ interface Props {
         margin: TopItemRow[];
         qty: TopItemRow[];
     } | null;
-    fulfillmentAnalytics: FulfillmentAnalytics;
+    fulfillmentAnalytics?: FulfillmentAnalytics | null;
     recentPriceLogs?: Array<{
         id: number;
         ingredient_name: string;
@@ -1687,7 +1687,7 @@ export default function PtMasAdminDashboard({
                                                                     ) : (
                                                                         <AppLink
                                                                             href={
-                                                                                o.shopping_url
+                                                                                o.shopping_url ?? '/shopping-list'
                                                                             }
                                                                             routeName="shopping-list.index"
                                                                             className="inline-flex min-h-8 items-center rounded-full border border-primary bg-primary px-3.5 font-semibold text-white hover:bg-primary-dark"
@@ -2763,7 +2763,7 @@ export default function PtMasAdminDashboard({
                                 </div>
                             </div>
 
-                            {fulfillmentAnalytics.delivered_lines_count ===
+                            {!fulfillmentAnalytics || fulfillmentAnalytics.delivered_lines_count ===
                             0 ? (
                                 <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
                                     Belum ada nota berstatus terkirim pada
@@ -2786,7 +2786,7 @@ export default function PtMasAdminDashboard({
                                     <span>{`Catatan selisih & retur (${safeDiscrepancies.length})`}</span>
                                 </summary>
                                 <div className="mt-3">
-                                    {fulfillmentAnalytics.delivered_lines_count ===
+                                    {!fulfillmentAnalytics || fulfillmentAnalytics.delivered_lines_count ===
                                     0 ? (
                                         <p className="rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs text-muted">
                                             Belum ada pengiriman terselesaikan
