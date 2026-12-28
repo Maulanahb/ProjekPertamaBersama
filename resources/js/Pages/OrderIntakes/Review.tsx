@@ -157,6 +157,9 @@ function parseSafeQueueUrl(rawBackUrl?: string): {
         if (page && /^\d+$/.test(page) && Number(page) > 1) {
             clean.set('page', String(Number(page)));
         }
+        if (parsed.searchParams.get('view') === 'all') {
+            clean.set('view', 'all');
+        }
 
         const qs = clean.toString();
         return {

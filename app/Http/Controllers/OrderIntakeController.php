@@ -52,6 +52,13 @@ class OrderIntakeController extends Controller
         $rawDir = strtolower((string) $request->query('dir', ''));
         $defaultDir = ($sort === 'customer' || ($overdue && $sort === 'delivery_date')) ? 'asc' : 'desc';
         $dir = in_array($rawDir, ['asc', 'desc'], true) ? $rawDir : $defaultDir;
+        $rawView = $request->query('view');
+        $rawPage = $request->query('page');
+        $hasLegacyPage = $rawView === null
+            && (is_string($rawPage) || is_int($rawPage))
+            && ctype_digit((string) $rawPage)
+            && (int) $rawPage > 1;
+        $view = ($rawView === 'all' || $hasLegacyPage) ? 'all' : 'preview';
 
         $query = OrderIntake::query()
             ->where('order_intakes.status', '!=', 'customer_draft')
@@ -120,7 +127,11 @@ class OrderIntakeController extends Controller
 
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
 
-        $paginator = $query->paginate(25)->withQueryString()->through(static function (OrderIntake $intake) use ($tz): array {
+        $paginator = $query->paginate($view === 'all' ? 25 : 5)->withQueryString();
+        if ($view === 'all') {
+            $paginator->appends(['view' => 'all']);
+        }
+        $paginator = $paginator->through(static function (OrderIntake $intake) use ($tz): array {
             $hasReviewDraft = $intake->hasReviewDraft();
             $draft = $intake->status === 'needs_review' && $hasReviewDraft ? $intake->review_draft : null;
             $itemsCount = is_array($draft) && array_key_exists('items', $draft)
@@ -215,6 +226,7 @@ class OrderIntakeController extends Controller
                 'customer_id' => $customerId !== null ? (string) $customerId : '',
                 'sort' => $sort,
                 'dir' => $dir,
+                'view' => $view,
             ],
             'stats' => [
                 'needs_review' => OrderIntake::query()->where('status', 'needs_review')->count(),
@@ -503,6 +515,10 @@ class OrderIntakeController extends Controller
         $rawPage = $request->query('page');
         if ((is_string($rawPage) || is_int($rawPage)) && ctype_digit((string) $rawPage) && (int) $rawPage > 1) {
             $params['page'] = (int) $rawPage;
+        }
+
+        if ($request->query('view') === 'all') {
+            $params['view'] = 'all';
         }
 
         return $params;

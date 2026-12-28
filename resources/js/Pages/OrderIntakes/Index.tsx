@@ -39,6 +39,7 @@ interface Props {
         customer_id?: string;
         sort?: string;
         dir?: string;
+        view?: string;
     };
     stats: {
         needs_review: number;
@@ -157,6 +158,9 @@ export default function OrderIntakesIndex({
             params.set("sort", sort);
             params.set("dir", dir);
         }
+        if (filters.view === "all") {
+            params.set("view", "all");
+        }
         if (pagination && pagination.current_page > 1) {
             params.set("page", String(pagination.current_page));
         }
@@ -175,6 +179,7 @@ export default function OrderIntakesIndex({
             customer_id: string;
             sort: string;
             dir: string;
+            view: string;
         }>,
     ) => {
         const nextStatus = patch.status ?? filters.status ?? "needs_review";
@@ -192,9 +197,11 @@ export default function OrderIntakesIndex({
             (nextOverdue && nextSort === "delivery_date")
                 ? "asc"
                 : "desc");
+        const nextView = patch.view ?? filters.view ?? "preview";
 
         const query: Record<string, string> = { status: nextStatus };
         if (nextOverdue) query.overdue = "1";
+        if (nextView === "all") query.view = "all";
         if (nextSearch !== "") query.search = nextSearch;
         if (nextCustomer !== "") query.customer_id = nextCustomer;
         if (nextSort !== "latest" || nextDir !== "desc") {
@@ -398,43 +405,63 @@ export default function OrderIntakesIndex({
                     <div className="grid w-full grid-cols-3 gap-3.5 sm:w-auto">
                         {[
                             {
+                                status: "needs_review",
                                 label: "Perlu Tinjau",
                                 value: stats.needs_review,
                                 note: "menunggu review",
                                 color: "text-[#8B5E4A]",
                             },
                             {
+                                status: "approved",
                                 label: "Pesanan",
                                 value: stats.approved,
                                 note: "nota dibuat",
                                 color: "text-[#1F6F5C]",
                             },
                             {
+                                status: "rejected",
                                 label: "Ditolak",
                                 value: stats.rejected,
                                 note: "arsip duplikat",
                                 color: "text-ink",
                             },
-                        ].map((item) => (
-                            <div
-                                key={item.label}
-                                className="min-w-0 rounded-xl border border-line bg-white px-3 py-3 sm:min-w-[162px] sm:px-[18px]"
-                            >
-                                <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
-                                    {item.label}
-                                </p>
-                                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
-                                    <span
-                                        className={`text-2xl font-semibold tabular-nums ${item.color}`}
-                                    >
-                                        {item.value}
-                                    </span>
-                                    <span className="text-[13px] text-muted">
-                                        {item.note}
-                                    </span>
-                                </div>
-                            </div>
-                        ))}
+                        ].map((item) => {
+                            const active =
+                                filters.status === item.status &&
+                                filters.view === "all";
+                            return (
+                                <button
+                                    key={item.label}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                        applyFilters({
+                                            status: item.status,
+                                            view: "all",
+                                        })
+                                    }
+                                    className={`min-w-0 rounded-xl border bg-white px-3 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-w-[162px] sm:px-[18px] ${
+                                        active
+                                            ? "border-primary ring-1 ring-primary/25"
+                                            : "border-outline hover:border-primary/50"
+                                    }`}
+                                >
+                                    <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
+                                        {item.label}
+                                    </p>
+                                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
+                                        <span
+                                            className={`text-2xl font-semibold tabular-nums ${item.color}`}
+                                        >
+                                            {item.value}
+                                        </span>
+                                        <span className="text-[13px] text-muted">
+                                            {item.note}
+                                        </span>
+                                    </div>
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
             </div>
@@ -665,6 +692,9 @@ export default function OrderIntakesIndex({
                                                     status:
                                                         filters.status ||
                                                         "needs_review",
+                                                    ...(filters.view === "all"
+                                                        ? { view: "all" }
+                                                        : {}),
                                                 },
                                                 {
                                                     preserveState: true,
@@ -977,7 +1007,25 @@ export default function OrderIntakesIndex({
                     )}
                 </div>
 
-                {paginatedData && <Pagination paginated={paginatedData} />}
+                {filters.view === "all" ? (
+                    paginatedData && <Pagination paginated={paginatedData} />
+                ) : (
+                    pagination &&
+                    pagination.total > intakes.length && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm sm:px-6">
+                            <span className="text-muted tabular-nums">
+                                {`Menampilkan ${intakes.length} dari ${pagination.total} PO`}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => applyFilters({ view: "all" })}
+                                className="inline-flex min-h-8 items-center rounded px-1 font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            >
+                                Lihat semua
+                            </button>
+                        </div>
+                    )
+                )}
             </div>
 
             <Dialog
