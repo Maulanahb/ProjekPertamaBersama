@@ -443,7 +443,7 @@ export default function OrderIntakesIndex({
                                     className={`min-w-0 rounded-xl border bg-white px-3 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-w-[162px] sm:px-[18px] ${
                                         active
                                             ? "border-primary ring-1 ring-primary/25"
-                                            : "border-line hover:border-primary/50"
+                                            : "border-outline hover:border-primary/50"
                                     }`}
                                 >
                                     <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
@@ -1019,7 +1019,7 @@ export default function OrderIntakesIndex({
                             <button
                                 type="button"
                                 onClick={() => applyFilters({ view: "all" })}
-                                className="font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                className="inline-flex min-h-8 items-center rounded px-1 font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                             >
                                 Lihat semua
                             </button>

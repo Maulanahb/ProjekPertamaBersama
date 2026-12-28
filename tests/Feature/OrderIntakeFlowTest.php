@@ -634,4 +634,121 @@ class OrderIntakeFlowTest extends TestCase
             ])
             ->assertRedirect(route('order-intakes.index', $singleQuery));
     }
+
+    public function test_overdue_filter_filters_intakes_preserves_pagination_and_propagates_to_review(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+        $today = now((string) config('app.timezone', 'Asia/Jakarta'));
+
+        $overdueIds = [];
+        $oldestOverdue = OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $admin->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-OVERDUE-OLDEST',
+            'delivery_date' => $today->copy()->subDays(10)->toDateString(),
+            'status' => 'needs_review',
+            'parsed_payload' => ['items' => [['raw_name' => 'Ayam', 'quantity' => 1, 'unit' => 'kg']]],
+        ]);
+        $overdueIds[] = $oldestOverdue->id;
+
+        for ($i = 1; $i <= 25; $i++) {
+            $intake = OrderIntake::query()->create([
+                'customer_id' => $rs->id,
+                'uploaded_by' => $admin->id,
+                'source_type' => 'text',
+                'external_po_number' => sprintf('PO-OVERDUE-%02d', $i),
+                'delivery_date' => $today->copy()->subDays(1 + ($i % 5))->toDateString(),
+                'status' => 'needs_review',
+                'parsed_payload' => ['items' => [['raw_name' => 'Ayam', 'quantity' => 1, 'unit' => 'kg']]],
+            ]);
+            $overdueIds[] = $intake->id;
+        }
+
+        // Bukan overdue atau bukan needs_review: tidak boleh ikut tersaring
+        OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $admin->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-DUE-TODAY',
+            'delivery_date' => $today->toDateString(),
+            'status' => 'needs_review',
+            'parsed_payload' => ['items' => [['raw_name' => 'Sawi', 'quantity' => 1, 'unit' => 'kg']]],
+        ]);
+        OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $admin->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-FUTURE',
+            'delivery_date' => $today->copy()->addDays(2)->toDateString(),
+            'status' => 'needs_review',
+            'parsed_payload' => ['items' => [['raw_name' => 'Wortel', 'quantity' => 1, 'unit' => 'kg']]],
+        ]);
+        OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $admin->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-OVERDUE-APPROVED',
+            'delivery_date' => $today->copy()->subDays(3)->toDateString(),
+            'status' => 'approved',
+            'parsed_payload' => ['items' => [['raw_name' => 'Tahu', 'quantity' => 1, 'unit' => 'kg']]],
+        ]);
+
+        $page1 = $this->actingAs($admin)
+            ->get('/order-intakes?status=needs_review&overdue=1&view=all')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('OrderIntakes/Index')
+                ->where('filters.status', 'needs_review')
+                ->where('filters.overdue', true)
+                ->where('filters.view', 'all')
+                ->where('filters.sort', 'delivery_date')
+                ->where('filters.dir', 'asc')
+                ->where('pagination.total', 26)
+                ->where('pagination.per_page', 25)
+                ->where('pagination.last_page', 2)
+                ->has('intakes', 25)
+                ->where('intakes.0.id', $oldestOverdue->id)
+            );
+
+        $nextUrl = (string) $page1->viewData('page')['props']['pagination']['next_page_url'];
+        $this->assertStringContainsString('overdue=1', $nextUrl);
+        $this->assertStringContainsString('view=all', $nextUrl);
+        $this->assertStringContainsString('status=needs_review', $nextUrl);
+
+        $page2 = $this->actingAs($admin)
+            ->get($nextUrl)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.overdue', true)
+                ->where('filters.view', 'all')
+                ->where('pagination.current_page', 2)
+                ->has('intakes', 1)
+            );
+
+        $seenIds = array_merge(
+            array_column($page1->viewData('page')['props']['intakes'], 'id'),
+            array_column($page2->viewData('page')['props']['intakes'], 'id'),
+        );
+        $this->assertEqualsCanonicalizing($overdueIds, $seenIds);
+
+        $expectedBack = route('order-intakes.index', [
+            'status' => 'needs_review',
+            'overdue' => 1,
+            'view' => 'all',
+        ], false);
+        $this->actingAs($admin)
+            ->get(route('order-intakes.review', [
+                'orderIntake' => $oldestOverdue,
+                'status' => 'needs_review',
+                'overdue' => 1,
+                'view' => 'all',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('OrderIntakes/Review')
+                ->where('backUrl', $expectedBack)
+            );
+    }
 }

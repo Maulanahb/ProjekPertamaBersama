@@ -1288,9 +1288,9 @@ export default function PtMasAdminDashboard({
                                     <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                                         {overdueIntakesCount > 0 && (
                                             <AppLink
-                                                href="/order-intakes?status=needs_review"
+                                                href="/order-intakes?status=needs_review&overdue=1"
                                                 routeName="order-intakes.index"
-                                                className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                                                className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                             >
                                                 Buka PO Terlambat
                                             </AppLink>
@@ -1299,7 +1299,7 @@ export default function PtMasAdminDashboard({
                                             <AppLink
                                                 href="/shopping-list?overdue=1"
                                                 routeName="shopping-list.index"
-                                                className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                                                className="inline-flex min-h-9 items-center rounded-[20px] border border-danger-border bg-white px-4 py-1.5 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                             >
                                                 Lihat Belanja Terlambat
                                             </AppLink>

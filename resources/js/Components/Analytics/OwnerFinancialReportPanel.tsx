@@ -78,7 +78,7 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Ringkasan Utama</h3>
                 <dl className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                     {entries.map(([label, basis, amount, count]) => (
-                        <div key={label} className="border-t border-line pt-3">
+                        <div key={label} className="min-w-0 border-t border-line pt-3">
                             <dt className="text-sm font-semibold text-ink">{label}</dt>
                             <dd className="mt-1 text-xs text-muted">
                                 <span className="block break-words text-base font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
@@ -92,17 +92,17 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
             <div className="mt-5 border-t border-line pt-4">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Pemeriksaan Penerimaan</h3>
                 <dl className="mt-2 grid gap-4 text-sm sm:grid-cols-2">
-                    <div>
+                    <div className="min-w-0">
                         <dt className="font-semibold text-ink">Nilai Fisik Diterima</dt>
                         <dd className="mt-1">
-                            <span className="block font-bold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</span>
+                            <span className="block min-w-0 break-words font-bold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</span>
                             <span className="mt-0.5 block text-xs text-muted">Nilai fisik diterima (layak dan rusak)</span>
                         </dd>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <dt className="font-semibold text-ink">Selisih Pembelian &amp; Penerimaan</dt>
                         <dd className="mt-1">
-                            <span className="block font-bold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</span>
+                            <span className="block min-w-0 break-words font-bold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</span>
                             <span className="mt-0.5 block text-xs text-muted">Selisih pembelian aktual terhadap fisik diterima</span>
                         </dd>
                     </div>
