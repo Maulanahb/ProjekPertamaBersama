@@ -66,7 +66,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 href={order.invoice_pdf_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-primary bg-mas-green-soft/60 px-3.5 py-2 text-xs font-semibold text-mas-green hover:bg-mas-green-soft"
                             >
                                 <Icon name="file" className="h-4 w-4" />
                                 <span>{`Unduh Invoice (${order.invoice_number})`}</span>
@@ -100,7 +100,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                     key={sibling.id}
                                     href={`/portal/orders/${sibling.id}`}
                                     routeName="portal.orders.show"
-                                    className="inline-flex min-h-8 items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="inline-flex min-h-8 items-center rounded-full border border-primary bg-mas-green-soft/60 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-mas-green-dark hover:bg-mas-green-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
                                 </AppLink>
@@ -126,7 +126,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs text-muted">{order.draft_nota_url ? 'Estimasi nilai pesanan' : 'Total Nilai Nota (Harga Kontrak)'}</p>
-                    <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums">{formatRupiah(order.total_sell_amount)}</p>
+                    <p className="mt-1 text-lg font-bold text-mas-green tabular-nums">{formatRupiah(order.total_sell_amount)}</p>
                 </div>
             </div>
 
@@ -145,7 +145,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 </div>
                 <div>
                     <dt className="text-muted">Acuan Harga Kontrak</dt>
-                    <dd className="mt-0.5 font-semibold text-blue-700 tabular-nums">{formatCompactDate(order.order_date)}</dd>
+                    <dd className="mt-0.5 font-semibold text-mas-green tabular-nums">{formatCompactDate(order.order_date)}</dd>
                 </div>
                 <div>
                     <dt className="text-muted">Jadwal Pengiriman</dt>
