@@ -25,8 +25,8 @@ export default function Edit({
                             sistem PT MAS Supply.
                         </p>
                     </div>
-                    <div className="inline-flex items-center gap-2 self-start rounded-lg border border-blue-200/70 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 sm:self-auto">
-                        <span className="h-2 w-2 rounded-full bg-blue-600" />
+                    <div className="inline-flex items-center gap-2 self-start rounded-lg border border-border-subtle/70 bg-mas-green-soft/60 px-3 py-1.5 text-xs font-semibold text-mas-green sm:self-auto">
+                        <span className="h-2 w-2 rounded-full bg-mas-red" />
                         <span>Peran: {profileUser.roleLabel}</span>
                     </div>
                 </div>
