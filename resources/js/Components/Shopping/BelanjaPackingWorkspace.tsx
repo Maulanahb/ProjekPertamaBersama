@@ -710,7 +710,7 @@ export default function BelanjaPackingWorkspace({
                             return (
                                 <div
                                     key={receipt.uid}
-                                    className="flex items-start justify-between gap-2 rounded-xl border border-line bg-[#F8FAFC] p-3 text-xs"
+                                    className="flex items-start justify-between gap-2 rounded-xl border border-line bg-[#F7FAF8] p-3 text-xs"
                                 >
                                     <div className="min-w-0 space-y-0.5">
                                         <p className="font-semibold text-ink">
@@ -950,9 +950,39 @@ export default function BelanjaPackingWorkspace({
                 </table>
             </div>
 
-            {/* Pratinjau Nota RS langsung di bawah tabel (otomatis terhitung saat jumlah kirim diubah) */}
-            {admin && (
-                <div className="mt-5 rounded-xl border border-line bg-[#F8FAFC] p-4 sm:p-5">
+            {/* Master checkbox Gunakan stok tersedia untuk semua bahan di bawah tabel (dengan status parsial/indeterminate) */}
+            {order.lines.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border border-t-0 border-line/80 bg-canvas/70 px-3.5 py-1.5 text-xs">
+                    <label
+                        htmlFor={`use-all-stock-${order.id}`}
+                        className={`inline-flex min-h-[44px] items-center gap-2.5 font-semibold ${
+                            eligibleStockLines.length > 0
+                                ? 'cursor-pointer text-ink'
+                                : 'cursor-not-allowed text-muted'
+                        }`}
+                    >
+                        <input
+                            ref={masterCheckboxRef}
+                            id={`use-all-stock-${order.id}`}
+                            type="checkbox"
+                            disabled={eligibleStockLines.length === 0}
+                            checked={allEligibleChecked}
+                            onChange={(e) => handleToggleAllStock(e.target.checked)}
+                            className="h-4 w-4 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                        <span>Gunakan stok tersedia untuk semua bahan</span>
+                    </label>
+                    <span className="text-[11px] font-medium text-muted tabular-nums">
+                        {eligibleStockLines.length > 0
+                            ? `${checkedEligibleCount}/${eligibleStockLines.length} bahan memakai stok`
+                            : 'Tidak ada stok tersedia'}
+                    </span>
+                </div>
+            )}
+
+            {/* Pratinjau Nota RS (Admin) atau Pratinjau Surat Jalan Bebas Harga (Gudang) — tampil saat input siap */}
+            {readiness.ready && (admin ? (
+                <div className="mt-5 rounded-xl border border-line bg-[#F7FAF8] p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                         <div>
                             <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
@@ -998,7 +1028,47 @@ export default function BelanjaPackingWorkspace({
                         </span>
                     </div>
                 </div>
-            )}
+            ) : (
+                <div className="mt-5 rounded-xl border border-line bg-[#F7FAF8] p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                        <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                                Pratinjau Surat Jalan (Bebas Harga Jual)
+                            </p>
+                            <p className="mt-0.5 text-sm font-bold text-ink">
+                                {order.rs ?? 'Rumah Sakit'}
+                                {order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''}
+                            </p>
+                        </div>
+                        <span className="font-mono text-xs text-muted tabular-nums">
+                            {`${order.po} · Kirim ${formatCompactDate(realizationDate)}`}
+                        </span>
+                    </div>
+
+                    <div className="mt-3 divide-y divide-line/60 text-xs">
+                        {order.lines.map((line) => {
+                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? '');
+                            return (
+                                <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                                    <span className="font-medium text-ink">{line.name}</span>
+                                    <span className="font-mono font-semibold text-ink tabular-nums">
+                                        {`${formatDecimal(delivered, 3)} ${line.unit}`}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
+                        <span>{`Total ${order.lines.length} bahan pada surat jalan`}</span>
+                        {allowMarketPrice && totals.totalBuy > 0 && (
+                            <span className="font-mono font-semibold text-ink tabular-nums">
+                                {`Total belanja pasar tercatat: ${formatRupiah(totals.totalBuy)}`}
+                            </span>
+                        )}
+                    </div>
+                </div>
+            ))}
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                 <p className="text-xs text-muted">
