@@ -79,7 +79,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
             <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan Aktif</p>
-                    <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.active_orders}</p>
+                    <p className="mt-1 text-2xl font-bold text-mas-green tabular-nums">{stats.active_orders}</p>
                     <p className="mt-0.5 text-xs text-muted">Sedang diproses / disiapkan</p>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4">
@@ -95,17 +95,27 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Tagihan Berjalan</p>
                     <p className="mt-1 text-xl font-bold text-ink tabular-nums">{formatRupiah(stats.unpaid_invoices_total)}</p>
-                    <p className="mt-0.5 text-xs text-muted" title="TOP: Term of Payment (batas waktu pembayaran)">{`Termin pembayaran TOP ${customer.payment_term_days} hari`}</p>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-muted" title="TOP: Term of Payment (batas waktu pembayaran)">{`Termin pembayaran TOP ${customer.payment_term_days} hari`}</p>
+                        <AppLink
+                            href="/portal/invoices"
+                            routeName="portal.invoices.index"
+                            className="inline-flex min-h-7 items-center gap-1 text-xs font-semibold text-mas-green hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            <span>Lihat Invoice</span>
+                            <Icon name="arrow-right" className="h-3 w-3" />
+                        </AppLink>
+                    </div>
                 </div>
             </div>
 
             {draftIntakes.length > 0 && (
-                <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+                <div className="mb-6 rounded-xl border border-primary bg-mas-green-soft/60/70 p-4">
                     <div className="mb-2 flex items-center gap-2 text-sm font-bold text-blue-950">
-                        <Icon name="pencil" className="h-4 w-4 text-blue-600" />
+                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
                         <span>{`Periksa Ulang Draf PO (${draftIntakes.length})`}</span>
                     </div>
-                    <p className="mb-3 text-xs text-blue-900/80">
+                    <p className="mb-3 text-xs text-mas-green-dark/80">
                         Periksa &amp; revisi tabel hasil baca otomatis lalu klik Konfirmasi agar pesanan resmi masuk ke antrean PT MAS.
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -162,7 +172,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                     <AppLink
                         href="/portal/orders"
                         routeName="portal.orders.index"
-                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-mas-green hover:underline"
                     >
                         Lihat Semua Pesanan
                     </AppLink>
@@ -194,7 +204,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                             <td className="px-4 py-3">
                                                 <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
                                                 {order.nota_number && (
-                                                    <div className="font-mono text-[11px] text-blue-700">{`Nota: ${order.nota_number}`}</div>
+                                                    <div className="font-mono text-[11px] text-mas-green">{`Nota: ${order.nota_number}`}</div>
                                                 )}
                                                 {order.nota_category && (
                                                     <div className="mt-1">
