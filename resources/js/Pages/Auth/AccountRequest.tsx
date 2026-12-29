@@ -112,7 +112,7 @@ export default function AccountRequest({
             }
             intro={
                 <>
-                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-blue-700">
+                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-mas-green">
                         <span>Pengajuan Akun Internal</span>
                     </div>
                     <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
