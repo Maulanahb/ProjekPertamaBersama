@@ -45,13 +45,13 @@ function mountNavigationProgressBar(): void {
 
     const bar = document.createElement('div');
     bar.style.cssText =
-        'height:3px;width:0%;background:linear-gradient(90deg,#1D4ED8,#2563EB,#06B6D4);box-shadow:0 0 8px rgba(37,99,235,0.55);transition:width 220ms ease-out;';
+        'height:3px;width:0%;background:linear-gradient(90deg,#93000B,#B91C1C,#15803D);box-shadow:0 0 8px rgba(185,28,28,0.45);transition:width 220ms ease-out;';
 
     const pill = document.createElement('div');
     pill.style.cssText =
-        'position:fixed;top:12px;right:16px;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:9999px;background:#0F172A;color:#FFFFFF;font:600 12px/1 Inter,system-ui,sans-serif;box-shadow:0 6px 20px rgba(15,23,42,0.22);border:1px solid rgba(148,163,184,0.25);';
+        'position:fixed;top:12px;right:16px;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:9999px;background:#14532D;color:#F2FBF5;font:600 12px/1 Inter,system-ui,sans-serif;box-shadow:0 6px 20px rgba(15,36,24,0.28);border:1px solid rgba(167,201,180,0.35);';
     pill.innerHTML =
-        '<span style="display:inline-block;width:12px;height:12px;border-radius:9999px;border:2px solid rgba(255,255,255,0.3);border-top-color:#38BDF8;animation:spin 650ms linear infinite;"></span><span>Memuat halaman...</span>';
+        '<span style="display:inline-block;width:12px;height:12px;border-radius:9999px;border:2px solid rgba(255,255,255,0.3);border-top-color:#DCFCE7;animation:spin 650ms linear infinite;"></span><span>Memuat halaman...</span>';
 
     container.appendChild(bar);
     container.appendChild(pill);
