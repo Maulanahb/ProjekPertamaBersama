@@ -513,12 +513,12 @@ export default function PtMasAdminDashboard({
                     {
                         label: "Harga Kontrak RS (Terkunci)",
                         data: points.map((p) => p.contract_price),
-                        borderColor: "#3E68A8",
+                        borderColor: "#B91C1C",
                         backgroundColor: "rgba(62, 104, 168, 0.06)",
                         borderWidth: 2,
                         borderDash: [4, 4],
                         pointRadius: 3.5,
-                        pointBackgroundColor: "#3E68A8",
+                        pointBackgroundColor: "#B91C1C",
                         tension: 0,
                         fill: false,
                     },
@@ -608,8 +608,10 @@ export default function PtMasAdminDashboard({
                 datasets: [
                     {
                         label: "Omzet Kontrak",
-                        data: revenueByHospital.map((rs) => rs.revenue),
-                        backgroundColor: "#3E68A8",
+                        data: safeRevenueByHospital.map(
+                            (rs) => rs.revenue ?? rs.total_revenue ?? 0,
+                        ),
+                        backgroundColor: "#B91C1C",
                         borderRadius: 6,
                     },
                     {
@@ -898,13 +900,37 @@ export default function PtMasAdminDashboard({
                             aria-labelledby="prioritas-hari-ini-heading"
                             className="mb-6 space-y-3.5 rounded-[20px] border border-line bg-white p-4 sm:p-5"
                         >
-                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                                <h2
-                                    id="prioritas-hari-ini-heading"
-                                    className="text-base font-bold text-ink"
-                                >
-                                    Prioritas Hari Ini
-                                </h2>
+                            {/* Hero Card 1: Omzet */}
+                            <article className="flex min-w-0 flex-col justify-between gap-4 rounded-[20px] border border-line bg-white p-5">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                            {`Omzet · ${periodLabel}`}
+                                        </p>
+                                        <p className="mt-1.5 break-words text-2xl font-bold tracking-tight text-ink tabular-nums sm:text-3xl">
+                                            {formatRupiah(heroRevenue)}
+                                        </p>
+                                        <p className="mt-1 break-words text-xs text-muted tabular-nums">
+                                            {`${filteredOrderCount} nota selesai · ${heroScopeLabel}`}
+                                        </p>
+                                    </div>
+                                    <div className="flex shrink-0 flex-col items-end gap-1">
+                                        <Badge variant="info">Omzet</Badge>
+                                        {dailyTrend &&
+                                            dailyTrend.snapshot_days_count > 0 && (
+                                                <span className="text-[11px] text-muted">
+                                                    {`${dailyTrend.snapshot_days_count} hr snapshot`}
+                                                </span>
+                                            )}
+                                    </div>
+                                </div>
+                                <MiniSparkline
+                                    points={revenueSparkPoints}
+                                    color="#B91C1C"
+                                    ariaLabel={`Grafik tren omzet harian ${periodLabel} — ${heroScopeLabel}`}
+                                    formatValue={(v) => formatRupiah(v)}
+                                />
+                            </article>
 
                                 {hasOverdueWork && (
                                     <span className="ml-auto">
@@ -1056,7 +1082,14 @@ export default function PtMasAdminDashboard({
                                 </div>
 
                                 <div className="overflow-hidden rounded-2xl border border-line bg-white">
-                                    {reviewQueue.length === 0 ? (
+                                    {filteredReviewQueue.length < poPerluTinjauCount && (
+                                        <p className="border-b border-line bg-[#F7FAF8] px-4 py-2 text-xs text-muted">
+                                            {comparisonCustomerId
+                                                ? `Menampilkan ${filteredReviewQueue.length} PO ${selectedHospitalName} dari ${safeReviewQueue.length} antrean prioritas (${poPerluTinjauCount} total seluruh RS).`
+                                                : `Menampilkan ${filteredReviewQueue.length} prioritas teratas dari ${poPerluTinjauCount} PO menunggu tinjau.`}
+                                        </p>
+                                    )}
+                                    {filteredReviewQueue.length === 0 ? (
                                         <p className="px-4 py-6 text-center text-xs text-muted">
                                             Tidak ada PO yang menunggu ditinjau
                                             saat ini.
@@ -1065,25 +1098,10 @@ export default function PtMasAdminDashboard({
                                         <>
                                             {/* TEMPEL DI SINI blok mobile lama: <div className="divide-y divide-line sm:hidden"> ... </div> */}
 
-                                            <div
-                                                role="region"
-                                                aria-labelledby="review-queue-heading"
-                                                tabIndex={0}
-                                                className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:block"
-                                            >
-                                                <table className="w-full min-w-[680px] text-left text-xs">
-                                                    <thead className="border-b border-line bg-[#F1F3F8] text-muted">
-                                                        <tr>
-                                                            {[
-                                                                "RS",
-                                                                "Nomor PO",
-                                                                "Peruntukan",
-                                                                "Jadwal Kirim",
-                                                            ].map((title) => (
-                                                                <th
-                                                                    key={title}
-                                                                    scope="col"
-                                                                    className="px-4 py-3 font-medium"
+                                                            return (
+                                                                <tr
+                                                                    key={item.id}
+                                                                    className="hover:bg-[#F7FAF8]"
                                                                 >
                                                                     {title}
                                                                 </th>
@@ -1209,10 +1227,187 @@ export default function PtMasAdminDashboard({
                                         </>
                                     )}
                                 </div>
-                            </div>
+                            ) : (
+                                <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                                    {safeActiveOrders.length === 0 ? (
+                                        <p className="px-4 py-6 text-center text-xs text-muted">
+                                            Belum ada pesanan aktif atau nota
+                                            selesai hari ini.
+                                        </p>
+                                    ) : (
+                                        <div
+                                            role="region"
+                                            aria-label="Pesanan aktif dan nota hari ini"
+                                            tabIndex={0}
+                                            className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            <table className="w-full min-w-[680px] text-left text-xs">
+                                                <thead className="border-b border-line bg-[#F1F3F8] text-muted">
+                                                    <tr>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 font-medium"
+                                                        >
+                                                            Rumah Sakit
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 font-medium"
+                                                        >
+                                                            PO / Nota
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 font-medium"
+                                                        >
+                                                            Peruntukan
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 font-medium"
+                                                        >
+                                                            Jadwal Kirim
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 font-medium"
+                                                        >
+                                                            Status
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 text-right font-medium"
+                                                        >
+                                                            Tagihan
+                                                        </th>
+                                                        <th
+                                                            scope="col"
+                                                            className="px-4 py-3 text-right font-medium"
+                                                        >
+                                                            Aksi
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-line">
+                                                    {safeActiveOrders.map((o) => {
+                                                        const isDone =
+                                                            o.status ===
+                                                            "delivered";
+                                                        return (
+                                                            <tr
+                                                                key={o.id}
+                                                                className="hover:bg-[#F7FAF8]"
+                                                            >
+                                                                <td className="px-4 py-3 text-[13px] font-semibold text-ink">
+                                                                    {
+                                                                        o.customer_name
+                                                                    }
+                                                                </td>
+                                                                <td className="px-4 py-3 font-mono text-ink">
+                                                                    {o.external_po_number ||
+                                                                        o.order_number}
+                                                                    {o.nota_number && (
+                                                                        <p className="text-[11px] text-muted">
+                                                                            {
+                                                                                o.nota_number
+                                                                            }
+                                                                        </p>
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-4 py-3 text-muted">
+                                                                    {o.nota_category ||
+                                                                        "Umum"}
+                                                                </td>
+                                                                <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                                                                    {formatCompactDate(
+                                                                        o.delivery_date,
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-4 py-3">
+                                                                    <Badge
+                                                                        variant={
+                                                                            isDone
+                                                                                ? "success"
+                                                                                : o.status ===
+                                                                                    "preparing"
+                                                                                  ? "info"
+                                                                                  : "warning"
+                                                                        }
+                                                                    >
+                                                                        {isDone
+                                                                            ? "Nota Final"
+                                                                            : o.status ===
+                                                                                "preparing"
+                                                                              ? "Draf Packing"
+                                                                              : "Siap Belanja"}
+                                                                    </Badge>
+                                                                </td>
+                                                                <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                                                                    {formatRupiah(
+                                                                        o.total_sell_amount,
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-4 py-3 text-right">
+                                                                    {isDone || !canAccessWarehouse ? (
+                                                                        <AppLink
+                                                                            href={
+                                                                                o.nota_url
+                                                                            }
+                                                                            routeName="supply-orders.show"
+                                                                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                        >
+                                                                            {isDone
+                                                                                ? "Lihat Nota"
+                                                                                : "Lihat Pesanan"}
+                                                                        </AppLink>
+                                                                    ) : (
+                                                                        <AppLink
+                                                                            href={
+                                                                                o.shopping_url ?? '/shopping-list'
+                                                                            }
+                                                                            routeName="shopping-list.index"
+                                                                            className="inline-flex min-h-8 items-center rounded-full border border-primary bg-primary px-3.5 font-semibold text-white hover:bg-primary-dark"
+                                                                        >
+                                                                            Belanja
+                                                                            &amp;
+                                                                            Packing
+                                                                        </AppLink>
+                                                                    )}
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </section>
 
-                        {/* ZONA 2: PEMISAH PERIODE LAPORAN BULANAN */}
+                        {/* ZONA 2: ANALITIK LENGKAP, MARGIN & BIAYA LAIN (KHUSUS SUPER ADMIN / COLLAPSIBLE) */}
+                        {canViewProfit && (
+                        <details
+                            open={isMarginPage}
+                            className="group mb-6 min-w-0 max-w-full rounded-[20px] border border-line bg-white"
+                        >
+                            <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-4 hover:bg-[#F7FAF8] sm:px-5 [&::-webkit-details-marker]:hidden">
+                                <div className="flex min-w-0 flex-1 items-center gap-3">
+                                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-[#F1F3F8] text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
+                                        <Icon name="chevron-right" className="h-4 w-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                        <h2 className="break-words text-sm font-bold text-ink">
+                                            Analitik Lengkap, Perbandingan Harga &amp; Biaya Lain
+                                        </h2>
+                                        <p className="break-words text-xs text-muted">
+                                            Buka rincian HPP, margin per RS, tren harga pasar, dan pencatatan biaya operasional bulanan.
+                                        </p>
+                                    </div>
+                                </div>
+                                <Badge variant="neutral" className="shrink-0">{periodLabel}</Badge>
+                            </summary>
+                            <div className="min-w-0 border-t border-line p-4 sm:p-5">
                         <section
                             aria-label={`Ringkasan laporan periode ${periodLabel}`}
                             className="mb-6 space-y-4"
@@ -1341,7 +1536,7 @@ export default function PtMasAdminDashboard({
                                                 onClick={() =>
                                                     selectHospital(rs)
                                                 }
-                                                className="flex flex-col justify-between rounded-2xl border border-line bg-[#F8FAFC] p-4 text-left transition-colors hover:border-primary/40 hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="flex w-full min-w-0 flex-col justify-between rounded-2xl border border-outline bg-[#F7FAF8] p-4 text-left transition-colors hover:border-primary hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                             >
                                                 <div className="flex w-full items-start justify-between gap-2">
                                                     <div className="min-w-0">
@@ -1371,7 +1566,7 @@ export default function PtMasAdminDashboard({
                                                                 ? "Omzet Terkoreksi"
                                                                 : "Omzet"}
                                                         </span>
-                                                        <span className="text-sm font-bold text-[#3E68A8]">
+                                                        <span className="break-words text-sm font-bold text-[#B91C1C]">
                                                             {formatRupiah(
                                                                 rs.revenue,
                                                             )}
@@ -1432,7 +1627,7 @@ export default function PtMasAdminDashboard({
                                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
                                         {`Omzet · ${periodLabel}`}
                                     </dt>
-                                    <dd className="mt-2 break-words text-xl font-bold text-[#3E68A8] tabular-nums">
+                                    <dd className="mt-2 break-words text-xl font-bold text-[#B91C1C] tabular-nums">
                                         {formatRupiah(summary.total_revenue)}
                                     </dd>
                                     <dd className="mt-1 text-[11px] text-muted tabular-nums">
@@ -1842,7 +2037,7 @@ export default function PtMasAdminDashboard({
                                                             <div
                                                                 key={label}
                                                                 title={`${label} — Kontrak: ${sell === null ? "Belum tersedia" : formatRupiah(sell)} | Beli Nota: ${buy === null ? "Belum ada data" : formatRupiah(buy)}`}
-                                                                className="group space-y-1.5 rounded-lg p-1 transition-colors hover:bg-[#F5F7FA]"
+                                                                className="group space-y-1.5 rounded-lg p-1 transition-colors hover:bg-[#F7FAF8]"
                                                             >
                                                                 <div className="flex items-center justify-between gap-2 text-xs">
                                                                     <span className="truncate font-medium text-ink">
@@ -1857,7 +2052,7 @@ export default function PtMasAdminDashboard({
                                                                         null && (
                                                                         <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
                                                                             <div
-                                                                                className="h-full rounded-full bg-[#3E68A8] transition-all"
+                                                                                className="h-full rounded-full bg-[#B91C1C] transition-all"
                                                                                 style={{
                                                                                     width: `${sellWidth}%`,
                                                                                 }}
@@ -1868,7 +2063,7 @@ export default function PtMasAdminDashboard({
                                                                         null && (
                                                                         <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
                                                                             <div
-                                                                                className="h-full rounded-full bg-[#E4EDF9] transition-all"
+                                                                                className="h-full rounded-full bg-[#F0F5F2] transition-all"
                                                                                 style={{
                                                                                     width: `${buyWidth}%`,
                                                                                 }}
@@ -1883,11 +2078,11 @@ export default function PtMasAdminDashboard({
 
                                             <div className="flex items-center justify-start gap-5 border-t border-line pt-3 text-xs text-muted">
                                                 <span className="inline-flex items-center gap-2">
-                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#3E68A8]" />
+                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#B91C1C]" />
                                                     Harga Kontrak RS
                                                 </span>
                                                 <span className="inline-flex items-center gap-2">
-                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#E4EDF9]" />
+                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#F0F5F2]" />
                                                     Harga Beli Nota
                                                 </span>
                                             </div>
@@ -1956,7 +2151,7 @@ export default function PtMasAdminDashboard({
                                         return (
                                             <div
                                                 key={rs.customer_id}
-                                                className="rounded-[20px] bg-[#F5F7FA] p-3.5"
+                                                className="min-w-0 rounded-[20px] bg-[#F7FAF8] p-3.5"
                                             >
                                                 <div className="flex items-start justify-between gap-2">
                                                     <div>
@@ -1979,7 +2174,7 @@ export default function PtMasAdminDashboard({
                                                 {hasCompleteCost &&
                                                     (rs.margin_pct ?? 0) >
                                                         0 && (
-                                                        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
+                                                        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#DCE5DF]">
                                                             <div
                                                                 className="h-full rounded-full bg-[#276C55] transition-all"
                                                                 style={{
@@ -2052,7 +2247,7 @@ export default function PtMasAdminDashboard({
                                             }
                                             className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3 py-1 font-semibold transition ${
                                                 topItemMetric === key
-                                                    ? "bg-[#3E68A8] text-white shadow-sm"
+                                                    ? "bg-[#B91C1C] text-white shadow-sm"
                                                     : "text-muted hover:text-ink"
                                             }`}
                                         >
@@ -2126,7 +2321,7 @@ export default function PtMasAdminDashboard({
                                                             </div>
                                                             <div className="h-2.5 overflow-hidden rounded-full bg-[#F0F4F9] sm:col-span-4">
                                                                 <div
-                                                                    className="h-full rounded-full bg-[#3E68A8] transition-all"
+                                                                    className="h-full rounded-full bg-[#B91C1C] transition-all"
                                                                     style={{
                                                                         width: `${widthPct}%`,
                                                                     }}
@@ -2142,7 +2337,7 @@ export default function PtMasAdminDashboard({
                                         );
                                     })()}
                                     <details className="mt-4 border-t border-line pt-3">
-                                        <summary className="cursor-pointer select-none text-xs font-semibold text-[#3E68A8] hover:underline">
+                                        <summary className="cursor-pointer select-none text-xs font-semibold text-[#B91C1C] hover:underline">
                                             Lihat rincian tabel barang teratas
                                         </summary>
                                         <div
@@ -2152,7 +2347,7 @@ export default function PtMasAdminDashboard({
                                             className="mt-3 max-h-96 overflow-x-auto rounded-[16px] border border-line bg-white"
                                         >
                                             <table className="w-full text-left text-xs">
-                                                <thead className="sticky top-0 z-10 bg-[#F5F7FA] text-xs font-semibold text-muted">
+                                                <thead className="sticky top-0 z-10 bg-[#F7FAF8] text-xs font-semibold text-muted">
                                                     <tr>
                                                         <th
                                                             scope="col"
@@ -2186,7 +2381,7 @@ export default function PtMasAdminDashboard({
                                                         .map((item) => (
                                                             <tr
                                                                 key={`${item.name}-${item.unit}`}
-                                                                className="hover:bg-[#F5F7FA]/60"
+                                                                className="hover:bg-[#F7FAF8]/60"
                                                             >
                                                                 <td className="px-4 py-2.5 font-medium text-ink">
                                                                     {item.name}
@@ -2259,13 +2454,13 @@ export default function PtMasAdminDashboard({
                             )}
 
                             <details className="mt-4 border-t border-line pt-3">
-                                <summary className="flex cursor-pointer select-none items-center justify-between text-xs font-semibold text-[#3E68A8] hover:underline">
-                                    <span>{`Catatan selisih & retur (${fulfillmentAnalytics.discrepancies.length})`}</span>
+                                <summary className="flex cursor-pointer select-none items-center justify-between text-xs font-semibold text-[#B91C1C] hover:underline">
+                                    <span>{`Catatan selisih & retur (${safeDiscrepancies.length})`}</span>
                                 </summary>
                                 <div className="mt-3">
                                     {fulfillmentAnalytics.delivered_lines_count ===
                                     0 ? (
-                                        <p className="rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs text-muted">
+                                        <p className="rounded-[16px] bg-[#F7FAF8] px-4 py-3 text-xs text-muted">
                                             Belum ada pengiriman terselesaikan
                                             pada periode ini sehingga belum ada
                                             catatan selisih.
@@ -2321,7 +2516,7 @@ export default function PtMasAdminDashboard({
                                                         return (
                                                             <div
                                                                 key={`${d.order_id}-${d.item_name}-${idx}`}
-                                                                className="flex items-center justify-between gap-3 rounded-[16px] bg-[#F5F7FA] px-4 py-3 text-xs"
+                                                                className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-[#F7FAF8] px-4 py-3 text-xs"
                                                             >
                                                                 <div className="min-w-0">
                                                                     <div className="flex items-center gap-2">
@@ -2329,7 +2524,7 @@ export default function PtMasAdminDashboard({
                                                                             className={`h-2 w-2 shrink-0 rounded-full ${
                                                                                 isShort
                                                                                     ? "bg-[#A64446]"
-                                                                                    : "bg-[#3E68A8]"
+                                                                                    : "bg-[#B91C1C]"
                                                                             }`}
                                                                         />
                                                                         <span className="truncate font-semibold text-ink">
@@ -2338,7 +2533,7 @@ export default function PtMasAdminDashboard({
                                                                             }
                                                                         </span>
                                                                         <span
-                                                                            className={`shrink-0 text-[11px] font-medium ${isShort ? "text-[#A64446]" : "text-[#3E68A8]"}`}
+                                                                            className={`shrink-0 text-[11px] font-medium ${isShort ? "text-[#A64446]" : "text-[#B91C1C]"}`}
                                                                         >
                                                                             {isShort
                                                                                 ? "· Retur / Kurang"
@@ -2351,7 +2546,7 @@ export default function PtMasAdminDashboard({
                                                                 </div>
                                                                 <div className="shrink-0 text-right tabular-nums">
                                                                     <div
-                                                                        className={`font-semibold ${isShort ? "text-[#A64446]" : "text-[#3E68A8]"}`}
+                                                                        className={`font-semibold ${isShort ? "text-[#A64446]" : "text-[#B91C1C]"}`}
                                                                     >
                                                                         {`${d.diff_qty > 0 ? "+" : ""}${formatDecimal(d.diff_qty, 1)} ${d.unit}`}
                                                                     </div>
