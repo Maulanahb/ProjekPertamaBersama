@@ -63,7 +63,7 @@ export function ErrorPage({
                         </div>
 
                         <div
-                            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-bold uppercase tracking-wider ${forbidden ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-blue-200 bg-blue-50 text-blue-700'}`}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-bold uppercase tracking-wider ${forbidden ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-border-subtle bg-mas-green-soft/60 text-mas-green'}`}
                         >
                             <span>{`Kode ${status}`}</span>
                         </div>
