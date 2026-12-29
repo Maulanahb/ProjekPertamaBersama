@@ -58,7 +58,7 @@ export function ActionDialog({ title, action, method, confirm, danger, variant =
 
 export function GoogleBadge({ status, compact }: { status: ManagedUser['google_sso']; compact?: boolean }) {
     const colors = {
-        connected: 'border-blue-200 bg-blue-50 text-blue-700',
+        connected: 'border-border-subtle bg-mas-green-soft/60 text-mas-green',
         ready: 'border-emerald-200 bg-emerald-50 text-emerald-700',
         unlinked: 'border-line bg-slate-50 text-muted',
     };
@@ -249,9 +249,95 @@ export default function UserForm({ roles, statuses, customers = [], user, childr
                                         </div>
                                     ))}
                                 </div>
-                                <div className="flex items-center justify-end gap-3 border-t border-line pt-6">
-                                    <Button variant="outline" href={route('admin.users.index')} routeName="admin.users.index">Batal</Button>
-                                    <Button type="submit" loading={processing}>{user ? 'Simpan Perubahan' : 'Daftarkan Akun'}</Button>
+                                {errors.auth_mode && <p className="mt-2 text-small text-danger-text">{errors.auth_mode}</p>}
+                            </fieldset>
+                        )}
+                        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                            <FormField htmlFor="name" label="Nama Lengkap" required error={errors.name}>
+                                <TextInput id="name" name="name" value={data.name}
+                                    onChange={(event) => setData('name', event.target.value)} required autoFocus
+                                    placeholder={user ? undefined : 'Contoh: Budi Santoso'} />
+                            </FormField>
+                            <FormField htmlFor="email" label={user ? 'Alamat Email' : 'Alamat Email (atau Email Google)'} required error={errors.email}>
+                                <TextInput id="email" name="email" type="email" value={data.email}
+                                    onChange={(event) => setData('email', event.target.value)} required
+                                    placeholder={user ? undefined : 'staf.gudang@ptmas.test'} />
+                                <p className="mt-1 text-small text-muted">{user
+                                    ? 'Jika alamat email diubah pada akun yang sudah tertaut ke Google, tautan Google SSO lama akan dilepas otomatis demi keamanan.'
+                                    : 'Gunakan alamat Gmail/Google Workspace aktif staf agar langsung dapat masuk memakai tombol Masuk dengan Google.'}</p>
+                            </FormField>
+                            <FormField htmlFor="role" label="Peran (Role)" required error={errors.role}>
+                                <select
+                                    id="role"
+                                    name="role"
+                                    required
+                                    aria-required="true"
+                                    value={data.role}
+                                    onChange={(e) => setData('role', e.target.value)}
+                                    className={FORM_INPUT_CLASS}
+                                >
+                                    {!user && <option value="">-- Pilih Peran Pengguna --</option>}
+                                    {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                </select>
+                                {!user && <p className="mt-1 text-small text-muted">Peran menentukan hak akses dashboard dan menu operasional PT MAS.</p>}
+                            </FormField>
+                            {data.role === 'customer' && (
+                                <FormField htmlFor="customer_id" label="Rumah Sakit / Klien (Portal RS)" required error={errors.customer_id}>
+                                    <select
+                                        id="customer_id"
+                                        name="customer_id"
+                                        required
+                                        aria-required="true"
+                                        value={data.customer_id}
+                                        onChange={(e) => setData('customer_id', e.target.value)}
+                                        className={FORM_INPUT_CLASS}
+                                    >
+                                        <option value="">-- Pilih Rumah Sakit --</option>
+                                        {customers.map((c) => (
+                                            <option key={c.id} value={String(c.id)}>
+                                                {c.name}{c.city ? ` (${c.city})` : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <p className="mt-1 text-small text-muted">Akun portal ini hanya dapat mengakses data pesanan, kontrak harga, nota, dan invoice milik RS yang dipilih.</p>
+                                </FormField>
+                            )}
+                            <FormField htmlFor="status" label={user ? 'Status Akun' : 'Status Awal Akun'} required={!!user} error={errors.status}>
+                                <select id="status" name="status" required={!!user} aria-required={!!user || undefined} value={data.status}
+                                    onChange={(e) => setData('status', e.target.value)} className={FORM_INPUT_CLASS}>
+                                    {Object.entries(statuses).map(([value, label]) => (
+                                        <option key={value} value={value} disabled={!!user && user.id === auth.user?.id && value === 'tidak_aktif'}>{label}</option>
+                                    ))}
+                                </select>
+                                {user && <p className="mt-1 text-small text-muted">Jika status disetel ke Tidak Aktif, pengguna tidak akan dapat login ke sistem.</p>}
+                            </FormField>
+                            {!user && (data.auth_mode === 'hybrid' ? (
+                                <PasswordFields
+                                    errors={passwordValidation.errors}
+                                    password={data.password}
+                                    passwordConfirmation={data.password_confirmation}
+                                    announcement={passwordValidation.announcement}
+                                    onPasswordChange={(value) =>
+                                        passwordValidation.onPasswordChange(value, (next) =>
+                                            setData('password', next),
+                                        )
+                                    }
+                                    onPasswordConfirmationChange={(value) =>
+                                        passwordValidation.onPasswordConfirmationChange(
+                                            value,
+                                            (next) =>
+                                                setData('password_confirmation', next),
+                                        )
+                                    }
+                                    onPasswordBlur={passwordValidation.onPasswordBlur}
+                                    onPasswordConfirmationBlur={
+                                        passwordValidation.onPasswordConfirmationBlur
+                                    }
+                                />
+                            ) : (
+                                <div className="rounded-input border border-border-subtle bg-mas-green-soft/60 p-4 text-small text-mas-green-dark md:col-span-2">
+                                    <p className="font-semibold">Mode Khusus Google SSO Aktif</p>
+                                    <p className="mt-1 text-mas-green-dark">Anda tidak perlu membuat kata sandi manual. Sistem akan mengisi kata sandi acak internal, dan staf cukup mengklik <strong>Masuk dengan Google</strong> menggunakan email di atas. Jika suatu saat layanan Google terkendala, Admin tetap dapat menyetel kata sandi darurat melalui menu <strong>Atur Ulang Kata Sandi</strong>.</p>
                                 </div>
                             </>
                         )}
