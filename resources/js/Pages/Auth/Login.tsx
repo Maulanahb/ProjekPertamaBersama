@@ -139,16 +139,21 @@ export default function Login({
 
     return (
         <GuestLayout
-            title="Masuk ke Sistem PT MAS"
+            title="Masuk Dasbor — PT. Manggala Areta Solusindo"
             intro={
-                <>
-                    <h1 className="font-sans text-3xl font-bold tracking-tight text-[#B91C1C]">
-                        Masuk
+                <div>
+                    <img
+                        src="/images/logo-ptmas.png"
+                        alt="PT. Manggala Areta Solusindo"
+                        className="mb-5 h-12 w-auto object-contain object-left"
+                    />
+                    <h1 className="font-sans text-2xl font-bold tracking-tight text-ink">
+                        Masuk Dasbor
                     </h1>
-                    <p className="mt-1.5 text-xs text-muted">
-                        Portal manajemen pasokan pangan &amp; invoice rumah sakit PT MAS Supply.
+                    <p className="mt-1 text-xs text-muted">
+                        Portal operasional pasokan pangan &amp; distribusi rumah sakit.
                     </p>
-                </>
+                </div>
             }
         >
             {status && (
@@ -286,15 +291,11 @@ export default function Login({
                 <div>
                     <label
                         htmlFor="email"
-                        className="mb-1.5 block text-label uppercase text-muted"
+                        className="mb-1.5 block text-xs font-medium text-ink"
                     >
-                        Alamat Email
+                        Email atau ID Pengguna
                     </label>
                     <div className="relative">
-                        <Icon
-                            name="mail"
-                            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                        />
                         <input
                             ref={emailRef}
                             id="email"
@@ -311,12 +312,16 @@ export default function Login({
                             autoComplete="email"
                             aria-invalid={emailInvalid ? true : undefined}
                             aria-describedby={emailDescribedBy}
-                            placeholder="nama@email.com"
-                            className={`h-11 w-full rounded-full border bg-white pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:bg-white focus:outline-none focus:ring-2 ${
+                            placeholder="nama@ptmas.co.id"
+                            className={`h-11 w-full rounded-[10px] border bg-white pl-3.5 pr-11 text-sm text-ink placeholder:text-muted/80 transition-colors duration-150 focus:bg-white focus:outline-none focus:ring-2 ${
                                 emailInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : 'border-outline focus:border-primary focus:ring-primary/20'
+                                    : 'border-border-subtle focus:border-secondary focus:ring-secondary/20'
                             }`}
+                        />
+                        <Icon
+                            name="mail"
+                            className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                         />
                     </div>
                     {emailInlineError && (
@@ -333,15 +338,11 @@ export default function Login({
                 <div>
                     <label
                         htmlFor="password"
-                        className="mb-1.5 block text-label uppercase text-muted"
+                        className="mb-1.5 block text-xs font-medium text-ink"
                     >
                         Kata Sandi
                     </label>
                     <div className="relative">
-                        <Icon
-                            name="key"
-                            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                        />
                         <input
                             ref={passwordRef}
                             id="password"
@@ -357,17 +358,17 @@ export default function Login({
                             autoComplete="current-password"
                             aria-invalid={passwordInvalid ? true : undefined}
                             aria-describedby={passwordDescribedBy}
-                            placeholder="••••••••"
-                            className={`h-11 w-full rounded-full border bg-white pl-10 pr-11 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:bg-white focus:outline-none focus:ring-2 ${
+                            placeholder="Minimal 8 karakter"
+                            className={`h-11 w-full rounded-[10px] border bg-white pl-3.5 pr-11 text-sm text-ink placeholder:text-muted/80 transition-colors duration-150 focus:bg-white focus:outline-none focus:ring-2 ${
                                 passwordInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : 'border-outline focus:border-primary focus:ring-primary/20'
+                                    : 'border-border-subtle focus:border-secondary focus:ring-secondary/20'
                             }`}
                         />
                         <button
                             type="button"
                             onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-r-lg text-slate-500 hover:text-slate-700"
+                            className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-r-[10px] text-muted hover:text-ink"
                             aria-label={
                                 showPassword
                                     ? 'Sembunyikan kata sandi'
@@ -391,42 +392,39 @@ export default function Login({
                     )}
                 </div>
 
-                {canResetPassword && (
-                    <div className="flex items-center justify-end">
+                <div className="flex items-center justify-between pt-2">
+                    {canResetPassword ? (
                         <AppLink
                             href={route('password.request')}
                             routeName="password.request"
-                            className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-mas-green hover:text-primary-dark"
+                            className="inline-flex min-h-[44px] items-center text-xs font-medium text-muted hover:text-mas-green hover:underline"
                         >
                             Lupa Kata Sandi?
                         </AppLink>
-                    </div>
-                )}
+                    ) : (
+                        <span />
+                    )}
 
-                <button
-                    type="submit"
-                    disabled={form.processing}
-                    className={`flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#B91C1C] text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#93000B] active:scale-[0.99] ${
-                        form.processing
-                            ? 'pointer-events-none cursor-wait opacity-75'
-                            : ''
-                    }`}
-                >
-                    {form.processing ? (
-                        <>
+                    <button
+                        type="submit"
+                        disabled={form.processing}
+                        aria-label={form.processing ? 'Memproses Masuk...' : 'Masuk ke Sistem'}
+                        className={`flex h-11 w-12 items-center justify-center rounded-[10px] bg-mas-red text-white shadow-sm transition-colors duration-150 hover:bg-mas-red-dark active:scale-[0.98] ${
+                            form.processing
+                                ? 'pointer-events-none cursor-wait opacity-75'
+                                : ''
+                        }`}
+                    >
+                        {form.processing ? (
                             <Icon
                                 name="loader"
                                 className="h-4 w-4 shrink-0 animate-spin text-white"
                             />
-                            <span>Memproses Masuk...</span>
-                        </>
-                    ) : (
-                        <>
-                            <span>Masuk ke Sistem</span>
+                        ) : (
                             <Icon name="arrow" className="h-4 w-4" />
-                        </>
-                    )}
-                </button>
+                        )}
+                    </button>
+                </div>
 
                 <div className="relative my-4 flex items-center justify-center">
                     <div className="w-full border-t border-line" />
