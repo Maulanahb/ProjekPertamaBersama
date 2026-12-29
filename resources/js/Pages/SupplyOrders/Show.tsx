@@ -498,7 +498,7 @@ function SupplyOrderDetail({
                                     key={sibling.id}
                                     href={`/supply-orders/${sibling.id}`}
                                     routeName="supply-orders.show"
-                                    className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                                    className="inline-flex items-center gap-1 rounded-full border border-primary bg-mas-green-soft/60 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-mas-green-dark hover:bg-mas-green-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
                                 </AppLink>
@@ -711,7 +711,7 @@ function SupplyOrderDetail({
                         {(canFulfill || isCorrection) && (
                             <>
                                 <p className="mt-2 text-xs text-muted">{amountLabel}</p>
-                                <p className="text-lg font-bold text-blue-700 tabular-nums">
+                                <p className="text-lg font-bold text-mas-green tabular-nums">
                                     {isCorrection && !edited
                                         ? formatRupiah(order.total_sell_amount ?? 0)
                                         : liveTotalSell !== null
@@ -779,7 +779,7 @@ function SupplyOrderDetail({
                 </div>
                 <div>
                     <dt className="text-muted">Acuan Harga Kontrak</dt>
-                    <dd className="mt-0.5 font-semibold text-blue-700 tabular-nums">{formatCompactDate(order.order_date)}</dd>
+                    <dd className="mt-0.5 font-semibold text-mas-green tabular-nums">{formatCompactDate(order.order_date)}</dd>
                 </div>
                 <div>
                     <dt className="text-muted">Jadwal Pengiriman</dt>
@@ -864,38 +864,60 @@ function SupplyOrderDetail({
                     </div>
                 ) : (
                     canFulfill && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-[#F8FAFC] p-4 text-sm">
-                            <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
-                                <span>Tanggal realisasi kirim</span>
-                                <DateInput
-                                    required
-                                    max={order.today}
-                                    value={realization}
-                                    onChange={setRealization}
-                                    className="w-44"
-                                />
-                            </label>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    disabled={saving || uncheckedCount === 0}
-                                    onClick={handleFillEmptyMatchesPo}
-                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-white px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    <Icon name="check" className="h-3.5 w-3.5" />
-                                    {uncheckedCount === order.items.length
-                                        ? 'Sesuai PO'
-                                        : uncheckedCount > 0
-                                          ? `Sesuai PO (${uncheckedCount} kosong)`
-                                          : 'Semua Baris Terisi'}
-                                </button>
-                                <AppLink
-                                    href="/shopping-list"
-                                    routeName="shopping-list.index"
-                                    className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-100"
-                                >
-                                    Periksa Daftar Belanja
-                                </AppLink>
+                        <div className="border-b border-line bg-[#F7FAF8] p-4 text-sm">
+                            <div className="mb-2">
+                                <RequiredFieldsLegend />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
+                                        <label htmlFor="realization_date">
+                                            Tanggal realisasi kirim{' '}
+                                            <span aria-hidden="true" className="text-danger-text">*</span>
+                                            <span className="sr-only"> (wajib diisi)</span>
+                                        </label>
+                                        <DateInput
+                                            id="realization_date"
+                                            aria-invalid={Boolean(fieldErrors.realization_date)}
+                                            aria-describedby={fieldErrors.realization_date ? 'realization_date-error' : undefined}
+                                            required
+                                            max={order.today}
+                                            value={realization}
+                                            onChange={(iso) => {
+                                                setRealization(iso);
+                                                clearWeightFieldError('realization_date');
+                                            }}
+                                            className="w-44"
+                                        />
+                                    </div>
+                                    {fieldErrors.realization_date && (
+                                        <p id="realization_date-error" role="alert" className="mt-1 text-xs font-medium text-danger-text">
+                                            {fieldErrors.realization_date}
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={saving || uncheckedCount === 0}
+                                        onClick={handleFillEmptyMatchesPo}
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        <Icon name="check" className="h-3.5 w-3.5" />
+                                        {uncheckedCount === order.items.length
+                                            ? 'Sesuai PO'
+                                            : uncheckedCount > 0
+                                              ? `Sesuai PO (${uncheckedCount} kosong)`
+                                              : 'Semua Baris Terisi'}
+                                    </button>
+                                    <AppLink
+                                        href={shoppingListUrl}
+                                        routeName="shopping-list.index"
+                                        className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        Periksa Daftar Belanja
+                                    </AppLink>
+                                </div>
                             </div>
                         </div>
                     )
@@ -1077,6 +1099,11 @@ function SupplyOrderDetail({
                                             {formatRupiah(item.unit_sell_price ?? 0)}
                                         </td>
                                         {canViewFinancials && (
+                                            <td className="px-3 py-2.5 align-top text-right font-mono text-xs font-semibold text-mas-green-dark tabular-nums">
+                                                {formatRupiah(item.unit_sell_price ?? 0)}
+                                            </td>
+                                        )}
+                                        {canViewFinancials && showMargin && (
                                             <td className="px-3 py-2.5 align-top text-right font-mono text-xs text-muted tabular-nums">
                                                 {item.is_cost_complete === false ||
                                                 item.unit_cost_price === null ||
@@ -1327,7 +1354,7 @@ function SupplyOrderDetail({
                         </div>
                         <DialogClose
                             aria-label="Tutup dialog"
-                            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-[#F5F7FA] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-[#F7FAF8] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="close" className="h-4 w-4" />
                         </DialogClose>
@@ -1339,7 +1366,7 @@ function SupplyOrderDetail({
                         </div>
                     )}
 
-                    <div className="mt-4 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs">
+                    <div className="mt-4 rounded-xl border border-line bg-[#F7FAF8] p-4 text-xs">
                         <div className="grid grid-cols-2 gap-2.5">
                             <div>
                                 <p className="text-muted">Nomor Nota Final</p>
@@ -1394,7 +1421,7 @@ function SupplyOrderDetail({
                                 <a
                                     href={notaDownloadUrl}
                                     download={`${order.nota_number || order.order_number}.pdf`}
-                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="file" className="h-4 w-4 text-primary" />
                                     <span>{canViewFinancials ? 'Unduh Nota Final PDF' : 'Unduh Surat Jalan PDF'}</span>
@@ -1406,7 +1433,7 @@ function SupplyOrderDetail({
                                     href={order.nota_pdf_url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="printer" className="h-4 w-4 text-muted" />
                                     <span>{canViewFinancials ? 'Cetak Nota Final' : 'Surat Jalan'}</span>
