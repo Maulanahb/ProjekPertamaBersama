@@ -468,19 +468,26 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                             </div>
                         </div>
                         <nav aria-label="Filter status invoice" className="flex flex-wrap gap-2">
-                            {statuses.map((status) => (
-                                <AppLink
-                                    key={status}
-                                    href={`/monthly-invoices?${new URLSearchParams({ ...filters, status })}`}
-                                    routeName="monthly-invoices.index"
-                                    preserveScroll
-                                    aria-current={filters.status === status ? 'page' : undefined}
-                                    className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
-                                        ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
-                                >
-                                    {statusFilterLabel(status)}
-                                </AppLink>
-                            ))}
+                            {statuses.map((status) => {
+                                const tabParams = new URLSearchParams();
+                                if (filters.customer_id) tabParams.set('customer_id', filters.customer_id);
+                                if (filters.billing_period) tabParams.set('billing_period', filters.billing_period);
+                                if (status) tabParams.set('status', status);
+                                const tabQs = tabParams.toString();
+                                return (
+                                    <AppLink
+                                        key={status}
+                                        href={tabQs ? `/monthly-invoices?${tabQs}` : '/monthly-invoices'}
+                                        routeName="monthly-invoices.index"
+                                        preserveScroll
+                                        aria-current={filters.status === status ? 'page' : undefined}
+                                        className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
+                                            ? 'border-primary bg-primary-soft text-primary-dark' : 'border-outline bg-white text-ink hover:bg-[#F7FAF8]'}`}
+                                    >
+                                        {statusFilterLabel(status)}
+                                    </AppLink>
+                                );
+                            })}
                             <Button
                                 variant="outline"
                                 size="sm"
