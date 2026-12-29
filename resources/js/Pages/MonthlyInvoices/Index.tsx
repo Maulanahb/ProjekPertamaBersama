@@ -180,6 +180,15 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
     });
     const draftShowHref = draft ? `/monthly-invoices/${draft.id}${returnQs ? `?${returnQs}` : ''}` : '';
     const generateAction = `/monthly-invoices/generate${returnQs ? `?${returnQs}` : ''}`;
+    const exportQs = selection.customer_id
+        ? new URLSearchParams({
+              customer_id: String(selection.customer_id),
+              billing_period: selection.billing_period,
+          }).toString()
+        : '';
+    const exportDisabled = searching || changed || !selection.customer_id;
+    const finalNotaCount = selection.eligible_count + selection.already_billed_count;
+    const totalPoCount = selection.orders.length;
     const counts = [
         ['Siap Ditagih', selection.eligible_count],
         ['Nota Batal', selection.cancelled_count],
@@ -278,6 +287,98 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                         </>
                     )}
                 </Form>
+
+                <div className="grid gap-3 border-t border-line pt-4 lg:grid-cols-2">
+                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-primary/25 bg-primary-soft/30 p-4">
+                        <div className="space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="text-sm font-semibold text-ink">Ekspor Invoice Periode (Tagihan)</h4>
+                                <Badge variant="info">{`${finalNotaCount} nota final`}</Badge>
+                            </div>
+                            <p className="text-xs text-muted">
+                                Satu PDF dan satu XLSX per RS &amp; bulan berisi ringkasan, rekap PO, rincian barang per nota (qty aktual &times; harga kontrak tersimpan), dan koreksi. Hanya nota final yang masuk tagihan.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {exportDisabled ? (
+                                <>
+                                    <Button type="button" size="sm" variant="outline" disabled>
+                                        <Icon name="printer" className="h-3.5 w-3.5" />
+                                        <span>Unduh Invoice PDF</span>
+                                    </Button>
+                                    <Button type="button" size="sm" variant="outline" disabled>
+                                        <Icon name="table" className="h-3.5 w-3.5" />
+                                        <span>Unduh Invoice XLSX</span>
+                                    </Button>
+                                </>
+                            ) : (
+                                <>
+                                    <a
+                                        href={`/monthly-invoices/export/invoice/pdf?${exportQs}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="printer" className="h-3.5 w-3.5" />
+                                        <span>Unduh Invoice PDF</span>
+                                    </a>
+                                    <a
+                                        href={`/monthly-invoices/export/invoice/xlsx?${exportQs}`}
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="table" className="h-3.5 w-3.5" />
+                                        <span>Unduh Invoice XLSX</span>
+                                    </a>
+                                </>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-canvas/70 p-4">
+                        <div className="space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="text-sm font-semibold text-ink">Ekspor Rekap Semua PO RS (Non-Tagihan)</h4>
+                                <Badge variant="neutral">{`${totalPoCount} PO periode`}</Badge>
+                            </div>
+                            <p className="text-xs text-muted">
+                                Terpisah dari dokumen tagihan. Memuat seluruh PO RS bulan terpilih termasuk yang belum selesai, berselisih, dan dibatalkan beserta status masing-masing.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {exportDisabled ? (
+                                <>
+                                    <Button type="button" size="sm" variant="outline" disabled>
+                                        <Icon name="file" className="h-3.5 w-3.5" />
+                                        <span>Unduh Rekap PO PDF</span>
+                                    </Button>
+                                    <Button type="button" size="sm" variant="outline" disabled>
+                                        <Icon name="table" className="h-3.5 w-3.5" />
+                                        <span>Unduh Rekap PO XLSX</span>
+                                    </Button>
+                                </>
+                            ) : (
+                                <>
+                                    <a
+                                        href={`/monthly-invoices/export/po-recap/pdf?${exportQs}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="file" className="h-3.5 w-3.5" />
+                                        <span>Unduh Rekap PO PDF</span>
+                                    </a>
+                                    <a
+                                        href={`/monthly-invoices/export/po-recap/xlsx?${exportQs}`}
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="table" className="h-3.5 w-3.5" />
+                                        <span>Unduh Rekap PO XLSX</span>
+                                    </a>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </div>
             </div>
 
             {/* Mobile stacked candidate cards */}
@@ -587,6 +688,12 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                             >
                                                 Unduh PDF
                                             </a>
+                                            <a
+                                                href={`/monthly-invoices/${inv.id}/xlsx`}
+                                                className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                                Unduh XLSX
+                                            </a>
                                         </div>
                                     </div>
                                 );
@@ -648,6 +755,10 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                                     <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"
                                                         className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                                                         Unduh PDF
+                                                    </a>
+                                                    <a href={`/monthly-invoices/${inv.id}/xlsx`}
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                                                        Unduh XLSX
                                                     </a>
                                                 </div>
                                             </td>

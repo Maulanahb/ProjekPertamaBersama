@@ -1437,46 +1437,16 @@ export default function BelanjaPackingWorkspace({
                 </p>
             )}
 
-            {/* Master checkbox Gunakan stok tersedia untuk semua bahan (dengan status parsial/indeterminate) */}
-            {order.lines.length > 0 && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border border-b-0 border-line/80 bg-canvas/70 px-3.5 py-1.5 text-xs">
-                    <label
-                        htmlFor={`use-all-stock-${order.id}`}
-                        className={`inline-flex min-h-[44px] items-center gap-2.5 font-semibold ${
-                            eligibleStockLines.length > 0
-                                ? 'cursor-pointer text-ink'
-                                : 'cursor-not-allowed text-muted'
-                        }`}
-                    >
-                        <input
-                            ref={masterCheckboxRef}
-                            id={`use-all-stock-${order.id}`}
-                            type="checkbox"
-                            disabled={eligibleStockLines.length === 0}
-                            checked={allEligibleChecked}
-                            onChange={(e) => handleToggleAllStock(e.target.checked)}
-                            className="h-4 w-4 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
-                        />
-                        <span>Gunakan stok tersedia untuk semua bahan</span>
-                    </label>
-                    <span className="text-[11px] font-medium text-muted tabular-nums">
-                        {eligibleStockLines.length > 0
-                            ? `${checkedEligibleCount}/${eligibleStockLines.length} bahan memakai stok`
-                            : 'Tidak ada stok tersedia'}
-                    </span>
-                </div>
-            )}
-
             {/* Satu Tabel Terpadu Belanja & Packing */}
             <div
                 tabIndex={0}
                 role="region"
                 aria-label="Tabel realisasi belanja dan packing"
-                className={`table-region overflow-x-auto border border-line/80 ${
-                    order.lines.length > 0 ? 'rounded-b-xl' : 'mt-4 rounded-xl'
+                className={`table-region mt-4 overflow-x-auto border border-line/80 ${
+                    order.lines.length > 0 ? 'rounded-t-xl' : 'rounded-xl'
                 }`}
             >
-                <table className="w-full min-w-[780px] text-left text-xs">
+                <table className="w-full min-w-[720px] text-left text-xs">
                     <caption className="sr-only">
                         {`Daftar belanja dan packing untuk ${order.po}`}
                     </caption>
@@ -1484,8 +1454,7 @@ export default function BelanjaPackingWorkspace({
                         <tr>
                             <th scope="col" className="min-w-[170px] px-3.5 py-2.5">Bahan</th>
                             <th scope="col" className="w-24 px-3 py-2.5 text-right">Kebutuhan</th>
-                            <th scope="col" className="min-w-[165px] px-3 py-2.5">Gunakan Stok</th>
-                            {allowMarketPrice && <th scope="col" className="w-28 px-3 py-2.5 text-right">Dibeli</th>}
+                            {allowMarketPrice && <th scope="col" className="min-w-[185px] px-3 py-2.5 text-right">Dibeli</th>}
                             <th scope="col" className="w-28 px-3 py-2.5 text-right">Kirim Aktual</th>
                             {allowMarketPrice && <th scope="col" className="w-32 px-3 py-2.5 text-right">Harga Pasar</th>}
                             {allowMarketPrice && <th scope="col" className="w-28 px-3 py-2.5 text-right">Biaya</th>}
@@ -1539,6 +1508,87 @@ export default function BelanjaPackingWorkspace({
                             const stockError = fieldErrors[`stock-${line.id}`];
                             const deliveredError = fieldErrors[`delivered-${line.id}`];
                             const priceError = fieldErrors[`price-${line.id}`];
+                            const stockControl = meta.hasStock ? (
+                                <div className="mt-1.5 space-y-1 border-t border-line/60 pt-1.5 text-left">
+                                    <label
+                                        htmlFor={`use-stock-${line.id}`}
+                                        className="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink"
+                                    >
+                                        <input
+                                            id={`use-stock-${line.id}`}
+                                            type="checkbox"
+                                            aria-label={`Gunakan stok ${line.name}`}
+                                            checked={st.useStock}
+                                            onChange={(e) =>
+                                                handleToggleRowStock(line, e.target.checked)
+                                            }
+                                            className="h-4 w-4 shrink-0 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                        />
+                                        <span className="leading-tight">
+                                            Gunakan stok{' '}
+                                            <span className="font-normal text-muted tabular-nums">
+                                                {`(${formatDecimal(meta.availableForLine, 3)} ${line.unit})`}
+                                            </span>
+                                        </span>
+                                    </label>
+
+                                    {st.useStock ? (
+                                        <div className="flex items-center justify-end gap-1.5">
+                                            <span className="text-[10px] text-muted">Pakai</span>
+                                            <input
+                                                ref={(el) => {
+                                                    stockInputRefs.current[line.id] = el;
+                                                }}
+                                                type="text"
+                                                inputMode="decimal"
+                                                aria-label={`Jumlah stok dipakai ${line.name}`}
+                                                aria-invalid={Boolean(stockError || stockUseInvalid)}
+                                                aria-describedby={stockError ? `packing-stock-${line.id}-error` : undefined}
+                                                value={st.stockUsed}
+                                                onChange={(e) =>
+                                                    handleChangeRowStockUsed(line, e.target.value)
+                                                }
+                                                className={`w-20 rounded-lg border px-2 py-1 text-right font-mono text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                    stockError || stockUseInvalid
+                                                        ? 'border-danger-text bg-danger-bg/30'
+                                                        : 'border-outline bg-white'
+                                                }`}
+                                            />
+                                            <span className="text-[11px] text-muted">{line.unit}</span>
+                                        </div>
+                                    ) : (
+                                        <p className="text-right text-[10px] text-muted tabular-nums">
+                                            {`Dipakai 0 ${line.unit}`}
+                                        </p>
+                                    )}
+
+                                    {st.useStock && meta.remainingAfterUse > 0.0001 && !stockUseInvalid && (
+                                        <p className="text-right text-[10px] text-muted tabular-nums">
+                                            {`Sisa stok ${formatDecimal(meta.remainingAfterUse, 3)} ${line.unit}`}
+                                        </p>
+                                    )}
+
+                                    {(stockError || stockUseInvalid) && (
+                                        <p
+                                            id={`packing-stock-${line.id}-error`}
+                                            role="alert"
+                                            className="text-right text-[10px] font-medium text-danger-text"
+                                        >
+                                            {stockError ||
+                                                `Maks ${formatDecimal(meta.maxUsableForLine, 3)} ${line.unit}`}
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                <p className="mt-1 text-right text-[10px] text-muted tabular-nums">
+                                    {`Stok kosong (0 ${line.unit})`}
+                                    {st.useStock && parseLocaleDecimal(st.stockUsed) > 0.0001 && (
+                                        <span className="mt-0.5 block text-[10px] text-warning-text">
+                                            Pilihan stok sebelumnya tidak lagi tersedia
+                                        </span>
+                                    )}
+                                </p>
+                            );
 
                             return (
                                 <tr key={line.id} className={stockShort || stockUseInvalid ? 'bg-danger-bg/40' : 'hover:bg-canvas/40'}>
@@ -1559,6 +1609,7 @@ export default function BelanjaPackingWorkspace({
                                                 {`Cadangan saat ini ${formatDecimal(line.reserved, 3)} ${line.unit}`}
                                             </p>
                                         )}
+                                        {!allowMarketPrice && stockControl}
                                         {remainingQty > 0.0001 && (
                                             <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
                                                 <span className="font-semibold text-success-text tabular-nums">
@@ -1592,88 +1643,6 @@ export default function BelanjaPackingWorkspace({
                                         {`${formatDecimal(line.quantity, 3)} ${line.unit}`}
                                     </td>
 
-                                    <td className="px-3 py-3 align-top">
-                                        {meta.hasStock ? (
-                                            <div className="space-y-1">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <label
-                                                        htmlFor={`use-stock-${line.id}`}
-                                                        className="inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink"
-                                                    >
-                                                        <input
-                                                            id={`use-stock-${line.id}`}
-                                                            type="checkbox"
-                                                            aria-label={`Gunakan stok ${line.name}`}
-                                                            checked={st.useStock}
-                                                            onChange={(e) =>
-                                                                handleToggleRowStock(line, e.target.checked)
-                                                            }
-                                                            className="h-4 w-4 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                                        />
-                                                        <span className="tabular-nums text-muted">
-                                                            {`Tersedia ${formatDecimal(meta.availableForLine, 3)} ${line.unit}`}
-                                                        </span>
-                                                    </label>
-                                                </div>
-
-                                                {st.useStock ? (
-                                                    <div className="flex items-center gap-1.5">
-                                                        <input
-                                                            ref={(el) => {
-                                                                stockInputRefs.current[line.id] = el;
-                                                            }}
-                                                            type="text"
-                                                            inputMode="decimal"
-                                                            aria-label={`Jumlah stok dipakai ${line.name}`}
-                                                            aria-invalid={Boolean(stockError || stockUseInvalid)}
-                                                            aria-describedby={stockError ? `packing-stock-${line.id}-error` : undefined}
-                                                            value={st.stockUsed}
-                                                            onChange={(e) =>
-                                                                handleChangeRowStockUsed(line, e.target.value)
-                                                            }
-                                                            className={`w-20 rounded-lg border px-2 py-1 text-right font-mono text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                                stockError || stockUseInvalid
-                                                                    ? 'border-danger-text bg-danger-bg/30'
-                                                                    : 'border-outline bg-white'
-                                                            }`}
-                                                        />
-                                                        <span className="text-[11px] text-muted">{line.unit}</span>
-                                                    </div>
-                                                ) : (
-                                                    <p className="pl-5 text-[11px] text-muted tabular-nums">
-                                                        {`Dipakai 0 ${line.unit}`}
-                                                    </p>
-                                                )}
-
-                                                {st.useStock && meta.remainingAfterUse > 0.0001 && !stockUseInvalid && (
-                                                    <p className="text-[11px] text-muted tabular-nums">
-                                                        {`Sisa stok ${formatDecimal(meta.remainingAfterUse, 3)} ${line.unit}`}
-                                                    </p>
-                                                )}
-
-                                                {(stockError || stockUseInvalid) && (
-                                                    <p
-                                                        id={`packing-stock-${line.id}-error`}
-                                                        role="alert"
-                                                        className="text-[10px] font-medium text-danger-text"
-                                                    >
-                                                        {stockError ||
-                                                            `Maks ${formatDecimal(meta.maxUsableForLine, 3)} ${line.unit}`}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <span className="text-[11px] text-muted tabular-nums">
-                                                {`Stok kosong (0 ${line.unit})`}
-                                                {st.useStock && parseLocaleDecimal(st.stockUsed) > 0.0001 && (
-                                                    <span className="mt-0.5 block text-[10px] text-warning-text">
-                                                        Pilihan stok sebelumnya tidak lagi tersedia
-                                                    </span>
-                                                )}
-                                            </span>
-                                        )}
-                                    </td>
-
                                     {allowMarketPrice && (
                                         <td className="px-3 py-3 align-top">
                                             <input
@@ -1693,6 +1662,7 @@ export default function BelanjaPackingWorkspace({
                                             <p className="mt-0.5 text-right text-[10px] text-muted tabular-nums">
                                                 {`Saran ${formatDecimal(suggestedBuy, 3)} ${line.unit}`}
                                             </p>
+                                            {stockControl}
                                         </td>
                                     )}
 
@@ -1797,6 +1767,36 @@ export default function BelanjaPackingWorkspace({
                     </tbody>
                 </table>
             </div>
+
+            {/* Master checkbox Gunakan stok tersedia untuk semua bahan di bawah tabel (dengan status parsial/indeterminate) */}
+            {order.lines.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border border-t-0 border-line/80 bg-canvas/70 px-3.5 py-1.5 text-xs">
+                    <label
+                        htmlFor={`use-all-stock-${order.id}`}
+                        className={`inline-flex min-h-[44px] items-center gap-2.5 font-semibold ${
+                            eligibleStockLines.length > 0
+                                ? 'cursor-pointer text-ink'
+                                : 'cursor-not-allowed text-muted'
+                        }`}
+                    >
+                        <input
+                            ref={masterCheckboxRef}
+                            id={`use-all-stock-${order.id}`}
+                            type="checkbox"
+                            disabled={eligibleStockLines.length === 0}
+                            checked={allEligibleChecked}
+                            onChange={(e) => handleToggleAllStock(e.target.checked)}
+                            className="h-4 w-4 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                        <span>Gunakan stok tersedia untuk semua bahan</span>
+                    </label>
+                    <span className="text-[11px] font-medium text-muted tabular-nums">
+                        {eligibleStockLines.length > 0
+                            ? `${checkedEligibleCount}/${eligibleStockLines.length} bahan memakai stok`
+                            : 'Tidak ada stok tersedia'}
+                    </span>
+                </div>
+            )}
 
             {/* Pratinjau Nota RS (Admin) atau Pratinjau Surat Jalan Bebas Harga (Gudang) — tampil saat input siap */}
             {readiness.ready && (admin ? (

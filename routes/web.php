@@ -320,7 +320,12 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang,customer'])
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
     Route::get('/', [MonthlyInvoiceController::class, 'index'])->name('index');
     Route::post('/generate', [MonthlyInvoiceController::class, 'generate'])->name('generate');
+    Route::get('/export/invoice/pdf', [MonthlyInvoiceController::class, 'exportPeriodInvoicePdf'])->name('export.invoice-pdf');
+    Route::get('/export/invoice/xlsx', [MonthlyInvoiceController::class, 'exportPeriodInvoiceXlsx'])->name('export.invoice-xlsx');
+    Route::get('/export/po-recap/pdf', [MonthlyInvoiceController::class, 'exportPeriodPoRecapPdf'])->name('export.po-recap-pdf');
+    Route::get('/export/po-recap/xlsx', [MonthlyInvoiceController::class, 'exportPeriodPoRecapXlsx'])->name('export.po-recap-xlsx');
     Route::get('/{monthlyInvoice}', [MonthlyInvoiceController::class, 'show'])->name('show');
+    Route::get('/{monthlyInvoice}/xlsx', [MonthlyInvoiceController::class, 'xlsx'])->name('xlsx');
     Route::post('/{monthlyInvoice}/refresh-draft', [MonthlyInvoiceController::class, 'refreshDraft'])->name('refresh-draft');
     Route::delete('/{monthlyInvoice}/draft', [MonthlyInvoiceController::class, 'discardDraft'])->name('discard-draft');
     Route::post('/{monthlyInvoice}/issue', [MonthlyInvoiceController::class, 'issue'])->name('issue');

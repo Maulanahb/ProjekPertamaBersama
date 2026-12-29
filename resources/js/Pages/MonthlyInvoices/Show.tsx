@@ -31,6 +31,7 @@ interface Invoice extends MonthlyInvoiceRow {
     payment_proof_url?: string | null;
     payment_check_note?: string | null;
     pdf_url: string;
+    xlsx_url?: string;
     audit_trail: MonthlyInvoiceAuditEvent[];
     orders: Array<{
         id: number;
@@ -1065,6 +1066,12 @@ export default function MonthlyInvoiceShow({
                             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="printer" className="h-4 w-4" /> Unduh PDF
                         </a>
+                        {invoice.xlsx_url && (
+                            <a href={invoice.xlsx_url}
+                                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                                <Icon name="table" className="h-4 w-4" /> Unduh XLSX
+                            </a>
+                        )}
                         <Button
                             variant={invoice.status === 'paid' ? 'primary' : 'outline'}
                             href={`/admin/dashboard?period=${encodeURIComponent(invoice.billing_period)}`}
