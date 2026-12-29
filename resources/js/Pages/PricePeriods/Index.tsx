@@ -777,12 +777,35 @@ export default function Index({
                             </div>
                         </div>
 
-                        {/* Toolbar Acuan Beli Bulan Lalu + Filter Baris Draf */}
-                        <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F8FAFC] p-3.5 lg:flex-row lg:items-center lg:justify-between">
-                            <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-xs font-bold text-ink">Acuan Pembelian Bulan Sebelumnya</span>
-                                    <Badge variant="warning">Khusus Admin · Baca-saja</Badge>
+                        {canViewPurchaseReference && (
+                            <>
+                                {/* Toolbar Acuan Beli Bulan Lalu + Filter Baris Draf */}
+                                <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F7FAF8] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-xs font-bold text-ink">Acuan Pembelian Bulan Sebelumnya</span>
+                                            <Badge variant="warning">Khusus Pemilik · Baca-saja</Badge>
+                                        </div>
+                                        <p className="text-xs text-muted">
+                                            {draftRefWindow
+                                                ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) di setiap baris. Klik nama bahan untuk melihat grafik harian.`
+                                                : 'Isi tanggal Mulai Berlaku untuk memuat acuan pembelian bulan sebelumnya di baris tabel.'}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="sm"
+                                            loading={inlineRefLoading}
+                                            loadingText="Memuat acuan..."
+                                            disabled={!form.data.starts_on || filteredDraftCatalog.length === 0}
+                                            onClick={() => void loadInlineReference(filteredDraftCatalog.map((item) => item.id))}
+                                        >
+                                            <Icon name="bar" className="h-3.5 w-3.5" />
+                                            <span>{`Muat ulang (${filteredDraftCatalog.length} baris)`}</span>
+                                        </Button>
+                                    </div>
                                 </div>
                                 <p className="text-xs text-muted">
                                     {draftRefWindow
@@ -840,7 +863,7 @@ export default function Index({
                                             className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                 active
                                                     ? 'bg-primary text-white'
-                                                    : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                                    : 'border border-outline bg-white text-ink hover:bg-[#F7FAF8]'
                                             }`}
                                         >
                                             {label}
@@ -860,7 +883,7 @@ export default function Index({
                             className="max-h-[460px] overflow-auto rounded-xl border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <table className="w-full min-w-[780px] text-left text-sm tabular-nums">
-                                <thead className="sticky top-0 z-10 border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
+                                <thead className="sticky top-0 z-10 border-b border-line bg-[#F7FAF8] text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th scope="col" className="px-4 py-2.5">
                                             Barang
@@ -899,7 +922,7 @@ export default function Index({
 
                                             return (
                                                 <tr
-                                                    className={`hover:bg-[#F8FAFC] ${
+                                                    className={`hover:bg-[#F7FAF8] ${
                                                         isZero ? 'bg-amber-50/50' : isEmpty ? 'bg-slate-50/40' : ''
                                                     }`}
                                                     key={x.id}
@@ -1004,7 +1027,7 @@ export default function Index({
                             </table>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-[#F8FAFC] px-4 py-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-[#F7FAF8] px-4 py-3 text-xs">
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink tabular-nums">
                                 <span>
                                     <strong>{draftStats.priced}</strong>
@@ -1039,19 +1062,21 @@ export default function Index({
                             onApply={handleApplyImportPreview}
                         />
 
-                        <details className="rounded-xl border border-line bg-[#F8FAFC]/70 p-3">
-                            <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                                Bandingkan Grafik Multi-SKU Acuan Beli Bulan Sebelumnya (Khusus Admin)
-                            </summary>
-                            <div className="mt-3">
-                                <PurchaseReferencePanel
-                                    key={`ref-${draftSessionKey}`}
-                                    catalog={catalog}
-                                    startsOn={form.data.starts_on}
-                                    onReferenceLoaded={mergeReferenceResponse}
-                                />
-                            </div>
-                        </details>
+                        {canViewPurchaseReference && (
+                            <details className="rounded-xl border border-line bg-[#F7FAF8]/70 p-3">
+                                <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                    Bandingkan Grafik Multi-SKU Acuan Beli Bulan Sebelumnya (Khusus Pemilik)
+                                </summary>
+                                <div className="mt-3">
+                                    <PurchaseReferencePanel
+                                        key={`ref-${draftSessionKey}`}
+                                        catalog={catalog}
+                                        startsOn={form.data.starts_on}
+                                        onReferenceLoaded={mergeReferenceResponse}
+                                    />
+                                </div>
+                            </details>
+                        )}
                     </form>
                 )}
 
@@ -1143,29 +1168,40 @@ export default function Index({
                     const missingCount = Math.max(0, catalog.length - pricedCount);
                     const zeroCount = Object.values(period.prices).filter((entry) => Number(entry.price) === 0).length;
 
-                    const viewRows = isViewing
-                        ? Object.entries(period.prices)
-                              .map(([idStr, item]) => {
-                                  const numId = Number(idStr);
-                                  const prevEntry = prevPeriod?.prices[numId];
-                                  const prevPrice =
-                                      prevEntry && prevEntry.unit === item.unit ? prevEntry.price : null;
-                                  const delta = prevPrice !== null ? Number((item.price - prevPrice).toFixed(2)) : null;
-                                  const isChanged = prevPeriod !== null && (prevPrice === null || delta !== 0);
-                                  return { id: numId, item, prevPrice, delta, isChanged };
-                              })
-                              .filter((row) => {
-                                  if (viewOnlyChanged && !row.isChanged) {
-                                      return false;
-                                  }
-                                  if (!viewSearch.trim()) {
-                                      return true;
-                                  }
-                                  return `#${row.id} ${row.item.name}`
-                                      .toLowerCase()
-                                      .includes(viewSearch.trim().toLowerCase());
-                              })
-                        : [];
+                        return (
+                            <details
+                                key={group.key}
+                                open={shouldOpenDefault}
+                                className="group overflow-hidden rounded-[20px] border border-line bg-white transition-colors open:border-primary/30"
+                            >
+                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-[#F7FAF8] sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+                                    <div className="flex min-w-0 items-start gap-3">
+                                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-[#F1F3F8] text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
+                                            <Icon name="chevron-right" className="h-4 w-4" />
+                                        </span>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <h2 className="truncate text-sm font-bold text-ink">{group.title}</h2>
+                                                {group.notaCode && <Badge variant="info">{group.notaCode}</Badge>}
+                                                <Badge variant="neutral">{`${group.periods.length} periode`}</Badge>
+                                            </div>
+                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                                                {group.displayPublished ? (() => {
+                                                    const groupStatus = getPeriodLifecycleStatus(group.displayPublished, todayIso);
+                                                    return (
+                                                        <span className={`font-medium ${groupStatus.textClass}`}>
+                                                            {`${groupStatus.label}: ${formatCompactDate(group.displayPublished.starts_on)} — ${formatCompactDate(group.displayPublished.ends_on)}`}
+                                                        </span>
+                                                    );
+                                                })() : group.customerId !== null && displayPublishedGlobal ? (
+                                                    <span className="text-amber-700">Mengacu Harga Umum (belum ada kontrak khusus)</span>
+                                                ) : (
+                                                    <span>Belum ada periode terbit</span>
+                                                )}
+                                                {group.city && <span>{`· ${group.city}`}</span>}
+                                            </div>
+                                        </div>
+                                    </div>
 
                     const customerBadgeLabel = period.customer_name
                         ? period.customer_nota_code
@@ -1313,11 +1349,185 @@ export default function Index({
                                 </div>
                             </div>
 
-                            {isViewing && (
-                                <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
-                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                                        <div className="relative min-w-[200px] max-w-sm flex-1">
-                                            <Icon
+                                            const viewRows = isViewing
+                                                ? Object.entries(period.prices)
+                                                      .map(([idStr, item]) => {
+                                                          const numId = Number(idStr);
+                                                          const prevEntry = prevPeriod?.prices[numId];
+                                                          const prevPrice =
+                                                              prevEntry && prevEntry.unit === item.unit
+                                                                  ? prevEntry.price
+                                                                  : null;
+                                                          const delta =
+                                                              prevPrice !== null
+                                                                  ? Number((item.price - prevPrice).toFixed(2))
+                                                                  : null;
+                                                          const isChanged =
+                                                              prevPeriod !== null && (prevPrice === null || delta !== 0);
+                                                          return { id: numId, item, prevPrice, delta, isChanged };
+                                                      })
+                                                      .filter((row) => {
+                                                          if (viewOnlyChanged && !row.isChanged) {
+                                                              return false;
+                                                          }
+                                                          if (!viewSearch.trim()) {
+                                                              return true;
+                                                          }
+                                                          return `#${row.id} ${row.item.name}`
+                                                              .toLowerCase()
+                                                              .includes(viewSearch.trim().toLowerCase());
+                                                      })
+                                                : [];
+
+                                            return (
+                                                <article key={period.id} className="bg-white">
+                                                    <div className="flex flex-col gap-3 px-5 py-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <strong className="whitespace-nowrap text-sm font-bold text-ink">
+                                                                    {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
+                                                                </strong>
+                                                                <Badge
+                                                                    variant={periodStatus.variant}
+                                                                    className="shrink-0"
+                                                                >
+                                                                    {periodStatus.label}
+                                                                </Badge>
+                                                                <Badge variant="neutral" className="shrink-0">
+                                                                    {`${pricedCount} barang`}
+                                                                </Badge>
+                                                                {!period.published_at && missingCount > 0 && (
+                                                                    <Badge variant="warning" className="shrink-0">
+                                                                        {`${missingCount} tanpa harga`}
+                                                                    </Badge>
+                                                                )}
+                                                                {zeroCount > 0 && (
+                                                                    <Badge variant="warning" className="shrink-0">
+                                                                        {`${zeroCount} bernilai Rp0`}
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.up > 0 && (
+                                                                    <Badge variant="danger" className="shrink-0">
+                                                                        <Icon name="arrow-up" className="h-3 w-3" />
+                                                                        <span>{`${diffSummary.up} naik`}</span>
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.down > 0 && (
+                                                                    <Badge variant="success" className="shrink-0">
+                                                                        <Icon name="arrow-down" className="h-3 w-3" />
+                                                                        <span>{`${diffSummary.down} turun`}</span>
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.added > 0 && (
+                                                                    <Badge variant="info" className="shrink-0">
+                                                                        {`${diffSummary.added} baru`}
+                                                                    </Badge>
+                                                                )}
+                                                                {prevPeriod && diffSummary.changed === 0 && (
+                                                                    <Badge variant="neutral" className="shrink-0">
+                                                                        Sama dgn periode lalu
+                                                                    </Badge>
+                                                                )}
+                                                            </div>
+                                                            {prevPeriod && (
+                                                                <p className="mt-1 truncate text-[11px] text-muted">
+                                                                    {`Pembanding: ${formatCompactDate(prevPeriod.starts_on)} — ${formatCompactDate(prevPeriod.ends_on)}`}
+                                                                </p>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="shrink-0 whitespace-nowrap"
+                                                                aria-expanded={isViewing}
+                                                                aria-controls={isViewing ? `prices-${period.id}` : undefined}
+                                                                onClick={() => {
+                                                                    if (isViewing) {
+                                                                        setViewing(null);
+                                                                    } else {
+                                                                        setViewing(period.id);
+                                                                        setViewSearch('');
+                                                                        setViewOnlyChanged(
+                                                                            prevPeriod !== null && diffSummary.changed > 0,
+                                                                        );
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <Icon
+                                                                    name={isViewing ? 'eye-off' : 'eye'}
+                                                                    className="h-3.5 w-3.5"
+                                                                />
+                                                                <span>{isViewing ? 'Tutup' : 'Lihat Harga'}</span>
+                                                            </Button>
+
+                                                            <a
+                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                href={`/admin/price-periods/${period.id}/export?format=xlsx`}
+                                                            >
+                                                                <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
+                                                                <span>Unduh Excel</span>
+                                                            </a>
+
+                                                            {period.published_at ? (
+                                                                <>
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="shrink-0 whitespace-nowrap"
+                                                                        title="Membuat draf periode baru dari daftar harga ini tanpa mengubah periode terbit"
+                                                                        onClick={() => openDraft(period)}
+                                                                    >
+                                                                        Salin Periode
+                                                                    </Button>
+                                                                    <a
+                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                        href={`/admin/price-periods/${period.id}/pdf`}
+                                                                    >
+                                                                        <Icon name="file" className="h-3.5 w-3.5 text-primary" />
+                                                                        <span>Unduh PDF</span>
+                                                                    </a>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="shrink-0 whitespace-nowrap"
+                                                                        onClick={() => openDraft(period, true)}
+                                                                    >
+                                                                        <Icon name="pencil" className="h-3.5 w-3.5" />
+                                                                        <span>Edit Draf</span>
+                                                                    </Button>
+                                                                    {canPublish && (
+                                                                        <Button
+                                                                            variant="primary"
+                                                                            size="sm"
+                                                                            className="shrink-0 whitespace-nowrap"
+                                                                            onClick={() => setPublishTargetId(period.id)}
+                                                                        >
+                                                                            Terbitkan
+                                                                        </Button>
+                                                                    )}
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="shrink-0 whitespace-nowrap"
+                                                                        onClick={() => openDraft(period)}
+                                                                    >
+                                                                        Salin Draf
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {isViewing && (
+                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-[#F7FAF8] p-4">
+                                                            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                                                <div className="relative min-w-[200px] max-w-sm flex-1">
+                                                                    <Icon
                                                 name="search"
                                                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                                             />
@@ -1351,7 +1561,7 @@ export default function Index({
                                         className="max-h-96 overflow-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                         <table className="w-full min-w-[620px] text-left text-sm tabular-nums">
-                                            <thead className="sticky top-0 border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
+                                            <thead className="sticky top-0 border-b border-line bg-[#F7FAF8] text-xs font-semibold uppercase tracking-wider text-muted">
                                                 <tr>
                                                     <th scope="col" className="px-4 py-2.5">
                                                         Barang
@@ -1386,7 +1596,7 @@ export default function Index({
                                                     </tr>
                                                 ) : (
                                                     viewRows.map(({ id, item, prevPrice }) => (
-                                                        <tr key={id} className="hover:bg-[#F8FAFC]">
+                                                        <tr key={id} className="hover:bg-[#F7FAF8]">
                                                             <td className="px-4 py-2.5 font-medium text-ink">
                                                                 <span className="mr-1.5 text-xs text-muted">#{id}</span>
                                                                 {item.name}
@@ -1435,7 +1645,7 @@ export default function Index({
                                 Periksa cakupan, masa berlaku, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
                             </DialogDescription>
 
-                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2">
+                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-[#F7FAF8] p-4 text-xs sm:grid-cols-2">
                                 <div>
                                     <dt className="text-muted">Sumber Harga</dt>
                                     <dd className="mt-1">
