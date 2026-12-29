@@ -181,7 +181,7 @@ export default function SupplyOrdersIndex({
                                 <AppLink
                                     href="/order-intakes"
                                     routeName="order-intakes.index"
-                                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="inbox" className="h-4 w-4" />
                                     Buka Intake PO
@@ -219,7 +219,7 @@ export default function SupplyOrdersIndex({
                             <AppLink
                                 href="/shopping-list"
                                 routeName="shopping-list.index"
-                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
                                 <Icon name="clipboard" className="h-4 w-4" />
                                 Buka Daftar Belanja
@@ -277,7 +277,7 @@ export default function SupplyOrdersIndex({
                     </div>
                     <div className="rounded-[20px] border border-line bg-white p-5">
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted">Antrean Timbang</p>
-                        <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.confirmed}</p>
+                        <p className="mt-1 text-2xl font-bold text-mas-green tabular-nums">{stats.confirmed}</p>
                         <p className="mt-0.5 text-xs text-muted">Siap &amp; sedang disiapkan</p>
                     </div>
                     <div className="rounded-[20px] border border-line bg-white p-5">
@@ -316,7 +316,7 @@ export default function SupplyOrdersIndex({
                         className={`inline-flex min-h-9 shrink-0 items-center rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
                             scope.active
                                 ? 'border-primary bg-primary text-white shadow-sm'
-                                : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                : 'border-outline bg-white text-ink hover:bg-[#F7FAF8]'
                         }`}
                     >
                         {scope.label}
@@ -333,14 +333,14 @@ export default function SupplyOrdersIndex({
                         <AppLink
                             href={`/supply-orders?status=delivered${archiveSearchSuffix}`}
                             routeName="supply-orders.index"
-                            className="inline-flex min-h-8 items-center rounded-full border border-line bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200"
+                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F7FAF8] px-3 py-1 font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             Buka Arsip Nota
                         </AppLink>
                         <AppLink
                             href={`/supply-orders${allSearchSuffix}`}
                             routeName="supply-orders.index"
-                            className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3 py-1 font-semibold text-ink hover:bg-[#F5F7FA]"
+                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3 py-1 font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             Semua Pesanan
                         </AppLink>
@@ -356,7 +356,7 @@ export default function SupplyOrdersIndex({
                     <AppLink
                         href={`/supply-orders${allSearchSuffix}`}
                         routeName="supply-orders.index"
-                        className="inline-flex min-h-8 items-center rounded-full border border-line bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200"
+                        className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F7FAF8] px-3 py-1 font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         Buka Arsip Semua Pesanan
                     </AppLink>
@@ -494,7 +494,7 @@ export default function SupplyOrdersIndex({
                                                 <AppLink
                                                     href={`/supply-orders?status=delivered${archiveSearchSuffix}`}
                                                     routeName="supply-orders.index"
-                                                    className="inline-flex min-h-8 items-center rounded-full border border-line bg-[#F5F7FA] px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-200"
+                                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F7FAF8] px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                 >
                                                     Cari di Arsip Nota
                                                 </AppLink>
@@ -534,7 +534,7 @@ export default function SupplyOrdersIndex({
                                                         {order.order_number}
                                                     </div>
                                                     {order.nota_number && (
-                                                        <div className="font-sans text-[11px] text-blue-700 tabular-nums">
+                                                        <div className="font-sans text-[11px] text-mas-green tabular-nums">
                                                             {order.nota_number}
                                                             {isDraftNota && (
                                                                 <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
@@ -661,7 +661,7 @@ export default function SupplyOrdersIndex({
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                     >
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                                         {pdfLabel}
