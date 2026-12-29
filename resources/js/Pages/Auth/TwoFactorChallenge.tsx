@@ -76,7 +76,7 @@ export default function TwoFactorChallenge({
             }
             intro={
                 <>
-                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-blue-700">
+                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-mas-green">
                         <span>Verifikasi Dua Faktor (2FA)</span>
                     </div>
                     <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
@@ -185,7 +185,7 @@ export default function TwoFactorChallenge({
                 <button
                     type="button"
                     onClick={toggleMode}
-                    className="text-xs font-semibold text-blue-700 hover:text-primary-dark hover:underline"
+                    className="text-xs font-semibold text-mas-green hover:text-primary-dark hover:underline"
                 >
                     {useRecovery
                         ? 'Gunakan kode 6 digit Authenticator'
