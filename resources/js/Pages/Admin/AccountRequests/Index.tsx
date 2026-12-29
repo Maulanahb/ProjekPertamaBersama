@@ -100,7 +100,7 @@ export function RequestList<T extends RequestItem>({ requests, filters, statuses
                                                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-small text-muted">
                                                     <span>Role: {item.role_label ?? '-'}</span>
                                                     {item.google_connected ? (
-                                                        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">Google Terhubung</span>
+                                                        <span className="inline-flex items-center rounded-full border border-border-subtle bg-mas-green-soft/60 px-2 py-0.5 text-[11px] font-semibold text-mas-green">Google Terhubung</span>
                                                     ) : (
                                                         <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">Email &amp; Kata Sandi</span>
                                                     )}
@@ -189,8 +189,8 @@ function ApproveDialog({ item, roles, onClose }: { item: AccountRequest; roles: 
                     ))}
                 </div>
             </fieldset>
-            {mode === 'google_only' ? (
-                <div className="rounded-input border border-blue-200 bg-blue-50 p-3 text-small text-blue-900">
+            {data.auth_mode === 'google_only' ? (
+                <div className="rounded-input border border-border-subtle bg-mas-green-soft/60 p-3 text-small text-mas-green-dark">
                     Kata sandi manual tidak diperlukan. Setelah disetujui, staf cukup mengklik <strong>Masuk dengan Google</strong> memakai email <strong>{item.email}</strong>.
                 </div>
             ) : <PasswordFields suffix=" Awal" />}
