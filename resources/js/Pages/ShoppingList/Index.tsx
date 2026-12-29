@@ -1,5 +1,5 @@
-﻿import { router } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { router } from '@inertiajs/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
@@ -88,9 +88,9 @@ type DateHospitalGroup = {
 };
 
 const pillBtn =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-outline bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50';
 const pillActive =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-primary/40 bg-[#F0F5F2] px-3.5 text-xs font-semibold text-[#93000B] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
 
 const toMilli = (n: number) => Math.round(n * 1000);
 const fromMilli = (m: number) => m / 1000;
@@ -375,7 +375,7 @@ function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'source
         rows.some((o) => o.date < (parts[0]?.order.date ?? '') && !chosen.includes(o) && o.lines.some(eligible));
 
     return (
-        <div className="rounded-xl border border-line bg-[#F8FAFC] p-4 text-sm">
+        <div className="rounded-xl border border-line bg-[#F7FAF8] p-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-semibold text-ink">
                     Alokasi pembelian · {sources.filter((s) => s.remaining > 0).length} baris nota bersisa
@@ -383,7 +383,7 @@ function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'source
                 <AppLink
                     href={purchaseHref}
                     routeName="material-receipts.create"
-                    className="text-xs font-semibold text-blue-700 hover:underline"
+                    className="text-xs font-semibold text-mas-green hover:underline"
                 >
                     Catat Pembelian
                 </AppLink>
@@ -841,23 +841,13 @@ export default function ShoppingList({
                 <NotaInvoiceTabs active="belanja" customerId={selectedCustomerId} />
             )}
 
-            {/* Panel Terpadu Belanja & Packing Satu Halaman untuk PO Aktif */}
-            {activePackingOrder && (
-                <BelanjaPackingWorkspace
-                    key={activePackingOrder.id}
-                    order={activePackingOrder}
-                    today={today}
-                    admin={admin}
-                    onClose={() => setOpenPackingOrderId(null)}
-                    onEstimateChange={handleEstimateChange}
-                />
-            )}
-
-            {overdue ? (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
-                    <span className="font-semibold">
-                        {`Menampilkan PO terlambat yang belum terkirim (${rows.length} PO).`}
-                    </span>
+            {/* Switch jenis belanja: Pesanan RS vs Untuk Persediaan */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <div
+                    role="group"
+                    aria-label="Jenis belanja"
+                    className="inline-flex rounded-full border border-outline bg-[#F7FAF8] p-1"
+                >
                     <button
                         type="button"
                         className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
@@ -951,26 +941,131 @@ export default function ShoppingList({
                             </button>
                         </div>
 
-                        {matches.length > 0 && (
-                            <button
-                                type="button"
-                                aria-expanded={showPoPicker}
-                                className={showPoPicker ? pillActive : pillBtn}
-                                onClick={() => setShowPoPicker((prev) => !prev)}
+                    {/* Bar Kontrol Ringkas di atas pemilih PO & satu tabel terpadu */}
+                    <section className="mb-4 space-y-3 rounded-2xl border border-line bg-white p-4 text-sm print:hidden">
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    className={isTodayActive ? pillActive : pillBtn}
+                                    onClick={() => {
+                                        setShowDatePicker(false);
+                                        visitShoppingList({ customer_id: selectedCustomerId || undefined });
+                                    }}
+                                >
+                                    {`Hari ini (${formatDate(today)})`}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={isTomorrowActive ? pillActive : pillBtn}
+                                    onClick={() => {
+                                        setShowDatePicker(false);
+                                        visitShoppingList({
+                                            from: tomorrow,
+                                            to: tomorrow,
+                                            customer_id: selectedCustomerId || undefined,
+                                        });
+                                    }}
+                                >
+                                    Besok
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-expanded={showDatePicker}
+                                    className={showDatePicker || (!isTodayActive && !isTomorrowActive && !overdue) ? pillActive : pillBtn}
+                                    onClick={() => setShowDatePicker((prev) => !prev)}
+                                >
+                                    Pilih tanggal
+                                </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div
+                                    role="tablist"
+                                    aria-label="Mode tampilan daftar belanja"
+                                    className="inline-flex w-full gap-1 rounded-full border border-line bg-[#F7FAF8] p-1 sm:w-auto"
+                                >
+                                    {([
+                                        ['per_rs', 'Per RS', 'shopping-tab-per-rs', 'shopping-panel-per-rs'],
+                                        ['gabungan', 'Gabungan', 'shopping-tab-gabungan', 'shopping-panel-gabungan'],
+                                    ] as const).map(([m, label, tabId, panelId], index) => {
+                                        const isTabSelected = viewMode === m;
+                                        return (
+                                            <button
+                                                key={m}
+                                                ref={(el) => {
+                                                    viewTabRefs.current[m] = el;
+                                                }}
+                                                id={tabId}
+                                                type="button"
+                                                role="tab"
+                                                aria-selected={isTabSelected}
+                                                aria-controls={panelId}
+                                                tabIndex={isTabSelected ? 0 : -1}
+                                                onClick={() => setViewMode(m)}
+                                                onKeyDown={(event) => handleViewModeKeyDown(event, index)}
+                                                className={`flex-1 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-none ${
+                                                    isTabSelected
+                                                        ? 'border-primary bg-white text-primary shadow-sm'
+                                                        : 'border-outline bg-transparent text-muted hover:border-primary hover:bg-white/70 hover:text-ink'
+                                                }`}
+                                            >
+                                                {label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {admin && matches.length > 0 && (
+                                    <button
+                                        type="button"
+                                        aria-expanded={showAllocation}
+                                        className={showAllocation ? pillActive : pillBtn}
+                                        onClick={() => setShowAllocation((prev) => !prev)}
+                                    >
+                                        {`Alokasi Pembelian (${openSourcesCount})`}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {showDatePicker && (
+                            <form
+                                className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const data = new FormData(e.currentTarget);
+                                    visitShoppingList({
+                                        from: String(data.get('from')),
+                                        to: String(data.get('to')),
+                                        customer_id: selectedCustomerId || undefined,
+                                    });
+                                }}
                             >
                                 {`Pilih PO (${chosen.length}/${matches.length})`}
                             </button>
                         )}
 
-                        {admin && matches.length > 0 && (
-                            <button
-                                type="button"
-                                aria-expanded={showAllocation}
-                                className={showAllocation ? pillActive : pillBtn}
-                                onClick={() => setShowAllocation((prev) => !prev)}
-                            >
-                                {`Alokasi Pembelian (${openSourcesCount})`}
-                            </button>
+                        <search>
+                            <input
+                                type="search"
+                                aria-label="Cari RS, nomor PO, atau peruntukan"
+                                placeholder="Cari nama RS, nomor PO, atau peruntukan..."
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                className="w-full rounded-full border border-outline bg-[#F7FAF8] px-4 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
+                            />
+                        </search>
+
+                        {/* Panel Alokasi Pembelian untuk Super Admin */}
+                        {admin && showAllocation && matches.length > 0 && (
+                            <Allocation
+                                key={chosen.map((o) => o.id).join(',')}
+                                sources={sources}
+                                chosen={chosen}
+                                purchaseHref={purchaseHref}
+                                rows={sortedRows}
+                            />
                         )}
                     </div>
                 </div>
@@ -1162,7 +1257,13 @@ export default function ShoppingList({
                                             return (
                                                 <div
                                                     key={order.id}
-                                                    className={`p-4 ${!isSelected ? 'bg-slate-50/80 opacity-80 print:hidden' : ''}`}
+                                                    className={`flex min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2 transition-colors ${
+                                                        isActive
+                                                            ? 'border-primary bg-primary-soft/50'
+                                                            : isSelected
+                                                              ? 'border-line bg-[#F7FAF8] hover:border-primary/50 hover:bg-white'
+                                                              : 'border-dashed border-line bg-slate-50/80 opacity-75'
+                                                    }`}
                                                 >
                                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                                         <div className="flex min-w-0 items-start gap-2.5">
@@ -1380,40 +1481,90 @@ export default function ShoppingList({
                                                 </strong>
                                             </div>
                                         </div>
-
-                                        <ul className="mt-2.5 space-y-1.5">
-                                            {item.origins.map((origin) => (
-                                                <li
-                                                    key={`${item.key}-${origin.orderId}-${origin.lineId}`}
-                                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-[#F8FAFC] px-3 py-1.5 text-xs text-ink"
-                                                >
-                                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                                        <span className="font-semibold">{origin.rsName}</span>
-                                                        <span className="text-muted">·</span>
-                                                        <span className="font-mono text-[11px] text-ink">
-                                                            {origin.po}
-                                                            {origin.number !== origin.po ? ` (${origin.number})` : ''}
-                                                        </span>
-                                                        {origin.notaCategory && (
-                                                            <Badge variant="info">{origin.notaCategory}</Badge>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                                                        <span className="text-muted">
-                                                            {`Pesan ${fmt(origin.need)} · Cadangan ${fmt(origin.reserved)} · `}
-                                                            <strong className="text-ink">
-                                                                {`Beli ${fmt(origin.remaining)} ${item.unit}`}
+                                        <div className="divide-y divide-line">
+                                            {combinedItems.map((item) => (
+                                                <article key={item.key} className="break-inside-avoid p-4 text-sm">
+                                                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7.5rem] sm:items-baseline">
+                                                        <div className="min-w-0">
+                                                            <h2 className="break-words font-semibold text-ink">
+                                                                {formatItemUnit(item.name, item.unit)}
+                                                            </h2>
+                                                            <p className="text-xs text-muted">
+                                                                {`Kirim ${formatDate(item.day)}${item.day < today ? ' · Terlambat' : ''}`}
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums sm:contents sm:text-sm">
+                                                            <span className="text-muted sm:text-right sm:text-ink">
+                                                                <span className="sm:hidden">Pesan </span>
+                                                                {`${fmt(item.need)} ${item.unit}`}
+                                                            </span>
+                                                            <span
+                                                                className={`sm:text-right ${item.reserved > 0 ? 'font-medium text-emerald-700' : 'text-muted'}`}
+                                                            >
+                                                                <span className="sm:hidden">Cadangan </span>
+                                                                {`${fmt(item.reserved)} ${item.unit}`}
+                                                            </span>
+                                                            <strong
+                                                                className={`sm:text-right ${
+                                                                    item.remaining < 0
+                                                                        ? 'text-red-700'
+                                                                        : item.remaining > 0
+                                                                          ? 'text-mas-green'
+                                                                          : 'text-emerald-700'
+                                                                }`}
+                                                            >
+                                                                <span className="sm:hidden">Beli </span>
+                                                                {`${fmt(item.remaining)} ${item.unit}`}
                                                             </strong>
-                                                        </span>
-                                                        <AppLink
-                                                            href={origin.orderUrl}
-                                                            routeName="supply-orders.show"
-                                                            className="font-semibold text-primary hover:underline print:hidden"
-                                                        >
-                                                            Timbang
-                                                        </AppLink>
+                                                        </div>
                                                     </div>
-                                                </li>
+
+                                                    <ul className="mt-2.5 space-y-1.5">
+                                                        {item.origins.map((origin) => (
+                                                            <li
+                                                                key={`${item.key}-${origin.orderId}-${origin.lineId}`}
+                                                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-[#F7FAF8] px-3 py-1.5 text-xs text-ink"
+                                                            >
+                                                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                                                    <span className="font-semibold">{origin.rsName}</span>
+                                                                    <span className="text-muted">·</span>
+                                                                    <span className="font-mono text-[11px] text-ink">
+                                                                        {origin.po}
+                                                                        {origin.number !== origin.po ? ` (${origin.number})` : ''}
+                                                                    </span>
+                                                                    {origin.notaCategory && (
+                                                                        <Badge variant="info">{origin.notaCategory}</Badge>
+                                                                    )}
+                                                                </div>
+                                                                <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                                                                    <span className="text-muted">
+                                                                        {`Pesan ${fmt(origin.need)} · Cadangan ${fmt(origin.reserved)} · `}
+                                                                        <strong className="text-ink">
+                                                                            {`Beli ${fmt(origin.remaining)} ${item.unit}`}
+                                                                        </strong>
+                                                                    </span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            setOpenPackingOrderId(origin.orderId);
+                                                                            setViewMode('per_rs');
+                                                                        }}
+                                                                        className="font-semibold text-primary hover:underline print:hidden"
+                                                                    >
+                                                                        Buka PO
+                                                                    </button>
+                                                                    <AppLink
+                                                                        href={buildOrderShowHref(origin.orderId)}
+                                                                        routeName="supply-orders.show"
+                                                                        className="font-medium text-muted hover:text-ink hover:underline print:hidden"
+                                                                    >
+                                                                        Detail
+                                                                    </AppLink>
+                                                                </div>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                </article>
                                             ))}
                                         </ul>
                                     </article>
