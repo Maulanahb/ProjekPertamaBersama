@@ -136,7 +136,32 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                 subtitle="Pilih cara kirim yang paling nyaman untuk tim Anda — unggah dokumen PO, tempel daftar WA, atau integrasi API SIMRS."
             />
 
-            <div className="mb-4">
+            {draftIntakes.length > 0 && (
+                <div className="mb-4 rounded-xl border border-primary bg-mas-green-soft/60/70 p-4">
+                    <div className="mb-2 flex items-center gap-2 text-xs font-bold text-blue-950">
+                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
+                        <span>{`Draf PO Menunggu Periksa Ulang (${draftIntakes.length})`}</span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {draftIntakes.map((it) => (
+                            <AppLink
+                                key={it.id}
+                                href={route('portal.intakes.review', it.id)}
+                                routeName="portal.intakes.review"
+                                className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary flex items-center justify-between gap-2 rounded-lg border border-primary bg-white px-3 py-2 text-xs transition hover:border-primary-dark"
+                            >
+                                <div className="min-w-0">
+                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
+                                    <span className="ml-2 text-muted">{`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}</span>
+                                </div>
+                                <span className="shrink-0 font-semibold text-mas-green">Periksa PO</span>
+                            </AppLink>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            <div className="mb-4 space-y-3">
                 <ErrorSummary errors={{ ...errors, ...intakeForm.errors }} />
             </div>
 
@@ -170,12 +195,12 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                         }}
                         className={`min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-xl border p-3.5 text-left transition ${
                             tab === item.key
-                                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
-                                : 'border-line bg-white hover:bg-slate-50'
+                                ? 'border-mas-green bg-mas-green-soft/60/70 ring-1 ring-mas-green'
+                                : 'border-outline bg-white hover:bg-slate-50'
                         }`}
                     >
                         <div className="flex items-center gap-2">
-                            <Icon name={item.icon} className={`h-4 w-4 ${tab === item.key ? 'text-blue-700' : 'text-slate-500'}`} />
+                            <Icon name={item.icon} className={`h-4 w-4 ${tab === item.key ? 'text-mas-green' : 'text-slate-500'}`} />
                             <span className="text-sm font-bold text-ink">{item.label}</span>
                         </div>
                         <p className="mt-1 text-xs text-muted">{item.sub}</p>
