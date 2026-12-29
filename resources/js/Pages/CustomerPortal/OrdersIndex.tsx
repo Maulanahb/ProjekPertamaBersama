@@ -42,6 +42,58 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                 }
             />
 
+            {draftIntakes.length > 0 && (
+                <div className="mb-4 rounded-xl border border-primary bg-mas-green-soft/60/70 p-4">
+                    <div className="mb-2 flex items-center gap-2 text-xs font-bold text-blue-950">
+                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
+                        <span>{`Draf PO Belum Dikirim (${draftIntakes.length})`}</span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {draftIntakes.map((it) => (
+                            <AppLink
+                                key={it.id}
+                                href={route('portal.intakes.review', it.id)}
+                                routeName="portal.intakes.review"
+                                className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary flex items-center justify-between gap-2 rounded-lg border border-primary bg-white px-3 py-2 text-xs transition hover:border-primary-dark"
+                            >
+                                <div className="min-w-0">
+                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
+                                    <span className="ml-2 text-muted">{`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}</span>
+                                </div>
+                                <span className="shrink-0 font-semibold text-mas-green">Periksa PO</span>
+                            </AppLink>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {pendingIntakes.length > 0 && (
+                <div className="mb-4 rounded-xl border border-amber-700 bg-amber-50/70 p-4">
+                    <div className="mb-2 flex items-center gap-2 text-xs font-bold text-amber-950">
+                        <Icon name="clock" className="h-4 w-4 text-amber-600" />
+                        <span>{`PO Menunggu Verifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {pendingIntakes.map((it) => (
+                            <AppLink
+                                key={it.id}
+                                href={route('portal.intakes.review', it.id)}
+                                routeName="portal.intakes.review"
+                                className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary flex items-center justify-between gap-2 rounded-lg border border-amber-700 bg-white px-3 py-2 text-xs transition hover:border-amber-900"
+                            >
+                                <div className="min-w-0">
+                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `PO #${it.id}`}</span>
+                                    <span className="ml-2 text-muted">
+                                        {`${it.delivery_date ? `Kirim ${formatCompactDate(it.delivery_date)}` : formatSourceType(it.source_type)} · ${it.items_count} item`}
+                                    </span>
+                                </div>
+                                <Badge variant="warning">Lihat Status</Badge>
+                            </AppLink>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             <div className="mb-4 flex items-center gap-2">
                 <TextInput
                     type="search"
@@ -81,7 +133,7 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                                         <td className="px-4 py-3">
                                             <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
                                             {order.nota_number && (
-                                                <div className="font-mono text-[11px] text-blue-700">{`Nota: ${order.nota_number}`}</div>
+                                                <div className="font-mono text-[11px] text-mas-green">{`Nota: ${order.nota_number}`}</div>
                                             )}
                                             {order.nota_category && (
                                                 <div className="mt-1">
