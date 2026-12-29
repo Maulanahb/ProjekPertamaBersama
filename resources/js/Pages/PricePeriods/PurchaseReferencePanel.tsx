@@ -139,7 +139,7 @@ export function ReferenceTransactionsDialog({
                 pointHitRadius: 12,
                 pointBorderWidth: 1.5,
                 pointBackgroundColor: comparablePoints.map((pt) =>
-                    pt.isMultiPrice ? '#B45309' : '#3E68A8',
+                    pt.isMultiPrice ? '#B45309' : '#B91C1C',
                 ),
                 pointBorderColor: comparablePoints.map((pt) =>
                     pt.isMultiPrice ? '#78350F' : '#FFFFFF',
@@ -279,7 +279,7 @@ export function ReferenceTransactionsDialog({
                 </p>
             )}
 
-            <div className="mt-4 rounded-xl border border-line bg-[#F8FAFC] p-4">
+            <div className="mt-4 rounded-xl border border-line bg-[#F7FAF8] p-4">
                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                     <h4 className="text-xs font-bold text-ink">
                         {`Tren Harga Harian Sebanding (per ${item.unit})`}
@@ -602,7 +602,7 @@ export default function PurchaseReferencePanel({
                     {
                         label: 'Rata-rata Tertimbang',
                         data: chartItems.map((item) => item.weighted_avg_buy_price),
-                        backgroundColor: '#3E68A8',
+                        backgroundColor: '#B91C1C',
                         borderRadius: 6,
                     },
                     {
@@ -652,7 +652,7 @@ export default function PurchaseReferencePanel({
     );
 
     return (
-        <section className="space-y-3 rounded-xl border border-line bg-[#F8FAFC] p-4">
+        <section className="space-y-3 rounded-xl border border-line bg-[#F7FAF8] p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -825,7 +825,7 @@ export default function PurchaseReferencePanel({
                             </thead>
                             <tbody className="divide-y divide-line">
                                 {data.items.map((item) => (
-                                    <tr key={item.ingredient_id} className="hover:bg-[#F8FAFC]">
+                                    <tr key={item.ingredient_id} className="hover:bg-[#F7FAF8]">
                                         <th scope="row" className="min-w-44 p-3 font-semibold text-ink">
                                             <span className="mr-1 text-muted">{`#${item.ingredient_id}`}</span>
                                             {item.name}
