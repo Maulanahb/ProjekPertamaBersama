@@ -1,3 +1,7 @@
+import re
+from uuid import uuid4
+
+import pytest
 from playwright.sync_api import Page, expect
 
 FORBIDDEN_PRICE_KEYS = {
@@ -40,11 +44,34 @@ def test_admin_catalog_import(page: Page, login_as):
     assert "standard_price" in body
 
 
+def test_operasional_catalog_and_warehouse_isolation(page: Page, login_as):
+    login_as("operasional")
+    menu = page.get_by_role("navigation", name="Menu modul")
+    expect(menu.get_by_role("link", name="Pembelian Bahan Baku")).to_have_count(0)
+    expect(menu.get_by_role("link", name="Persediaan")).to_have_count(0)
+    with page.expect_response("**/ingredients") as ops_catalog:
+        menu.get_by_role("link", name="Katalog Bahan (SKU)").click()
+    expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
+    expect(page.get_by_title("Impor bahan baku dari berkas CSV")).to_be_visible()
+    assert page.request.get("/ingredients/import/template").status == 200
+    ops_props = ops_catalog.value.json()["props"]
+    assert_no_forbidden_keys(
+        ops_props,
+        {"current_stock", "minimum_stock", "is_out_of_stock", "is_low_stock", "stock_deficit", "criticalCount", "standard_price"},
+    )
+    expect(page.get_by_label("Kondisi stok")).to_have_count(0)
+    expect(page.get_by_role("columnheader", name="Stok Saat Ini")).to_have_count(0)
+    assert page.request.get("/material-receipts/create").status == 403
+    assert page.request.get("/material-receipts").status == 403
+    assert page.request.get("/reports/inventory").status == 403
+    assert page.request.get("/admin/price-periods/purchase-reference").status == 403
+
+
 def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     login_as("gudang")
-    menu = page.get_by_role("navigation")
+    menu = page.get_by_role("navigation", name="Menu modul")
     with page.expect_response("**/ingredients") as catalog:
-        menu.get_by_role("link", name="Stok Bahan Baku").click()
+        menu.get_by_role("link", name="Persediaan").click()
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
     expect(page.get_by_title("Impor bahan baku dari berkas CSV")).to_be_hidden()
     catalog_props = catalog.value.json()["props"]
@@ -56,13 +83,18 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     assert_no_forbidden_keys(catalog_props, FORBIDDEN_PRICE_KEYS)
     assert page.request.get("/ingredients/import/template").status == 403
 
-    menu.get_by_role("link", name="Kartu Stok").click()
+    inv_tabs = page.get_by_role("navigation", name="Navigasi Persediaan")
+    inv_tabs.get_by_role("link", name="Kartu Stok", exact=True).click()
     expect(page.get_by_role("heading", name="Buku Kartu Mutasi Stok Bahan Baku")).to_be_visible()
 
     with page.expect_response("**/material-receipts") as receipts:
-        menu.get_by_role("link", name="Pembelian & Penerimaan").click()
-    expect(page.get_by_role("heading", name="Pembelian & Penerimaan", exact=True)).to_be_visible()
-    assert page.request.get("/material-receipts/create").status == 403
+        inv_tabs.get_by_role("link", name="Penerimaan Fisik").click()
+    expect(page.get_by_role("heading", name="Penerimaan Fisik", exact=True)).to_be_visible()
+    expect(menu.get_by_role("link", name="Persediaan")).to_have_count(1)
+    assert menu.get_by_role("link", name="Persediaan").get_attribute("aria-current") == "page"
+    expect(menu.get_by_role("link", name="Pembelian Bahan Baku")).to_have_count(0)
+    assert menu.get_by_role("link", name="Belanja & Packing").get_attribute("aria-current") is None
+    assert page.request.get("/material-receipts/create").status == 200
 
     response = receipts.value.json()
     assert_no_forbidden_keys(response["props"], FORBIDDEN_PRICE_KEYS)
@@ -91,3 +123,29 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     for row in lookup_res.json()["data"]:
         assert "standard_price" not in row
         assert "selling_price" not in row
+
+
+@pytest.mark.parametrize("role", ["admin", "gudang"])
+def test_purchase_vendor_dialog(page: Page, login_as, role):
+    login_as(role)
+    menu = page.get_by_role("navigation", name="Menu modul")
+    expect(menu.get_by_role("link", name="Pembelian Bahan Baku")).to_have_count(0)
+    menu.get_by_role("link", name="Belanja & Packing").click()
+    page.get_by_role("group", name="Jenis belanja").get_by_role("button", name="Untuk Persediaan").click()
+    expect(page.get_by_role("heading", name="Pembelian Stok (Untuk Persediaan)", exact=True)).to_be_visible()
+    page.locator("summary", has_text="Vendor (opsional)").click()
+    page.get_by_role("button", name="Tambah Vendor").click()
+    dialog = page.get_by_role("dialog")
+    name = "Vendor Uji " + uuid4().hex[:10]
+    dialog.get_by_label("Nama vendor").fill(name)
+    dialog.get_by_role("button", name="Simpan Vendor").click()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text(name, exact=True).first).to_be_visible()
+    link = page.get_by_role("link", name=re.compile("Lihat harga dan riwayat vendor"))
+    if role == "admin":
+        with page.expect_popup() as popup:
+            link.click()
+        expect(popup.value.get_by_role("heading", name="Pembelian terkonfirmasi")).to_be_visible()
+        popup.value.close()
+    else:
+        expect(link).to_have_count(0)

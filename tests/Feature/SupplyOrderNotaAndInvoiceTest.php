@@ -25,7 +25,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_requires_confirmation_and_each_order_item_exactly_once(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $ingredient = Ingredient::factory()->sufficientStock()->create();
         $order = SupplyOrder::query()->create([
             'customer_id' => Customer::factory()->create()->id, 'order_number' => 'SO-CHECK',
@@ -61,7 +61,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_invoice_rejects_invalid_months_and_preserves_first_payment_time(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $customer = Customer::factory()->create();
         foreach (['2026-00', '2026-13'] as $invalidPeriod) {
             $this->post(route('monthly-invoices.generate'), [
@@ -159,7 +159,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $notaRes->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $notaRes->headers->get('content-type'));
 
-        // 2. Gudang melihat halaman detail order: TIDAK boleh ada unit_cost_price / total_cost_amount / margin
+        // 2. Gudang melihat halaman detail order: TIDAK boleh ada unit_sell_price / unit_cost_price / total_cost_amount / margin
         $this->actingAs($gudang)
             ->get(route('supply-orders.show', $order))
             ->assertOk()
@@ -168,7 +168,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
                 ->where('canViewFinancials', false)
                 ->where('order.version', 1)
                 ->missing('order.total_cost_amount')
-                ->where('order.items.0.unit_sell_price', 42500)
+                ->missing('order.items.0.unit_sell_price')
                 ->missing('order.items.0.subtotal_cost')
                 ->missing('order.items.0.unit_cost_price')
             );
@@ -229,7 +229,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_gudang_supply_orders_and_receipts_hide_billing_and_admin_price_notes(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Isolasi Gudang', 'is_active' => true]);
         $ing = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'kg']);
@@ -312,7 +312,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('SupplyOrders/Show')
                 ->where('canViewFinancials', false)
-                ->where('order.items.0.unit_sell_price', 20000)
+                ->missing('order.items.0.unit_sell_price')
                 ->missing('order.monthly_invoice_id')
                 ->missing('order.invoice_number')
                 ->missing('order.total_sell_amount')
@@ -377,6 +377,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
     public function test_fulfillment_requires_weight_confirmation_and_preserves_ordered_totals_for_preparing_drafts(): void
     {
         $admin = User::factory()->admin()->create();
+        $superAdmin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $ayam = Ingredient::query()->create([
@@ -479,13 +480,13 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertEquals(54000.0, (float) $order->total_cost_amount);
         $this->assertEquals(18.2, (float) $ayam->refresh()->current_stock);
 
-        $this->actingAs($admin)->post($fulfillUrl, [
+        $this->actingAs($superAdmin)->post($fulfillUrl, [
             'version' => 1,
             'status' => 'delivered',
             'reason' => 'Timbang ulang',
             'items' => [['id' => $item->id, 'delivered_quantity' => 1.5]],
         ])->assertSessionHasErrors('weight_confirmed');
-        $this->actingAs($admin)->post($fulfillUrl, [
+        $this->actingAs($superAdmin)->post($fulfillUrl, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => false,
@@ -501,6 +502,13 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             'weight_confirmed' => true,
             'reason' => '0',
             'items' => [['id' => $item->id, 'delivered_quantity' => 1.5]],
+        ])->assertForbidden();
+        $this->actingAs($superAdmin)->post($fulfillUrl, [
+            'version' => 1,
+            'status' => 'delivered',
+            'weight_confirmed' => true,
+            'reason' => '0',
+            'items' => [['id' => $item->id, 'delivered_quantity' => 1.5]],
         ])->assertSessionHas('success');
         $this->assertEquals(1.5, (float) $item->refresh()->delivered_quantity);
         $this->assertEquals(40000, $item->orderedSubtotal());
@@ -509,7 +517,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertDatabaseHas('delivery_corrections', ['supply_order_id' => $order->id, 'reason' => '0']);
 
         $ayam->stockTransactions()->where('reference_type', 'supply_order')->where('reference_id', $order->id)->delete();
-        $this->actingAs($admin)->post($fulfillUrl, [
+        $this->actingAs($superAdmin)->post($fulfillUrl, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -585,7 +593,15 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertSame('preparing', $order->refresh()->status);
         $this->assertEquals(51000.0, (float) $order->total_sell_amount);
         $this->actingAs($admin)->get(route('supply-orders.show', $order))
-            ->assertInertia(fn (Assert $page) => $page->where('order.is_cost_complete', false)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewMargin', false)
+                ->missing('order.is_cost_complete')
+                ->missing('order.margin_amount'));
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin)->get(route('supply-orders.show', $order))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewMargin', true)
+                ->where('order.is_cost_complete', false)
                 ->where('order.margin_amount', null));
         $this->assertEquals(10.0, (float) $mapped->refresh()->current_stock);
 
@@ -614,7 +630,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Pecahan', 'is_active' => true]);
         $item = Ingredient::query()->create([
@@ -805,8 +821,20 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertEquals(17.0, (float) $ingB->refresh()->current_stock);
         $this->assertEquals(20.0, (float) $ingC->refresh()->current_stock);
 
-        // Koreksi B 3->2 menghasilkan transaksi 'in' untuk B
+        // Koreksi B 3->2 menghasilkan transaksi 'in' untuk B (khusus Super Admin)
         $this->actingAs($admin)->post($url, [
+            'version' => 1,
+            'status' => 'delivered',
+            'weight_confirmed' => true,
+            'reason' => 'Retur sebagian wortel',
+            'items' => [
+                ['id' => $itemA->id, 'delivered_quantity' => 5],
+                ['id' => $itemB->id, 'delivered_quantity' => 2],
+                ['id' => $itemC->id, 'delivered_quantity' => 0],
+                ['id' => $itemA2->id, 'delivered_quantity' => 0],
+            ],
+        ])->assertForbidden();
+        $this->actingAs(User::factory()->superAdmin()->create())->post($url, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -835,7 +863,8 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
         // Riwayat parsial + in-only untuk SKU B (out B terhapus, in B & out A masih ada) -> wajib ditolak
         $outTxB->delete();
-        $this->actingAs($admin)->post($url, [
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin)->post($url, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -854,7 +883,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         // Pulihkan B, hapus out A (parsial SKU A hilang, out B masih ada) -> wajib ditolak
         $outTxB->restore();
         $outTxA->delete();
-        $this->actingAs($admin)->post($url, [
+        $this->actingAs($superAdmin)->post($url, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -872,7 +901,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
         // Pulihkan A: koreksi 0->positif pada C dan duplikat SKU A2 tanpa mutasi ganda pada A & B
         $outTxA->restore();
-        $this->actingAs($admin)->post($url, [
+        $this->actingAs($superAdmin)->post($url, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -1060,8 +1089,8 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         ])->assertSessionHas('success');
         $this->assertEquals(18.0, (float) $rice->refresh()->current_stock);
 
-        // Koreksi pasca delivered dengan versi lama (1) tetap ditolak dengan flash error muat ulang
-        $this->actingAs($admin)->post($url, [
+        // Koreksi pasca delivered dengan versi lama (1) tetap ditolak dengan flash error muat ulang (khusus Super Admin)
+        $this->actingAs(User::factory()->superAdmin()->create())->post($url, [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -1165,8 +1194,9 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->assertEquals(1.25, (float) $line->refresh()->delivered_quantity);
         $this->assertEquals(18.75, (float) $itemIng->refresh()->current_stock);
 
+        $superAdmin = User::factory()->superAdmin()->create();
         foreach ([['1.200', 1.2, 18.8], ['0.000', 0.0, 20.0]] as [$input, $expectedQty, $expectedStock]) {
-            $this->actingAs($admin)->post($url, [
+            $this->actingAs($superAdmin)->post($url, [
                 'version' => 1,
                 'status' => 'delivered',
                 'weight_confirmed' => true,
@@ -1211,7 +1241,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
             'notes' => 'Data lama 3 desimal',
             'created_by' => $admin->id,
         ]);
-        $this->actingAs($admin)->post(route('supply-orders.fulfill', $legacyOrder), [
+        $this->actingAs($superAdmin)->post(route('supply-orders.fulfill', $legacyOrder), [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -1570,7 +1600,15 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         ]);
         $stockBeforeCorrection = (float) $tahu->refresh()->current_stock;
 
+        $superAdmin = User::factory()->superAdmin()->create();
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $legacyDelivered), [
+            'version' => 1,
+            'status' => 'delivered',
+            'weight_confirmed' => true,
+            'reason' => 'Koreksi nota lama dari 5 ke 4 kg',
+            'items' => [['id' => $legacyLine->id, 'delivered_quantity' => '4']],
+        ])->assertForbidden();
+        $this->actingAs($superAdmin)->post(route('supply-orders.fulfill', $legacyDelivered), [
             'version' => 1,
             'status' => 'delivered',
             'weight_confirmed' => true,
@@ -1587,7 +1625,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
         $this->actingAs($admin)->get(route('supply-orders.show', $legacyDelivered))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('corrections.0.actor_name', $admin->name)
+                ->where('corrections.0.actor_name', $superAdmin->name)
                 ->where('corrections.0.reason', 'Koreksi nota lama dari 5 ke 4 kg')
             );
         $this->actingAs($gudang)->get(route('supply-orders.show', $legacyDelivered))

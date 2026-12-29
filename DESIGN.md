@@ -21,21 +21,19 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 
 | Peran | Token Tailwind | Nilai Hex | Penggunaan |
 |---|---|---|---|
-| MAS Red | `mas-red` / `mas-red-dark` / `mas-red-soft` | `#B91C1C` / `#881317` / `#FEF2F2` | Identitas merah, CTA, tombol aktif sidebar |
-| MAS Green | `mas-green` / `mas-green-dark` / `mas-green-soft` | `#15803D` / `#14532D` / `#DCFCE7` | Identitas hijau, fokus input, status selesai |
-| Primary | `primary` | `#93000B` | Tombol primer, penekanan prioritas |
-| Primary Dark | `primary-dark` | `#881317` | Fokus aksesibel & hover gelap |
-| Primary Container | `primary-container` | `#B91C1C` | Hover tombol primer & kontainer merah |
-| Primary Soft | `primary-soft` | `#FEF2F2` | Sorotan lembut & latar badge merah |
-| Secondary | `secondary` / `secondary-soft` | `#006D30` / `#DCFCE7` | Aksen sekunder, fokus input, badge sukses |
-| Canvas | `canvas` | `#F7FAF8` | Latar halaman utama |
-| Ink | `ink` | `#16201A` | Teks utama & judul |
-| Muted | `muted` | `#46574D` | Label sekunder & metadata |
-| Batas kontrol | `outline` / `--control-border` | `#667A6E` | Input, tombol sekunder, batas kontrol terang |
-| Petunjuk isian | `--placeholder-color` | `#46574D` | Contoh format pada kolom kosong |
-| Line | `line` / `border-subtle` | `#DCE5DF` | Border panel, tabel, & pemisah |
-| Sidebar Dark | `sidebar-surface` / `sidebar-hover` / `sidebar-active` | `#14532D` / `#166534` / `#B91C1C` | Navigasi sidebar hijau hutan gelap dengan item aktif merah |
-| Success | `success-bg` / `success-border` / `success-text` | `#DCFCE7` / `#A7C9B4` / `#14532D` | Status aktif, lunas, terkirim, aman |
+| Primary | `primary` | `#1D4ED8` | Tombol primer, fokus, link aktif |
+| Primary Dark | `primary-dark` | `#1E40AF` | Fokus aksesibel & aksen gelap |
+| Primary Container | `primary-container` | `#2563EB` | Hover tombol primer, ring input |
+| Primary Soft | `primary-soft` | `#DBEAFE` | Sorotan lembut & latar badge info |
+| Secondary / Accent | `secondary` / `accent` | `#0284C7` / `#06B6D4` | Aksen sekunder & seri grafik BI |
+| Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
+| Ink | `ink` | `#0F172A` | Teks utama & judul |
+| Muted | `muted` | `#475569` | Label sekunder & metadata (kontras >=7:1 pada `#F8FAFC`/`#FFFFFF`) |
+| Batas kontrol | `outline` / `--control-border` | `#6B7B8F` | Input, tombol sekunder, dan batas langkah nonaktif di permukaan terang (kontras >=3:1). Garis pemisah tabel dan kartu tetap halus. |
+| Petunjuk isian | `--placeholder-color` | `#526074` | Contoh format pada kolom kosong (kontras >=4,5:1). Label tetap terlihat saat kolom terisi. |
+| Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
+| Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
+| Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
 | Warning | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#FDE68A` / `#B45309` | Menunggu verifikasi, stok menipis, draft |
 | Danger | `danger-bg` / `danger-border` / `danger-text` | `#FEF2F2` / `#FFDAD6` / `#93000A` | Ditolak, dibatalkan, stok habis, error |
 | Info | `info-bg` / `info-border` / `info-text` | `#F0F5F2` / `#DCE5DF` / `#14532D` | Diproses, informasi sistem, status AI |
@@ -69,7 +67,7 @@ Aplikasi menggunakan **Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3**
   - Sidebar kiri tetap (desktop) & drawer responsif (mobile/tablet) dengan navigasi berbasis role (`admin`, `gudang`, `customer` Portal RS).
   - Form pembelian dari Belanja mengutamakan jumlah, harga satuan dan subtotal. Tampilkan rincian kerusakan sesuai kebutuhan. Nama bahan pada draf harga membuka riwayat jika tersedia.
   - Pisahkan Harga Jual dan Katalog Bahan (SKU) dari tahap operasional dengan garis tipis sebelum Harga Jual. Di Manajemen Akun, gabungkan tab Pengguna, Rumah Sakit, Pengajuan Akun, dan Reset Kata Sandi dengan badge permintaan tertunda.
-  - Sidebar dan menu HP Admin memuat Dashboard, Pesanan & Penagihan RS (`Pesanan RS`, `Belanja & Packing`, `Nota & Invoice`, `Harga Jual`, `Katalog Bahan (SKU)`), kelompok collapsible `Inventori` (Beranda Gudang, Pembelian & Penerimaan, Kartu Stok, Pembelian Vendor, Pemasok, Cetak Laporan), `Riwayat Transaksi`, serta `Manajemen Akun`. Tampilkan tab `[Nota Harian]` dan `[Invoice Bulanan]` yang dapat diklik langsung sambil mempertahankan filter RS.
+  - Semua grup sidebar di desktop dan menu HP langsung terbuka untuk setiap role. Pengguna tetap bisa menutup grup yang memiliki tombol lipat. Grup `Gudang & Pengadaan` berisi `Pembelian Bahan Baku` dan `Kartu Stok` untuk `super_admin`. Untuk `admin` operasional, menu gudang dan pengadaan disembunyikan seluruhnya. Untuk `gudang`, grup `Persediaan` berisi `Pembelian Bahan Baku` (form langsung terpisah) dan satu menu `Persediaan` dengan 3 tab (`Stok Bahan Baku`, `Kartu Stok`, `Penerimaan Fisik`) melalui `InventoryTabs.tsx`.
   - **Navigasi Alur Admin**: Beranda Admin ([PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)) menampilkan 4 kartu navigasi Prioritas Hari Ini (`Pesanan RS`, `Belanja & Packing`, `Nota Harian`, `Invoice Bulanan`) dalam satu baris desktop tepat di atas tabel antrean prioritas, plus tautan cepat `Riwayat Transaksi`. Halaman operasional Admin (`OrderIntakes`, `ShoppingList`, `SupplyOrders`, `MonthlyInvoices`) menampilkan compact horizontal stepper 4 langkah ([AdminFlowTabs.tsx](resources/js/Components/Navigation/AdminFlowTabs.tsx)) tepat di bawah judul halaman dengan propagasi konteks `customer_id`, angka `data-flow-count`, sorotan biru pada tahap aktif, dan gulir horizontal responsif pada layar kecil.
   - Topbar menampilkan tanggal lokal (`id-ID`), tombol *Command Palette* (`Ctrl+K` melalui [CommandPalette.tsx](resources/js/Components/Navigation/CommandPalette.tsx)), serta identitas pengguna & aksi logout.
   - Flash notification terpusat via [FlashAlert.tsx](resources/js/Components/Feedback/FlashAlert.tsx).
@@ -105,7 +103,7 @@ Gunakan ulang komponen berikut sebelum membuat elemen baru:
 
 ## 6. Standar Aksesibilitas, Responsivitas & Anti-Slop
 
-- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), dialog mendukung tombol `Escape` dan focus trap (Radix Dialog), dan frasa dinamis di dalam `Badge`/elemen `inline-flex` dirender sebagai satu string utuh agar pembaca layar tidak menggabungkan kata tanpa spasi.
+- **Fokus & Keyboard**: semua elemen interaktif memakai `:focus-visible` (`outline: 2px solid #1d4ed8; outline-offset: 2px`), tersedia skip link `Lewati ke konten utama` ke `#main-content`, drawer mobile memakai `role="dialog"`, `aria-modal="true"`, dan `inert` pada latar dengan pemulihan fokus saat ditutup via tombol/backdrop/`Escape`, grup sidebar collapsible mempertahankan elemen `aria-controls` dengan `hidden` saat tertutup, dialog (Radix Dialog & `CommandPalette`) mendukung `Escape` serta pemulihan fokus, batas tombol sidebar gelap (`Profil` `border-slate-400`, `Keluar` `border-[#F08C8E]`) dan pencarian cepat (`border-outline`) memenuhi kontras non-teks >=3:1, strip horizontal (`AdminFlowTabs`, `NotaInvoiceTabs`) menggulir otomatis item yang difokuskan pada layar kecil (390px), dan frasa dinamis di dalam `Badge`/elemen `inline-flex` dirender dengan spasi/string utuh agar pembaca layar tidak menggabungkan kata tanpa spasi.
 - **Reduced Motion**: patuhi `@media (prefers-reduced-motion: reduce)` yang sudah tersedia di `resources/css/app.css`.
 - **Responsivitas**: uji pada desktop (`>=1280px`), laptop kompak (`1024px–1279px`, padding tabel otomatis dikompakkan oleh `.table-region`), tablet (`768px`), dan mobile (`360px–430px`).
 - **Anti-Slop**:

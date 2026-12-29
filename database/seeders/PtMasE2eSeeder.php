@@ -25,9 +25,9 @@ class PtMasE2eSeeder extends Seeder
         }
 
         $admin = User::query()
-            ->where('role', UserRole::Admin->value)
+            ->whereIn('role', [UserRole::SuperAdmin->value, UserRole::Admin->value])
             ->whereNull('deleted_at')
-            ->orderByRaw("CASE WHEN email = 'admin@ptmas.test' THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN email = 'admin@ptmas.test' THEN 0 WHEN role = 'super_admin' THEN 1 ELSE 2 END")
             ->first();
 
         $customer = Customer::query()

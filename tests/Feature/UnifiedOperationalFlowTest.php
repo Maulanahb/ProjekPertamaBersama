@@ -38,8 +38,8 @@ class UnifiedOperationalFlowTest extends TestCase
 
     public function test_missing_contract_price_supports_po_only_save_to_contract_cross_period_guard_and_conflict(): void
     {
-        $adminA = User::factory()->admin()->create(['name' => 'Admin Satu']);
-        $adminB = User::factory()->admin()->create(['name' => 'Admin Dua']);
+        $adminA = User::factory()->superAdmin()->create(['name' => 'Admin Satu']);
+        $adminB = User::factory()->superAdmin()->create(['name' => 'Admin Dua']);
         $rs1 = Customer::factory()->create(['name' => 'RS Hermina Pasuruan', 'nota_code' => 'HPSN', 'is_active' => true]);
         $rs2 = Customer::factory()->create(['name' => 'RS Saiful Anwar', 'nota_code' => 'RSSA', 'is_active' => true]);
 
@@ -215,7 +215,7 @@ class UnifiedOperationalFlowTest extends TestCase
 
     public function test_unified_belanja_packing_multi_nota_stock_waste_draft_idempotency_and_gudang_isolation(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Hermina Pasuruan', 'nota_code' => 'HPSN', 'is_active' => true]);
 
@@ -259,12 +259,13 @@ class UnifiedOperationalFlowTest extends TestCase
             'subtotal_sell' => 100000,
         ]);
 
-        // 0. Role isolation Gudang: /shopping-list bebas harga jual/beli & complete-packing 403
+        // 0. Role isolation Gudang: /shopping-list bebas harga jual/beli, boleh input harga pasar (complete-packing)
         $this->actingAs($gudang)
             ->get('/shopping-list')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('admin', false)
+                ->where('canInputMarketPrice', true)
                 ->missing('rows.0.lines.0.unit_sell_price')
                 ->missing('rows.0.lines.0.standard_price')
                 ->where('sources', [])
@@ -279,7 +280,11 @@ class UnifiedOperationalFlowTest extends TestCase
                     ['id' => $kentangLine->id, 'delivered_quantity' => 5],
                 ],
             ])
-            ->assertForbidden();
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $order->update(['status' => 'confirmed']);
+        $order->items()->update(['delivered_quantity' => null]);
 
         // 1. Draf tidak memotong stok dan tidak membuat penerimaan
         $this->actingAs($admin)
@@ -386,6 +391,7 @@ class UnifiedOperationalFlowTest extends TestCase
     public function test_remainder_waste_and_insufficient_stock_and_three_decimal_notas_to_invoice_and_history(): void
     {
         $admin = User::factory()->admin()->create(['name' => 'Admin Utama']);
+        $superAdmin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Wava Husada', 'nota_code' => 'WHKP', 'is_active' => true]);
         $customerUser = User::factory()->customer($rs->id)->create();
@@ -415,7 +421,7 @@ class UnifiedOperationalFlowTest extends TestCase
         ]);
 
         // Cek penolakan stok kurang (dikirim 5 kg saat dibeli 0 dan stok 0)
-        $this->actingAs($admin)
+        $this->actingAs($superAdmin)
             ->post(route('shopping-list.complete-packing', $orderA), [
                 'mode' => 'finalize',
                 'version' => 1,
@@ -430,7 +436,7 @@ class UnifiedOperationalFlowTest extends TestCase
         $this->assertSame('confirmed', $orderA->refresh()->status);
 
         // Finalisasi Nota 1: 1,03 kg * Rp40.000 = Rp41.200 (sisa 0,97 kg susut)
-        $this->actingAs($admin)
+        $this->actingAs($superAdmin)
             ->post(route('shopping-list.complete-packing', $orderA), [
                 'mode' => 'finalize',
                 'version' => 1,
@@ -473,7 +479,7 @@ class UnifiedOperationalFlowTest extends TestCase
                 'unit_sell_price' => 40000,
                 'subtotal_sell' => round($qty * 40000, 2),
             ]);
-            $this->actingAs($admin)->post(route('shopping-list.complete-packing', $ord), [
+            $this->actingAs($superAdmin)->post(route('shopping-list.complete-packing', $ord), [
                 'mode' => 'finalize',
                 'version' => 1,
                 'purchase_date' => $today,
@@ -505,8 +511,13 @@ class UnifiedOperationalFlowTest extends TestCase
         ])->assertSessionHas('warning');
         $this->assertDatabaseCount('monthly_invoices', 1);
 
-        // Biaya Lain dengan 3 field sederhana (tanggal, nominal, catatan — kategori default 'other')
+        // Biaya Lain dengan 3 field sederhana (khusus Super Admin; admin operasional ditolak 403)
         $this->actingAs($admin)->post(route('admin.expenses.store'), [
+            'expense_date' => $today,
+            'description' => 'Bensin dan kemasan kirim RS',
+            'amount' => 45000,
+        ])->assertForbidden();
+        $this->actingAs($superAdmin)->post(route('admin.expenses.store'), [
             'expense_date' => $today,
             'description' => 'Bensin dan kemasan kirim RS',
             'amount' => 45000,
@@ -517,8 +528,9 @@ class UnifiedOperationalFlowTest extends TestCase
             'amount' => 45000,
         ]);
 
-        // Riwayat Transaksi: Admin bisa akses & filter, Gudang & Customer ditolak (403)
-        $this->actingAs($admin)
+        // Riwayat Transaksi: Super Admin bisa akses & filter; Admin Operasional, Gudang & Customer ditolak (403)
+        $this->actingAs($admin)->get(route('transaction-history.index'))->assertForbidden();
+        $this->actingAs($superAdmin)
             ->get(route('transaction-history.index', ['customer_id' => $rs->id]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -531,9 +543,9 @@ class UnifiedOperationalFlowTest extends TestCase
         $this->actingAs($customerUser)->get(route('transaction-history.index'))->assertForbidden();
     }
 
-    public function test_gudang_and_customer_cannot_interpret_purchase_receipts(): void
+    public function test_gudang_can_and_customer_cannot_interpret_purchase_receipts(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $customerUser = User::factory()->customer()->create(['customer_id' => $rs->id]);
@@ -542,7 +554,8 @@ class UnifiedOperationalFlowTest extends TestCase
 
         $this->actingAs($gudang)
             ->postJson(route('material-receipts.interpret'), $payload)
-            ->assertForbidden();
+            ->assertOk()
+            ->assertJsonPath('items.0.name', 'Daging sapi');
 
         $this->actingAs($customerUser)
             ->postJson(route('material-receipts.interpret'), $payload)
@@ -556,7 +569,7 @@ class UnifiedOperationalFlowTest extends TestCase
 
     public function test_complete_packing_allocates_duplicate_sku_lines_and_handles_three_decimal_waste(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['name' => 'RS Duplikat SKU', 'nota_code' => 'DSKU', 'is_active' => true]);
         $wortel = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
         $today = today()->toDateString();
@@ -676,7 +689,7 @@ class UnifiedOperationalFlowTest extends TestCase
         }
         DB::table('supply_orders')->insert($bulkRows);
 
-        $this->actingAs($admin)
+        $this->actingAs(User::factory()->superAdmin()->create())
             ->get(route('transaction-history.index', [
                 'type' => 'delivery',
                 'from' => '2026-10-15',

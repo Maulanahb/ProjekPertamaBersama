@@ -1,6 +1,11 @@
-import ReceiptForm from '@/Pages/MaterialReceipts/ReceiptForm';
-import type { ReceiptCreateProps } from '@/types/inventory';
+import ReceiptForm, { type FocusOrderContext } from '@/Pages/MaterialReceipts/ReceiptForm';
+import type { ReceiptCreateProps, ReceiptItem } from '@/types/inventory';
 
-export default function Create(props: ReceiptCreateProps) {
+type CreatePageProps = ReceiptCreateProps & {
+    initialItems?: ReceiptItem[];
+    focusOrderContext?: FocusOrderContext | null;
+};
+
+export default function Create(props: CreatePageProps) {
     return <ReceiptForm {...props} />;
 }

@@ -40,7 +40,7 @@ Pada **setiap prompt atau tugas**, sebelum menulis kode atau mengambil asumsi se
   - **Smallest Complete Change (YAGNI)**: Pilih solusi paling kecil yang menyelesaikan seluruh cakupan (termasuk callers, test, dan fixture terdampak). Gunakan kembali helper, service, komponen, dan pola yang sudah ada; dilarang menambah abstraksi, wrapper, opsi, atau kode "untuk nanti" yang tidak diminta. *Deletion beats addition*.
   - **Yang Dilarang Dipangkas**: Validasi di trust boundary, error handling pencegah hilang data, keamanan & isolasi 3 role (`admin`, `gudang`, `customer`), aksesibilitas, serta test minimal untuk logika non-trivial.
   - **Penutup Risiko & Cakupan**: Akhiri jawaban eksekusi dengan 1-2 baris apa yang sengaja dilewati/tidak dicek dan risiko yang perlu diketahui pengguna.
-- **Evidence Before Assertions**: Dilarang mengklaim tugas selesai sebelum verifikasi nyata lulus (`php vendor/bin/pint --dirty --format agent`, `npm run typecheck`, `npm run build`, `php artisan test --compact`, `git diff --check`, `graphify update .`).
+- **Evidence Before Assertions**: Dilarang mengklaim tugas selesai sebelum verifikasi nyata lulus (`php vendor/bin/pint --dirty --format agent`, `npm run typecheck`, `npm run build`, `php artisan test --compact`, `git diff --check`). Jalankan `graphify update .` hanya setelah merge ke `develop` (atau pasca `pull develop` besar) maupun manual saat akan memakai `graphify query` pada modul baru.
 
 ## 3. Protokol Perencanaan (`/plan` Mode)
 - **Tugas Berbasis Rencana**: Jika instruksi masih berbasis ide, rancangan arsitektur, tugas multi-tahap, atau menyentuh banyak modul/dependensi: **DILARANG LANGSUNG CODING**.
@@ -87,3 +87,9 @@ Berbeda dari rules/workflows/skills (Bagian 7), **dokumentasi proyek** diperbaru
   - Perubahan **token desain, layout inti, atau komponen UI utama** -> sinkronkan `DESIGN.md`.
   - Perubahan **prasyarat `.env`, seeder, atau quick start** -> sinkronkan `README.md` & `docs/development/setup.md`.
 - **Guard Ponytail (Minimal & Terkendali)**: Hanya perbarui berkas dokumentasi yang **sudah ada** di repo dan hanya pada seksi yang benar-benar terdampak diff saat itu. Jangan membuat berkas dokumentasi baru secara sepihak tanpa permintaan pengguna.
+
+## 9. Efisiensi Token, Prompt Cache & Orkestrasi
+- **Konteks & Cache**: Jaga 1 thread = 1 misi kecil; hindari ganti model berulang di thread panjang dan jalankan `/compact` atau buka thread baru sebelum batch berikutnya.
+- **Batas Delegasi Worker**: Jangan memecah >1 subagent untuk diff kecil (<10 file). Paralelkan hanya untuk modul besar yang benar-benar terpisah, dan gunakan reasoning `Medium`/`High` untuk implementasi rutin (sisakan `XHigh` untuk arsitektur/audit berat).
+- **Isolasi Output Besar**: Saat mendelegasikan tugas UI, biarkan worker frontend menjalankan `modern-web-guidance` di konteksnya sendiri agar file guide besar tidak masuk konteks koordinator.
+- **Verifikasi Bertahap & Anti-Wakeup Kosong**: Jalankan PHPUnit/E2E terarah untuk file terdampak terlebih dahulu; jalankan full E2E cukup sekali di akhir dengan `NotificationTimeoutSeconds >= 600`.

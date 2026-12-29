@@ -1,5 +1,5 @@
-import { router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { useEffect, useMemo, useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
@@ -19,6 +19,7 @@ interface Props {
     customers?: Array<{ id: number; name: string; city?: string | null }>;
     pagination?: Omit<Paginated<SupplyOrderSummaryRow>, 'data'>;
     canViewFinancials: boolean;
+    canViewMargin?: boolean;
     today?: string;
     filters: { status: string; search?: string; tab?: string; customer_id?: string };
     stats: {
@@ -35,10 +36,12 @@ export default function SupplyOrdersIndex({
     customers = [],
     pagination,
     canViewFinancials,
+    canViewMargin = false,
     filters,
     stats,
     today,
 }: Props) {
+    const showMargin = Boolean(canViewMargin);
     const [search, setSearch] = useState(filters.search ?? '');
     const activeTab = filters.tab ?? '';
     const activeStatus = filters.status ?? '';
@@ -48,6 +51,8 @@ export default function SupplyOrdersIndex({
         setSearch(filters.search ?? '');
     }, [filters.search, filters.tab, filters.status, filters.customer_id]);
 
+    const { auth } = usePage().props;
+    const canAccessWarehouse = Boolean(auth.permissions?.['warehouse.access']);
     const totalOrders = pagination?.total ?? orders.length;
     const todayLabel = today ? formatCompactDate(today) : 'Hari ini';
     const visibleNotaTotal = orders.reduce((sum, o) => sum + (o.total_sell_amount ?? 0), 0);
@@ -113,9 +118,39 @@ export default function SupplyOrdersIndex({
         return qs ? `/supply-orders/${orderId}?${qs}` : `/supply-orders/${orderId}`;
     }
 
-    const invoiceHref = activeCustomerId
-        ? `/monthly-invoices?customer_id=${encodeURIComponent(activeCustomerId)}`
-        : '/monthly-invoices';
+    const resolvedInvoiceCustomerId = useMemo(() => {
+        if (activeCustomerId) {
+            return activeCustomerId;
+        }
+        const uniqueIds = Array.from(
+            new Set(orders.map((o) => o.customer_id).filter(Boolean)),
+        );
+        return uniqueIds.length === 1 ? String(uniqueIds[0]) : '';
+    }, [activeCustomerId, orders]);
+
+    const currentBillingPeriod = today && /^\d{4}-\d{2}/.test(today) ? today.slice(0, 7) : '';
+    const invoiceHref = (() => {
+        const params = new URLSearchParams();
+        if (currentBillingPeriod) {
+            params.set('billing_period', currentBillingPeriod);
+        }
+        if (resolvedInvoiceCustomerId) {
+            params.set('customer_id', resolvedInvoiceCustomerId);
+        }
+        const qs = params.toString();
+        return qs ? `/monthly-invoices?${qs}` : '/monthly-invoices';
+    })();
+
+    const pageTitle =
+        activeTab === 'timbang'
+            ? 'Antrean Timbang & Pengiriman RS'
+            : activeTab === 'nota'
+              ? canViewFinancials
+                  ? `Nota Harian (${todayLabel})`
+                  : `Surat Jalan Hari Ini (${todayLabel})`
+              : canViewFinancials
+                ? 'Pesanan & Nota Pengiriman Rumah Sakit'
+                : 'Surat Jalan & Pengiriman RS';
 
     const archiveSearchSuffix = search.trim() ? `&search=${encodeURIComponent(search.trim())}` : '';
     const allSearchSuffix = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
@@ -157,22 +192,14 @@ export default function SupplyOrdersIndex({
     ];
 
     return (
-        <ErpLayout title={canViewFinancials ? 'Pesanan & Nota Kirim RS' : 'Antrean Kirim RS'}>
+        <ErpLayout title={pageTitle}>
             <PageHeader
                 eyebrow={canViewFinancials ? 'Database Pesanan Terpadu PT MAS' : 'Pengiriman Gudang PT MAS'}
-                title={
-                    activeTab === 'timbang'
-                        ? 'Antrean Timbang & Pengiriman RS'
-                        : activeTab === 'nota'
-                          ? `Nota Harian (${todayLabel})`
-                          : canViewFinancials
-                            ? 'Pesanan & Nota Pengiriman Rumah Sakit'
-                            : 'Antrean Persiapan & Pengiriman RS'
-                }
+                title={pageTitle}
                 subtitle={
                     canViewFinancials
                         ? 'Kelola timbang aktual, draf nota, dan nota final rumah sakit sebelum direkap ke Invoice Bulanan.'
-                        : 'Input timbang aktual dan cetak Surat Jalan (SJ) tanpa akses harga beli.'
+                        : 'Cetak Surat Jalan (SJ) pengiriman rumah sakit tanpa informasi harga jual maupun margin.'
                 }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -181,7 +208,7 @@ export default function SupplyOrdersIndex({
                                 <AppLink
                                     href="/order-intakes"
                                     routeName="order-intakes.index"
-                                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="inbox" className="h-4 w-4" />
                                     Buka Intake PO
@@ -215,44 +242,44 @@ export default function SupplyOrdersIndex({
                                     </AppLink>
                                 )}
                             </>
-                        ) : (
+                        ) : canAccessWarehouse ? (
                             <AppLink
                                 href="/shopping-list"
                                 routeName="shopping-list.index"
-                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
                                 <Icon name="clipboard" className="h-4 w-4" />
                                 Buka Daftar Belanja
                             </AppLink>
-                        )}
+                        ) : null}
                     </div>
                 }
             />
 
-            {/* Header Rumah Sakit + Ringkasan Nota (Admin) */}
-            {canViewFinancials && (
-                <section
-                    aria-label="Filter Rumah Sakit dan ringkasan nota"
-                    className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
-                >
-                    <div className="min-w-0 flex-1">
-                        <label htmlFor="nota-hospital-filter" className="block text-xs font-medium text-muted">
-                            Rumah sakit
-                        </label>
-                        <select
-                            id="nota-hospital-filter"
-                            value={activeCustomerId}
-                            onChange={(event) => applyFilters(activeStatus, search, activeTab, event.target.value)}
-                            className="mt-1 block w-full max-w-md rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
-                        >
-                            <option value="">Semua Rumah Sakit</option>
-                            {customers.map((rs) => (
-                                <option key={rs.id} value={String(rs.id)}>
-                                    {rs.city ? `${rs.name} (${rs.city})` : rs.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+            {/* Header Rumah Sakit + Ringkasan Nota / Surat Jalan */}
+            <section
+                aria-label="Filter Rumah Sakit dan ringkasan pengiriman"
+                className="mb-3 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden"
+            >
+                <div className="min-w-0 flex-1">
+                    <label htmlFor="nota-hospital-filter" className="block text-xs font-medium text-muted">
+                        Rumah sakit
+                    </label>
+                    <select
+                        id="nota-hospital-filter"
+                        value={activeCustomerId}
+                        onChange={(event) => applyFilters(activeStatus, search, activeTab, event.target.value)}
+                        className="mt-1 block w-full max-w-md rounded-xl border border-outline bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    >
+                        <option value="">Semua Rumah Sakit</option>
+                        {customers.map((rs) => (
+                            <option key={rs.id} value={String(rs.id)}>
+                                {rs.city ? `${rs.name} (${rs.city})` : rs.name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                {canViewFinancials ? (
                     <div className="shrink-0 text-left sm:text-right">
                         <p className="text-xs font-medium text-muted">
                             {`${totalOrders} nota tampil · Siap ditagih bulan ini: ${stats.unbilled_nota ?? 0}`}
@@ -261,12 +288,23 @@ export default function SupplyOrdersIndex({
                             {formatRupiah(visibleNotaTotal)}
                         </p>
                     </div>
-                </section>
-            )}
+                ) : (
+                    <div className="shrink-0 text-left sm:text-right">
+                        <p className="text-xs font-medium text-muted">
+                            {`Surat jalan hari ini · ${todayLabel}`}
+                        </p>
+                        <p className="mt-0.5 text-xl font-bold text-emerald-600 tabular-nums">
+                            {`${stats.delivered_today ?? 0} selesai`}
+                        </p>
+                    </div>
+                )}
+            </section>
 
-            {canViewFinancials && (
-                <NotaInvoiceTabs active="nota" customerId={activeCustomerId} />
-            )}
+            <NotaInvoiceTabs
+                active={activeTab === 'nota' && !activeStatus ? 'nota' : null}
+                mode={canViewFinancials ? 'admin' : 'gudang'}
+                customerId={resolvedInvoiceCustomerId}
+            />
 
             {!canViewFinancials && (
                 <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -296,7 +334,7 @@ export default function SupplyOrdersIndex({
                     <AppLink
                         href="/supply-orders?status=pending"
                         routeName="supply-orders.index"
-                        className="inline-flex min-h-8 items-center rounded-full border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                        className="inline-flex min-h-8 items-center rounded-full border border-amber-700 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         Lihat Menunggu Konfirmasi
                     </AppLink>
@@ -313,10 +351,10 @@ export default function SupplyOrdersIndex({
                         href={scope.href}
                         routeName="supply-orders.index"
                         aria-current={scope.active ? 'page' : undefined}
-                        className={`inline-flex min-h-9 shrink-0 items-center rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
+                        className={`inline-flex min-h-9 shrink-0 items-center rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                             scope.active
                                 ? 'border-primary bg-primary text-white shadow-sm'
-                                : 'border-outline bg-white text-ink hover:bg-[#F7FAF8]'
+                                : 'border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                         }`}
                     >
                         {scope.label}
@@ -333,14 +371,14 @@ export default function SupplyOrdersIndex({
                         <AppLink
                             href={`/supply-orders?status=delivered${archiveSearchSuffix}`}
                             routeName="supply-orders.index"
-                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F7FAF8] px-3 py-1 font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             Buka Arsip Nota
                         </AppLink>
                         <AppLink
                             href={`/supply-orders${allSearchSuffix}`}
                             routeName="supply-orders.index"
-                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3 py-1 font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3 py-1 font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             Semua Pesanan
                         </AppLink>
@@ -356,7 +394,7 @@ export default function SupplyOrdersIndex({
                     <AppLink
                         href={`/supply-orders${allSearchSuffix}`}
                         routeName="supply-orders.index"
-                        className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F7FAF8] px-3 py-1 font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F5F7FA] px-3 py-1 font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         Buka Arsip Semua Pesanan
                     </AppLink>
@@ -468,7 +506,7 @@ export default function SupplyOrdersIndex({
                                 {canViewFinancials && (
                                     <th scope="col" className="px-4 py-3 text-right">Total Kontrak</th>
                                 )}
-                                {canViewFinancials && (
+                                {canViewFinancials && showMargin && (
                                     <th scope="col" className="px-4 py-3 text-right">Est. Margin</th>
                                 )}
                                 <th scope="col" className="px-4 py-3">Status</th>
@@ -479,7 +517,7 @@ export default function SupplyOrdersIndex({
                             {orders.length === 0 && (
                                 <tr className="block md:table-row">
                                     <td
-                                        colSpan={canViewFinancials ? 9 : 7}
+                                        colSpan={canViewFinancials ? (showMargin ? 9 : 8) : 7}
                                         className="block p-6 text-center text-muted md:table-cell"
                                     >
                                         <p className="font-medium text-ink">
@@ -494,7 +532,7 @@ export default function SupplyOrdersIndex({
                                                 <AppLink
                                                     href={`/supply-orders?status=delivered${archiveSearchSuffix}`}
                                                     routeName="supply-orders.index"
-                                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F7FAF8] px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-[#F5F7FA] px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                 >
                                                     Cari di Arsip Nota
                                                 </AppLink>
@@ -608,7 +646,7 @@ export default function SupplyOrdersIndex({
                                                 {formatRupiah(order.total_sell_amount ?? 0)}
                                             </td>
                                         )}
-                                        {canViewFinancials && (
+                                        {canViewFinancials && showMargin && (
                                             <td className="block font-sans text-xs font-semibold text-emerald-700 tabular-nums md:table-cell md:px-4 md:py-3 md:text-right">
                                                 <span className="font-normal text-muted md:hidden">Est. Margin: </span>
                                                 {order.is_cost_complete === false ||
@@ -650,7 +688,7 @@ export default function SupplyOrdersIndex({
                                                         href={buildWhatsAppHref(order)}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
-                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-emerald-700 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                     >
                                                         <Icon name="send" className="h-3.5 w-3.5" />
                                                         WA
@@ -661,7 +699,7 @@ export default function SupplyOrdersIndex({
                                                         href={`/supply-orders/${order.id}/nota-pdf`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                     >
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                                         {pdfLabel}

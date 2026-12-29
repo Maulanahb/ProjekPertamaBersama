@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -22,13 +23,14 @@ def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, 
     login_as(role)
     page.goto("/supply-orders?status=confirmed")
     page.locator('a[href^="/supply-orders/"]').first.click()
+    page.wait_for_url(re.compile(r"/supply-orders/\d+"))
     amount = page.get_by_role("spinbutton", name=re.compile("^Jumlah timbang")).first
     review = page.get_by_role("button", name="Tinjau Hasil Timbang")
     if role == "admin":
         expect(page.get_by_role("link", name=re.compile("Lihat Draf Nota"))).to_be_visible()
         expect(page.get_by_role("link", name=re.compile("Cetak Nota Final|Lanjut ke Invoice"))).to_have_count(0)
     else:
-        expect(page.get_by_role("columnheader", name="Harga Jual Kontrak")).to_be_visible()
+        expect(page.get_by_role("columnheader", name="Harga Jual Kontrak")).to_have_count(0)
         expect(page.get_by_role("columnheader", name="Est. Biaya Satuan")).to_have_count(0)
     expect(amount).to_have_value("")
     review.click()
@@ -154,8 +156,14 @@ def test_search_preserves_supply_queue(page: Page, login_as, tab: str):
     page.wait_for_url(re.compile(r"[?&]search=RS(?:&|$)"))
     assert parse_qs(urlsplit(page.url).query).get("tab") == [tab]
     check_layout(page)
-    flow = page.get_by_role("navigation", name="Alur kerja utama Admin")
-    expect(flow.locator(f'a[aria-current="page"] [data-flow-count="{tab}"]')).to_be_in_viewport(ratio=1)
+    if tab == "nota":
+        tabs_nav = page.get_by_role("navigation", name="Tab Belanja, Nota Harian, dan Invoice Bulanan")
+        expect(tabs_nav.locator('a[aria-current="page"]')).to_contain_text("Nota Harian")
+        expect(tabs_nav.locator('a[aria-current="page"]')).to_be_in_viewport(ratio=1)
+    else:
+        expect(page.get_by_role("heading", level=1)).to_have_text("Antrean Timbang & Pengiriman RS")
+        tabs_nav = page.get_by_role("navigation", name="Tab Belanja, Nota Harian, dan Invoice Bulanan")
+        expect(tabs_nav.locator('a[aria-current="page"]')).to_have_count(0)
 
 
 def test_review_draft_conflict_keeps_local_edits_until_reload(page: Page, login_as):
@@ -172,7 +180,8 @@ def test_review_draft_conflict_keeps_local_edits_until_reload(page: Page, login_
         other_quantity.fill("13")
         quantity.fill(saved)
         page.get_by_role("button", name="Simpan Draf Tinjauan", exact=True).click()
-        expect(page.get_by_text(re.compile(r"Draf tinjauan tersimpan \(v\d+\)"))).to_be_visible()
+        page.wait_for_url(re.compile(r"/order-intakes(?:\?|$)"))
+        expect(page.get_by_text(re.compile(r"Draf tinjauan(?: PO)? tersimpan \(v\d+\)")).first).to_be_visible()
         stale.get_by_role("button", name="Simpan Draf Tinjauan", exact=True).click()
         expect(stale.get_by_text("Konflik Versi Draf Tinjauan", exact=True)).to_be_visible()
         expect(other_quantity).to_have_value("13")
@@ -189,23 +198,21 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
     page.goto(path)
     page.evaluate("document.fonts.ready")
 
-    heading = page.get_by_role("heading", level=1, name="Beranda Admin", exact=True)
+    heading = page.get_by_role("heading", level=1, name="Beranda Pemilik", exact=True)
     expect(heading).to_be_visible()
     expect(page.get_by_role("navigation", name="Alur kerja utama Admin")).to_have_count(0)
     expect(page.get_by_role("link", name=re.compile(r"^Lanjutkan:"))).to_have_count(0)
-    expect(page.get_by_role("main")).not_to_contain_text("hari ini di atas")
 
     cards_nav = page.get_by_role("navigation", name="Tahap operasional hari ini")
     expect(cards_nav).to_be_visible()
     cards = cards_nav.locator("a[data-dashboard-flow-card]")
-    expect(cards).to_have_count(5)
+    expect(cards).to_have_count(4)
 
     expected = [
-        ("po_masuk", "PO Masuk", "/order-intakes"),
-        ("belanja", "Belanja", "/shopping-list"),
-        ("timbang", "Timbang", "/supply-orders?tab=timbang"),
+        ("po_masuk", "Pesanan RS", "/order-intakes"),
+        ("belanja", "Belanja & Packing", "/shopping-list"),
         ("nota", "Nota Harian", "/supply-orders?tab=nota"),
-        ("invoice", "Invoice", "/monthly-invoices?billing_period="),
+        ("invoice", "Invoice Bulanan", "/monthly-invoices?billing_period="),
     ]
     boxes = []
     for index, (key, label, href_prefix) in enumerate(expected):
@@ -219,29 +226,19 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
         assert box is not None
         boxes.append(box)
 
-    # All 5 priority cards must sit on a single desktop row at 1245x930
-    count_tops = cards_nav.locator("[data-flow-count]").evaluate_all(
-        "elements => elements.map(element => element.getBoundingClientRect().top)"
-    )
-    assert len(count_tops) == 5 and max(count_tops) - min(count_tops) <= 2
+    # All 4 priority cards sit on a single desktop row at 1245x930
     first_top = boxes[0]["y"]
     for idx, box in enumerate(boxes):
         assert abs(box["y"] - first_top) <= 2, f"Card {idx} wrapped to another row at 1245x930: {boxes}"
         if idx > 0:
             assert box["x"] > boxes[idx - 1]["x"]
 
-    expect(cards.nth(0)).to_contain_text("Semua perlu ditinjau")
-    expect(cards.nth(0)).to_contain_text("baru ")
-    expect(cards.nth(4)).to_contain_text("Nota siap ditagih RS aktif")
-
-    # Priority queue sits close below the 5 cards and shortcuts + analytics remain available
+    # Active queue sits below the 4 cards and detailed analytics remains accessible inside <details>
     queue_heading = page.locator("#review-queue-heading")
     expect(queue_heading).to_be_visible()
     queue_box = queue_heading.bounding_box()
     assert queue_box is not None and queue_box["y"] > boxes[0]["y"] + boxes[0]["height"]
-    expect(page.get_by_role("link", name="Beranda Gudang")).to_be_visible()
-    expect(page.get_by_role("link", name="Periode Harga")).to_be_visible()
-    expect(page.get_by_role("tab", name="Ringkasan & Grafik")).to_be_visible()
+    expect(page.get_by_text("Analitik Lengkap, Perbandingan Harga & Biaya Lain")).to_be_visible()
 
     check_layout(page)
 
@@ -254,39 +251,30 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
 def test_admin_operational_compact_stepper_below_title_and_mobile_reachable(page: Page, login_as):
     login_as("admin")
     stages = [
-        ("/order-intakes", "po_masuk"),
-        ("/shopping-list", "belanja"),
-        ("/supply-orders?tab=timbang", "timbang"),
-        ("/supply-orders?tab=nota", "nota"),
-        ("/monthly-invoices", "invoice"),
+        ("/shopping-list", "Belanja & Packing"),
+        ("/supply-orders?tab=nota", "Nota Harian"),
+        ("/monthly-invoices", "Invoice Bulanan"),
     ]
-    for path, active_key in stages:
+    for path, active_label in stages:
         page.set_viewport_size({"width": 1245, "height": 930})
         page.goto(path)
         page.evaluate("document.fonts.ready")
 
         heading = page.get_by_role("heading", level=1).first
-        flow = page.get_by_role("navigation", name="Alur kerja utama Admin")
+        tabs_nav = page.get_by_role("navigation", name="Tab Belanja, Nota Harian, dan Invoice Bulanan")
         expect(heading).to_be_visible()
-        expect(flow).to_be_visible()
+        expect(tabs_nav).to_be_visible()
 
         h1_box = heading.bounding_box()
-        flow_box = flow.bounding_box()
-        assert h1_box is not None and flow_box is not None
-        assert flow_box["y"] > h1_box["y"], f"Stepper must sit below h1 on {path}"
-        assert flow_box["height"] < 72, f"Stepper should stay compact on {path}: {flow_box['height']}px"
+        nav_box = tabs_nav.bounding_box()
+        assert h1_box is not None and nav_box is not None
+        assert nav_box["y"] > h1_box["y"], f"Tab bar must sit below h1 on {path}"
+        expect(tabs_nav.locator("a")).to_have_count(3)
 
-        expect(flow.locator("a")).to_have_count(5)
-        expect(flow.locator("p")).to_have_count(0)
-        expect(flow.get_by_role("link", name=re.compile(r"^Lanjutkan:"))).to_have_count(0)
-
-        active_link = flow.locator('a[aria-current="page"]')
+        active_link = tabs_nav.locator('a[aria-current="page"]')
         expect(active_link).to_have_count(1)
-        expect(active_link.locator(f'[data-flow-count="{active_key}"]')).to_be_visible()
-        bg = active_link.evaluate("el => getComputedStyle(el).backgroundColor")
-        assert bg == "rgb(62, 104, 168)", f"Expected PT MAS primary blue on active stage {active_key}, got {bg}"
+        expect(active_link).to_contain_text(active_label)
 
-        # Mobile: active step stays in viewport, no page horizontal overflow, all 5 links reachable
         for width, height in [(360, 800), (390, 844)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_function(
@@ -295,11 +283,10 @@ def test_admin_operational_compact_stepper_below_title_and_mobile_reachable(page
             )
             expect(active_link).to_be_in_viewport(ratio=1)
 
-    # From /monthly-invoices on mobile, scrolling first step into view and clicking navigates to PO Masuk
-    first_step = page.get_by_role("navigation", name="Alur kerja utama Admin").locator("a").first
-    first_step.scroll_into_view_if_needed()
-    first_step.click()
-    page.wait_for_url(re.compile(r"/order-intakes(?:\?|$)"))
+    first_tab = page.get_by_role("navigation", name="Tab Belanja, Nota Harian, dan Invoice Bulanan").locator("a").first
+    first_tab.scroll_into_view_if_needed()
+    first_tab.click()
+    page.wait_for_url(re.compile(r"/shopping-list(?:\?|$)"))
 
 
 def test_gudang_does_not_see_admin_operational_stepper(page: Page, login_as):
@@ -328,7 +315,15 @@ def test_order_intake_back_link_preserves_whitelisted_query(page: Page, login_as
 
     review_path = page.url.split("/", 3)[3]
     page.get_by_role("button", name="Simpan Draf Tinjauan", exact=True).click()
-    expect(page.get_by_text(re.compile(r"Draf tinjauan tersimpan \(v\d+\)"))).to_be_visible()
+    page.wait_for_url(re.compile(r"/order-intakes\?"))
+    expect(page.get_by_text(re.compile(r"Draf tinjauan(?: PO)? tersimpan \(v\d+\)")).first).to_be_visible()
+    back_qs = parse_qs(urlsplit(page.url).query)
+    assert back_qs.get("search") == ["TEST-R4-02-PO-007"]
+    assert back_qs.get("status") == ["needs_review"]
+    expect(page.locator("#intake-search")).to_have_value("TEST-R4-02-PO-007")
+
+    page.locator('a:visible', has_text="Tinjau Pesanan").first.click()
+    page.wait_for_url(re.compile(r"/order-intakes/\d+/review\?"))
     page.reload()
     reloaded_qs = parse_qs(urlsplit(page.url).query)
     assert reloaded_qs.get("search") == ["TEST-R4-02-PO-007"]
@@ -358,3 +353,127 @@ def test_order_intake_back_link_preserves_whitelisted_query(page: Page, login_as
         page.wait_for_url(re.compile(r"/order-intakes\?"))
         assert parse_qs(urlsplit(page.url).query).get("page") == ["2"]
         assert parse_qs(urlsplit(page.url).query).get("status") == ["needs_review"]
+
+
+def _inject_document_props(page: Page, pattern: str, update) -> None:
+    def modify(route):
+        if route.request.resource_type != "document":
+            return route.continue_()
+        response = route.fetch()
+        html = response.text()
+        match = re.search(r'<script data-page="app" type="application/json">(.*?)</script>', html, re.S)
+        assert match
+        payload = json.loads(match[1])
+        update(payload["props"])
+        content = json.dumps(payload).replace("<", r"\u003c")
+        route.fulfill(response=response, body=html[:match.start(1)] + content + html[match.end(1):])
+
+    page.route(pattern, modify)
+
+
+def test_operasional_dashboard_and_supply_orders_hide_margin(page: Page, login_as):
+    pageerrors: list[str] = []
+    page.on("pageerror", lambda err: pageerrors.append(str(err)))
+
+    login_as("operasional")
+    expect(page.get_by_role("heading", level=1, name="Beranda Admin", exact=True)).to_be_visible()
+    for forbidden in (
+        "Estimasi Laba Bersih",
+        "Estimasi Laba Kotor",
+        "Analitik Lengkap, Perbandingan Harga & Biaya Lain",
+        "Catat Biaya Lain",
+    ):
+        expect(page.get_by_text(forbidden)).to_have_count(0)
+
+    page.goto("/supply-orders")
+    expect(page.get_by_role("main")).to_be_visible()
+    expect(page.get_by_role("columnheader", name="Est. Margin")).to_have_count(0)
+
+    detail_hrefs = page.locator('a:visible[href*="/supply-orders/"]').evaluate_all(
+        "els => els.map(el => el.getAttribute('href') || '')"
+    )
+    detail_path = next(
+        (urlsplit(h).path for h in detail_hrefs if re.fullmatch(r"/supply-orders/\d+", urlsplit(h).path)),
+        None,
+    )
+    assert detail_path is not None, f"Tidak ada tautan detail pesanan di /supply-orders: {detail_hrefs}"
+    page.goto(detail_path)
+    expect(page.get_by_role("columnheader", name="Est. Biaya Satuan")).to_have_count(0)
+    expect(page.get_by_text("Estimasi HPP (Pilot)")).to_have_count(0)
+    expect(page.get_by_text("Estimasi Laba Kotor")).to_have_count(0)
+
+    assert pageerrors == [], f"JS pageerror untuk admin operasional: {pageerrors}"
+
+
+def test_admin_margin_no_horizontal_overflow_at_360(page: Page, login_as):
+    login_as("admin")
+    page.set_viewport_size({"width": 360, "height": 800})
+    response = page.goto("/admin/margin?period=2026-12")
+    assert response and response.status == 200
+    page.evaluate("document.fonts.ready")
+    page.wait_for_function("document.documentElement.scrollWidth <= 360", timeout=3000)
+
+
+def test_nota_harian_single_hospital_search_preserves_customer_id_on_invoice_cta(page: Page, login_as):
+    login_as("admin")
+
+    def single_hospital_nota(props):
+        props["canViewFinancials"] = True
+        props["canViewMargin"] = True
+        props["filters"] = {"status": "", "tab": "nota", "search": "RS Kasih", "customer_id": ""}
+        props["orders"] = [
+            {
+                "id": 9901,
+                "order_number": "SO-TEST-R401",
+                "nota_number": "NT-TEST-R401",
+                "customer_id": 17,
+                "customer_name": "RS Kasih Ibu Uji",
+                "external_po_number": "PO-TEST-R401",
+                "source_type": "text",
+                "order_date": "2026-12-28",
+                "delivery_date": "2026-12-28",
+                "realization_date": "2026-12-28",
+                "status": "delivered",
+                "items_count": 1,
+                "total_sell_amount": 100000,
+                "has_pending_revision": False,
+            }
+        ]
+        props["pagination"] = None
+
+    _inject_document_props(page, "**/supply-orders?tab=nota*", single_hospital_nota)
+    page.goto("/supply-orders?tab=nota&search=RS%20Kasih")
+
+    invoice_cta = page.get_by_role("link", name="Lanjut ke Invoice")
+    expect(invoice_cta).to_be_visible()
+    assert parse_qs(urlsplit(invoice_cta.get_attribute("href") or "").query).get("customer_id") == ["17"]
+
+    tabs_nav = page.get_by_role("navigation", name="Tab Belanja, Nota Harian, dan Invoice Bulanan")
+    invoice_tab = tabs_nav.get_by_role("link", name=re.compile("Invoice Bulanan"))
+    assert parse_qs(urlsplit(invoice_tab.get_attribute("href") or "").query).get("customer_id") == ["17"]
+
+
+def test_customer_order_show_always_links_to_monthly_invoices(page: Page, login_as):
+    login_as("customer")
+    page.goto("/portal/orders")
+    expect(page.get_by_role("main")).to_be_visible()
+    order_links = page.locator('main a:visible[href*="/portal/orders/"]').filter(
+        has_not=page.locator('[href$="/create"]')
+    )
+    expect(order_links.first).to_be_visible()
+    hrefs = order_links.evaluate_all("els => els.map(el => el.getAttribute('href') || '')")
+    href = next(
+        (urlsplit(h).path for h in hrefs if re.fullmatch(r"/portal/orders/\d+", urlsplit(h).path)),
+        None,
+    )
+    assert href is not None, f"Tidak ada tautan detail pesanan di /portal/orders: {hrefs}"
+
+    def mark_invoiced(props):
+        props["order"]["invoice_number"] = "INV-202612-0001"
+        props["order"]["invoice_pdf_url"] = "/portal/invoices/1/pdf"
+
+    _inject_document_props(page, f"**{href}", mark_invoiced)
+    page.goto(href)
+    monthly_link = page.locator("main").get_by_role("link", name="Invoice Bulanan")
+    expect(monthly_link).to_be_visible()
+    expect(monthly_link).to_have_attribute("href", "/portal/invoices")

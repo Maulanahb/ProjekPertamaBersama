@@ -66,16 +66,24 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 href={order.invoice_pdf_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-primary bg-mas-green-soft/60 px-3.5 py-2 text-xs font-semibold text-mas-green hover:bg-mas-green-soft"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-primary bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                             >
                                 <Icon name="file" className="h-4 w-4" />
                                 <span>{`Unduh Invoice (${order.invoice_number})`}</span>
                             </a>
                         )}
                         <AppLink
+                            href="/portal/invoices"
+                            routeName="portal.invoices.index"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                        >
+                            <Icon name="clipboard" className="h-3.5 w-3.5 text-slate-500" />
+                            <span>Invoice Bulanan</span>
+                        </AppLink>
+                        <AppLink
                             href="/portal/orders"
                             routeName="portal.orders.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
                             Kembali ke Pesanan
@@ -100,7 +108,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                     key={sibling.id}
                                     href={`/portal/orders/${sibling.id}`}
                                     routeName="portal.orders.show"
-                                    className="inline-flex min-h-8 items-center rounded-full border border-primary bg-mas-green-soft/60 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-mas-green-dark hover:bg-mas-green-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="inline-flex min-h-8 items-center rounded-full border border-primary bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                     {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
                                 </AppLink>
@@ -109,7 +117,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                     )}
                 </div>
             )}
-            {order.draft_nota_url && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            {order.draft_nota_url && <p className="mb-4 rounded-lg border border-amber-700 bg-amber-50 p-3 text-sm text-amber-950">
                 Draf ini merupakan bukti pesanan yang disetujui dan belum menjadi tagihan. Unduh ulang setelah revisi disetujui. Nota final tersedia setelah pengiriman dikonfirmasi.
             </p>}
 

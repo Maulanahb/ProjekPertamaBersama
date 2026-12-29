@@ -52,7 +52,7 @@ class NotaCategorySplitTest extends TestCase
     {
         $this->travelTo('2026-12-23 09:00:00');
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create([
             'name' => 'RS Hermina Pasuruan',

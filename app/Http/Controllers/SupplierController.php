@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreSupplierRequest;
 use App\Http\Requests\UpdateSupplierRequest;
+use App\Models\MaterialReceipt;
 use App\Models\Supplier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -88,11 +89,52 @@ class SupplierController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Supplier $supplier): InertiaResponse
+    public function show(Request $request, Supplier $supplier): InertiaResponse
     {
         return Inertia::render('Suppliers/Show', [
             'supplier' => $this->serializeSupplier($supplier),
+            ...($request->user()->isSuperAdmin() ? ['purchases' => $this->purchaseHistory($supplier)] : []),
         ]);
+    }
+
+    /** @return array{summary: object, prices: mixed, receipts: mixed} */
+    private function purchaseHistory(Supplier $supplier): array
+    {
+        $lines = MaterialReceipt::confirmed()
+            ->join('material_receipt_details as d', 'd.material_receipt_id', '=', 'material_receipts.id')
+            ->whereNull('d.deleted_at')
+            ->whereNotNull('material_receipts.supplier_id');
+        $own = (clone $lines)->where('material_receipts.supplier_id', $supplier->id);
+        $summary = (clone $own)->toBase()
+            ->selectRaw('COUNT(DISTINCT material_receipts.id) as receipts, SUM(d.quantity * d.unit_price) as total, COUNT(*) - COUNT(d.unit_price) as unpriced')
+            ->first();
+
+        $ranked = $lines->leftJoin('purchase_orders as po', 'po.id', '=', 'material_receipts.purchase_order_id')
+            ->where('d.condition', 'baik')->where('d.unit_price', '>', 0)
+            ->whereIn('d.ingredient_id', (clone $own)->select('d.ingredient_id')->toBase())
+            ->select(['material_receipts.supplier_id', 'material_receipts.supplier_name_snapshot as vendor', 'd.ingredient_id', 'd.ingredient_name_snapshot as ingredient', 'd.unit', 'd.unit_price as price'])
+            ->selectRaw('COALESCE(material_receipts.purchase_date, po.order_date, material_receipts.receipt_date) as purchased')
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY material_receipts.supplier_id, d.ingredient_id, d.unit ORDER BY COALESCE(material_receipts.purchase_date, po.order_date, material_receipts.receipt_date) DESC, material_receipts.id DESC, d.id DESC) as position_no');
+        $prices = DB::query()->fromSub($ranked->toBase(), 'ranked')->where('position_no', '<=', 2)
+            ->orderBy('price')->get()->groupBy(fn (object $row): string => $row->ingredient_id.'|'.$row->unit)
+            ->map(function ($rows) use ($supplier): ?array {
+                $mine = $rows->where('supplier_id', $supplier->id);
+                $last = $mine->firstWhere('position_no', 1);
+                if (! $last) {
+                    return null;
+                }
+                $other = $rows->where('position_no', 1)->first(fn (object $row): bool => (int) $row->supplier_id !== $supplier->id);
+
+                return ['last' => $last, 'previous' => $mine->firstWhere('position_no', 2)?->price, 'other' => $other];
+            })->filter()->values();
+
+        $receipts = (clone $own)->toBase()
+            ->groupBy('material_receipts.id', 'receipt_number', 'receipt_date', 'supplier_name_snapshot')
+            ->select(['material_receipts.id', 'receipt_number', 'receipt_date', 'supplier_name_snapshot'])
+            ->selectRaw("SUM(CASE WHEN d.condition <> 'baik' THEN 1 ELSE 0 END) as issues, SUM(d.quantity * d.unit_price) as amount")
+            ->orderByDesc('receipt_date')->orderByDesc('material_receipts.id')->limit(25)->get();
+
+        return compact('summary', 'prices', 'receipts');
     }
 
     /**

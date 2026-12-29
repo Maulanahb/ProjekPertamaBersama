@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Services\PtMas\MonthlyInvoiceExportService;
 use App\Services\PtMas\MonthlyInvoiceService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -16,12 +17,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class MonthlyInvoiceController extends Controller
 {
     public function __construct(
         private readonly MonthlyInvoiceService $invoiceService,
+        private readonly MonthlyInvoiceExportService $exportService,
     ) {}
 
     public function index(Request $request): InertiaResponse
@@ -162,12 +166,14 @@ class MonthlyInvoiceController extends Controller
             return back()->with('warning', 'Tidak ada Nota terkirim yang memenuhi syarat dan belum masuk invoice pada periode tersebut (mencegah invoice kosong atau duplikasi).');
         }
 
+        $returnQuery = $this->extractReturnQuery($request);
+
         return redirect()
-            ->route('monthly-invoices.show', $invoice)
+            ->route('monthly-invoices.show', ['monthlyInvoice' => $invoice, ...$returnQuery])
             ->with('success', "Draf invoice {$invoice->invoice_number} disiapkan dari {$invoice->nota_count} Nota. Periksa rincian sebelum menerbitkan.");
     }
 
-    public function show(MonthlyInvoice $monthlyInvoice): InertiaResponse
+    public function show(Request $request, MonthlyInvoice $monthlyInvoice): InertiaResponse
     {
         $monthlyInvoice->load([
             'customer',
@@ -203,7 +209,29 @@ class MonthlyInvoiceController extends Controller
             && Storage::disk('local')->exists($monthlyInvoice->payment_proof_path);
         $canDiscardDraft = $monthlyInvoice->isDraft();
 
+        $returnQuery = $this->extractReturnQuery($request);
+        $listUrl = $returnQuery !== []
+            ? route('monthly-invoices.index', $returnQuery)
+            : route('monthly-invoices.index', [
+                'customer_id' => $monthlyInvoice->customer_id,
+                'billing_period' => $monthlyInvoice->billing_period,
+            ]);
+        $backUrl = $listUrl;
+        $backLabel = 'Kembali ke Daftar';
+
+        if ($request->query('from') === 'supply-order') {
+            $orderId = $request->integer('order_id');
+            if ($orderId > 0 && SupplyOrder::query()->whereKey($orderId)->exists()) {
+                $backUrl = route('supply-orders.show', $orderId);
+                $backLabel = 'Kembali ke Pesanan';
+            }
+        }
+
         return Inertia::render('MonthlyInvoices/Show', [
+            'backUrl' => $backUrl,
+            'backLabel' => $backLabel,
+            'listUrl' => $listUrl,
+            'returnQuery' => $returnQuery,
             'invoice' => [
                 'id' => $monthlyInvoice->id,
                 'invoice_number' => $monthlyInvoice->invoice_number,
@@ -241,6 +269,7 @@ class MonthlyInvoiceController extends Controller
                 'payment_check_note' => $monthlyInvoice->payment_check_note,
                 'notes' => $monthlyInvoice->notes,
                 'pdf_url' => route('monthly-invoices.pdf', $monthlyInvoice),
+                'xlsx_url' => route('monthly-invoices.xlsx', $monthlyInvoice),
                 'audit_trail' => is_array($monthlyInvoice->audit_trail) ? array_values($monthlyInvoice->audit_trail) : [],
                 'orders' => $monthlyInvoice->supplyOrders->map(static function (SupplyOrder $o) use ($periodLabelsById): array {
                     $labels = $o->items
@@ -295,10 +324,46 @@ class MonthlyInvoiceController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         $result = $this->invoiceService->discardDraft($monthlyInvoice, $actor);
+        $returnQuery = $this->extractReturnQuery($request);
 
         return redirect()
-            ->route('monthly-invoices.index')
+            ->route('monthly-invoices.index', $returnQuery)
             ->with('success', "Draf {$result['invoice_number']} dibuang dan {$result['detached_count']} nota dilepas kembali.");
+    }
+
+    /**
+     * Ekstrak parameter filter daftar invoice dan seleksi nota yang valid dari query URL untuk tautan kembali dan redirect.
+     *
+     * @return array<string, int|string>
+     */
+    private function extractReturnQuery(Request $request): array
+    {
+        $params = [];
+
+        $rawCustomerId = $request->query('customer_id');
+        if ((is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId) && (int) $rawCustomerId > 0) {
+            $params['customer_id'] = (int) $rawCustomerId;
+        }
+
+        $rawPeriod = trim((string) $request->query('billing_period', ''));
+        if (preg_match(MonthlyInvoiceService::PERIOD_PATTERN, $rawPeriod) === 1) {
+            $params['billing_period'] = $rawPeriod;
+        }
+
+        $rawStatus = trim((string) $request->query('status', ''));
+        $allowedStatuses = [
+            MonthlyInvoice::STATUS_DRAFT,
+            MonthlyInvoice::STATUS_ISSUED,
+            MonthlyInvoice::STATUS_SENT,
+            MonthlyInvoice::STATUS_PAID,
+            'overdue',
+            'awaiting_verification',
+        ];
+        if (in_array($rawStatus, $allowedStatuses, true)) {
+            $params['status'] = $rawStatus;
+        }
+
+        return $params;
     }
 
     public function issue(Request $request, MonthlyInvoice $monthlyInvoice): RedirectResponse
@@ -470,7 +535,8 @@ class MonthlyInvoiceController extends Controller
         $monthlyInvoice->load([
             'customer',
             'supplyOrders' => static fn ($q) => $q->orderByRaw('COALESCE(DATE(delivered_at), delivery_date)')->orderBy('id'),
-            'supplyOrders.items',
+            'supplyOrders.items' => static fn ($q) => $q->orderBy('id'),
+            'supplyOrders.items.ingredient:id,name,unit',
             'supplyOrders.intake:id,parsed_payload,created_at',
         ]);
 
@@ -480,6 +546,125 @@ class MonthlyInvoiceController extends Controller
         ])->setPaper('a4', 'portrait');
 
         return $pdf->stream($monthlyInvoice->invoice_number.'.pdf');
+    }
+
+    public function xlsx(MonthlyInvoice $monthlyInvoice): BinaryFileResponse
+    {
+        $dataset = $this->exportService->buildSingleInvoiceDataset($monthlyInvoice);
+        $safeNumber = preg_replace('/[^A-Za-z0-9_-]+/', '-', $monthlyInvoice->invoice_number) ?: 'invoice-'.$monthlyInvoice->id;
+
+        return $this->downloadXlsx(
+            "{$safeNumber}.xlsx",
+            fn (string $tmpPath) => $this->exportService->writeInvoiceXlsx($dataset, $tmpPath),
+        );
+    }
+
+    public function exportPeriodInvoicePdf(Request $request): Response
+    {
+        ['customer_id' => $customerId, 'billing_period' => $billingPeriod] = $this->validatePeriodExportParams($request);
+        $customer = Customer::query()->findOrFail($customerId);
+        $dataset = $this->exportService->buildPeriodInvoiceDataset($customer->id, $billingPeriod);
+        $basename = $this->exportService->buildFileBasename('Invoice-PT-MAS', $customer, $billingPeriod);
+
+        $pdf = Pdf::loadView('pdf.ptmas-period-invoice', [
+            'dataset' => $dataset,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$basename}.pdf")
+            ->header('Cache-Control', 'private, no-store')
+            ->header('X-Content-Type-Options', 'nosniff');
+    }
+
+    public function exportPeriodInvoiceXlsx(Request $request): BinaryFileResponse
+    {
+        ['customer_id' => $customerId, 'billing_period' => $billingPeriod] = $this->validatePeriodExportParams($request);
+        $customer = Customer::query()->findOrFail($customerId);
+        $dataset = $this->exportService->buildPeriodInvoiceDataset($customer->id, $billingPeriod);
+        $basename = $this->exportService->buildFileBasename('Invoice-PT-MAS', $customer, $billingPeriod);
+
+        return $this->downloadXlsx(
+            "{$basename}.xlsx",
+            fn (string $tmpPath) => $this->exportService->writeInvoiceXlsx($dataset, $tmpPath),
+        );
+    }
+
+    public function exportPeriodPoRecapPdf(Request $request): Response
+    {
+        ['customer_id' => $customerId, 'billing_period' => $billingPeriod] = $this->validatePeriodExportParams($request);
+        $customer = Customer::query()->findOrFail($customerId);
+        $dataset = $this->exportService->buildPeriodPoRecapDataset($customer->id, $billingPeriod);
+        $basename = $this->exportService->buildFileBasename('Rekap-PO-PT-MAS', $customer, $billingPeriod);
+
+        $pdf = Pdf::loadView('pdf.ptmas-po-recap', [
+            'dataset' => $dataset,
+        ])->setPaper('a4', 'landscape');
+
+        return $pdf->download("{$basename}.pdf")
+            ->header('Cache-Control', 'private, no-store')
+            ->header('X-Content-Type-Options', 'nosniff');
+    }
+
+    public function exportPeriodPoRecapXlsx(Request $request): BinaryFileResponse
+    {
+        ['customer_id' => $customerId, 'billing_period' => $billingPeriod] = $this->validatePeriodExportParams($request);
+        $customer = Customer::query()->findOrFail($customerId);
+        $dataset = $this->exportService->buildPeriodPoRecapDataset($customer->id, $billingPeriod);
+        $basename = $this->exportService->buildFileBasename('Rekap-PO-PT-MAS', $customer, $billingPeriod);
+
+        return $this->downloadXlsx(
+            "{$basename}.xlsx",
+            fn (string $tmpPath) => $this->exportService->writePoRecapXlsx($dataset, $tmpPath),
+        );
+    }
+
+    /**
+     * @return array{customer_id: int, billing_period: string}
+     */
+    private function validatePeriodExportParams(Request $request): array
+    {
+        $validated = $request->validate([
+            'customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'billing_period' => ['required', 'regex:'.MonthlyInvoiceService::PERIOD_PATTERN],
+        ], [
+            'customer_id.required' => 'Pilih rumah sakit terlebih dahulu.',
+            'customer_id.exists' => 'Rumah sakit tidak ditemukan.',
+            'billing_period.required' => 'Pilih bulan periode terlebih dahulu.',
+            'billing_period.regex' => 'Format periode penagihan harus YYYY-MM (contoh: 2026-12).',
+        ]);
+
+        return [
+            'customer_id' => (int) $validated['customer_id'],
+            'billing_period' => (string) $validated['billing_period'],
+        ];
+    }
+
+    /**
+     * @param  callable(string): void  $writer
+     */
+    private function downloadXlsx(string $downloadName, callable $writer): BinaryFileResponse
+    {
+        $tmpBase = tempnam(sys_get_temp_dir(), 'ptmas_inv_');
+        if (! is_string($tmpBase)) {
+            abort(500, 'Gagal menyiapkan berkas sementara Excel.');
+        }
+
+        $tmpPath = $tmpBase.'.xlsx';
+        @unlink($tmpBase);
+
+        try {
+            $writer($tmpPath);
+        } catch (Throwable $e) {
+            @unlink($tmpPath);
+            throw $e;
+        }
+
+        return response()
+            ->download($tmpPath, $downloadName, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+            ])
+            ->deleteFileAfterSend(true);
     }
 
     /**

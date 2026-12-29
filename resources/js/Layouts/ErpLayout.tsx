@@ -1,5 +1,6 @@
-import { Head, usePage } from '@inertiajs/react';
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
+import * as PopoverPrimitive from '@radix-ui/react-popover';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import LogoutDialog from '@/Components/Feedback/LogoutDialog';
@@ -26,21 +27,21 @@ function SidebarGroup({
     group,
     badges,
     pendingUrl,
+    activeNavSignature,
     onNavigate,
 }: {
     group: NavigationGroup;
     badges: Record<string, number>;
     pendingUrl: string | null;
+    activeNavSignature: string;
     onNavigate: () => void;
 }) {
-    const [open, setOpen] = useState(group.active);
+    const [open, setOpen] = useState(() => Boolean(group.defaultOpen) || group.active);
     const listId = useId();
 
     useEffect(() => {
-        if (group.active) {
-            setOpen(true);
-        }
-    }, [group.active]);
+        setOpen(Boolean(group.defaultOpen) || group.active);
+    }, [group.defaultOpen, group.active, activeNavSignature]);
 
     const groupBadgeTotal = group.items.reduce((sum, item) => {
         const badgeLookup = item.badgeKey === undefined ? item.routeName : item.badgeKey;
@@ -48,8 +49,12 @@ function SidebarGroup({
         return sum + (badgeLookup ? (badges[badgeLookup] ?? 0) : 0);
     }, 0);
 
-    const renderItems = () => (
-        <ul id={listId} className={group.isDropdown ? 'mt-1 space-y-0.5' : 'space-y-0.5'}>
+    const renderItems = (hidden = false) => (
+        <ul
+            id={listId}
+            hidden={hidden || undefined}
+            className={group.isDropdown ? 'mt-1 space-y-0.5' : 'space-y-0.5'}
+        >
             {group.items.map((item) => {
                 const badgeLookup = item.badgeKey === undefined ? item.routeName : item.badgeKey;
                 const badgeCount = badgeLookup
@@ -72,7 +77,7 @@ function SidebarGroup({
                                 onClick={onNavigate}
                                 aria-current={item.active ? 'page' : undefined}
                                 aria-busy={isItemLoading ? 'true' : undefined}
-                                className={`flex min-h-[44px] items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green focus-visible:ring-offset-1 focus-visible:ring-offset-[#14532D] lg:min-h-0 ${
+                                className={`flex min-h-[44px] items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#141D2B] lg:min-h-0 ${
                                     item.active
                                         ? 'bg-[#B91C1C] font-semibold text-white'
                                         : isItemLoading
@@ -82,6 +87,7 @@ function SidebarGroup({
                             >
                                 <Icon
                                     name={item.icon}
+                                    aria-hidden="true"
                                     className={`h-4 w-4 shrink-0 ${
                                         item.active || isItemLoading
                                             ? 'text-white'
@@ -104,7 +110,7 @@ function SidebarGroup({
                                                 data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
                                                 className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
                                                     item.active
-                                                        ? 'bg-white text-[#14532D]'
+                                                        ? 'bg-white text-[#141D2B]'
                                                         : 'bg-[#1F2B3D] text-[#EEF2F7]'
                                                 }`}
                                             >
@@ -131,6 +137,7 @@ function SidebarGroup({
                             >
                                 <Icon
                                     name={item.icon}
+                                    aria-hidden="true"
                                     className="h-4 w-4 shrink-0 text-slate-600"
                                 />
                                 <span className="min-w-0 flex-1 whitespace-normal leading-snug">
@@ -149,7 +156,7 @@ function SidebarGroup({
 
     if (group.isDropdown) {
         return (
-            <div className="pt-3 first:pt-0.5">
+            <div className="pt-3 first:pt-0.5" data-sidebar-group-wrapper={group.title}>
                 <button
                     type="button"
                     onClick={() => setOpen((prev) => !prev)}
@@ -157,7 +164,7 @@ function SidebarGroup({
                     aria-controls={listId}
                     data-sidebar-toggle="true"
                     data-sidebar-group={group.title}
-                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider transition hover:bg-slate-800/60 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green focus-visible:ring-offset-1 focus-visible:ring-offset-[#14532D] ${
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider transition hover:bg-slate-800/60 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#141D2B] ${
                         group.active && !open
                             ? 'bg-white/5 text-white'
                             : group.active
@@ -170,50 +177,134 @@ function SidebarGroup({
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                         {!open && groupBadgeTotal > 0 && (
-                            <span
-                                aria-label={`${groupBadgeTotal} item menunggu di ${group.title}`}
-                                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1F2B3D] px-1.5 text-[11px] font-bold leading-none text-[#EEF2F7] tabular-nums"
-                            >
-                                {formatBadgeCount(groupBadgeTotal)}
-                            </span>
+                            <>
+                                {' '}
+                                <span
+                                    data-sidebar-group-badge={group.title}
+                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1F2B3D] px-1.5 text-[11px] font-bold leading-none text-[#EEF2F7] tabular-nums"
+                                >
+                                    {groupBadgeTotal > 99 ? (
+                                        <>
+                                            <span aria-hidden="true">{formatBadgeCount(groupBadgeTotal)}</span>
+                                            <span className="sr-only">{`${groupBadgeTotal} item menunggu di ${group.title}`}</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            {groupBadgeTotal}
+                                            <span className="sr-only">{` item menunggu di ${group.title}`}</span>
+                                        </>
+                                    )}
+                                </span>
+                            </>
                         )}
                         <span
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition-transform ${
-                                open ? 'rotate-180 text-blue-400' : ''
+                            aria-hidden="true"
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded motion-safe:transition-transform ${
+                                open ? 'rotate-180 text-blue-400' : 'text-slate-400'
                             }`}
                         >
                             <Icon name="chevron" className="h-3.5 w-3.5" />
                         </span>
                     </span>
                 </button>
-                {open && renderItems()}
+                {renderItems(!open)}
             </div>
         );
     }
 
     return (
         <div className="pt-3 first:pt-0.5">
-            <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                {group.title}
-            </div>
+            {group.title && (
+                <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {group.title}
+                </div>
+            )}
             {renderItems()}
         </div>
     );
 }
 
 export default function ErpLayout({ title, children }: ErpLayoutProps) {
-    const { auth, app, navigation, navBadges, flash } = usePage().props;
+    const { auth, app, navigation, navBadges, notifications, flash } = usePage().props;
     const user = auth.user;
     const badges = navBadges ?? {};
+    const notificationState = notifications ?? { unreadCount: 0, items: [] };
+    const [notifOpen, setNotifOpen] = useState(false);
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [isMobileViewport, setIsMobileViewport] = useState(() =>
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(max-width: 1023px)').matches
+            : false,
+    );
     const [logoutOpen, setLogoutOpen] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
+    const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+    const closeSidebarButtonRef = useRef<HTMLButtonElement | null>(null);
+    const searchButtonRef = useRef<HTMLButtonElement | null>(null);
+    const paletteTriggerRef = useRef<HTMLElement | null>(null);
+
+    const restorePaletteFocus = useCallback(() => {
+        const target = paletteTriggerRef.current;
+        if (target?.isConnected) {
+            target.focus();
+        } else if (searchButtonRef.current?.isConnected) {
+            searchButtonRef.current.focus();
+        }
+        paletteTriggerRef.current = null;
+    }, []);
+
     const navState = useSyncExternalStore(
         subscribeNavigationState,
         getNavigationState,
         getNavigationState,
     );
+
+    const activeNavSignature = useMemo(
+        () =>
+            navigation.groups
+                .flatMap((group) =>
+                    group.items
+                        .filter((item) => item.active)
+                        .map((item) => `${group.title}:${item.label}:${item.href ?? ''}`),
+                )
+                .join('|'),
+        [navigation.groups],
+    );
+
+    const closeMobileSidebar = (restoreFocus = false) => {
+        setSidebarOpen(false);
+        if (restoreFocus && isMobileViewport) {
+            window.requestAnimationFrame(() => {
+                mobileMenuButtonRef.current?.focus();
+            });
+        }
+    };
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+            return;
+        }
+        const mediaQuery = window.matchMedia('(max-width: 1023px)');
+        const handleChange = () => {
+            setIsMobileViewport(mediaQuery.matches);
+            if (!mediaQuery.matches) {
+                setSidebarOpen(false);
+            }
+        };
+
+        handleChange();
+        mediaQuery.addEventListener('change', handleChange);
+        return () => mediaQuery.removeEventListener('change', handleChange);
+    }, []);
+
+    useEffect(() => {
+        if (sidebarOpen && isMobileViewport) {
+            window.requestAnimationFrame(() => {
+                closeSidebarButtonRef.current?.focus();
+            });
+        }
+    }, [sidebarOpen, isMobileViewport]);
 
     useEffect(() => {
         const successMessage = flash.success ?? flash.status;
@@ -245,7 +336,14 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
     useEffect(() => {
         const handleKeydown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
-                setSidebarOpen(false);
+                if (sidebarOpen) {
+                    setSidebarOpen(false);
+                    if (isMobileViewport) {
+                        window.requestAnimationFrame(() => {
+                            mobileMenuButtonRef.current?.focus();
+                        });
+                    }
+                }
                 return;
             }
             if (
@@ -255,26 +353,49 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                 event.key.toLowerCase() === 'k'
             ) {
                 event.preventDefault();
-                setPaletteOpen((prev) => !prev);
+                if (!paletteOpen) {
+                    const active = document.activeElement;
+                    paletteTriggerRef.current =
+                        active instanceof HTMLElement && active !== document.body
+                            ? active
+                            : searchButtonRef.current;
+                    setPaletteOpen(true);
+                } else {
+                    setPaletteOpen(false);
+                }
             }
         };
 
         window.addEventListener('keydown', handleKeydown);
         return () => window.removeEventListener('keydown', handleKeydown);
-    }, [user, logoutOpen]);
+    }, [user, logoutOpen, paletteOpen, sidebarOpen, isMobileViewport]);
 
     return (
         <>
             {title && <Head title={title} />}
 
             <div className="flex min-h-screen">
+                <a
+                    href="#main-content"
+                    inert={isMobileViewport && sidebarOpen}
+                    onClick={(event) => {
+                        event.preventDefault();
+                        const main = document.getElementById('main-content');
+                        main?.focus({ preventScroll: false });
+                        main?.scrollIntoView({ block: 'start', behavior: 'auto' });
+                    }}
+                    className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-primary-dark focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary-dark"
+                >
+                    Lewati ke konten utama
+                </a>
+
                 {/* Sidebar Gelap */}
                 <aside
                     id="erp-sidebar"
                     role={isMobileViewport && sidebarOpen ? 'dialog' : undefined}
                     aria-modal={isMobileViewport && sidebarOpen ? true : undefined}
                     inert={isMobileViewport && !sidebarOpen}
-                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#14532D] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
+                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
                     aria-label="Navigasi utama"
@@ -310,8 +431,9 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         </AppLink>
 
                         <button
+                            ref={closeSidebarButtonRef}
                             type="button"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green lg:hidden"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:hidden"
                             onClick={() => closeMobileSidebar(true)}
                             aria-label="Tutup menu"
                         >
@@ -320,13 +442,14 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     </div>
 
                     {/* 2. Menu Navigasi */}
-                    <nav className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3 pb-10 [scrollbar-color:#334155_transparent] [scrollbar-width:thin]">
+                    <nav aria-label="Menu modul" className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3 pb-10 [scrollbar-color:#334155_transparent] [scrollbar-width:thin]">
                         {navigation.groups.map((group) => (
                             <SidebarGroup
                                 key={group.title}
                                 group={group}
                                 badges={badges}
                                 pendingUrl={navState.pendingUrl}
+                                activeNavSignature={activeNavSignature}
                                 onNavigate={() => setSidebarOpen(false)}
                             />
                         ))}
@@ -366,7 +489,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             routeName="profile.edit"
                                             aria-label="Pengaturan Akun & Profil"
                                             title="Pengaturan Akun & Profil"
-                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-slate-400 bg-[#1F2B3D] px-2.5 py-1.5 text-xs font-medium text-[#EEF2F7] transition-colors duration-150 hover:bg-[#B91C1C] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green"
+                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-slate-400 bg-[#1F2B3D] px-2.5 py-1.5 text-xs font-medium text-[#EEF2F7] transition-colors duration-150 hover:bg-[#335A94] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                                         >
                                             <Icon
                                                 name="settings"
@@ -384,7 +507,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         }}
                                         aria-label="Keluar Sistem"
                                         title="Keluar Sistem"
-                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-[#A64446]/40 bg-[#A64446]/15 px-2.5 py-1.5 text-xs font-medium text-[#F4D6D6] transition-colors duration-150 hover:bg-[#A64446]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-[#F08C8E] bg-[#3B2229] px-2.5 py-1.5 text-xs font-medium text-[#FEE2E2] transition-colors duration-150 hover:bg-[#522A32] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                                     >
                                         <Icon
                                             name="logout"
@@ -401,18 +524,23 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                 {/* Overlay Mobile */}
                 {sidebarOpen && (
                     <div
-                        onClick={() => setSidebarOpen(false)}
+                        aria-hidden="true"
+                        onClick={() => closeMobileSidebar(true)}
                         className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-sm lg:hidden"
                     />
                 )}
 
                 {/* Konten Utama */}
-                <div className="flex min-w-0 flex-1 flex-col">
+                <div
+                    inert={isMobileViewport && sidebarOpen}
+                    className="flex min-w-0 flex-1 flex-col"
+                >
                     <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:px-6">
                         <div className="flex min-w-0 items-center gap-3">
                             <button
+                                ref={mobileMenuButtonRef}
                                 type="button"
-                                className="rounded-lg p-2 text-ink hover:bg-slate-100 lg:hidden"
+                                className="rounded-lg p-2 text-ink hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
                                 onClick={() => setSidebarOpen(true)}
                                 aria-label="Buka menu"
                                 aria-expanded={sidebarOpen}
@@ -443,18 +571,21 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         {user && (
                             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                                 <button
+                                    ref={searchButtonRef}
                                     type="button"
-                                    onClick={() => setPaletteOpen(true)}
-                                    aria-label="Buka pencarian cepat (Ctrl+K)"
-                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-[#F0F4F9] px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-[#E5EAF1] hover:text-ink sm:px-3.5"
+                                    onClick={() => {
+                                        paletteTriggerRef.current = searchButtonRef.current;
+                                        setPaletteOpen(true);
+                                    }}
+                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-outline bg-[#F0F4F9] px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-[#E5EAF1] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3.5"
                                 >
                                     <Icon
                                         name="search"
                                         className="h-4 w-4 shrink-0 text-muted"
                                     />
-                                    <span className="hidden md:inline">
+                                    <span className="sr-only md:not-sr-only">
                                         Cari cepat...
-                                    </span>
+                                    </span>{' '}
                                     <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-[11px] font-medium text-muted sm:inline-block">
                                         Ctrl K
                                     </kbd>
@@ -526,7 +657,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                                         { preserveScroll: false },
                                                                     );
                                                                 }}
-                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                                     item.read ? 'bg-white' : 'bg-[#EEF4FC]'
                                                                 }`}
                                                             >
@@ -572,7 +703,11 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         )}
                     </header>
 
-                    <main className="min-w-0 flex-1 p-4 sm:p-6">
+                    <main
+                        id="main-content"
+                        tabIndex={-1}
+                        className="min-w-0 flex-1 scroll-mt-20 p-4 sm:p-6"
+                    >
                         {children}
                     </main>
                 </div>
@@ -583,6 +718,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     <CommandPalette
                         open={paletteOpen}
                         onOpenChange={setPaletteOpen}
+                        onRestoreFocus={restorePaletteFocus}
                     />
                     <LogoutDialog
                         open={logoutOpen}

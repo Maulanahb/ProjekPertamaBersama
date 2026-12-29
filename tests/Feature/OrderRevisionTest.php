@@ -22,7 +22,7 @@ class OrderRevisionTest extends TestCase
     {
         $rs = Customer::factory()->create();
         $user = User::factory()->customer($rs->id)->create();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 50]);
         $this->publishTestPrices([$rice->id => 12000]);
         $this->createPendingOrder($user, $rice, 20, today()->toDateString());

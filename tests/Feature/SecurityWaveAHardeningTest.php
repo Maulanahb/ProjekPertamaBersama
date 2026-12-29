@@ -137,13 +137,31 @@ class SecurityWaveAHardeningTest extends TestCase
         (new ExportDataJob('customers', 'csv', $gudang->id))->handle(app(ExportService::class));
         $this->assertEmpty(Storage::disk('local')->allFiles('exports'));
 
-        // Gudang mengekspor ingredients dengan includeBuyPrice=true tetap harus dikupas harga belinya
+        // Gudang mengekspor ingredients dengan includeBuyPrice=true tetap harus dikupas harga beli & jualnya
         (new ExportDataJob('ingredients', 'csv', $gudang->id, null, true))->handle(app(ExportService::class));
         $files = Storage::disk('local')->allFiles('exports');
         $this->assertCount(1, $files);
         $content = (string) Storage::disk('local')->get($files[0]);
         $this->assertStringNotContainsString('Harga Beli Pasar', $content);
+        $this->assertStringNotContainsString('Harga Jual Kontrak', $content);
+        $this->assertStringContainsString('Stok Saat Ini', $content);
         $this->assertStringNotContainsString('42.000', $content);
+
+        // Admin Operasional mengekspor ingredients tetap harus dikupas stok & harga belinya walau job membawa flag true
+        $operationalAdmin = User::factory()->create([
+            'role' => UserRole::Admin,
+            'status' => UserStatus::Aktif,
+        ]);
+        Storage::disk('local')->delete($files);
+        (new ExportDataJob('ingredients', 'csv', $operationalAdmin->id, null, true, true, true))->handle(app(ExportService::class));
+        $adminFiles = Storage::disk('local')->allFiles('exports');
+        $this->assertCount(1, $adminFiles);
+        $adminContent = (string) Storage::disk('local')->get($adminFiles[0]);
+        $this->assertStringNotContainsString('Stok Saat Ini', $adminContent);
+        $this->assertStringNotContainsString('Stok Minimum', $adminContent);
+        $this->assertStringNotContainsString('Harga Beli Pasar', $adminContent);
+        $this->assertStringContainsString('Harga Jual Kontrak', $adminContent);
+        $this->assertStringNotContainsString('42.000', $adminContent);
     }
 
     public function test_process_ingredient_import_job_aborts_and_cleans_file_for_revoked_or_non_admin_user(): void
@@ -241,7 +259,7 @@ class SecurityWaveAHardeningTest extends TestCase
 
     public function test_po_cannot_be_marked_received_prematurely_or_cancelled_after_confirmed_receipt(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => UserStatus::Aktif]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => UserStatus::Aktif]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang, 'status' => UserStatus::Aktif]);
         $vendor = Supplier::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['current_stock' => 0, 'unit' => 'kg']);

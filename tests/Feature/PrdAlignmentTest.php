@@ -19,7 +19,7 @@ class PrdAlignmentTest extends TestCase
     public function test_selection_evidence_and_delivery_controls(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $customer = User::factory()->customer(Customer::factory()->create()->id)->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 50]);

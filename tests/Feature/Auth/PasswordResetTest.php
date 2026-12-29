@@ -91,7 +91,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_view_password_reset_requests_list(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->create(['name' => 'Budi Pemohon']);
         PasswordResetRequest::create([
             'user_id' => $user->id,
@@ -114,7 +114,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_filter_reset_requests_by_staff_name_and_see_google_link_without_its_id(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $staff = User::factory()->gudang()->create(['name' => 'Rani Gudang', 'google_id' => 'google-staff']);
         foreach ([$staff, $admin] as $user) {
             PasswordResetRequest::create([
@@ -162,7 +162,7 @@ class PasswordResetTest extends TestCase
 
     public function test_approval_rejects_non_pending_requests_and_archived_users(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $user = User::factory()->gudang()->create();
         $reset = $user->passwordResetRequests()->create(['email' => $user->email, 'status' => PasswordResetStatus::Gagal]);
         $url = route('admin.password-resets.approve', $reset);
@@ -179,7 +179,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_approve_password_reset_request_and_update_password(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->create([
             'email' => 'staff@foodflow.test',
             'password' => Hash::make('old-password'),
@@ -226,7 +226,7 @@ class PasswordResetTest extends TestCase
 
     public function test_generated_password_is_only_shown_on_the_first_visit_after_reset(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->gudang()->create();
         $reset = PasswordResetRequest::create([
             'user_id' => $user->id,
@@ -253,7 +253,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_reject_password_reset_request(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->create();
 
         $resetRequest = PasswordResetRequest::create([
@@ -271,5 +271,273 @@ class PasswordResetTest extends TestCase
         $resetRequest->refresh();
         $this->assertSame(PasswordResetStatus::Gagal, $resetRequest->status);
         $this->assertSame('Permintaan tidak valid.', $resetRequest->admin_notes);
+    }
+
+    public function test_reject_does_not_overwrite_request_already_approved_by_another_admin(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $user = User::factory()->gudang()->create();
+        $resetRequest = PasswordResetRequest::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin2)
+            ->put(route('admin.password-resets.approve', $resetRequest), [
+                'mode' => 'manual',
+                'password' => 'NewPassword123',
+                'password_confirmation' => 'NewPassword123',
+                'notes' => 'Disetujui Admin 2.',
+            ])
+            ->assertRedirect(route('admin.password-resets.index'));
+
+        $processedAt = $resetRequest->refresh()->processed_at;
+        $updatedPasswordHash = $user->refresh()->password;
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin1)
+            ->from(route('admin.password-resets.index'))
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => 'Ditolak dari layar lama Admin 1.',
+            ]);
+
+        $response->assertRedirect(route('admin.password-resets.index'));
+        $response->assertSessionHasErrors([
+            'status' => 'Permintaan pemulihan ini sudah diproses.',
+        ]);
+
+        $resetRequest->refresh();
+        $this->assertSame(PasswordResetStatus::Selesai, $resetRequest->status);
+        $this->assertSame($admin2->id, $resetRequest->processed_by);
+        $this->assertSame('Disetujui Admin 2.', $resetRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($resetRequest->processed_at));
+        $this->assertSame($updatedPasswordHash, $user->refresh()->password);
+    }
+
+    public function test_duplicate_reject_does_not_overwrite_existing_rejection(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $user = User::factory()->gudang()->create();
+        $resetRequest = PasswordResetRequest::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin1)
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => 'Ditolak pertama oleh Admin 1.',
+            ])
+            ->assertRedirect(route('admin.password-resets.index'));
+
+        $processedAt = $resetRequest->refresh()->processed_at;
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin2)
+            ->from(route('admin.password-resets.index'))
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => 'Ditolak ulang oleh Admin 2.',
+            ]);
+
+        $response->assertRedirect(route('admin.password-resets.index'));
+        $response->assertSessionHasErrors([
+            'status' => 'Permintaan pemulihan ini sudah diproses.',
+        ]);
+
+        $resetRequest->refresh();
+        $this->assertSame(PasswordResetStatus::Gagal, $resetRequest->status);
+        $this->assertSame($admin1->id, $resetRequest->processed_by);
+        $this->assertSame('Ditolak pertama oleh Admin 1.', $resetRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($resetRequest->processed_at));
+    }
+
+    public function test_approve_does_not_overwrite_request_already_rejected_by_another_admin(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $user = User::factory()->gudang()->create();
+        $user->createToken('active-session');
+        $originalPasswordHash = $user->password;
+        $resetRequest = PasswordResetRequest::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin2)
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => 'Ditolak oleh Admin 2.',
+            ])
+            ->assertRedirect(route('admin.password-resets.index'));
+
+        $processedAt = $resetRequest->refresh()->processed_at;
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin1)
+            ->from(route('admin.password-resets.index'))
+            ->put(route('admin.password-resets.approve', $resetRequest), [
+                'mode' => 'manual',
+                'password' => 'NewPassword123',
+                'password_confirmation' => 'NewPassword123',
+                'notes' => 'Disetujui dari layar lama Admin 1.',
+            ]);
+
+        $response->assertRedirect(route('admin.password-resets.index'));
+        $response->assertSessionHasErrors([
+            'status' => 'Permintaan pemulihan ini sudah diproses.',
+        ]);
+        $response->assertSessionMissing('generated_password');
+
+        $resetRequest->refresh();
+        $this->assertSame(PasswordResetStatus::Gagal, $resetRequest->status);
+        $this->assertSame($admin2->id, $resetRequest->processed_by);
+        $this->assertSame('Ditolak oleh Admin 2.', $resetRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($resetRequest->processed_at));
+        $this->assertSame($originalPasswordHash, $user->refresh()->password);
+        $this->assertCount(1, $user->tokens);
+    }
+
+    public function test_duplicate_approve_does_not_overwrite_existing_approval(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $user = User::factory()->gudang()->create();
+        $resetRequest = PasswordResetRequest::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin2)
+            ->put(route('admin.password-resets.approve', $resetRequest), [
+                'mode' => 'manual',
+                'password' => 'NewPassword123',
+                'password_confirmation' => 'NewPassword123',
+                'notes' => 'Disetujui pertama oleh Admin 2.',
+            ])
+            ->assertRedirect(route('admin.password-resets.index'));
+
+        $processedAt = $resetRequest->refresh()->processed_at;
+        $updatedPasswordHash = $user->refresh()->password;
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin1)
+            ->from(route('admin.password-resets.index'))
+            ->put(route('admin.password-resets.approve', $resetRequest), [
+                'mode' => 'auto',
+                'notes' => 'Disetujui ulang dari layar lama Admin 1.',
+            ]);
+
+        $response->assertRedirect(route('admin.password-resets.index'));
+        $response->assertSessionHasErrors([
+            'status' => 'Permintaan pemulihan ini sudah diproses.',
+        ]);
+        $response->assertSessionMissing('generated_password');
+
+        $resetRequest->refresh();
+        $this->assertSame(PasswordResetStatus::Selesai, $resetRequest->status);
+        $this->assertSame($admin2->id, $resetRequest->processed_by);
+        $this->assertSame('Disetujui pertama oleh Admin 2.', $resetRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($resetRequest->processed_at));
+        $this->assertSame($updatedPasswordHash, $user->refresh()->password);
+    }
+
+    public function test_reject_validates_notes_in_indonesian(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $user = User::factory()->gudang()->create();
+        $resetRequest = PasswordResetRequest::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+
+        $tooLongResponse = $this->actingAs($admin)
+            ->from(route('admin.password-resets.index'))
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => str_repeat('a', 501),
+            ]);
+
+        $tooLongResponse->assertRedirect(route('admin.password-resets.index'));
+        $tooLongResponse->assertSessionHasErrors([
+            'notes' => 'Alasan penolakan tidak boleh lebih dari 500 karakter.',
+        ]);
+
+        $nonStringResponse = $this->actingAs($admin)
+            ->from(route('admin.password-resets.index'))
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => ['bukan-teks'],
+            ]);
+
+        $nonStringResponse->assertRedirect(route('admin.password-resets.index'));
+        $nonStringResponse->assertSessionHasErrors([
+            'notes' => 'Alasan penolakan harus berupa teks.',
+        ]);
+
+        $resetRequest->refresh();
+        $this->assertTrue($resetRequest->isPending());
+        $this->assertNull($resetRequest->processed_by);
+        $this->assertNull($resetRequest->processed_at);
+    }
+
+    public function test_reject_with_empty_notes_uses_default_indonesian_note(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $user = User::factory()->gudang()->create();
+        $resetRequest = PasswordResetRequest::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'status' => PasswordResetStatus::Diajukan,
+        ]);
+
+        $response = $this->actingAs($admin)
+            ->patch(route('admin.password-resets.reject', $resetRequest), [
+                'notes' => '',
+            ]);
+
+        $response->assertRedirect(route('admin.password-resets.index'));
+
+        $resetRequest->refresh();
+        $this->assertSame(PasswordResetStatus::Gagal, $resetRequest->status);
+        $this->assertSame($admin->id, $resetRequest->processed_by);
+        $this->assertSame('Permintaan belum dapat diproses oleh Admin.', $resetRequest->admin_notes);
+    }
+
+    public function test_resubmitting_forgot_password_with_existing_pending_request_keeps_single_pending_row(): void
+    {
+        $user = User::factory()->gudang()->create(['email' => 'ulang.reset@foodflow.test']);
+
+        $firstResponse = $this->post('/forgot-password', [
+            'email' => 'ulang.reset@foodflow.test',
+        ]);
+
+        $firstResponse->assertSessionHas(
+            'status',
+            'Jika alamat email tersebut terdaftar di sistem, permintaan pemulihan kata sandi telah diteruskan kepada Admin.'
+        );
+
+        $secondResponse = $this->post('/forgot-password', [
+            'email' => 'ULANG.RESET@foodflow.test',
+        ]);
+
+        $secondResponse->assertSessionHas(
+            'status',
+            'Jika alamat email tersebut terdaftar di sistem, permintaan pemulihan kata sandi telah diteruskan kepada Admin.'
+        );
+
+        $pendingRequests = PasswordResetRequest::query()
+            ->where('user_id', $user->id)
+            ->where('status', PasswordResetStatus::Diajukan)
+            ->get();
+
+        $this->assertCount(1, $pendingRequests);
+        $this->assertSame('ulang.reset@foodflow.test', $pendingRequests->first()->email);
     }
 }

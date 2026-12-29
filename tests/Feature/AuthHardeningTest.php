@@ -120,13 +120,21 @@ class AuthHardeningTest extends TestCase
         $this->assertTrue($admin->canAccessIntendedPath('https://FOODFLOW.test/admin/dashboard'));
         $this->assertTrue($admin->canAccessIntendedPath('http://'.request()->getHost().'/profile'));
         $this->assertTrue($admin->canAccessIntendedPath('/profile'));
-        $this->assertTrue($admin->canAccessIntendedPath('/gudang/dashboard'));
+        foreach (['/gudang/dashboard', '/shopping-list', '/material-receipts/create', '/reports/inventory', '/admin/price-periods/purchase-reference'] as $blocked) {
+            $this->assertFalse($admin->canAccessIntendedPath($blocked), $blocked);
+        }
+        $superAdmin = User::factory()->superAdmin()->make();
+        $gudang = User::factory()->gudang()->make();
+        $this->assertTrue($superAdmin->canAccessIntendedPath('/gudang/dashboard'));
+        $this->assertTrue($gudang->canAccessIntendedPath('/gudang/dashboard'));
+        $this->assertTrue($superAdmin->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
+        $this->assertFalse($gudang->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
     }
 
     private function createAdmin(): User
     {
         return User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::Aktif,
             'password' => Hash::make('AdminStrong123'),
         ]);

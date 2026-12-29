@@ -121,7 +121,7 @@ export default function ConfirmDialog({
                         type="button"
                         onClick={onCancel}
                         disabled={loading}
-                        className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                        className="rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
                     >
                         Batal
                     </button>

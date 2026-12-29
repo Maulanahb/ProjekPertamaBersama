@@ -74,13 +74,21 @@ class HandleInertiaRequests extends Middleware
             'app' => fn (): array => $this->resolveAppMetadata($request->user()),
             'navigation' => fn (): array => $this->navigationMenuService->forUser($request->user(), $request),
             'adminFlowCounts' => fn (): ?array => ($request->user()?->isAdmin() && $this->isAdminFlowRoute($request))
-                ? $this->resolveAdminFlowCounts()
+                ? $this->resolveAdminFlowCounts($request->user())
                 : null,
             'navBadges' => match (true) {
-                $request->user() === null || $request->user()->isCustomer() => [],
-                $request->user()->isGudang() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                $request->user() === null => [],
+                $request->user()->isGudang() || $request->user()->isCustomer() => fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
                 default => Inertia::defer(
                     fn (): array => $this->navigationMenuService->pendingBadgesForUser($request->user()),
+                    'nav-badges',
+                ),
+            },
+            'notifications' => match (true) {
+                $request->user() === null => ['unreadCount' => 0, 'items' => []],
+                $request->user()->isGudang() || $request->user()->isCustomer() => fn (): array => $this->resolveNotifications($request->user()),
+                default => Inertia::defer(
+                    fn (): array => $this->resolveNotifications($request->user()),
                     'nav-badges',
                 ),
             },
@@ -117,7 +125,8 @@ class HandleInertiaRequests extends Middleware
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Pemilik',
+            'super_admin' => 'Super Admin (Pemilik)',
+            'admin' => 'Admin Operasional',
             'gudang' => 'Staf Gudang',
             'customer' => 'Portal RS',
         ][$roleValue] ?? ucfirst($roleValue);
@@ -129,9 +138,11 @@ class HandleInertiaRequests extends Middleware
             ->map(static fn (string $word): string => Str::upper(Str::substr($word, 0, 1)))
             ->join('');
 
+        $isSuperAdmin = $user->isSuperAdmin();
         $isAdmin = $user->isAdmin();
         $isGudang = $user->isGudang();
         $isCustomer = $user->isCustomer();
+        $canAccessWarehouse = $user->canAccessWarehouse();
 
         return [
             'user' => [
@@ -145,30 +156,34 @@ class HandleInertiaRequests extends Middleware
                 'initials' => $initials !== '' ? $initials : Str::upper(Str::substr($user->name, 0, 1)),
             ],
             'permissions' => [
+                'warehouse.access' => $canAccessWarehouse,
                 'ptmas.intake.manage' => $isAdmin,
                 'ptmas.orders.view' => $isAdmin || $isGudang,
-                'ptmas.orders.fulfill' => $isAdmin || $isGudang,
+                'ptmas.orders.fulfill' => $canAccessWarehouse,
                 'ptmas.invoices.manage' => $isAdmin,
-                'ptmas.margin.view' => $isAdmin,
+                'ptmas.invoices.mark_paid' => $isSuperAdmin,
+                'ptmas.margin.view' => $isSuperAdmin,
                 'ptmas.prices.manage' => $isAdmin,
+                'ptmas.prices.publish' => $isSuperAdmin,
+                'ptmas.market_price.input' => $user->canInputMarketPrice(),
                 'portal.access' => $isCustomer,
                 'customers.view' => $isAdmin,
                 'customers.create' => $isAdmin,
                 'customers.update' => $isAdmin,
                 'customers.toggle' => $isAdmin,
                 'customers.delete' => $isAdmin,
-                'suppliers.view' => $isAdmin || $isGudang,
-                'suppliers.manage' => $isAdmin,
+                'suppliers.view' => $canAccessWarehouse,
+                'suppliers.manage' => $isSuperAdmin,
                 'ingredients.view' => $isAdmin || $isGudang,
                 'ingredients.manage' => $isAdmin,
-                'admin.users.manage' => $isAdmin,
-                'purchase-orders.view' => $isAdmin,
-                'purchase-orders.manage' => $isAdmin,
-                'material-receipts.view' => $isAdmin || $isGudang,
-                'material-receipts.create' => $isAdmin,
-                'material-receipts.confirm' => $isAdmin || $isGudang,
-                'stock-cards.view' => $isAdmin || $isGudang,
-                'stock-adjustments.create' => $isAdmin || $isGudang,
+                'admin.users.manage' => $isSuperAdmin,
+                'purchase-orders.view' => $isSuperAdmin,
+                'purchase-orders.manage' => $isSuperAdmin,
+                'material-receipts.view' => $canAccessWarehouse,
+                'material-receipts.create' => $canAccessWarehouse,
+                'material-receipts.confirm' => $canAccessWarehouse,
+                'stock-cards.view' => $canAccessWarehouse,
+                'stock-adjustments.create' => $canAccessWarehouse,
                 'profile.edit' => Route::has('profile.edit'),
             ],
         ];
@@ -208,6 +223,56 @@ class HandleInertiaRequests extends Middleware
             'operationalPeriodFull' => $now->translatedFormat('F Y'),
             'dashboardRoute' => $user instanceof User ? $user->getDashboardRoute() : null,
             'logoUrl' => null,
+        ];
+    }
+
+    /**
+     * Serialisasi ringkas notifikasi in-app milik pengguna aktif saja (tanpa email/WA otomatis).
+     *
+     * @return array{
+     *     unreadCount: int,
+     *     items: list<array{
+     *         id: string,
+     *         kind: string,
+     *         title: string,
+     *         message: string,
+     *         url: string,
+     *         read: bool,
+     *         createdAt: string
+     *     }>
+     * }
+     */
+    private function resolveNotifications(?User $user): array
+    {
+        if (! $user instanceof User) {
+            return ['unreadCount' => 0, 'items' => []];
+        }
+
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $unreadCount = $user->unreadNotifications()->count();
+        $items = $user->notifications()
+            ->latest()
+            ->limit(10)
+            ->get()
+            ->map(static function ($notification) use ($tz): array {
+                $data = is_array($notification->data) ? $notification->data : [];
+
+                return [
+                    'id' => (string) $notification->id,
+                    'kind' => (string) ($data['kind'] ?? 'info'),
+                    'title' => (string) ($data['title'] ?? 'Pemberitahuan'),
+                    'message' => (string) ($data['message'] ?? ''),
+                    'url' => (string) ($data['url'] ?? ''),
+                    'read' => $notification->read_at !== null,
+                    'createdAt' => $notification->created_at?->copy()->timezone($tz)->locale('id')->translatedFormat('d M H:i') ?? '',
+                ];
+            })
+            ->values()
+            ->all();
+
+        return [
+            'unreadCount' => $unreadCount,
+            'items' => $items,
         ];
     }
 
@@ -266,8 +331,9 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array{po_masuk: int, belanja: int, timbang: int, nota: int, invoice: int}
      */
-    private function resolveAdminFlowCounts(): array
+    private function resolveAdminFlowCounts(?User $user): array
     {
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
         $now = now((string) config('app.timezone', 'Asia/Jakarta'));
         $today = $now->toDateString();
         $tomorrow = $now->copy()->addDay()->toDateString();
@@ -278,14 +344,13 @@ class HandleInertiaRequests extends Middleware
         $monthStartTs = $now->copy()->startOfMonth()->startOfDay()->toDateTimeString();
         $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
 
-        $row = DB::selectOne(
-            "SELECT
-                (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
-            [
+        $warehouseSelect = $canAccessWarehouse
+            ? "(SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,"
+            : '0 AS belanja, 0 AS timbang,';
+
+        $bindings = $canAccessWarehouse
+            ? [
                 $today,
                 $tomorrow,
                 $todayStart,
@@ -297,13 +362,32 @@ class HandleInertiaRequests extends Middleware
                 $nextMonthStartTs,
                 $monthStartDate,
                 $nextMonthStartDate,
-            ],
+            ]
+            : [
+                $todayStart,
+                $tomorrowStart,
+                $today,
+                $tomorrow,
+                true,
+                $monthStartTs,
+                $nextMonthStartTs,
+                $monthStartDate,
+                $nextMonthStartDate,
+            ];
+
+        $row = DB::selectOne(
+            "SELECT
+                (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
+                {$warehouseSelect}
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
+                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
+            $bindings,
         );
 
         return [
             'po_masuk' => (int) ($row->po_masuk ?? 0),
-            'belanja' => (int) ($row->belanja ?? 0),
-            'timbang' => (int) ($row->timbang ?? 0),
+            'belanja' => $canAccessWarehouse ? (int) ($row->belanja ?? 0) : 0,
+            'timbang' => $canAccessWarehouse ? (int) ($row->timbang ?? 0) : 0,
             'nota' => (int) ($row->nota ?? 0),
             'invoice' => (int) ($row->invoice ?? 0),
         ];

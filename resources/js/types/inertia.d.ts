@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'gudang' | 'customer';
+export type UserRole = 'super_admin' | 'admin' | 'gudang' | 'customer';
 
 export interface AuthUser {
     id: number;
@@ -44,6 +44,7 @@ export interface NavigationItem {
 export interface NavigationGroup {
     title: string;
     isDropdown: boolean;
+    defaultOpen: boolean;
     active: boolean;
     items: NavigationItem[];
 }
@@ -64,9 +65,26 @@ export interface FlashMessages {
 export interface AdminFlowCounts {
     po_masuk: number;
     belanja: number;
+    pembelian_vendor?: number;
+    penerimaan?: number;
     timbang: number;
     nota: number;
     invoice: number;
+}
+
+export interface NotificationItem {
+    id: string;
+    kind: string;
+    title: string;
+    message: string;
+    url: string;
+    read: boolean;
+    createdAt: string;
+}
+
+export interface NotificationsProp {
+    unreadCount: number;
+    items: NotificationItem[];
 }
 
 export interface FoodFlowSharedProps {
@@ -75,6 +93,7 @@ export interface FoodFlowSharedProps {
     navigation: NavigationProp;
     adminFlowCounts?: AdminFlowCounts | null;
     navBadges?: Record<string, number>;
+    notifications?: NotificationsProp;
     flash: FlashMessages;
     migratedRoutes: string[];
     errors: Record<string, string>;

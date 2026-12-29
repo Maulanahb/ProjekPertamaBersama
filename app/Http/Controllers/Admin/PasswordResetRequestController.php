@@ -19,6 +19,8 @@ use Inertia\Response as InertiaResponse;
 
 class PasswordResetRequestController extends Controller
 {
+    private const ALREADY_PROCESSED_MESSAGE = 'Permintaan pemulihan ini sudah diproses.';
+
     /**
      * Tampilkan daftar seluruh permohonan pemulihan kata sandi.
      * Sesuai UC-02 Langkah 6.
@@ -84,7 +86,7 @@ class PasswordResetRequestController extends Controller
         $user = DB::transaction(function () use ($request, $passwordReset, $validated, $isAuto, $plainPassword, $revocation): User {
             $reset = PasswordResetRequest::query()->lockForUpdate()->findOrFail($passwordReset->id);
             if (! $reset->isPending()) {
-                throw ValidationException::withMessages(['status' => 'Permintaan pemulihan ini sudah diproses.']);
+                throw ValidationException::withMessages(['status' => self::ALREADY_PROCESSED_MESSAGE]);
             }
 
             $user = $reset->user()->lockForUpdate()->first();
@@ -92,14 +94,22 @@ class PasswordResetRequestController extends Controller
                 throw ValidationException::withMessages(['status' => 'Akun pengguna tidak ditemukan atau telah diarsipkan.']);
             }
 
+            $updated = PasswordResetRequest::query()
+                ->whereKey($reset->id)
+                ->where('status', PasswordResetStatus::Diajukan->value)
+                ->update([
+                    'status' => PasswordResetStatus::Selesai->value,
+                    'processed_by' => $request->user()->id,
+                    'admin_notes' => $validated['notes'] ?? ($isAuto ? 'Kata sandi sementara dibuat otomatis oleh sistem.' : 'Kata sandi baru telah dibuatkan oleh Admin.'),
+                    'processed_at' => now(),
+                ]);
+
+            if ($updated === 0) {
+                throw ValidationException::withMessages(['status' => self::ALREADY_PROCESSED_MESSAGE]);
+            }
+
             $user->update(['password' => Hash::make($plainPassword)]);
             $revocation->revokeAll($user);
-            $reset->update([
-                'status' => PasswordResetStatus::Selesai,
-                'processed_by' => $request->user()->id,
-                'admin_notes' => $validated['notes'] ?? ($isAuto ? 'Kata sandi sementara dibuat otomatis oleh sistem.' : 'Kata sandi baru telah dibuatkan oleh Admin.'),
-                'processed_at' => now(),
-            ]);
 
             return $user;
         });
@@ -154,19 +164,41 @@ class PasswordResetRequestController extends Controller
      */
     public function reject(Request $request, PasswordResetRequest $passwordReset): RedirectResponse
     {
-        $request->validate([
-            'notes' => ['nullable', 'string', 'max:500'],
-        ]);
+        $validated = $request->validate(
+            [
+                'notes' => ['nullable', 'string', 'max:500'],
+            ],
+            [
+                'notes.string' => 'Alasan penolakan harus berupa teks.',
+                'notes.max' => 'Alasan penolakan tidak boleh lebih dari :max karakter.',
+            ],
+        );
 
-        $passwordReset->update([
-            'status' => PasswordResetStatus::Gagal,
-            'processed_by' => $request->user()->id,
-            'admin_notes' => $request->input('notes', 'Permintaan belum dapat diproses oleh Admin.'),
-            'processed_at' => now(),
-        ]);
+        $email = DB::transaction(function () use ($request, $passwordReset, $validated): string {
+            $reset = PasswordResetRequest::query()->lockForUpdate()->findOrFail($passwordReset->id);
+            if (! $reset->isPending()) {
+                throw ValidationException::withMessages(['status' => self::ALREADY_PROCESSED_MESSAGE]);
+            }
+
+            $updated = PasswordResetRequest::query()
+                ->whereKey($reset->id)
+                ->where('status', PasswordResetStatus::Diajukan->value)
+                ->update([
+                    'status' => PasswordResetStatus::Gagal->value,
+                    'processed_by' => $request->user()->id,
+                    'admin_notes' => $validated['notes'] ?? 'Permintaan belum dapat diproses oleh Admin.',
+                    'processed_at' => now(),
+                ]);
+
+            if ($updated === 0) {
+                throw ValidationException::withMessages(['status' => self::ALREADY_PROCESSED_MESSAGE]);
+            }
+
+            return $reset->email;
+        });
 
         return redirect()
             ->route('admin.password-resets.index')
-            ->with('status', "Permintaan pemulihan untuk email {$passwordReset->email} telah ditolak/dibatalkan.");
+            ->with('status', "Permintaan pemulihan untuk email {$email} telah ditolak/dibatalkan.");
     }
 }

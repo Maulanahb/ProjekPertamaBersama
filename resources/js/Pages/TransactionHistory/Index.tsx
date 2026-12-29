@@ -133,7 +133,7 @@ export default function TransactionHistoryIndex({
                     <search>
                         <form onSubmit={handleSubmit} className="space-y-3" aria-label="Filter riwayat transaksi">
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                                <div>
+                                <div className="min-w-0">
                                     <label htmlFor="history-rs" className="mb-1 block text-xs font-semibold text-ink">
                                         Rumah Sakit
                                     </label>
@@ -155,7 +155,7 @@ export default function TransactionHistoryIndex({
                                     </select>
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label htmlFor="history-type" className="mb-1 block text-xs font-semibold text-ink">
                                         Jenis Aktivitas
                                     </label>
@@ -176,21 +176,21 @@ export default function TransactionHistoryIndex({
                                     </select>
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label htmlFor="history-from" className="mb-1 block text-xs font-semibold text-ink">
                                         Dari Tanggal
                                     </label>
                                     <DateInput id="history-from" value={from} onChange={setFrom} />
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label htmlFor="history-to" className="mb-1 block text-xs font-semibold text-ink">
                                         Sampai Tanggal
                                     </label>
                                     <DateInput id="history-to" value={to} onChange={setTo} />
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label htmlFor="history-search" className="mb-1 block text-xs font-semibold text-ink">
                                         Pencarian
                                     </label>
@@ -226,7 +226,7 @@ export default function TransactionHistoryIndex({
                         tabIndex={0}
                         role="region"
                         aria-label="Daftar riwayat transaksi operasional"
-                        className="table-region overflow-x-auto"
+                        className="table-region overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         <table className="w-full min-w-[820px] text-left text-xs">
                             <thead className="border-b border-line bg-canvas text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -278,7 +278,7 @@ export default function TransactionHistoryIndex({
                                                 <AppLink
                                                     href={entry.detail_url}
                                                     routeName={entry.detail_route}
-                                                    className="inline-flex min-h-8 items-center font-semibold text-primary hover:underline"
+                                                    className="inline-flex min-h-8 items-center rounded font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                 >
                                                     Lihat Detail
                                                 </AppLink>

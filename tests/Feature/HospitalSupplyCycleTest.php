@@ -24,7 +24,7 @@ class HospitalSupplyCycleTest extends TestCase
     {
         Storage::fake('local');
         $this->travelTo('2027-01-08 08:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $chicken = Ingredient::factory()->create([
             'name' => 'Ayam', 'unit' => 'kg', 'is_active' => true,
@@ -168,7 +168,7 @@ class HospitalSupplyCycleTest extends TestCase
 
     public function test_admin_sidebar_does_not_mark_delivered_orders_as_pending_and_nota_pdf_supports_download_mode(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $hospital = Customer::factory()->create(['phone' => '081234567890']);
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'current_stock' => 20, 'is_active' => true]);
@@ -219,11 +219,7 @@ class HospitalSupplyCycleTest extends TestCase
                         'Riwayat Transaksi',
                         'Harga Jual',
                         'Katalog Bahan (SKU)',
-                        'Beranda Gudang',
-                        'Pembelian & Penerimaan',
-                        'Kartu Stok',
-                        'Pembelian Vendor',
-                        'Pemasok',
+                        'Persediaan',
                         'Manajemen Akun',
                         'Cetak Laporan',
                     ] && $activeLabels === ['Belanja & Packing'];

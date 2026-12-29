@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\PurchaseOrderStatus;
 use App\Http\Requests\StorePurchaseOrderRequest;
 use App\Models\Ingredient;
+use App\Models\MaterialReceipt;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use Illuminate\Database\QueryException;
@@ -217,7 +218,7 @@ class PurchaseOrderController extends Controller
             ->with('success', "Purchase Order {$order->order_number} berhasil dibuat.");
     }
 
-    public function show(PurchaseOrder $purchaseOrder): InertiaResponse
+    public function show(Request $request, PurchaseOrder $purchaseOrder): InertiaResponse
     {
         $purchaseOrder->load([
             'vendor',
@@ -269,12 +270,17 @@ class PurchaseOrderController extends Controller
                 'receipt_number' => $receipt->receipt_number,
                 'receipt_date_formatted' => $receipt->receipt_date?->locale('id')->translatedFormat('d M Y'),
                 'officer_name' => $receipt->confirmer?->name ?? $receipt->creator?->name ?? $receipt->receiver?->name ?? '-',
+                'status' => $rcStatus->value,
                 'status_label' => $rcStatus->shortLabel(),
                 'status_variant' => $rcStatus->badgeVariant(),
             ];
         })->values()->all();
 
+        [$backUrl, $backLabel] = $this->resolveBackContext($request);
+
         return Inertia::render('PurchaseOrders/Show', [
+            'backUrl' => $backUrl,
+            'backLabel' => $backLabel,
             'order' => [
                 'id' => (int) $purchaseOrder->getKey(),
                 'order_number' => $purchaseOrder->order_number,
@@ -363,6 +369,59 @@ class PurchaseOrderController extends Controller
         return redirect()
             ->back()
             ->with('success', $outcome['message']);
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolveBackContext(Request $request): array
+    {
+        $from = trim((string) $request->query('from', ''));
+
+        if ($from === 'material-receipts') {
+            return [route('material-receipts.index'), 'Kembali ke Penerimaan'];
+        }
+
+        if ($from === 'material-receipt') {
+            $receiptId = $request->integer('receipt_id');
+            if ($receiptId > 0 && MaterialReceipt::query()->whereKey($receiptId)->exists()) {
+                return [route('material-receipts.show', $receiptId), 'Kembali ke Penerimaan'];
+            }
+        }
+
+        $params = [];
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            $params['search'] = mb_substr($search, 0, 120);
+        }
+
+        $status = trim((string) $request->query('status', ''));
+        if (PurchaseOrderStatus::tryFrom($status) !== null) {
+            $params['status'] = $status;
+        }
+
+        $orderDate = trim((string) $request->query('order_date', ''));
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $orderDate) === 1) {
+            [$year, $month, $day] = array_map('intval', explode('-', $orderDate));
+            if (checkdate($month, $day, $year)) {
+                $params['order_date'] = $orderDate;
+            }
+        }
+
+        $sort = strtolower(trim((string) $request->query('sort', '')));
+        $dir = strtolower(trim((string) $request->query('dir', '')));
+        $allowedSorts = ['order_number', 'order_date', 'expected_date', 'total_amount', 'status', 'created_at'];
+        if (in_array($sort, $allowedSorts, true) && in_array($dir, ['asc', 'desc'], true) && ($sort !== 'order_date' || $dir !== 'desc')) {
+            $params['sort'] = $sort;
+            $params['dir'] = $dir;
+        }
+
+        $page = $request->integer('page');
+        if ($page > 1) {
+            $params['page'] = $page;
+        }
+
+        return [route('purchase-orders.index', $params), 'Kembali ke Daftar'];
     }
 
     /**

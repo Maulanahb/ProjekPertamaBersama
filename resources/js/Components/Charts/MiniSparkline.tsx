@@ -41,7 +41,7 @@ function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
 
 export default function MiniSparkline({
     points,
-    color = '#B91C1C',
+    color = '#2563EB',
     ariaLabel,
     formatValue = (v) => formatRupiah(v),
     emptyText = 'Belum ada pergerakan harian pada periode ini',

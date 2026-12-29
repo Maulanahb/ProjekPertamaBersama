@@ -181,17 +181,29 @@ class ActiveAccessAndOrderSearchTest extends TestCase
                 ->assertOk();
         }
 
-        // lookup.ingredients: Admin mendapat harga beli & jual, Gudang tidak menerima keduanya.
+        // lookup.ingredients: Super Admin mendapat stok+harga beli+jual, Admin hanya jual tanpa stok/beli, Gudang hanya stok tanpa keduanya.
+        $superAdminIng = $this->actingAs(User::factory()->superAdmin()->create())
+            ->getJson(route('lookup.ingredients', ['q' => 'Ayam Fillet Uji']))
+            ->assertOk();
+        $this->assertArrayHasKey('standard_price', $superAdminIng->json('data.0'));
+        $this->assertArrayHasKey('selling_price', $superAdminIng->json('data.0'));
+        $this->assertArrayHasKey('current_stock', $superAdminIng->json('data.0'));
+        $this->assertArrayHasKey('minimum_stock', $superAdminIng->json('data.0'));
+
         $adminIng = $this->actingAs($admin)
             ->getJson(route('lookup.ingredients', ['q' => 'Ayam Fillet Uji']))
             ->assertOk();
-        $this->assertArrayHasKey('standard_price', $adminIng->json('data.0'));
         $this->assertArrayHasKey('selling_price', $adminIng->json('data.0'));
+        $this->assertArrayNotHasKey('standard_price', $adminIng->json('data.0'));
+        $this->assertArrayNotHasKey('current_stock', $adminIng->json('data.0'));
+        $this->assertArrayNotHasKey('minimum_stock', $adminIng->json('data.0'));
+        $this->assertStringNotContainsString('31000', (string) $adminIng->getContent());
 
         $gudangIng = $this->actingAs($gudang)
             ->getJson(route('lookup.ingredients', ['q' => 'Ayam Fillet Uji']))
             ->assertOk();
         $this->assertSame('Ayam Fillet Uji', $gudangIng->json('data.0.name'));
+        $this->assertArrayHasKey('current_stock', $gudangIng->json('data.0'));
         $this->assertArrayNotHasKey('standard_price', $gudangIng->json('data.0'));
         $this->assertArrayNotHasKey('selling_price', $gudangIng->json('data.0'));
         $this->assertStringNotContainsString('31000', (string) $gudangIng->getContent());

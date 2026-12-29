@@ -8,7 +8,7 @@ import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-[20px] border border-line bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+    'block w-full rounded-[20px] border border-outline bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
 export const FORM_LABEL_CLASS =
     'mb-1.5 block text-label uppercase text-muted';
@@ -32,13 +32,28 @@ export function FormField({
         <div>
             <label htmlFor={htmlFor} className={FORM_LABEL_CLASS}>
                 {label}{' '}
-                {required && <span className="text-danger-text">*</span>}
+                {required && (
+                    <>
+                        <span aria-hidden="true" className="text-danger-text">*</span>
+                        <span className="sr-only"> (wajib diisi)</span>
+                    </>
+                )}
             </label>
             {children}
             {error && (
                 <p className="mt-1 text-small text-danger-text">{error}</p>
             )}
         </div>
+    );
+}
+
+export function RequiredFieldsLegend() {
+    return (
+        <p className="text-xs text-muted">
+            Kolom bertanda{' '}
+            <span aria-hidden="true" className="font-semibold text-danger-text">*</span>{' '}
+            wajib diisi.
+        </p>
     );
 }
 
@@ -67,11 +82,12 @@ export interface MonthInputProps {
     required?: boolean;
     disabled?: boolean;
     className?: string;
+    contextLabel?: string;
     'aria-label'?: string;
     'aria-labelledby'?: string;
 }
 
-export interface DateInputProps extends MonthInputProps {
+export interface DateInputProps extends Omit<MonthInputProps, 'contextLabel'> {
     onChange?: (isoDate: string) => void;
     min?: string;
     max?: string;
@@ -79,6 +95,7 @@ export interface DateInputProps extends MonthInputProps {
     autoFocus?: boolean;
     placeholder?: string;
     'aria-describedby'?: string;
+    'aria-invalid'?: boolean;
 }
 
 function useCalendarField<T extends HTMLInputElement | HTMLSelectElement>(
@@ -111,7 +128,7 @@ function displayDate(iso: string) {
     return iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 }
 
-function parseDate(text: string, min?: string, max?: string) {
+export function parseDate(text: string, min?: string, max?: string) {
     if (!text) return { iso: '', error: '' };
     const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
     if (!match) return { iso: '', error: 'Lengkapi tanggal dengan format hh/bb/tttt.' };
@@ -173,6 +190,7 @@ export function DateInput({
                 // An empty pattern rejects non-empty invalid dates on Enter before blur.
                 pattern={error ? '' : undefined}
                 required={required}
+                aria-required={required || undefined}
                 disabled={disabled}
                 readOnly={readOnly}
                 className={cn(FORM_INPUT_CLASS, 'rounded-[20px] py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text', className)}
@@ -209,13 +227,17 @@ const MONTHS = [
 ];
 
 export function MonthInput({
-    name, value, defaultValue = '', onChange, required, disabled, className, ...props
+    name, value, defaultValue = '', onChange, required, disabled, className, contextLabel, ...props
 }: MonthInputProps) {
     const [field, draft, setDraft] = useCalendarField<HTMLSelectElement>(value, defaultValue);
     const [year, month = ''] = draft.split('-');
     const center = Number(year) || 2027;
     const first = Math.max(1, Math.min(2024, center - 3));
     const last = Math.min(9999, Math.max(2030, center + 3));
+    const yearContext = contextLabel?.trim() || props['aria-label']?.trim();
+    const yearAriaLabel = yearContext
+        ? `Tahun ${yearContext}${required ? ' (wajib diisi)' : ''}`
+        : (required ? 'Tahun (wajib diisi)' : 'Tahun');
 
     function update(nextYear: string, nextMonth: string) {
         const next = `${nextYear}-${nextMonth}`;
@@ -227,9 +249,9 @@ export function MonthInput({
     return (
         <span className={cn('flex min-w-0 gap-2', className)}>
             <select
-                {...props} ref={field} aria-label={props['aria-label'] ?? (props.id ? undefined : 'Bulan')}
+                {...props} ref={field} aria-label={props['aria-label'] ?? (props.id || props['aria-labelledby'] ? undefined : 'Bulan')}
                 className={cn(FORM_INPUT_CLASS, 'w-auto min-w-0 flex-auto pr-8')}
-                required={required || !!year} disabled={disabled} value={month}
+                required={required || !!year} aria-required={(required || !!year) || undefined} disabled={disabled} value={month}
                 onChange={(event) => update(year, event.target.value)}
             >
                 <option value="" disabled={required}>Bulan</option>
@@ -238,9 +260,9 @@ export function MonthInput({
                 ))}
             </select>
             <select
-                aria-label={props['aria-label'] ? `Tahun ${props['aria-label']}` : 'Tahun'}
+                aria-label={yearAriaLabel}
                 className={cn(FORM_INPUT_CLASS, 'w-auto pr-8')}
-                required={required || !!month} disabled={disabled} value={year}
+                required={required || !!month} aria-required={(required || !!month) || undefined} disabled={disabled} value={year}
                 onChange={(event) => update(event.target.value, month)}
             >
                 <option value="" disabled={required}>Tahun</option>

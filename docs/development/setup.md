@@ -138,6 +138,10 @@ Deploy cabang `develop` menjalankan `HerminaPilotSeeder` sekali setelah tahap pe
 
 > Catatan keamanan: `PtMasDemoSeeder` otomatis menolak berjalan saat `APP_ENV=production` kecuali `PTMAS_ALLOW_DEMO_SEED=true` ditetapkan secara eksplisit.
 
+Jalankan `php artisan ptmas:seed-dummy-admin` untuk membuat Admin Operasional lokal (`admin.ops@ptmas.test`). Atur `PTMAS_DUMMY_ADMIN_PASSWORD` atau gunakan sandi acak yang ditampilkan sekali saat akun dibuat.
+
+Untuk menyiapkan akun dummy Super Admin (`Pak Iwan`, default `pakiwan@ptmas.test`) secara idempoten di lingkungan lokal/dev/staging tanpa menjalankan seeder demo penuh, jalankan `php artisan ptmas:seed-dummy-super-admin` (opsional set `PTMAS_DUMMY_OWNER_PASSWORD` atau `--password=...`, atau biarkan sistem membuat sandi acak 20 karakter sekali tampil; ditolak otomatis saat `APP_ENV=production`). Nama, email, dan sandi akun ini dapat diganti kapan saja melalui `/profile`.
+
 ---
 
 ## 5. Menjalankan Aplikasi & Build Frontend

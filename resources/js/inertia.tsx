@@ -37,11 +37,10 @@ function mountNavigationProgressBar(): void {
 
     const container = document.createElement('div');
     container.id = 'ptmas-nav-progress';
-    container.setAttribute('role', 'progressbar');
-    container.setAttribute('aria-label', 'Memuat halaman');
+    container.hidden = true;
     container.setAttribute('aria-hidden', 'true');
     container.style.cssText =
-        'position:fixed;top:0;left:0;right:0;z-index:9999;pointer-events:none;opacity:0;transition:opacity 120ms ease;';
+        'position:fixed;top:0;left:0;right:0;z-index:9999;pointer-events:none;display:none;opacity:0;transition:opacity 120ms ease;';
 
     const bar = document.createElement('div');
     bar.style.cssText =
@@ -57,8 +56,10 @@ function mountNavigationProgressBar(): void {
     container.appendChild(pill);
     document.body.appendChild(container);
 
+    const SAFETY_TIMEOUT_MS = 15_000;
     let trickleTimer: number | null = null;
     let hideTimer: number | null = null;
+    let safetyTimer: number | null = null;
     let width = 0;
 
     const clearTimers = () => {
@@ -70,13 +71,33 @@ function mountNavigationProgressBar(): void {
             window.clearTimeout(hideTimer);
             hideTimer = null;
         }
+        if (safetyTimer !== null) {
+            window.clearTimeout(safetyTimer);
+            safetyTimer = null;
+        }
+    };
+
+    const hideProgress = () => {
+        clearTimers();
+        container.style.opacity = '0';
+        container.setAttribute('aria-hidden', 'true');
+        container.removeAttribute('role');
+        container.removeAttribute('aria-live');
+        container.hidden = true;
+        container.style.display = 'none';
+        width = 0;
+        bar.style.width = '0%';
     };
 
     subscribeNavigationState((state) => {
         if (state.isNavigating) {
             clearTimers();
             width = Math.max(width, 28);
+            container.hidden = false;
+            container.style.display = 'block';
             container.style.opacity = '1';
+            container.setAttribute('role', 'status');
+            container.setAttribute('aria-live', 'polite');
             container.setAttribute('aria-hidden', 'false');
             bar.style.width = `${width}%`;
 
@@ -84,16 +105,15 @@ function mountNavigationProgressBar(): void {
                 width = Math.min(92, width + (92 - width) * 0.14);
                 bar.style.width = `${width.toFixed(1)}%`;
             }, 220);
+
+            safetyTimer = window.setTimeout(hideProgress, SAFETY_TIMEOUT_MS);
         } else if (width > 0) {
             clearTimers();
             width = 100;
             bar.style.width = '100%';
-            hideTimer = window.setTimeout(() => {
-                container.style.opacity = '0';
-                container.setAttribute('aria-hidden', 'true');
-                width = 0;
-                bar.style.width = '0%';
-            }, 160);
+            hideTimer = window.setTimeout(hideProgress, 160);
+        } else {
+            hideProgress();
         }
     });
 }

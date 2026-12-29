@@ -19,7 +19,7 @@ class ShoppingListTest extends TestCase
     public function test_reservations_are_shared_rechecked_and_released_after_revision(): void
     {
         $user = User::factory()->customer(Customer::factory()->create()->id)->create();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 5]);
         $this->publishTestPrices([$rice->id => 12000]);
         $this->actingAs($user)->get('/shopping-list')->assertForbidden();
@@ -57,7 +57,7 @@ class ShoppingListTest extends TestCase
 
     public function test_admin_shopping_list_handles_500_active_skus_across_multiple_orders(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $rsAlpha = Customer::factory()->create(['name' => 'RS Alpha Sehat']);
         $rsBeta = Customer::factory()->create(['name' => 'RS Beta Medika']);
@@ -295,7 +295,7 @@ class ShoppingListTest extends TestCase
     public function test_per_hospital_shopping_list_matches_combined_totals_for_two_hospitals_with_same_sku(): void
     {
         $today = today()->toDateString();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsAlpha = Customer::factory()->create(['name' => 'RS Alpha Malang']);
         $rsBeta = Customer::factory()->create(['name' => 'RS Beta Pasuruan']);
@@ -344,7 +344,7 @@ class ShoppingListTest extends TestCase
         $itemB->forceFill(['reserved_quantity' => 2])->save();
 
         $url = route('material-receipts.create', ['shopping' => $orderA->id.','.$orderB->id]);
-        $this->actingAs($gudang)->get($url)->assertForbidden();
+        $this->actingAs($gudang)->get($url)->assertOk();
         $this->actingAs($admin)->get($url)->assertInertia(fn ($page) => $page
             ->has('shoppingItems', 1)
             ->where('shoppingItems.0.ingredient_id', (string) $ayam->id)
@@ -402,7 +402,7 @@ class ShoppingListTest extends TestCase
     {
         $today = today()->toDateString();
         $tomorrow = today()->addDay()->toDateString();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsA = Customer::factory()->create(['name' => 'RS Alpha', 'nota_code' => 'ALPH']);
         $rsB = Customer::factory()->create(['name' => 'RS Beta', 'nota_code' => 'BETA']);
@@ -537,7 +537,7 @@ class ShoppingListTest extends TestCase
     {
         $today = today()->toDateString();
         $tomorrow = today()->addDay()->toDateString();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
 
         // Sengaja buat RS B lebih dulu di DB untuk menguji urutan tanggal -> RS -> PO -> barang

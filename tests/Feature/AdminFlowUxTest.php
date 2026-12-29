@@ -22,7 +22,7 @@ class AdminFlowUxTest extends TestCase
 
     public function test_admin_flow_counts_menu_and_role_isolation(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $customer = Customer::factory()->create(['is_active' => true]);
         $inactiveCustomer = Customer::factory()->create(['is_active' => false]);
@@ -179,23 +179,18 @@ class AdminFlowUxTest extends TestCase
                 ->where('adminFlowCounts.invoice', 1)
                 ->where('app.operationalPeriod', $currentMonth)
                 ->where('navigation.groups.0.items.0.label', 'Beranda & Margin')
+                ->where('navigation.groups.1.title', 'Operasional')
                 ->where('navigation.groups.1.items.0.label', 'Pesanan RS')
                 ->where('navigation.groups.1.items.1.label', 'Belanja & Packing')
                 ->where('navigation.groups.1.items.2.label', 'Riwayat Transaksi')
                 ->where('navigation.groups.1.items.3.label', 'Harga Jual')
                 ->where('navigation.groups.1.items.4.label', 'Katalog Bahan (SKU)')
-                ->has('navigation.groups.1.items', 5)
-                ->where('navigation.groups.2.title', 'Gudang & Pengadaan')
-                ->where('navigation.groups.2.isDropdown', true)
-                ->where('navigation.groups.2.items.0.label', 'Beranda Gudang')
-                ->where('navigation.groups.2.items.1.label', 'Pembelian & Penerimaan')
-                ->where('navigation.groups.2.items.2.label', 'Kartu Stok')
-                ->where('navigation.groups.2.items.3.label', 'Pembelian Vendor')
-                ->where('navigation.groups.2.items.4.label', 'Pemasok')
-                ->where('navigation.groups.3.title', 'Master Data')
-                ->has('navigation.groups.3.items', 2)
-                ->where('navigation.groups.3.items.0.label', 'Manajemen Akun')
-                ->where('navigation.groups.3.items.1.label', 'Cetak Laporan')
+                ->where('navigation.groups.1.items.5.label', 'Persediaan')
+                ->has('navigation.groups.1.items', 6)
+                ->where('navigation.groups.2.title', 'Master Data')
+                ->has('navigation.groups.2.items', 2)
+                ->where('navigation.groups.2.items.0.label', 'Manajemen Akun')
+                ->where('navigation.groups.2.items.1.label', 'Cetak Laporan')
             );
 
         // Verify clicking each target route returns the exact count shown in adminFlowCounts
@@ -216,14 +211,13 @@ class AdminFlowUxTest extends TestCase
                 ->where('selection.eligible_count', 1)
             );
 
-        // Admin opening Gudang dashboard activates Gudang & Pengadaan collapsible group
         $this->actingAs($admin)
             ->get('/gudang/dashboard')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('navigation.groups.0.items.0.active', false)
-                ->where('navigation.groups.2.active', true)
-                ->where('navigation.groups.2.items.0.active', true)
+                ->where('navigation.groups.2.active', false)
+                ->where('navigation.groups.2.items.0.active', false)
                 ->where('stats.ready_to_fulfill', 3)
                 ->where('stats.shopping_today_count', 1)
                 ->where('stats.overdue_fulfillment_count', 1)
@@ -240,7 +234,7 @@ class AdminFlowUxTest extends TestCase
         ]);
         foreach (['admin.users.index', 'customers.index', 'admin.account-requests.index', 'admin.password-resets.index'] as $route) {
             $this->actingAs($admin)->get(route($route))->assertOk()
-                ->assertInertia(fn ($page) => $page->where('navigation.groups.3.items.0.active', true));
+                ->assertInertia(fn ($page) => $page->where('navigation.groups.2.items.0.active', true));
         }
 
         $adminBadges = $menuService->pendingBadgesForUser($admin);
@@ -288,7 +282,7 @@ class AdminFlowUxTest extends TestCase
 
     public function test_shopping_list_and_supply_order_tabs_match_admin_flow_counts(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $customer = Customer::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);

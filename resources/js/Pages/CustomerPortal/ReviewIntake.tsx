@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import ItemNote from '@/Components/Forms/ItemNote';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -12,8 +12,9 @@ import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft } from '@/lib/useFormDraft';
 import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
-import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface CustomerIntakeDetail {
@@ -37,6 +38,7 @@ interface CustomerIntakeDetail {
     is_duplicate: boolean;
     raw_text?: string | null;
     status: string;
+    submitted_at?: string | null;
     supply_order_id?: number | null;
     split_orders?: {
         id: number;
@@ -68,8 +70,15 @@ interface EditableRow {
     notes: string;
 }
 
+type DraftRow = Omit<EditableRow, 'po_unit_price'>;
+
+const toDraftRow = ({ po_unit_price: _poUnitPrice, ...row }: EditableRow): DraftRow => {
+    void _poUnitPrice;
+    return row;
+};
+
 const PARSER_LABEL: Record<string, string> = {
-    gemini_flash: 'Gemini Flash AI',
+    gemini_flash: 'Pembaca Otomatis',
     local_spreadsheet: 'Parser Excel / CSV',
     rust_csv: 'Parser CSV (Rust)',
     local_text_parser: 'Parser Teks Lokal',
@@ -103,31 +112,112 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         return map;
     }, [catalog]);
 
-    const [rows, setRows] = useState<EditableRow[]>(() =>
-        matchedItems.length > 0
-            ? matchedItems.map((m, index) => ({
-                  source_index: index,
-                  po_unit_price: m.po_unit_price,
-                  raw_name: m.raw_name,
-                  ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
-                  unit: m.unit,
-                  quantity: m.quantity > 0 ? String(m.quantity) : '',
-                  unit_sell_price: m.contract_price || 0,
-                  nota_category: m.nota_category ?? '',
-                  notes: m.notes ?? '',
-              }))
-            : [
-                  {
-                      raw_name: '',
-                      ingredient_id: null,
-                      unit: '',
-                      quantity: '',
-                      unit_sell_price: 0,
-                      nota_category: '',
-                      notes: '',
-                  },
-              ],
+    const initialRows = useMemo<EditableRow[]>(
+        () =>
+            matchedItems.length > 0
+                ? matchedItems.map((m, index) => ({
+                      source_index: index,
+                      po_unit_price: m.po_unit_price,
+                      raw_name: m.raw_name,
+                      ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
+                      unit: m.unit,
+                      quantity: m.quantity > 0 ? String(m.quantity) : '',
+                      unit_sell_price: m.contract_price || 0,
+                      nota_category: m.nota_category ?? '',
+                      notes: m.notes ?? '',
+                  }))
+                : [
+                      {
+                          raw_name: '',
+                          ingredient_id: null,
+                          unit: '',
+                          quantity: '',
+                          unit_sell_price: 0,
+                          nota_category: '',
+                          notes: '',
+                      },
+                  ],
+        [matchedItems],
     );
+
+    const [rows, setRows] = useState<EditableRow[]>(() => initialRows);
+
+    const poUnitPriceBySourceIndex = useMemo(() => {
+        const map = new Map<number, number | null | undefined>();
+        for (const row of initialRows) {
+            if (typeof row.source_index === 'number') {
+                map.set(row.source_index, row.po_unit_price);
+            }
+        }
+        return map;
+    }, [initialRows]);
+
+    const draftData = useMemo(
+        () => ({
+            deliveryDate,
+            notaCategory,
+            notes,
+            rows: rows.map(toDraftRow),
+        }),
+        [deliveryDate, notaCategory, notes, rows],
+    );
+
+    const initialSnapshot = useMemo(
+        () =>
+            JSON.stringify({
+                deliveryDate: intake.delivery_date,
+                notaCategory: intake.nota_category ?? '',
+                notes: intake.notes ?? '',
+                rows: initialRows.map(toDraftRow),
+            }),
+        [intake.delivery_date, intake.nota_category, intake.notes, initialRows],
+    );
+
+    const isDraftDirty = isEditable && JSON.stringify(draftData) !== initialSnapshot;
+
+    const { clearDraft, notice: draftNotice } = useFormDraft({
+        key: `portal-intake:review:${intake.id}`,
+        data: draftData,
+        dirty: isDraftDirty,
+        enabled: isEditable,
+        restore: (saved) => {
+            setDeliveryDate(typeof saved.deliveryDate === 'string' ? saved.deliveryDate : intake.delivery_date);
+            setNotaCategory(typeof saved.notaCategory === 'string' ? saved.notaCategory : '');
+            setNotes(typeof saved.notes === 'string' ? saved.notes : '');
+            if (Array.isArray(saved.rows) && saved.rows.length > 0) {
+                setRows(
+                    saved.rows.map((row) => {
+                        const sourceIndex = typeof row.source_index === 'number' ? row.source_index : undefined;
+                        const ingredientId = typeof row.ingredient_id === 'number' ? row.ingredient_id : null;
+                        return {
+                            source_index: sourceIndex,
+                            po_unit_price:
+                                sourceIndex !== undefined ? poUnitPriceBySourceIndex.get(sourceIndex) : undefined,
+                            raw_name: typeof row.raw_name === 'string' ? row.raw_name : '',
+                            ingredient_id: ingredientId,
+                            unit: typeof row.unit === 'string' ? row.unit : '',
+                            quantity: typeof row.quantity === 'string' ? row.quantity : '',
+                            unit_sell_price:
+                                ingredientId && catalogById.has(ingredientId)
+                                    ? catalogById.get(ingredientId)!.contract_price
+                                    : typeof row.unit_sell_price === 'number'
+                                      ? row.unit_sell_price
+                                      : 0,
+                            nota_category: typeof row.nota_category === 'string' ? row.nota_category : '',
+                            notes: typeof row.notes === 'string' ? row.notes : '',
+                        };
+                    }),
+                );
+            }
+        },
+        onDiscard: () => {
+            setDeliveryDate(intake.delivery_date);
+            setNotaCategory(intake.nota_category ?? '');
+            setNotes(intake.notes ?? '');
+            setRows(initialRows);
+            setReviewRows(null);
+        },
+    });
 
     const handleSelectSku = (index: number, skuIdRaw: string) => {
         const skuId = skuIdRaw ? Number(skuIdRaw) : null;
@@ -289,6 +379,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                     })),
             },
             {
+                onSuccess: () => clearDraft(),
                 onFinish: () => setSubmitting(false),
             },
         );
@@ -298,6 +389,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         if (!isEditable || deleting) return;
         setDeleting(true);
         router.delete(route('portal.intakes.destroy', intake.id), {
+            onSuccess: () => clearDraft(),
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -307,13 +399,44 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
     const isImage = Boolean(intake.mime_type?.startsWith('image/'));
     const isPdf = intake.mime_type === 'application/pdf' || intake.source_type === 'pdf';
+    const pageMeta = isEditable
+        ? {
+              headTitle: `Periksa Ulang Tabel PO #${intake.id}`,
+              eyebrow: `Portal ${intake.customer_name} · Langkah 2 dari 2`,
+              title: 'Periksa Ulang dan Perbaiki Tabel Pesanan',
+              subtitle:
+                  'Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah.',
+          }
+        : intake.status === 'approved'
+          ? {
+                headTitle: `Status PO ${intake.po_number}`,
+                eyebrow: `Portal ${intake.customer_name} · Pesanan Disetujui`,
+                title: `Status PO ${intake.po_number}`,
+                subtitle:
+                    'Pesanan sudah disetujui Admin PT MAS dan masuk ke proses pengiriman. Pantau nota pengiriman dan invoice bulanan dari tautan berikut.',
+            }
+          : intake.status === 'rejected'
+            ? {
+                  headTitle: `Status PO ${intake.po_number}`,
+                  eyebrow: `Portal ${intake.customer_name} · Pesanan Ditolak`,
+                  title: `Status PO ${intake.po_number}`,
+                  subtitle:
+                      'PO ini tidak dapat diproses oleh Admin PT MAS. Periksa catatan atau kirim pesanan baru sesuai kebutuhan rumah sakit.',
+              }
+            : {
+                  headTitle: `Status PO ${intake.po_number}`,
+                  eyebrow: `Portal ${intake.customer_name} · Status Pesanan Terkirim`,
+                  title: `Status PO ${intake.po_number}`,
+                  subtitle:
+                      'PO sudah diterima sistem PT MAS dan sedang menunggu peninjauan Admin. Anda dapat memantau riwayat pengiriman, nota, dan invoice bulanan kapan saja.',
+              };
 
     return (
-        <ErpLayout title={`Periksa Ulang Tabel PO #${intake.id}`}>
+        <ErpLayout title={pageMeta.headTitle}>
             <PageHeader
-                eyebrow={`Portal ${intake.customer_name} · Langkah 2 dari 2`}
-                title="Periksa Ulang dan Perbaiki Tabel Pesanan"
-                subtitle="Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah."
+                eyebrow={pageMeta.eyebrow}
+                title={pageMeta.title}
+                subtitle={pageMeta.subtitle}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
@@ -321,19 +444,29 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             variant="outline"
                             size="sm"
                             aria-expanded={sourceOpen}
-                            aria-controls="portal-source-panel"
+                            aria-controls={sourceOpen ? 'portal-source-panel' : undefined}
                             onClick={() => setSourceOpen((prev) => !prev)}
                         >
                             <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
                             <span>{sourceOpen ? 'Ciutkan Sumber Asli' : 'Tampilkan Sumber Asli'}</span>
                         </Button>
+                        {!isEditable && (
+                            <AppLink
+                                href={route('portal.orders.index')}
+                                routeName="portal.orders.index"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                            >
+                                <Icon name="file" className="h-3.5 w-3.5" />
+                                <span>Riwayat &amp; Nota</span>
+                            </AppLink>
+                        )}
                         <AppLink
                             href={route('portal.dashboard')}
                             routeName="portal.dashboard"
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali ke Ringkasan
+                            <span>Ringkasan RS</span>
                         </AppLink>
                     </div>
                 }
@@ -342,6 +475,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             <div className="mb-4 space-y-3">
                 <FlashAlert />
                 <ErrorSummary errors={errors} />
+                {isEditable && draftNotice}
             </div>
 
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-mas-green-soft/60 px-5 py-4 text-mas-green-dark">
@@ -413,7 +547,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             ? 'border-emerald-200 bg-emerald-50/70'
                             : intake.status === 'rejected'
                               ? 'border-red-200 bg-red-50/70'
-                              : 'border-border-subtle bg-mas-green-soft/60/60'
+                              : 'border-blue-200 bg-blue-50/60'
                     }`}
                 >
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -564,7 +698,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 href={intake.file_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-primary bg-mas-green-soft/60 px-4 py-3 text-xs font-semibold text-mas-green hover:bg-mas-green-soft"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-primary bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                             >
                                 <Icon name="file" className="h-4 w-4" />
                                 <span>{`Unduh / Buka Berkas ${intake.original_filename || intake.source_type.toUpperCase()}`}</span>
@@ -588,6 +722,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 {/* Panel Kanan: Tabel Hasil Ekstraksi yang Dapat Direvisi */}
                 <form onSubmit={handleSubmit} className={`min-w-0 space-y-4 ${sourceOpen ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
                     <div className="rounded-xl border border-line bg-white p-5">
+                        {isEditable && (
+                            <div className="mb-3">
+                                <RequiredFieldsLegend />
+                            </div>
+                        )}
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div>
                                 <p className="mb-3 text-xs font-semibold">Nomor PO otomatis
@@ -596,7 +735,14 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             </div>
                             <div>
                                 <label htmlFor="delivery_date" className="mb-1 block text-xs font-semibold text-ink">
-                                    Tanggal Kirim <span className="text-red-600">*</span>
+                                    Tanggal Kirim
+                                    {isEditable && (
+                                        <>
+                                            {' '}
+                                            <span aria-hidden="true" className="text-danger-text">*</span>
+                                            <span className="sr-only"> (wajib diisi)</span>
+                                        </>
+                                    )}
                                     {deliveryDate && <span className="ml-2 font-normal text-muted">{formatCompactDate(deliveryDate)}</span>}
                                 </label>
                                 <DateInput
@@ -704,7 +850,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 <button
                                     type="button"
                                     onClick={addEmptyRow}
-                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-primary bg-mas-green-soft/60 px-3 py-1.5 text-xs font-semibold text-mas-green hover:bg-mas-green-soft"
+                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-primary bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                                 >
                                     <Icon name="plus" className="h-3.5 w-3.5" />
                                     Tambah Baris
@@ -712,17 +858,44 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             )}
                         </div>
 
-                        <div role="region" aria-label="Tabel item PO" tabIndex={0} className="overflow-x-auto">
+                        <div role="region" aria-label="Tabel item PO" tabIndex={0} className="relative overflow-x-auto">
                             {quote?.date === orderDate && quote.notice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{quote.notice}</p>}
                             {priceNotice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{priceNotice}</p>}
                             <table className="w-full min-w-[840px] text-left text-xs">
                                 <thead className="border-b border-line bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-muted">
                                     <tr>
-                                        <th className="px-3 py-2.5">Nama di PO</th>
+                                        <th className="px-3 py-2.5">
+                                            Nama di PO
+                                            {isEditable && (
+                                                <>
+                                                    {' '}
+                                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
+                                                </>
+                                            )}
+                                        </th>
                                         <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
                                         <th className="px-3 py-2.5">SKU Katalog Kontrak RS</th>
-                                        <th className="w-24 px-3 py-2.5 text-right">Jumlah</th>
-                                        <th className="w-24 px-3 py-2.5">Satuan *</th>
+                                        <th className="w-24 px-3 py-2.5 text-right">
+                                            Jumlah
+                                            {isEditable && (
+                                                <>
+                                                    {' '}
+                                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
+                                                </>
+                                            )}
+                                        </th>
+                                        <th className="w-24 px-3 py-2.5">
+                                            Satuan
+                                            {isEditable && (
+                                                <>
+                                                    {' '}
+                                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
+                                                </>
+                                            )}
+                                        </th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
                                         {isEditable && <th className="w-24 px-2 py-2.5 text-right">Aksi</th>}
                                     </tr>
@@ -881,7 +1054,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     <button
                                         type="button"
                                         onClick={() => setDeleteOpen(true)}
-                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-danger-text bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
                                     >
                                         <Icon name="trash" className="h-3.5 w-3.5" />
                                         Batalkan Draf
@@ -910,8 +1083,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         </AppLink>
                                     ))}
                                 </div>
-                            ) : (
-                                intake.supply_order_id && (
+                            ) : intake.supply_order_id ? (
+                                <div className="flex flex-wrap items-center gap-2">
                                     <AppLink
                                         href={route('portal.orders.show', intake.supply_order_id)}
                                         routeName="portal.orders.show"
@@ -920,7 +1093,34 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         <Icon name="eye" className="h-3.5 w-3.5" />
                                         Lihat Detail Pesanan &amp; Nota
                                     </AppLink>
-                                )
+                                    <AppLink
+                                        href={route('portal.invoices.index')}
+                                        routeName="portal.invoices.index"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                    >
+                                        <Icon name="clipboard" className="h-3.5 w-3.5" />
+                                        Invoice Bulanan
+                                    </AppLink>
+                                </div>
+                            ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <AppLink
+                                        href={route('portal.orders.index')}
+                                        routeName="portal.orders.index"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
+                                    >
+                                        <Icon name="file" className="h-3.5 w-3.5" />
+                                        Lihat Riwayat &amp; Nota
+                                    </AppLink>
+                                    <AppLink
+                                        href={route('portal.invoices.index')}
+                                        routeName="portal.invoices.index"
+                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                    >
+                                        <Icon name="clipboard" className="h-3.5 w-3.5" />
+                                        Invoice Bulanan
+                                    </AppLink>
+                                </div>
                             )}
                         </div>
                     </div>

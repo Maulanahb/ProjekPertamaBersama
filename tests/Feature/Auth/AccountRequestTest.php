@@ -92,7 +92,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_view_account_requests_list(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         AccountRequest::factory()->create([
             'name' => 'Budi Pemohon Akun',
             'email' => 'budi.akun@foodflow.test',
@@ -121,7 +121,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_approve_account_request_and_new_staff_can_login(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $accountRequest = AccountRequest::factory()->create([
             'name' => 'Dewi Gudang',
             'email' => 'dewi.gudang@foodflow.test',
@@ -164,7 +164,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_reject_account_request_without_creating_user(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $accountRequest = AccountRequest::factory()->create([
             'email' => 'tolak@foodflow.test',
             'status' => AccountRequestStatus::Diajukan,
@@ -185,9 +185,9 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_account_requests_index_avoids_n_plus_one_and_uses_minimal_queries(): void
     {
-        $admin = User::factory()->admin()->create();
-        $processorA = User::factory()->admin()->create();
-        $processorB = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
+        $processorA = User::factory()->superAdmin()->create();
+        $processorB = User::factory()->superAdmin()->create();
 
         AccountRequest::factory()->count(5)->create([
             'status' => AccountRequestStatus::Diajukan,
@@ -227,7 +227,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_account_requests_index_filters_status_and_search_accurately(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
 
         AccountRequest::factory()->create([
             'name' => 'Rani Dapur',
@@ -281,7 +281,7 @@ class AccountRequestTest extends TestCase
 
     public function test_admin_can_approve_account_request_in_google_only_mode_without_manual_password(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $accountRequest = AccountRequest::factory()->create([
             'name' => 'Andi Google',
             'email' => 'andi.google@gmail.com',
@@ -307,5 +307,289 @@ class AccountRequestTest extends TestCase
         $this->assertSame(UserRole::Gudang, $createdUser->role);
         $this->assertSame(UserStatus::Aktif, $createdUser->status);
         $this->assertNotEmpty($createdUser->password);
+    }
+
+    public function test_reject_does_not_overwrite_request_already_approved_by_another_admin(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $accountRequest = AccountRequest::factory()->create([
+            'name' => 'Raka Gudang',
+            'email' => 'raka.gudang@foodflow.test',
+            'requested_role' => UserRole::Gudang,
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin2)
+            ->put(route('admin.account-requests.approve', $accountRequest), [
+                'auth_mode' => 'hybrid',
+                'role' => UserRole::Gudang->value,
+                'password' => 'Password123',
+                'password_confirmation' => 'Password123',
+                'notes' => 'Disetujui Admin 2.',
+            ])
+            ->assertRedirect(route('admin.account-requests.index'));
+
+        $processedAt = $accountRequest->refresh()->processed_at;
+        $createdUser = User::where('email', 'raka.gudang@foodflow.test')->first();
+        $this->assertNotNull($createdUser);
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin1)
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => 'Ditolak dari layar lama Admin 1.',
+            ]);
+
+        $response->assertRedirect(route('admin.account-requests.index'));
+        $response->assertSessionHas('error', 'Pengajuan akun ini sudah pernah diproses sebelumnya.');
+
+        $accountRequest->refresh();
+        $this->assertSame(AccountRequestStatus::Disetujui, $accountRequest->status);
+        $this->assertSame($admin2->id, $accountRequest->processed_by);
+        $this->assertSame('Disetujui Admin 2.', $accountRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($accountRequest->processed_at));
+
+        $createdUser->refresh();
+        $this->assertSame(UserStatus::Aktif, $createdUser->status);
+        $this->assertSame(1, User::where('email', 'raka.gudang@foodflow.test')->count());
+    }
+
+    public function test_duplicate_reject_does_not_overwrite_existing_rejection(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $accountRequest = AccountRequest::factory()->create([
+            'email' => 'tolak.duplikat@foodflow.test',
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin1)
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => 'Ditolak pertama oleh Admin 1.',
+            ])
+            ->assertRedirect(route('admin.account-requests.index'));
+
+        $processedAt = $accountRequest->refresh()->processed_at;
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin2)
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => 'Ditolak ulang oleh Admin 2.',
+            ]);
+
+        $response->assertRedirect(route('admin.account-requests.index'));
+        $response->assertSessionHas('error', 'Pengajuan akun ini sudah pernah diproses sebelumnya.');
+
+        $accountRequest->refresh();
+        $this->assertSame(AccountRequestStatus::Ditolak, $accountRequest->status);
+        $this->assertSame($admin1->id, $accountRequest->processed_by);
+        $this->assertSame('Ditolak pertama oleh Admin 1.', $accountRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($accountRequest->processed_at));
+        $this->assertDatabaseMissing('users', ['email' => 'tolak.duplikat@foodflow.test']);
+    }
+
+    public function test_approve_does_not_overwrite_request_already_rejected_or_create_user(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $accountRequest = AccountRequest::factory()->create([
+            'name' => 'Dina Gudang',
+            'email' => 'dina.gudang@foodflow.test',
+            'requested_role' => UserRole::Gudang,
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin2)
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => 'Ditolak oleh Admin 2.',
+            ])
+            ->assertRedirect(route('admin.account-requests.index'));
+
+        $processedAt = $accountRequest->refresh()->processed_at;
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin1)
+            ->put(route('admin.account-requests.approve', $accountRequest), [
+                'auth_mode' => 'hybrid',
+                'role' => UserRole::Gudang->value,
+                'password' => 'Password123',
+                'password_confirmation' => 'Password123',
+                'notes' => 'Disetujui dari layar lama Admin 1.',
+            ]);
+
+        $response->assertRedirect(route('admin.account-requests.index'));
+        $response->assertSessionHas('error', 'Pengajuan akun ini sudah pernah diproses sebelumnya.');
+
+        $accountRequest->refresh();
+        $this->assertSame(AccountRequestStatus::Ditolak, $accountRequest->status);
+        $this->assertSame($admin2->id, $accountRequest->processed_by);
+        $this->assertSame('Ditolak oleh Admin 2.', $accountRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($accountRequest->processed_at));
+        $this->assertDatabaseMissing('users', ['email' => 'dina.gudang@foodflow.test']);
+    }
+
+    public function test_duplicate_approve_does_not_overwrite_existing_approval_or_create_duplicate_user(): void
+    {
+        $admin1 = User::factory()->superAdmin()->create();
+        $admin2 = User::factory()->superAdmin()->create();
+        $accountRequest = AccountRequest::factory()->create([
+            'name' => 'Tono Gudang',
+            'email' => 'tono.gudang@foodflow.test',
+            'requested_role' => UserRole::Gudang,
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $this->actingAs($admin2)
+            ->put(route('admin.account-requests.approve', $accountRequest), [
+                'auth_mode' => 'hybrid',
+                'role' => UserRole::Gudang->value,
+                'password' => 'Password123',
+                'password_confirmation' => 'Password123',
+                'notes' => 'Disetujui pertama oleh Admin 2.',
+            ])
+            ->assertRedirect(route('admin.account-requests.index'));
+
+        $processedAt = $accountRequest->refresh()->processed_at;
+        $firstUser = User::where('email', 'tono.gudang@foodflow.test')->first();
+        $this->assertNotNull($firstUser);
+
+        $this->travel(1)->minutes();
+
+        $response = $this->actingAs($admin1)
+            ->put(route('admin.account-requests.approve', $accountRequest), [
+                'auth_mode' => 'google_only',
+                'role' => UserRole::Admin->value,
+                'notes' => 'Disetujui ulang dari layar lama Admin 1.',
+            ]);
+
+        $response->assertRedirect(route('admin.account-requests.index'));
+        $response->assertSessionHas('error', 'Pengajuan akun ini sudah pernah diproses sebelumnya.');
+
+        $accountRequest->refresh();
+        $this->assertSame(AccountRequestStatus::Disetujui, $accountRequest->status);
+        $this->assertSame($admin2->id, $accountRequest->processed_by);
+        $this->assertSame('Disetujui pertama oleh Admin 2.', $accountRequest->admin_notes);
+        $this->assertTrue($processedAt->equalTo($accountRequest->processed_at));
+
+        $this->assertSame(1, User::withTrashed()->where('email', 'tono.gudang@foodflow.test')->count());
+        $firstUser->refresh();
+        $this->assertSame(UserRole::Gudang, $firstUser->role);
+        $this->assertTrue(Hash::check('Password123', $firstUser->password));
+    }
+
+    public function test_approve_rejects_duplicate_email_case_insensitively_and_rolls_back_on_unique_race(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        User::factory()->create(['email' => 'sudah.ada@foodflow.test']);
+
+        $existingRequest = AccountRequest::factory()->create([
+            'name' => 'Pemohon Duplikat',
+            'email' => 'Sudah.Ada@FoodFlow.Test',
+            'requested_role' => UserRole::Gudang,
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $duplicateResponse = $this->actingAs($admin)
+            ->put(route('admin.account-requests.approve', $existingRequest), [
+                'auth_mode' => 'google_only',
+                'role' => UserRole::Gudang->value,
+            ]);
+
+        $duplicateResponse->assertRedirect(route('admin.account-requests.index'));
+        $duplicateResponse->assertSessionHas('error', 'Email sudah.ada@foodflow.test sudah terdaftar pada data pengguna sistem.');
+
+        $existingRequest->refresh();
+        $this->assertTrue($existingRequest->isPending());
+        $this->assertNull($existingRequest->processed_by);
+        $this->assertNull($existingRequest->processed_at);
+
+        $raceRequest = AccountRequest::factory()->create([
+            'name' => 'Pemohon Race',
+            'email' => 'race.unique@foodflow.test',
+            'requested_role' => UserRole::Gudang,
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $injected = false;
+        User::creating(function (User $user) use (&$injected): void {
+            if (! $injected && $user->email === 'race.unique@foodflow.test') {
+                $injected = true;
+                DB::table('users')->insert([
+                    'name' => 'Concurrent User',
+                    'email' => 'race.unique@foodflow.test',
+                    'password' => Hash::make('Concurrent123'),
+                    'role' => UserRole::Gudang->value,
+                    'status' => UserStatus::Aktif->value,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+
+        $raceResponse = $this->actingAs($admin)
+            ->put(route('admin.account-requests.approve', $raceRequest), [
+                'auth_mode' => 'google_only',
+                'role' => UserRole::Gudang->value,
+            ]);
+
+        $raceResponse->assertRedirect(route('admin.account-requests.index'));
+        $raceResponse->assertSessionHas('error', 'Email race.unique@foodflow.test sudah terdaftar pada data pengguna sistem.');
+
+        $raceRequest->refresh();
+        $this->assertTrue($raceRequest->isPending());
+        $this->assertNull($raceRequest->processed_by);
+        $this->assertNull($raceRequest->processed_at);
+    }
+
+    public function test_reject_validates_notes_in_indonesian_and_uses_default_when_empty(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $accountRequest = AccountRequest::factory()->create([
+            'email' => 'validasi.tolak@foodflow.test',
+            'status' => AccountRequestStatus::Diajukan,
+        ]);
+
+        $tooLongResponse = $this->actingAs($admin)
+            ->from(route('admin.account-requests.index'))
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => str_repeat('a', 501),
+            ]);
+
+        $tooLongResponse->assertRedirect(route('admin.account-requests.index'));
+        $tooLongResponse->assertSessionHasErrors([
+            'notes' => 'Alasan penolakan tidak boleh lebih dari 500 karakter.',
+        ]);
+
+        $nonStringResponse = $this->actingAs($admin)
+            ->from(route('admin.account-requests.index'))
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => ['bukan-teks'],
+            ]);
+
+        $nonStringResponse->assertRedirect(route('admin.account-requests.index'));
+        $nonStringResponse->assertSessionHasErrors([
+            'notes' => 'Alasan penolakan harus berupa teks.',
+        ]);
+
+        $accountRequest->refresh();
+        $this->assertTrue($accountRequest->isPending());
+        $this->assertNull($accountRequest->processed_by);
+        $this->assertNull($accountRequest->processed_at);
+
+        $emptyNotesResponse = $this->actingAs($admin)
+            ->patch(route('admin.account-requests.reject', $accountRequest), [
+                'notes' => '',
+            ]);
+
+        $emptyNotesResponse->assertRedirect(route('admin.account-requests.index'));
+        $emptyNotesResponse->assertSessionHas('status');
+
+        $accountRequest->refresh();
+        $this->assertSame(AccountRequestStatus::Ditolak, $accountRequest->status);
+        $this->assertSame($admin->id, $accountRequest->processed_by);
+        $this->assertSame('Pengajuan akun belum dapat disetujui oleh Admin.', $accountRequest->admin_notes);
     }
 }

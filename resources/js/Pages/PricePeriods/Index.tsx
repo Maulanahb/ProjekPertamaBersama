@@ -1,6 +1,6 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import {
@@ -15,6 +15,7 @@ import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type {
     PreviousMonthPurchaseReferenceItem,
     PreviousMonthPurchaseReferenceResponse,
@@ -61,6 +62,55 @@ function formatSignedPercent(diff: number, prev: number): string {
     const pct = (diff / prev) * 100;
     const sign = pct > 0 ? '+' : '';
     return `${sign}${pct.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
+function getTodayJakartaIso(): string {
+    try {
+        return new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Jakarta',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).format(new Date());
+    } catch {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+}
+
+type PeriodLifecycleStatus = {
+    key: 'draft' | 'scheduled' | 'active' | 'ended';
+    label: 'Draf' | 'Terjadwal' | 'Aktif' | 'Berakhir';
+    variant: 'warning' | 'info' | 'success' | 'neutral';
+    textClass: string;
+};
+
+function getPeriodLifecycleStatus(period: Period, todayIso: string): PeriodLifecycleStatus {
+    if (!period.published_at) {
+        return { key: 'draft', label: 'Draf', variant: 'warning', textClass: 'text-amber-700' };
+    }
+    if (period.starts_on > todayIso) {
+        return { key: 'scheduled', label: 'Terjadwal', variant: 'info', textClass: 'text-info-text' };
+    }
+    if (period.ends_on < todayIso) {
+        return { key: 'ended', label: 'Berakhir', variant: 'neutral', textClass: 'text-slate-600' };
+    }
+    return { key: 'active', label: 'Aktif', variant: 'success', textClass: 'text-emerald-700' };
+}
+
+function pickDisplayPublishedPeriod(list: Period[], todayIso: string): Period | null {
+    const published = list
+        .filter((p) => p.published_at !== null)
+        .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id);
+
+    if (published.length === 0) {
+        return null;
+    }
+
+    return (
+        published.find((p) => p.starts_on <= todayIso && p.ends_on >= todayIso) ??
+        published[0]
+    );
 }
 
 function findPreviousPublished(target: Period, allPeriods: Period[]): Period | null {
@@ -183,15 +233,20 @@ export default function Index({
     periods,
     customers = [],
     selectedCustomerId = null,
+    today,
 }: {
     catalog: Item[];
     periods: Period[];
     customers?: CustomerOption[];
     selectedCustomerId?: number | string | null;
+    today?: string;
 }) {
     const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>(() =>
         resolveCustomerFilter(selectedCustomerId, customers),
     );
+    const [selectedYearFilter, setSelectedYearFilter] = useState<string>('all');
+    const [selectedStatusFilter, setSelectedStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
+    const [periodSearch, setPeriodSearch] = useState<string>('');
     const prevSelectedCustomerIdRef = useRef(selectedCustomerId);
     const draftSectionRef = useRef<HTMLFormElement>(null);
     const draftHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -203,8 +258,24 @@ export default function Index({
     const [draftFilter, setDraftFilter] = useState<DraftRowFilter>('all');
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
+    const [createScope, setCreateScope] = useState<string>(() => {
+        const initial = resolveCustomerFilter(selectedCustomerId, customers);
+        return initial === 'global' ? 'all' : initial;
+    });
+    const [initialFormSnapshot, setInitialFormSnapshot] = useState('');
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
-    const errors = usePage().props.errors;
+    const { errors, auth, app } = usePage().props;
+    const canPublish = Boolean(auth.permissions['ptmas.prices.publish']);
+    const canViewPurchaseReference = Boolean(auth.permissions['ptmas.margin.view']);
+    const todayIso = useMemo(() => {
+        if (today && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
+            return today;
+        }
+        if (app.operationalDateIso && /^\d{4}-\d{2}-\d{2}$/.test(app.operationalDateIso)) {
+            return app.operationalDateIso;
+        }
+        return getTodayJakartaIso();
+    }, [today, app.operationalDateIso]);
 
     const [inlineRefById, setInlineRefById] = useState<Record<number, PreviousMonthPurchaseReferenceItem>>({});
     const [inlineRefMeta, setInlineRefMeta] = useState<{
@@ -255,17 +326,140 @@ export default function Index({
                 .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null,
         [globalPeriods],
     );
+    const displayPublishedGlobal = useMemo(
+        () => pickDisplayPublishedPeriod(globalPeriods, todayIso),
+        [globalPeriods, todayIso],
+    );
+
+    const availableYears = useMemo(() => {
+        const years = new Set<string>();
+        for (const p of periods) {
+            if (p.starts_on && p.starts_on.length >= 4) {
+                years.add(p.starts_on.slice(0, 4));
+            }
+        }
+        return Array.from(years).sort((a, b) => b.localeCompare(a));
+    }, [periods]);
 
     const visiblePeriods = useMemo(() => {
-        if (selectedCustomerFilter === 'all') {
-            return periods;
+        const needle = periodSearch.trim().toLowerCase();
+        return periods
+            .filter((p) => {
+                if (selectedCustomerFilter === 'global' && p.customer_id !== null) {
+                    return false;
+                }
+                if (
+                    selectedCustomerFilter !== 'all' &&
+                    selectedCustomerFilter !== 'global' &&
+                    p.customer_id !== Number(selectedCustomerFilter)
+                ) {
+                    return false;
+                }
+                if (selectedYearFilter !== 'all' && !p.starts_on.startsWith(selectedYearFilter)) {
+                    return false;
+                }
+                if (selectedStatusFilter === 'published' && !p.published_at) {
+                    return false;
+                }
+                if (selectedStatusFilter === 'draft' && p.published_at) {
+                    return false;
+                }
+                if (needle) {
+                    const hay = `${p.customer_name ?? 'Harga Umum'} ${p.customer_nota_code ?? ''} ${p.starts_on} ${p.ends_on}`.toLowerCase();
+                    if (!hay.includes(needle)) {
+                        return false;
+                    }
+                }
+                return true;
+            })
+            .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id);
+    }, [periods, selectedCustomerFilter, selectedYearFilter, selectedStatusFilter, periodSearch]);
+
+    const groupedHospitalPeriods = useMemo(() => {
+        const groups: Array<{
+            key: string;
+            customerId: number | null;
+            title: string;
+            notaCode: string | null;
+            city: string | null;
+            periods: Period[];
+            latestPublished: Period | null;
+            displayPublished: Period | null;
+        }> = [];
+
+        const byCustomer = new Map<number, Period[]>();
+        const globalList: Period[] = [];
+        for (const p of visiblePeriods) {
+            if (p.customer_id === null) {
+                globalList.push(p);
+            } else {
+                const list = byCustomer.get(p.customer_id) ?? [];
+                list.push(p);
+                byCustomer.set(p.customer_id, list);
+            }
         }
-        if (selectedCustomerFilter === 'global') {
-            return globalPeriods;
+
+        const filteredCustomers =
+            selectedCustomerFilter === 'global'
+                ? []
+                : selectedCustomerFilter === 'all'
+                  ? customers
+                  : customers.filter((c) => String(c.id) === selectedCustomerFilter);
+
+        for (const c of filteredCustomers) {
+            const list = byCustomer.get(c.id) ?? [];
+            const needle = periodSearch.trim().toLowerCase();
+            if (list.length === 0 && (selectedYearFilter !== 'all' || selectedStatusFilter !== 'all' || needle !== '')) {
+                if (!needle || !`${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`.toLowerCase().includes(needle)) {
+                    continue;
+                }
+            }
+            const customerPeriods = periods.filter((p) => p.customer_id === c.id);
+            const latestPub =
+                customerPeriods
+                    .filter((p) => p.published_at !== null)
+                    .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null;
+
+            groups.push({
+                key: `rs-${c.id}`,
+                customerId: c.id,
+                title: c.name,
+                notaCode: c.nota_code ?? null,
+                city: c.city ?? null,
+                periods: list,
+                latestPublished: latestPub,
+                displayPublished: pickDisplayPublishedPeriod(customerPeriods, todayIso),
+            });
         }
-        const targetId = Number(selectedCustomerFilter);
-        return periods.filter((p) => p.customer_id === targetId);
-    }, [periods, globalPeriods, selectedCustomerFilter]);
+
+        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+            if (globalList.length > 0 || selectedCustomerFilter === 'global') {
+                groups.push({
+                    key: 'global',
+                    customerId: null,
+                    title: 'Harga Umum (Acuan Semua RS)',
+                    notaCode: null,
+                    city: null,
+                    periods: globalList,
+                    latestPublished: latestPublishedGlobal,
+                    displayPublished: displayPublishedGlobal,
+                });
+            }
+        }
+
+        return groups;
+    }, [
+        visiblePeriods,
+        customers,
+        periods,
+        latestPublishedGlobal,
+        displayPublishedGlobal,
+        todayIso,
+        selectedCustomerFilter,
+        selectedYearFilter,
+        selectedStatusFilter,
+        periodSearch,
+    ]);
 
     const latestPublished = useMemo(
         () =>
@@ -273,6 +467,10 @@ export default function Index({
                 .filter((p) => p.published_at)
                 .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id)[0] ?? null,
         [visiblePeriods],
+    );
+    const displayPublished = useMemo(
+        () => pickDisplayPublishedPeriod(visiblePeriods, todayIso),
+        [visiblePeriods, todayIso],
     );
 
     const selectedCustomerObj = useMemo(() => {
@@ -292,7 +490,7 @@ export default function Index({
         draftHeadingRef.current?.focus({ preventScroll: true });
     }, [isDraftOpen, draftSessionKey]);
 
-    function openDraft(period?: Period, edit = false) {
+    function buildDraftBaseline(period?: Period, edit = false) {
         const referencePeriod =
             edit && period ? findPreviousPublished(period, periods) ?? period : period ?? latestPublished;
 
@@ -319,34 +517,133 @@ export default function Index({
                   : '';
         }
 
+        const label = referencePeriod
+            ? `${referencePeriod.customer_name ? `Khusus RS · ${referencePeriod.customer_name} · ` : 'Umum (Semua RS) · '}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
+            : 'Harga dasar katalog';
+
+        return { prices, baseline, label };
+    }
+
+    function openDraft(period?: Period, edit = false, customerIdOverride?: string) {
+        const { prices, baseline, label } = buildDraftBaseline(period, edit);
+
         const defaultCustomerId =
-            period?.customer_id != null
-                ? String(period.customer_id)
-                : selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global'
-                  ? selectedCustomerFilter
-                  : '';
+            customerIdOverride !== undefined
+                ? customerIdOverride
+                : period?.customer_id != null
+                  ? String(period.customer_id)
+                  : selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global'
+                    ? selectedCustomerFilter
+                    : '';
+
+        const nextDraft: Draft = {
+            id: edit && period ? period.id : null,
+            customer_id: defaultCustomerId,
+            starts_on: edit && period ? period.starts_on : '',
+            ends_on: edit && period ? period.ends_on : '',
+            prices,
+        };
+
+        if (!(edit && period)) {
+            setCreateScope(defaultCustomerId || 'all');
+        }
 
         inlineRefAbortRef.current?.abort();
         setInlineRefById({});
         setInlineRefMeta(null);
         setInlineRefError('');
         setBase(baseline);
-        setBaseLabel(
-            referencePeriod
-                ? `${referencePeriod.customer_name ? `Khusus RS · ${referencePeriod.customer_name} · ` : 'Umum (Semua RS) · '}${formatCompactDate(referencePeriod.starts_on)} — ${formatCompactDate(referencePeriod.ends_on)}`
-                : 'Harga dasar katalog',
-        );
+        setBaseLabel(label);
         setSearch('');
         setDraftFilter('all');
+        setInitialFormSnapshot(JSON.stringify(nextDraft));
         setDraftSessionKey((k) => k + 1);
-        form.setData({
-            id: edit && period ? period.id : null,
-            customer_id: defaultCustomerId,
-            starts_on: edit && period ? period.starts_on : '',
-            ends_on: edit && period ? period.ends_on : '',
-            prices,
-        });
+        form.setData(nextDraft);
     }
+
+    const formSerialized = useMemo(() => JSON.stringify(form.data), [form.data]);
+    const isFormDirty = isDraftOpen && initialFormSnapshot !== '' && formSerialized !== initialFormSnapshot;
+
+    const createDraft = useFormDraft<Draft>({
+        key: `price-period:create:${createScope}`,
+        data: form.data,
+        dirty: isFormDirty && form.data.id === null,
+        enabled: !isDraftOpen || form.data.id === null,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
+            const restoredDraft: Draft = {
+                id: null,
+                customer_id: typeof saved.customer_id === 'string' ? saved.customer_id : '',
+                starts_on: typeof saved.starts_on === 'string' ? saved.starts_on : '',
+                ends_on: typeof saved.ends_on === 'string' ? saved.ends_on : '',
+                prices:
+                    saved.prices && typeof saved.prices === 'object'
+                        ? { ...defaultPrices, ...saved.prices }
+                        : defaultPrices,
+            };
+            const baselineDraft: Draft = {
+                id: null,
+                customer_id: createScope === 'all' ? '' : createScope,
+                starts_on: '',
+                ends_on: '',
+                prices: defaultPrices,
+            };
+            setBase(baseline);
+            setBaseLabel(label);
+            setInitialFormSnapshot(JSON.stringify(baselineDraft));
+            setDraftSessionKey((k) => k + 1);
+            form.setData(restoredDraft);
+        },
+        onDiscard: () => {
+            const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
+            const resetDraft: Draft = {
+                id: null,
+                customer_id: createScope === 'all' ? '' : createScope,
+                starts_on: '',
+                ends_on: '',
+                prices: defaultPrices,
+            };
+            setBase(baseline);
+            setBaseLabel(label);
+            setInitialFormSnapshot(JSON.stringify(resetDraft));
+            form.setData(resetDraft);
+        },
+    });
+
+    const editDraft = useFormDraft<Draft>({
+        key: `price-period:edit:${form.data.id ?? 0}`,
+        data: form.data,
+        dirty: isFormDirty && form.data.id !== null,
+        enabled: isDraftOpen && form.data.id !== null,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object' || form.data.id === null) {
+                return;
+            }
+            form.setData((prev) => ({
+                ...prev,
+                customer_id: typeof saved.customer_id === 'string' ? saved.customer_id : prev.customer_id,
+                starts_on: typeof saved.starts_on === 'string' ? saved.starts_on : prev.starts_on,
+                ends_on: typeof saved.ends_on === 'string' ? saved.ends_on : prev.ends_on,
+                prices:
+                    saved.prices && typeof saved.prices === 'object'
+                        ? { ...prev.prices, ...saved.prices }
+                        : prev.prices,
+            }));
+        },
+        onDiscard: () => {
+            const target = periods.find((p) => p.id === form.data.id);
+            if (!target) {
+                setBase({});
+                return;
+            }
+            openDraft(target, true);
+        },
+    });
+
+    const activeDraftNotice = form.data.id !== null ? editDraft.notice : createDraft.notice;
 
     const activeDraftCustomerLabel = useMemo(() => {
         if (!form.data.customer_id) {
@@ -509,6 +806,9 @@ export default function Index({
     };
 
     const loadInlineReference = async (targetIds: number[]) => {
+        if (!canViewPurchaseReference) {
+            return;
+        }
         if (!form.data.starts_on) {
             setInlineRefError('Isi tanggal Mulai Berlaku terlebih dahulu untuk memuat acuan beli bulan lalu.');
             return;
@@ -575,7 +875,7 @@ export default function Index({
     };
 
     useEffect(() => {
-        if (!isDraftOpen || !draftRefWindow) return;
+        if (!canViewPurchaseReference || !isDraftOpen || !draftRefWindow) return;
         const timer = window.setTimeout(() => {
             void loadInlineReference(catalog.map(item => item.id));
         }, 350);
@@ -583,7 +883,7 @@ export default function Index({
             window.clearTimeout(timer);
             inlineRefAbortRef.current?.abort();
         };
-    }, [isDraftOpen, draftSessionKey, form.data.starts_on]);
+    }, [canViewPurchaseReference, isDraftOpen, draftSessionKey, form.data.starts_on]);
 
     const publishTarget = useMemo(
         () => (publishTargetId !== null ? (periods.find((p) => p.id === publishTargetId) ?? null) : null),
@@ -626,12 +926,20 @@ export default function Index({
         if (!publishTarget || publishing) {
             return;
         }
+        const publishedId = publishTarget.id;
         setPublishing(true);
         router.post(
-            `/admin/price-periods/${publishTarget.id}/publish`,
+            `/admin/price-periods/${publishedId}/publish`,
             {},
             {
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error && form.data.id === publishedId) {
+                        editDraft.clearDraft();
+                        setBase({});
+                    }
+                },
                 onFinish: () => {
                     setPublishing(false);
                     setPublishTargetId(null);
@@ -670,12 +978,26 @@ export default function Index({
                     <form
                         ref={draftSectionRef}
                         aria-labelledby="draft-period-heading"
-                        className="space-y-4 rounded-[20px] border-2 border-primary/40 bg-white p-5 shadow-sm ring-2 ring-primary/10"
+                        className="space-y-4 rounded-[20px] border-2 border-primary bg-white p-5 shadow-sm ring-2 ring-primary/10"
                         onSubmit={(e) => {
                             e.preventDefault();
-                            form.post('/admin/price-periods', { onSuccess: () => setBase({}) });
+                            const editingPeriod = form.data.id !== null;
+                            form.post('/admin/price-periods', {
+                                onSuccess: (page) => {
+                                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                                    if (!flash?.error) {
+                                        if (editingPeriod) {
+                                            editDraft.clearDraft();
+                                        } else {
+                                            createDraft.clearDraft();
+                                        }
+                                        setBase({});
+                                    }
+                                },
+                            });
                         }}
                     >
+                        {activeDraftNotice}
                         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -717,6 +1039,7 @@ export default function Index({
                             </div>
                         </div>
 
+                        <RequiredFieldsLegend />
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div>
                                 <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
@@ -738,7 +1061,9 @@ export default function Index({
                             </div>
                             <div>
                                 <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
-                                    Mulai Berlaku
+                                    Mulai Berlaku{' '}
+                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                    <span className="sr-only"> (wajib diisi)</span>
                                 </label>
                                 <DateInput
                                     id="starts_on"
@@ -749,7 +1074,9 @@ export default function Index({
                             </div>
                             <div>
                                 <label htmlFor="ends_on" className="mb-1 block text-xs font-semibold text-ink">
-                                    Sampai Dengan
+                                    Sampai Dengan{' '}
+                                    <span aria-hidden="true" className="text-danger-text">*</span>
+                                    <span className="sr-only"> (wajib diisi)</span>
                                 </label>
                                 <DateInput
                                     id="ends_on"
@@ -780,7 +1107,7 @@ export default function Index({
                         {canViewPurchaseReference && (
                             <>
                                 {/* Toolbar Acuan Beli Bulan Lalu + Filter Baris Draf */}
-                                <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F7FAF8] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                                <div className="flex flex-col gap-3 rounded-xl border border-line bg-[#F8FAFC] p-3.5 lg:flex-row lg:items-center lg:justify-between">
                                     <div className="min-w-0 space-y-1">
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="text-xs font-bold text-ink">Acuan Pembelian Bulan Sebelumnya</span>
@@ -807,36 +1134,17 @@ export default function Index({
                                         </Button>
                                     </div>
                                 </div>
-                                <p className="text-xs text-muted">
-                                    {draftRefWindow
-                                        ? `Menampilkan min, maks, rata-rata tertimbang dan tren ${draftRefWindow.label} (${formatCompactDate(draftRefWindow.start)} – ${formatCompactDate(draftRefWindow.end)}) di setiap baris. Klik nama bahan untuk melihat grafik harian.`
-                                        : 'Isi tanggal Mulai Berlaku untuk memuat acuan pembelian bulan sebelumnya di baris tabel.'}
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    loading={inlineRefLoading}
-                                    loadingText="Memuat acuan..."
-                                    disabled={!form.data.starts_on || filteredDraftCatalog.length === 0}
-                                    onClick={() => void loadInlineReference(filteredDraftCatalog.map((item) => item.id))}
-                                >
-                                    <Icon name="bar" className="h-3.5 w-3.5" />
-                                    <span>{`Muat ulang (${filteredDraftCatalog.length} baris)`}</span>
-                                </Button>
-                            </div>
-                        </div>
 
-                        {inlineRefError && (
-                            <div
-                                role="alert"
-                                className="flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
-                            >
-                                <Icon name="alert" className="h-4 w-4 shrink-0" />
-                                <span>{inlineRefError}</span>
-                            </div>
+                                {inlineRefError && (
+                                    <div
+                                        role="alert"
+                                        className="flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
+                                    >
+                                        <Icon name="alert" className="h-4 w-4 shrink-0" />
+                                        <span>{inlineRefError}</span>
+                                    </div>
+                                )}
+                            </>
                         )}
 
                         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
@@ -863,7 +1171,7 @@ export default function Index({
                                             className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                                 active
                                                     ? 'bg-primary text-white'
-                                                    : 'border border-outline bg-white text-ink hover:bg-[#F7FAF8]'
+                                                    : 'border border-outline bg-white text-ink hover:bg-[#F5F7FA]'
                                             }`}
                                         >
                                             {label}
@@ -888,9 +1196,11 @@ export default function Index({
                                         <th scope="col" className="px-4 py-2.5">
                                             Barang
                                         </th>
-                                        <th scope="col" className="px-3 py-2.5">
-                                            Acuan Beli Bulan Lalu
-                                        </th>
+                                        {canViewPurchaseReference && (
+                                            <th scope="col" className="px-3 py-2.5">
+                                                Acuan Beli Bulan Lalu
+                                            </th>
+                                        )}
                                         <th scope="col" className="px-3 py-2.5 text-right">
                                             Periode Lalu
                                         </th>
@@ -905,7 +1215,7 @@ export default function Index({
                                 <tbody className="divide-y divide-line">
                                     {filteredDraftCatalog.length === 0 ? (
                                         <tr>
-                                            <td colSpan={5} className="px-4 py-8 text-center text-xs text-muted">
+                                            <td colSpan={canViewPurchaseReference ? 5 : 4} className="px-4 py-8 text-center text-xs text-muted">
                                                 Tidak ada barang yang cocok dengan filter draf ini.
                                             </td>
                                         </tr>
@@ -917,7 +1227,7 @@ export default function Index({
                                             const curNum = !isEmpty ? Number(trimmed) : null;
                                             const isZero = curNum !== null && curNum === 0;
                                             const prevNum = base[x.id] ? Number(base[x.id]) : null;
-                                            const refItem = inlineRefById[x.id];
+                                            const refItem = canViewPurchaseReference ? inlineRefById[x.id] : undefined;
                                             const trend = refItem ? summarizeTrend(refItem) : null;
 
                                             return (
@@ -930,7 +1240,7 @@ export default function Index({
                                                     <td className="px-4 py-2.5 align-top font-medium text-ink">
                                                         <div>
                                                             <span className="mr-1.5 text-xs text-muted">#{x.id}</span>
-                                                            {refItem && inlineRefMeta && refItem.transactions.length > 0 ? (
+                                                            {canViewPurchaseReference && refItem && inlineRefMeta && refItem.transactions.length > 0 ? (
                                                                 <Dialog>
                                                                     <DialogTrigger asChild>
                                                                         <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
@@ -950,45 +1260,47 @@ export default function Index({
                                                             ) : `${x.name} (${x.unit})`}
                                                         </div>
                                                     </td>
-                                                    <td className="min-w-[230px] px-3 py-2 align-top text-xs">
-                                                        {refItem && inlineRefMeta ? (
-                                                            <div className="space-y-1">
-                                                                {refItem.weighted_avg_buy_price !== null ? (
-                                                                    <>
-                                                                        <div className="font-semibold text-ink">
-                                                                            {`Rata-rata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
-                                                                        </div>
+                                                    {canViewPurchaseReference && (
+                                                        <td className="min-w-[230px] px-3 py-2 align-top text-xs">
+                                                            {refItem && inlineRefMeta ? (
+                                                                <div className="space-y-1">
+                                                                    {refItem.weighted_avg_buy_price !== null ? (
+                                                                        <>
+                                                                            <div className="font-semibold text-ink">
+                                                                                {`Rata-rata ${formatRupiah(refItem.weighted_avg_buy_price)}/${x.unit}`}
+                                                                            </div>
+                                                                            <div className="text-[11px] text-muted">
+                                                                                {`Terendah ${formatRupiah(refItem.min_buy_price)} · Tertinggi ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
+                                                                            </div>
+                                                                        </>
+                                                                    ) : (
                                                                         <div className="text-[11px] text-muted">
-                                                                            {`Terendah ${formatRupiah(refItem.min_buy_price)} · Tertinggi ${formatRupiah(refItem.max_buy_price)} (${refItem.period_transaction_count} trx)`}
+                                                                            {refItem.incompatible_lines_count > 0
+                                                                                ? `${refItem.incompatible_lines_count} transaksi satuan tak sebanding`
+                                                                                : `Belum ada beli (${inlineRefMeta.label})`}
                                                                         </div>
-                                                                    </>
-                                                                ) : (
-                                                                    <div className="text-[11px] text-muted">
-                                                                        {refItem.incompatible_lines_count > 0
-                                                                            ? `${refItem.incompatible_lines_count} transaksi satuan tak sebanding`
-                                                                            : `Belum ada beli (${inlineRefMeta.label})`}
-                                                                    </div>
-                                                                )}
-                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                    {trend && (
-                                                                        <Badge variant={trend.variant}>{trend.label}</Badge>
                                                                     )}
+                                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                                        {trend && (
+                                                                            <Badge variant={trend.variant}>{trend.label}</Badge>
+                                                                        )}
+                                                                    </div>
                                                                 </div>
-                                                            </div>
-                                                        ) : form.data.starts_on ? (
-                                                            <button
-                                                                type="button"
-                                                                disabled={inlineRefLoading}
-                                                                onClick={() => void loadInlineReference([x.id])}
-                                                                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
-                                                            >
-                                                                <Icon name="bar" className="h-3 w-3" />
-                                                                <span>Cek acuan</span>
-                                                            </button>
-                                                        ) : (
-                                                            <span className="text-[11px] text-muted">Isi Mulai Berlaku</span>
-                                                        )}
-                                                    </td>
+                                                            ) : form.data.starts_on ? (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={inlineRefLoading}
+                                                                    onClick={() => void loadInlineReference([x.id])}
+                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                                                >
+                                                                    <Icon name="bar" className="h-3 w-3" />
+                                                                    <span>Cek acuan</span>
+                                                                </button>
+                                                            ) : (
+                                                                <span className="text-[11px] text-muted">Isi Mulai Berlaku</span>
+                                                            )}
+                                                        </td>
+                                                    )}
                                                     <td className="px-3 py-2.5 text-right align-top text-muted">
                                                         {prevNum !== null ? formatRupiah(prevNum) : '—'}
                                                     </td>
@@ -1063,7 +1375,7 @@ export default function Index({
                         />
 
                         {canViewPurchaseReference && (
-                            <details className="rounded-xl border border-line bg-[#F7FAF8]/70 p-3">
+                            <details className="rounded-xl border border-line bg-[#F8FAFC]/70 p-3">
                                 <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                                     Bandingkan Grafik Multi-SKU Acuan Beli Bulan Sebelumnya (Khusus Pemilik)
                                 </summary>
@@ -1080,93 +1392,122 @@ export default function Index({
                     </form>
                 )}
 
-                {/* Filter RS & Sumber Harga (Kontrak Khusus RS vs Umum) */}
-                <div className="space-y-2.5 rounded-[20px] border border-line bg-white px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                        <span className="shrink-0 text-xs font-semibold text-muted">Sumber Harga:</span>
-                        <div
-                            role="region"
-                            aria-label="Filter rumah sakit dapat digeser ke samping"
-                            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
-                        >
-                            <button
-                                type="button"
-                                aria-pressed={selectedCustomerFilter === 'all'}
-                                onClick={() => setSelectedCustomerFilter('all')}
-                                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                    selectedCustomerFilter === 'all'
-                                        ? 'bg-primary text-white'
-                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                }`}
+                {/* Filter Dropdown Ringkas: Rumah Sakit, Tahun, Status & Cari */}
+                <div className="space-y-3 rounded-[20px] border border-line bg-white p-4">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                            <label htmlFor="filter-rs" className="mb-1 block text-xs font-semibold text-muted">
+                                Rumah Sakit
+                            </label>
+                            <select
+                                id="filter-rs"
+                                className={FORM_INPUT_CLASS}
+                                value={selectedCustomerFilter}
+                                onChange={(e) => setSelectedCustomerFilter(e.target.value)}
                             >
-                                {`Semua (${periods.length})`}
-                            </button>
-                            <button
-                                type="button"
-                                aria-pressed={selectedCustomerFilter === 'global'}
-                                onClick={() => setSelectedCustomerFilter('global')}
-                                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                    selectedCustomerFilter === 'global'
-                                        ? 'bg-primary text-white'
-                                        : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                }`}
+                                <option value="all">{`Semua Rumah Sakit (${periods.length} periode)`}</option>
+                                <option value="global">{`Harga Umum (${globalPeriods.length})`}</option>
+                                {customers.map((c) => {
+                                    const count = periods.filter((p) => p.customer_id === c.id).length;
+                                    return (
+                                        <option key={c.id} value={String(c.id)}>
+                                            {`${c.nota_code ? `${c.nota_code} · ` : ''}${c.name} (${count})`}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-year" className="mb-1 block text-xs font-semibold text-muted">
+                                Tahun Kontrak
+                            </label>
+                            <select
+                                id="filter-year"
+                                className={FORM_INPUT_CLASS}
+                                value={selectedYearFilter}
+                                onChange={(e) => setSelectedYearFilter(e.target.value)}
                             >
-                                {`Harga Umum (${globalPeriods.length})`}
-                            </button>
-                            {customers.map((c) => {
-                                const count = periods.filter((p) => p.customer_id === c.id).length;
-                                const active = selectedCustomerFilter === String(c.id);
-                                return (
-                                    <button
-                                        key={c.id}
-                                        type="button"
-                                        aria-pressed={active}
-                                        onClick={() => setSelectedCustomerFilter(String(c.id))}
-                                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                                            active
-                                                ? 'bg-primary text-white'
-                                                : 'border border-line bg-white text-ink hover:bg-[#F5F7FA]'
-                                        }`}
-                                    >
-                                        <span>{c.nota_code ? `${c.nota_code} · ${c.name}` : c.name}</span>
-                                        <span className={active ? 'text-white/80' : 'text-muted'}>({count})</span>
-                                    </button>
-                                );
-                            })}
+                                <option value="all">Semua Tahun</option>
+                                {availableYears.map((yr) => (
+                                    <option key={yr} value={yr}>
+                                        {yr}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-status" className="mb-1 block text-xs font-semibold text-muted">
+                                Status Periode
+                            </label>
+                            <select
+                                id="filter-status"
+                                className={FORM_INPUT_CLASS}
+                                value={selectedStatusFilter}
+                                onChange={(e) => setSelectedStatusFilter(e.target.value as 'all' | 'published' | 'draft')}
+                            >
+                                <option value="all">Semua Status</option>
+                                <option value="published">Sudah Terbit</option>
+                                <option value="draft">Draf</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-search" className="mb-1 block text-xs font-semibold text-muted">
+                                Cari RS / Bulan
+                            </label>
+                            <input
+                                id="filter-search"
+                                type="search"
+                                placeholder="Nama RS atau YYYY-MM..."
+                                className={FORM_INPUT_CLASS}
+                                value={periodSearch}
+                                onChange={(e) => setPeriodSearch(e.target.value)}
+                            />
                         </div>
                     </div>
 
-                    {selectedCustomerObj && (
-                        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs">
-                            <span className="font-semibold text-ink">Status kontrak aktif:</span>
-                            {latestPublished ? (
-                                <Badge variant="success">
-                                    {`Kontrak Khusus RS (${formatCompactDate(latestPublished.starts_on)} — ${formatCompactDate(latestPublished.ends_on)})`}
-                                </Badge>
-                            ) : latestPublishedGlobal ? (
-                                <Badge variant="warning">
-                                    {`Belum ada kontrak khusus RS · PO mengacu ke Harga Umum (${formatCompactDate(latestPublishedGlobal.starts_on)} — ${formatCompactDate(latestPublishedGlobal.ends_on)})`}
-                                </Badge>
-                            ) : (
-                                <Badge variant="danger">Belum ada kontrak khusus RS maupun Harga Umum terbit</Badge>
-                            )}
-                        </div>
-                    )}
+                    {selectedCustomerObj && (() => {
+                        const selectedStatus = displayPublished
+                            ? getPeriodLifecycleStatus(displayPublished, todayIso)
+                            : null;
+                        const globalStatus = displayPublishedGlobal
+                            ? getPeriodLifecycleStatus(displayPublishedGlobal, todayIso)
+                            : null;
+
+                        return (
+                            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
+                                <span className="font-semibold text-ink">Status kontrak:</span>
+                                {displayPublished && selectedStatus ? (
+                                    <Badge variant={selectedStatus.variant}>
+                                        {`Kontrak Khusus RS · ${selectedStatus.label} (${formatCompactDate(displayPublished.starts_on)} — ${formatCompactDate(displayPublished.ends_on)})`}
+                                    </Badge>
+                                ) : displayPublishedGlobal && globalStatus ? (
+                                    <Badge variant="warning">
+                                        {`Belum ada kontrak khusus RS · Acuan Harga Umum (${globalStatus.label}: ${formatCompactDate(displayPublishedGlobal.starts_on)} — ${formatCompactDate(displayPublishedGlobal.ends_on)})`}
+                                    </Badge>
+                                ) : (
+                                    <Badge variant="danger">Belum ada kontrak khusus RS maupun Harga Umum terbit</Badge>
+                                )}
+                            </div>
+                        );
+                    })()}
                 </div>
 
-                {visiblePeriods.length === 0 && (
+                {groupedHospitalPeriods.length === 0 && (
                     <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
-                        Belum ada periode harga pada filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
+                        Belum ada periode harga yang cocok dengan filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
                     </div>
                 )}
 
-                {visiblePeriods.map((period) => {
-                    const prevPeriod = findPreviousPublished(period, periods);
-                    const diffSummary = summarizeDiff(period.prices, prevPeriod);
-                    const isViewing = viewing === period.id;
-                    const pricedCount = Object.keys(period.prices).length;
-                    const missingCount = Math.max(0, catalog.length - pricedCount);
-                    const zeroCount = Object.values(period.prices).filter((entry) => Number(entry.price) === 0).length;
+                {/* Daftar Terkelompok: 1 Accordion per Rumah Sakit -> Rincian Bulanan */}
+                <div className="space-y-3">
+                    {groupedHospitalPeriods.map((group, groupIndex) => {
+                        const shouldOpenDefault =
+                            selectedCustomerFilter !== 'all' ||
+                            groupedHospitalPeriods.length === 1 ||
+                            (groupIndex === 0 && group.periods.length > 0);
 
                         return (
                             <details
@@ -1174,7 +1515,7 @@ export default function Index({
                                 open={shouldOpenDefault}
                                 className="group overflow-hidden rounded-[20px] border border-line bg-white transition-colors open:border-primary/30"
                             >
-                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-[#F7FAF8] sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-[#F8FAFC] sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
                                     <div className="flex min-w-0 items-start gap-3">
                                         <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-[#F1F3F8] text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
                                             <Icon name="chevron-right" className="h-4 w-4" />
@@ -1203,151 +1544,49 @@ export default function Index({
                                         </div>
                                     </div>
 
-                    const customerBadgeLabel = period.customer_name
-                        ? period.customer_nota_code
-                            ? `Khusus RS · ${period.customer_nota_code} · ${period.customer_name}`
-                            : `Khusus RS · ${period.customer_name}`
-                        : 'Harga Umum (Semua RS)';
-
-                    return (
-                        <article key={period.id} className="overflow-hidden rounded-[20px] border border-line bg-white">
-                            <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <Badge
-                                            variant={period.customer_id ? 'info' : 'neutral'}
-                                            className="max-w-full truncate"
-                                            title={customerBadgeLabel}
+                                    <div
+                                        className="flex shrink-0 flex-wrap items-center gap-2 pl-10 sm:pl-0"
+                                        onClick={(e) => e.stopPropagation()}
+                                    >
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                if (group.latestPublished) {
+                                                    openDraft(group.latestPublished);
+                                                } else {
+                                                    const targetCustomerId =
+                                                        group.customerId !== null ? String(group.customerId) : '';
+                                                    setSelectedCustomerFilter(
+                                                        group.customerId !== null ? String(group.customerId) : 'global',
+                                                    );
+                                                    openDraft(undefined, false, targetCustomerId);
+                                                }
+                                            }}
                                         >
-                                            {customerBadgeLabel}
-                                        </Badge>
-                                        <Badge variant={period.published_at ? 'success' : 'warning'} className="shrink-0">
-                                            {period.published_at ? 'Terbit' : 'Draf'}
-                                        </Badge>
-                                        <Badge variant="neutral" className="shrink-0">
-                                            {`${pricedCount} barang`}
-                                        </Badge>
-                                        {!period.published_at && missingCount > 0 && (
-                                            <Badge variant="warning" className="shrink-0">
-                                                {`${missingCount} tanpa harga`}
-                                            </Badge>
-                                        )}
-                                        {zeroCount > 0 && (
-                                            <Badge variant="warning" className="shrink-0">
-                                                {`${zeroCount} bernilai Rp0`}
-                                            </Badge>
-                                        )}
-
-                                        {prevPeriod && diffSummary.up > 0 && (
-                                            <Badge variant="danger" className="shrink-0">
-                                                <Icon name="arrow-up" className="h-3 w-3" />
-                                                <span>{`${diffSummary.up} naik`}</span>
-                                            </Badge>
-                                        )}
-                                        {prevPeriod && diffSummary.down > 0 && (
-                                            <Badge variant="success" className="shrink-0">
-                                                <Icon name="arrow-down" className="h-3 w-3" />
-                                                <span>{`${diffSummary.down} turun`}</span>
-                                            </Badge>
-                                        )}
-                                        {prevPeriod && diffSummary.added > 0 && (
-                                            <Badge variant="info" className="shrink-0">{`${diffSummary.added} baru`}</Badge>
-                                        )}
-                                        {prevPeriod && diffSummary.changed === 0 && (
-                                            <Badge variant="neutral" className="shrink-0">Sama dgn periode lalu</Badge>
-                                        )}
+                                            <Icon name="plus" className="h-3.5 w-3.5" />
+                                            <span>{group.latestPublished ? 'Buat Bulan Baru' : 'Buat Periode'}</span>
+                                        </Button>
                                     </div>
-                                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-                                        <strong className="whitespace-nowrap text-sm font-bold text-ink">
-                                            {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
-                                        </strong>
-                                        {prevPeriod && (
-                                            <span className="min-w-0 truncate">
-                                                {`· Pembanding: ${formatCompactDate(prevPeriod.starts_on)} — ${formatCompactDate(prevPeriod.ends_on)}`}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
+                                </summary>
 
-                                <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="shrink-0 whitespace-nowrap"
-                                        aria-expanded={isViewing}
-                                        aria-controls={`prices-${period.id}`}
-                                        onClick={() => {
-                                            if (isViewing) {
-                                                setViewing(null);
-                                            } else {
-                                                setViewing(period.id);
-                                                setViewSearch('');
-                                                setViewOnlyChanged(prevPeriod !== null && diffSummary.changed > 0);
-                                            }
-                                        }}
-                                    >
-                                        <Icon name={isViewing ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
-                                        <span>{isViewing ? 'Tutup' : 'Lihat Harga'}</span>
-                                    </Button>
-
-                                    <a
-                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                        href={`/admin/price-periods/${period.id}/export?format=xlsx`}
-                                    >
-                                        <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
-                                        <span>Unduh Excel</span>
-                                    </a>
-
-                                    {period.published_at ? (
-                                        <>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                title="Membuat draf periode baru dari daftar harga ini tanpa mengubah periode terbit"
-                                                onClick={() => openDraft(period)}
-                                            >
-                                                Salin Periode
-                                            </Button>
-                                            <a
-                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                                href={`/admin/price-periods/${period.id}/pdf`}
-                                            >
-                                                <Icon name="file" className="h-3.5 w-3.5 text-primary" />
-                                                <span>Unduh PDF</span>
-                                            </a>
-                                        </>
+                                <div className="divide-y divide-line border-t border-line bg-[#FAFBFC]">
+                                    {group.periods.length === 0 ? (
+                                        <p className="px-5 py-4 text-xs text-muted">
+                                            Belum ada periode kontrak tercatat untuk rumah sakit ini pada filter yang dipilih.
+                                        </p>
                                     ) : (
-                                        <>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => openDraft(period, true)}
-                                            >
-                                                <Icon name="pencil" className="h-3.5 w-3.5" />
-                                                <span>Edit Draf</span>
-                                            </Button>
-                                            <Button
-                                                variant="primary"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => setPublishTargetId(period.id)}
-                                            >
-                                                Terbitkan
-                                            </Button>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => openDraft(period)}
-                                            >
-                                                Salin Draf
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
+                                        group.periods.map((period) => {
+                                            const periodStatus = getPeriodLifecycleStatus(period, todayIso);
+                                            const prevPeriod = findPreviousPublished(period, periods);
+                                            const diffSummary = summarizeDiff(period.prices, prevPeriod);
+                                            const isViewing = viewing === period.id;
+                                            const pricedCount = Object.keys(period.prices).length;
+                                            const missingCount = Math.max(0, catalog.length - pricedCount);
+                                            const zeroCount = Object.values(period.prices).filter(
+                                                (entry) => Number(entry.price) === 0,
+                                            ).length;
 
                                             const viewRows = isViewing
                                                 ? Object.entries(period.prices)
@@ -1463,7 +1702,7 @@ export default function Index({
                                                             </Button>
 
                                                             <a
-                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                                 href={`/admin/price-periods/${period.id}/export?format=xlsx`}
                                                             >
                                                                 <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
@@ -1482,7 +1721,7 @@ export default function Index({
                                                                         Salin Periode
                                                                     </Button>
                                                                     <a
-                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                                         href={`/admin/price-periods/${period.id}/pdf`}
                                                                     >
                                                                         <Icon name="file" className="h-3.5 w-3.5 text-primary" />
@@ -1524,7 +1763,7 @@ export default function Index({
                                                     </div>
 
                                                     {isViewing && (
-                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-[#F7FAF8] p-4">
+                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
                                                             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                                                                 <div className="relative min-w-[200px] max-w-sm flex-1">
                                                                     <Icon
@@ -1545,7 +1784,7 @@ export default function Index({
                                             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
                                                 <input
                                                     type="checkbox"
-                                                    className="rounded border-line text-primary focus:ring-primary"
+                                                    className="rounded border-outline text-primary focus:ring-primary"
                                                     checked={viewOnlyChanged}
                                                     onChange={(e) => setViewOnlyChanged(e.target.checked)}
                                                 />
@@ -1623,9 +1862,15 @@ export default function Index({
                                     </div>
                                 </div>
                             )}
-                        </article>
-                    );
-                })}
+                                                        </article>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                    </details>
+                                );
+                            })}
+                        </div>
             </section>
 
             {/* Dialog Ringkasan Sebelum Terbit */}

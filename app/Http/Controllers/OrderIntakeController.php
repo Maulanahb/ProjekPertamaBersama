@@ -16,6 +16,7 @@ use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\PricePeriodService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -39,16 +40,25 @@ class OrderIntakeController extends Controller
     public function index(Request $request): InertiaResponse
     {
         $status = (string) $request->query('status', 'needs_review');
+        $overdue = $request->boolean('overdue');
         $search = trim((string) $request->query('search', ''));
         $rawCustomerId = $request->query('customer_id');
         $customerId = (is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId)
             ? (int) $rawCustomerId
             : null;
-        $rawSort = (string) $request->query('sort', 'latest');
-        $sort = in_array($rawSort, ['latest', 'delivery_date', 'customer', 'status'], true) ? $rawSort : 'latest';
+        $rawSort = (string) $request->query('sort', '');
+        $defaultSort = $overdue ? 'delivery_date' : 'latest';
+        $sort = in_array($rawSort, ['latest', 'delivery_date', 'customer', 'status'], true) ? $rawSort : $defaultSort;
         $rawDir = strtolower((string) $request->query('dir', ''));
-        $dir = in_array($rawDir, ['asc', 'desc'], true) ? $rawDir : ($sort === 'customer' ? 'asc' : 'desc');
-        $view = $request->query('view') === 'all' ? 'all' : 'preview';
+        $defaultDir = ($sort === 'customer' || ($overdue && $sort === 'delivery_date')) ? 'asc' : 'desc';
+        $dir = in_array($rawDir, ['asc', 'desc'], true) ? $rawDir : $defaultDir;
+        $rawView = $request->query('view');
+        $rawPage = $request->query('page');
+        $hasLegacyPage = $rawView === null
+            && (is_string($rawPage) || is_int($rawPage))
+            && ctype_digit((string) $rawPage)
+            && (int) $rawPage > 1;
+        $view = ($rawView === 'all' || $hasLegacyPage) ? 'all' : 'preview';
 
         $query = OrderIntake::query()
             ->where('order_intakes.status', '!=', 'customer_draft')
@@ -64,6 +74,12 @@ class OrderIntakeController extends Controller
 
         if ($status !== '' && $status !== 'all' && in_array($status, ['needs_review', 'approved', 'rejected'], true)) {
             $query->where('order_intakes.status', $status);
+        }
+
+        if ($overdue) {
+            $todayTz = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
+            $query->whereNotNull('order_intakes.delivery_date')
+                ->whereDate('order_intakes.delivery_date', '<', $todayTz);
         }
 
         if ($customerId !== null) {
@@ -111,7 +127,11 @@ class OrderIntakeController extends Controller
 
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
 
-        $paginator = $query->paginate($view === 'all' ? 25 : 5)->withQueryString()->through(static function (OrderIntake $intake) use ($tz): array {
+        $paginator = $query->paginate($view === 'all' ? 25 : 5)->withQueryString();
+        if ($view === 'all') {
+            $paginator->appends(['view' => 'all']);
+        }
+        $paginator = $paginator->through(static function (OrderIntake $intake) use ($tz): array {
             $hasReviewDraft = $intake->hasReviewDraft();
             $draft = $intake->status === 'needs_review' && $hasReviewDraft ? $intake->review_draft : null;
             $itemsCount = is_array($draft) && array_key_exists('items', $draft)
@@ -201,6 +221,7 @@ class OrderIntakeController extends Controller
             'demoPresetsEnabled' => $this->demoPresetsEnabled(),
             'filters' => [
                 'status' => $status,
+                'overdue' => $overdue,
                 'search' => $search,
                 'customer_id' => $customerId !== null ? (string) $customerId : '',
                 'sort' => $sort,
@@ -456,6 +477,10 @@ class OrderIntakeController extends Controller
             $params['status'] = $status;
         }
 
+        if ($request->boolean('overdue')) {
+            $params['overdue'] = 1;
+        }
+
         $search = $request->query('search');
         if (is_string($search)) {
             $trimmed = trim($search);
@@ -490,6 +515,10 @@ class OrderIntakeController extends Controller
         $rawPage = $request->query('page');
         if ((is_string($rawPage) || is_int($rawPage)) && ctype_digit((string) $rawPage) && (int) $rawPage > 1) {
             $params['page'] = (int) $rawPage;
+        }
+
+        if ($request->query('view') === 'all') {
+            $params['view'] = 'all';
         }
 
         return $params;
@@ -545,7 +574,7 @@ class OrderIntakeController extends Controller
 
         $parsed = $gemini->parse('text', null, $text, null);
         if (empty($parsed['items'])) {
-            return back()->withErrors(['raw_text' => 'Gemini belum berhasil membaca barang. Periksa pesan, coba lagi atau lanjutkan input manual.']);
+            return back()->withErrors(['raw_text' => 'Pembaca otomatis belum berhasil membaca barang. Periksa pesan, coba lagi atau lanjutkan input manual.']);
         }
 
         DB::transaction(function () use ($orderIntake, $parsed, $text, $expectedVersion): void {
@@ -564,11 +593,11 @@ class OrderIntakeController extends Controller
             $validParsedDocDate = OrderIntake::validIsoDate($rawParsedDate);
 
             if (is_string($rawParsedDate) && trim($rawParsedDate) !== '' && $validParsedDocDate === null) {
-                $parsedWarnings[] = 'Tanggal dokumen PO yang terbaca Gemini tidak valid sehingga diabaikan.';
+                $parsedWarnings[] = 'Tanggal dokumen PO yang terbaca otomatis tidak valid sehingga diabaikan.';
             }
 
             if ($existingDocDate !== null && $validParsedDocDate !== null && $existingDocDate !== $validParsedDocDate) {
-                $parsedWarnings[] = "Tanggal dokumen PO sebelumnya ({$existingDocDate}) dipertahankan; Gemini membaca {$validParsedDocDate}.";
+                $parsedWarnings[] = "Tanggal dokumen PO sebelumnya ({$existingDocDate}) dipertahankan; hasil pembacaan otomatis menunjukkan {$validParsedDocDate}.";
             }
 
             $nextDocDate = $existingDocDate ?? $validParsedDocDate;
@@ -628,7 +657,7 @@ class OrderIntakeController extends Controller
         $saved = $this->approvalService->saveReviewDraft($orderIntake, $request->validated(), $actor);
 
         return redirect()
-            ->route('order-intakes.review', ['orderIntake' => $saved, ...$this->extractQueueQuery($request)])
+            ->route('order-intakes.index', $this->extractQueueQuery($request))
             ->with('success', "Draf tinjauan PO tersimpan (v{$saved->reviewVersion()}). PO belum disetujui dan stok belum berubah.");
     }
 
@@ -809,10 +838,15 @@ class OrderIntakeController extends Controller
             $matchedItems = $this->matcher->matchItems($orderIntake->customer_id, $rawItems, $period, $prices);
         }
 
+        $canViewMargin = (bool) $request->user()?->canViewProfitAndMargin();
+        if (! $canViewMargin) {
+            $matchedItems = array_map(static fn (array $item): array => Arr::except($item, 'cost_price'), $matchedItems);
+        }
+
         $catalog = Ingredient::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'unit', 'category', 'selling_price', 'standard_price'])
+            ->get(['id', 'name', 'unit', 'category', 'selling_price'])
             ->map(fn (Ingredient $i): array => [
                 'id' => $i->id,
                 'name' => $i->name,
@@ -913,6 +947,7 @@ class OrderIntakeController extends Controller
                 'notes' => $orderIntake->notes,
                 'approved_price_period' => $approvedPricePeriod,
             ],
+            'canViewMargin' => $canViewMargin,
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,
             'periodPricing' => $approvedOrder === null,
@@ -981,7 +1016,7 @@ class OrderIntakeController extends Controller
             'items.*.nota_category' => ['nullable', 'string', 'max:40'],
             'items.*.save_alias' => ['nullable', 'boolean'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
-            'next_step' => ['nullable', 'in:order,shopping'],
+            'next_step' => ['nullable', 'in:order,shopping,queue'],
         ], [
             'items.required' => 'Minimal satu baris barang wajib tersedia sebelum menyetujui PO.',
             'corrected_order_date.before_or_equal' => 'Tanggal koreksi acuan harga tidak boleh melebihi tanggal pengiriman.',
@@ -992,13 +1027,15 @@ class OrderIntakeController extends Controller
         $orders = $this->approvalService->approveMany($orderIntake, $validated, $actor);
         /** @var SupplyOrder $primary */
         $primary = $orders->firstOrFail();
+        $rsName = $primary->customer?->name ?? 'Rumah Sakit';
+        $nextStep = (string) ($validated['next_step'] ?? 'queue');
 
         $flashMessage = $orders->count() > 1
-            ? 'PO campuran dipecah menjadi '.$orders->count().' pesanan & nota terpisah: '
+            ? "PO {$rsName} disetujui dan dipecah menjadi ".$orders->count().' pesanan di antrean Gudang: '
                 .$orders->map(static fn (SupplyOrder $o): string => ($o->nota_number ?: $o->order_number).($o->nota_category ? " ({$o->nota_category})" : ''))->implode(', ').'.'
-            : "PO masuk resmi menjadi Order {$primary->order_number} & Nota {$primary->nota_number}.";
+            : "PO {$rsName} ({$primary->order_number}) disetujui dan dikirim ke antrean Gudang.";
 
-        if (($validated['next_step'] ?? null) === 'shopping') {
+        if ($nextStep === 'shopping' && $actor->canAccessWarehouse()) {
             return redirect()
                 ->route('shopping-list.index', [
                     'customer_id' => $primary->customer_id,
@@ -1007,8 +1044,14 @@ class OrderIntakeController extends Controller
                 ->with('success', $flashMessage);
         }
 
+        if ($nextStep === 'order') {
+            return redirect()
+                ->route('supply-orders.show', $primary)
+                ->with('success', $flashMessage);
+        }
+
         return redirect()
-            ->route('supply-orders.show', $primary)
+            ->route('order-intakes.index', $this->extractQueueQuery($request))
             ->with('success', $flashMessage);
     }
 
