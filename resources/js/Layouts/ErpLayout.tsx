@@ -72,9 +72,9 @@ function SidebarGroup({
                                 onClick={onNavigate}
                                 aria-current={item.active ? 'page' : undefined}
                                 aria-busy={isItemLoading ? 'true' : undefined}
-                                className={`flex min-h-[44px] items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:min-h-0 ${
+                                className={`flex min-h-[44px] items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green focus-visible:ring-offset-1 focus-visible:ring-offset-[#14532D] lg:min-h-0 ${
                                     item.active
-                                        ? 'bg-[#335A94] font-semibold text-white'
+                                        ? 'bg-[#B91C1C] font-semibold text-white'
                                         : isItemLoading
                                           ? 'bg-[#1F2B3D] text-white'
                                           : 'text-[#EEF2F7]/85 hover:bg-[#1F2B3D] hover:text-white'
@@ -98,17 +98,29 @@ function SidebarGroup({
                                     />
                                 ) : (
                                     badgeCount > 0 && (
-                                        <span
-                                            data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
-                                            aria-label={`${badgeCount} menunggu tindakan`}
-                                            className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
-                                                item.active
-                                                    ? 'bg-white text-[#141D2B]'
-                                                    : 'bg-[#1F2B3D] text-[#EEF2F7]'
-                                            }`}
-                                        >
-                                            {formatBadgeCount(badgeCount)}
-                                        </span>
+                                        <>
+                                            {' '}
+                                            <span
+                                                data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
+                                                className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
+                                                    item.active
+                                                        ? 'bg-white text-[#14532D]'
+                                                        : 'bg-[#1F2B3D] text-[#EEF2F7]'
+                                                }`}
+                                            >
+                                                {badgeCount > 99 ? (
+                                                    <>
+                                                        <span aria-hidden="true">{formatBadgeCount(badgeCount)}</span>
+                                                        <span className="sr-only">{`${badgeCount} menunggu tindakan`}</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {badgeCount}
+                                                        <span className="sr-only"> menunggu tindakan</span>
+                                                    </>
+                                                )}
+                                            </span>
+                                        </>
                                     )
                                 )}
                             </AppLink>
@@ -144,7 +156,14 @@ function SidebarGroup({
                     aria-expanded={open}
                     aria-controls={listId}
                     data-sidebar-toggle="true"
-                    className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                    data-sidebar-group={group.title}
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider transition hover:bg-slate-800/60 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green focus-visible:ring-offset-1 focus-visible:ring-offset-[#14532D] ${
+                        group.active && !open
+                            ? 'bg-white/5 text-white'
+                            : group.active
+                              ? 'text-slate-200'
+                              : 'text-slate-400'
+                    }`}
                 >
                     <span className="min-w-0 flex-1 whitespace-normal leading-snug">
                         {group.title}
@@ -252,19 +271,22 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                 {/* Sidebar Gelap */}
                 <aside
                     id="erp-sidebar"
-                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
+                    role={isMobileViewport && sidebarOpen ? 'dialog' : undefined}
+                    aria-modal={isMobileViewport && sidebarOpen ? true : undefined}
+                    inert={isMobileViewport && !sidebarOpen}
+                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#14532D] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
                     aria-label="Navigasi utama"
                 >
                     {/* 1. Logo & Branding */}
-                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#141D2B] px-5 py-4">
+                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#14532D] px-5 py-4">
                         <AppLink
                             href={route('dashboard')}
                             routeName="dashboard"
-                            className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                            className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green"
                         >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#3E68A8] p-1 shadow-sm transition group-hover:bg-[#335A94]">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#B91C1C] p-1 shadow-sm transition group-hover:bg-[#B91C1C]">
                                 {app.logoUrl ? (
                                     <img
                                         src={app.logoUrl}
@@ -289,8 +311,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                         <button
                             type="button"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
-                            onClick={() => setSidebarOpen(false)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green lg:hidden"
+                            onClick={() => closeMobileSidebar(true)}
                             aria-label="Tutup menu"
                         >
                             <Icon name="close" className="h-5 w-5" />
@@ -312,10 +334,10 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                     {/* 3. Kartu Profil Bawah */}
                     {user && (
-                        <div className="shrink-0 border-t border-white/10 bg-[#141D2B] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                        <div className="shrink-0 border-t border-white/10 bg-[#14532D] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                             <div className="space-y-2.5 rounded-[16px] border border-white/10 bg-[#1F2B3D] p-2.5">
                                 <div className="flex items-start gap-2.5">
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3E68A8] font-sans text-xs font-bold text-white">
+                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#B91C1C] font-sans text-xs font-bold text-white">
                                         {user.initial}
                                     </div>
                                     <div className="min-w-0 flex-1 leading-snug">
@@ -344,7 +366,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             routeName="profile.edit"
                                             aria-label="Pengaturan Akun & Profil"
                                             title="Pengaturan Akun & Profil"
-                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-white/10 bg-[#1F2B3D] px-2.5 py-1.5 text-xs font-medium text-[#EEF2F7] transition-colors duration-150 hover:bg-[#335A94] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-slate-400 bg-[#1F2B3D] px-2.5 py-1.5 text-xs font-medium text-[#EEF2F7] transition-colors duration-150 hover:bg-[#B91C1C] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green"
                                         >
                                             <Icon
                                                 name="settings"
@@ -438,6 +460,96 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     </kbd>
                                 </button>
 
+                                <PopoverPrimitive.Root open={notifOpen} onOpenChange={setNotifOpen}>
+                                    <PopoverPrimitive.Trigger asChild>
+                                        <button
+                                            type="button"
+                                            aria-label={
+                                                notificationState.unreadCount > 0
+                                                    ? `Notifikasi (${notificationState.unreadCount} belum dibaca)`
+                                                    : 'Notifikasi'
+                                            }
+                                            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-ink transition-colors hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            <Icon name="bell" className="h-4 w-4" />
+                                            {notificationState.unreadCount > 0 && (
+                                                <span
+                                                    data-notification-badge="true"
+                                                    className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-text px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+                                                >
+                                                    {formatBadgeCount(notificationState.unreadCount)}
+                                                </span>
+                                            )}
+                                        </button>
+                                    </PopoverPrimitive.Trigger>
+                                    <PopoverPrimitive.Portal>
+                                        <PopoverPrimitive.Content
+                                            align="end"
+                                            sideOffset={8}
+                                            className="z-50 w-[min(92vw,22rem)] rounded-2xl border border-line bg-white p-3 shadow-popover"
+                                        >
+                                            <div className="mb-2 flex items-center justify-between gap-2 border-b border-line pb-2">
+                                                <span className="text-xs font-bold text-ink">
+                                                    Notifikasi
+                                                </span>
+                                                {notificationState.unreadCount > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            router.post(
+                                                                route('notifications.read-all'),
+                                                                {},
+                                                                { preserveScroll: true, preserveState: true },
+                                                            )
+                                                        }
+                                                        className="text-[11px] font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                    >
+                                                        Tandai semua dibaca
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {notificationState.items.length === 0 ? (
+                                                <p className="py-6 text-center text-xs text-muted">
+                                                    Belum ada notifikasi.
+                                                </p>
+                                            ) : (
+                                                <ul className="max-h-80 space-y-1 overflow-y-auto overscroll-contain">
+                                                    {notificationState.items.map((item) => (
+                                                        <li key={item.id}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setNotifOpen(false);
+                                                                    router.post(
+                                                                        route('notifications.read', item.id),
+                                                                        {},
+                                                                        { preserveScroll: false },
+                                                                    );
+                                                                }}
+                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                                    item.read ? 'bg-white' : 'bg-[#EEF4FC]'
+                                                                }`}
+                                                            >
+                                                                <div className="flex items-start justify-between gap-2">
+                                                                    <span className="text-xs font-semibold text-ink">
+                                                                        {item.title}
+                                                                    </span>
+                                                                    <span className="shrink-0 text-[10px] text-muted tabular-nums">
+                                                                        {item.createdAt}
+                                                                    </span>
+                                                                </div>
+                                                                <p className="mt-0.5 text-xs leading-snug text-muted">
+                                                                    {item.message}
+                                                                </p>
+                                                            </button>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </PopoverPrimitive.Content>
+                                    </PopoverPrimitive.Portal>
+                                </PopoverPrimitive.Root>
+
                                 <AppLink
                                     href={route('profile.edit')}
                                     routeName="profile.edit"
@@ -452,7 +564,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             {user.roleLabel}
                                         </div>
                                     </div>
-                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#3E68A8] font-sans text-sm font-bold text-white transition-colors duration-150 group-hover:bg-[#24457A]">
+                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#B91C1C] font-sans text-sm font-bold text-white transition-colors duration-150 group-hover:bg-[#93000B]">
                                         {user.initial}
                                     </div>
                                 </AppLink>
