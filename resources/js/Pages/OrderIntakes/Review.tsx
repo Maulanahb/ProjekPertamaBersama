@@ -1041,10 +1041,10 @@ export default function OrderIntakeReview({
             <AdminFlowTabs />
 
             {/* Ringkasan Atas: Nominal, Sumber Harga (Kontrak Khusus RS vs Umum), 4 Tanggal, Jejak Petugas & Status Masalah */}
-            <div className="mb-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/70 px-5 py-4 text-blue-950">
+            <div className="mb-4 space-y-3 rounded-xl border border-border-subtle bg-mas-green-soft/60/70 px-5 py-4 text-blue-950">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                        <p className="text-xs font-semibold text-blue-900">
+                        <p className="text-xs font-semibold text-mas-green-dark">
                             {hasApprovedOrder ? 'Nilai pesanan' : 'Estimasi total kontrak'}
                         </p>
                         <p className="text-2xl font-bold tabular-nums" aria-live="polite">
@@ -1084,9 +1084,9 @@ export default function OrderIntakeReview({
                     </div>
                 </div>
 
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-blue-200/70 pt-3 text-xs sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-border-subtle/70 pt-3 text-xs sm:grid-cols-4">
                     <div>
-                        <dt className="text-blue-900/75">Tanggal dokumen RS</dt>
+                        <dt className="text-mas-green-dark/75">Tanggal dokumen RS</dt>
                         <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
                             {intake.document_order_date
                                 ? formatCompactDate(intake.document_order_date)
@@ -1094,13 +1094,13 @@ export default function OrderIntakeReview({
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-blue-900/75">Tanggal PO otomatis</dt>
+                        <dt className="text-mas-green-dark/75">Tanggal PO otomatis</dt>
                         <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
                             {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-blue-900/75">Tanggal Acuan Kontrak</dt>
+                        <dt className="text-mas-green-dark/75">Tanggal Acuan Kontrak</dt>
                         <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold tabular-nums text-blue-950">
                             <span>{formatCompactDate(orderDate)}</span>
                             {(isDateCorrectionActive || intake.order_date_correction) && (
@@ -1109,7 +1109,7 @@ export default function OrderIntakeReview({
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-blue-900/75">Jadwal Kirim</dt>
+                        <dt className="text-mas-green-dark/75">Jadwal Kirim</dt>
                         <dd className="mt-0.5 font-semibold tabular-nums text-blue-950">
                             {deliveryDate ? formatCompactDate(deliveryDate) : 'Belum diisi'}
                         </dd>
@@ -1117,51 +1117,51 @@ export default function OrderIntakeReview({
                 </dl>
 
                 {/* Jejak Petugas (Khusus Admin: Pengunggah, Penyimpan Draf Terakhir, Pemberi Persetujuan) */}
-                <dl className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-blue-200/70 pt-3 text-xs sm:grid-cols-3">
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border-subtle/70 pt-3 text-xs sm:grid-cols-3">
                     <div className="min-w-0">
-                        <dt className="text-blue-900/75">Pengunggah PO</dt>
+                        <dt className="text-mas-green-dark/75">Pengunggah PO</dt>
                         <dd className="mt-0.5 break-words font-semibold text-blue-950">
                             {intake.uploader_name}
                             {intake.uploaded_at && (
-                                <span className="ml-1.5 font-normal text-blue-900/80 tabular-nums">
+                                <span className="ml-1.5 font-normal text-mas-green-dark/80 tabular-nums">
                                     · {formatCompactDateTime(intake.uploaded_at)}
                                 </span>
                             )}
                         </dd>
                     </div>
                     <div className="min-w-0">
-                        <dt className="text-blue-900/75">Penyimpan Draf Terakhir</dt>
+                        <dt className="text-mas-green-dark/75">Penyimpan Draf Terakhir</dt>
                         <dd className="mt-0.5 break-words font-semibold text-blue-950">
                             {intake.reviewer_name ? (
                                 <>
                                     {intake.reviewer_name}
                                     {intake.reviewed_at && (
-                                        <span className="ml-1.5 font-normal text-blue-900/80 tabular-nums">
+                                        <span className="ml-1.5 font-normal text-mas-green-dark/80 tabular-nums">
                                             · {formatCompactDateTime(intake.reviewed_at)}
                                         </span>
                                     )}
                                 </>
                             ) : (
-                                <span className="font-normal text-blue-900/75">Belum ada draf tinjauan tersimpan</span>
+                                <span className="font-normal text-mas-green-dark/75">Belum ada draf tinjauan tersimpan</span>
                             )}
                         </dd>
                     </div>
                     <div className="min-w-0">
-                        <dt className="text-blue-900/75">Pemberi Persetujuan</dt>
+                        <dt className="text-mas-green-dark/75">Pemberi Persetujuan</dt>
                         <dd className="mt-0.5 break-words font-semibold text-blue-950">
                             {intake.status === 'approved' ? (
                                 <>
                                     {intake.approver_name || '-'}
                                     {intake.approved_at && (
-                                        <span className="ml-1.5 font-normal text-blue-900/80 tabular-nums">
+                                        <span className="ml-1.5 font-normal text-mas-green-dark/80 tabular-nums">
                                             · {formatCompactDateTime(intake.approved_at)}
                                         </span>
                                     )}
                                 </>
                             ) : intake.status === 'rejected' ? (
-                                <span className="font-normal text-blue-900/75">PO ditolak saat tinjauan</span>
+                                <span className="font-normal text-mas-green-dark/75">PO ditolak saat tinjauan</span>
                             ) : (
-                                <span className="font-normal text-blue-900/75">Menunggu persetujuan Admin</span>
+                                <span className="font-normal text-mas-green-dark/75">Menunggu persetujuan Admin</span>
                             )}
                         </dd>
                     </div>
@@ -1245,9 +1245,9 @@ export default function OrderIntakeReview({
                 {intake.warnings.map((w, idx) => (
                     <div
                         key={idx}
-                        className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900"
+                        className="flex items-start gap-3 rounded-xl border border-border-subtle bg-mas-green-soft/60 px-4 py-3 text-xs text-mas-green-dark"
                     >
-                        <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                        <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-mas-green" />
                         <span>{w}</span>
                     </div>
                 ))}
@@ -1274,7 +1274,7 @@ export default function OrderIntakeReview({
                                         href={intake.file_url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-primary"
+                                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-outline px-2.5 py-1 text-xs font-semibold text-mas-green hover:bg-mas-green-soft/60 focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                         <Icon name="external" className="h-3.5 w-3.5" />
                                         Buka Asli
@@ -1842,7 +1842,7 @@ export default function OrderIntakeReview({
                                                                 key={candidate.id}
                                                                 type="button"
                                                                 onClick={() => handleSelectSku(idx, String(candidate.id))}
-                                                                className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                className="rounded-md border border-primary bg-mas-green-soft/60 px-2 py-0.5 text-[11px] font-medium text-mas-green-dark hover:bg-mas-green-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                             >
                                                                 {`${candidate.name} (${candidate.unit})`}
                                                             </button>
@@ -1902,6 +1902,63 @@ export default function OrderIntakeReview({
                                                     className="w-full rounded border border-line px-2 py-1 font-mono text-xs focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
                                                 />
+                                            </td>
+                                            <td className="px-2.5 py-2.5 align-top">
+                                                <input
+                                                    aria-label={`Harga jual baris ${idx + 1}`}
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    value={row.unit_sell_price}
+                                                    readOnly={!canFillPrice}
+                                                    placeholder={canFillPrice ? 'Isi harga' : undefined}
+                                                    onChange={event => {
+                                                        const value = event.target.value;
+                                                        const parsedPrice = parseRupiahInput(value);
+                                                        setRows(previous => previous.map((entry, index) => index === idx
+                                                            ? { ...entry, manual_price: value, unit_sell_price: value,
+                                                                price_discrepancy: entry.po_unit_price !== null && parsedPrice > 0 && Math.abs(entry.po_unit_price - parsedPrice) > 1 }
+                                                            : entry));
+                                                    }}
+                                                    title={canFillPrice ? 'Harga jual untuk barang belum tercantum di kontrak' : 'Harga mengikuti kontrak'}
+                                                    className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary ${
+                                                        !canFillPrice
+                                                            ? 'cursor-not-allowed border-border-subtle bg-mas-green-soft/60/70 font-semibold text-mas-green-dark'
+                                                            : 'border-amber-700 bg-white text-ink'
+                                                    }`}
+                                                    required={canFillPrice}
+                                                    aria-required={canFillPrice || undefined}
+                                                />
+                                                {canFillPrice && (
+                                                    <div className="mt-1 space-y-1 text-[10px] leading-tight text-amber-900">
+                                                        <p className="font-medium">Belum ada di kontrak</p>
+                                                        {canSaveToCurrentMonthContract ? (
+                                                            <div className="flex flex-col gap-0.5">
+                                                                <label className="inline-flex cursor-pointer items-center gap-1">
+                                                                    <input
+                                                                        type="radio"
+                                                                        name={`price-scope-${idx}`}
+                                                                        className="h-3.5 w-3.5"
+                                                                        checked={!row.save_to_contract}
+                                                                        onChange={() => updateRow(idx, 'save_to_contract', false)}
+                                                                    />
+                                                                    <span>PO ini saja</span>
+                                                                </label>
+                                                                <label className="inline-flex cursor-pointer items-center gap-1 font-medium text-primary-dark">
+                                                                    <input
+                                                                        type="radio"
+                                                                        name={`price-scope-${idx}`}
+                                                                        className="h-3.5 w-3.5"
+                                                                        checked={row.save_to_contract}
+                                                                        onChange={() => updateRow(idx, 'save_to_contract', true)}
+                                                                    />
+                                                                    <span>Simpan ke kontrak</span>
+                                                                </label>
+                                                            </div>
+                                                        ) : (
+                                                            <p className="text-muted">Khusus PO ini</p>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </td>
                                             <td className="px-2.5 py-2.5 text-right align-top font-mono text-xs font-semibold tabular-nums text-ink">
                                                 {(() => {
@@ -2027,7 +2084,7 @@ export default function OrderIntakeReview({
 
                     {/* Ringkasan Pemisahan Nota Dekat Tombol Setuju */}
                     {!isLocked && rows.length > 0 && (
-                        <div className="mt-4 rounded-xl border border-line bg-[#F8FAFC] p-4 text-xs">
+                        <div className="mt-4 rounded-xl border border-line bg-[#F7FAF8] p-4 text-xs">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <p className="font-bold text-ink">
                                     {splitPreviewGroups.length > 1
