@@ -103,7 +103,7 @@ export default function Login({
             title="Masuk ke Sistem PT MAS"
             intro={
                 <>
-                    <h1 className="font-sans text-3xl font-bold tracking-tight text-[#3E68A8]">
+                    <h1 className="font-sans text-3xl font-bold tracking-tight text-[#B91C1C]">
                         Masuk
                     </h1>
                     <p className="mt-1.5 text-xs text-muted">
@@ -146,7 +146,7 @@ export default function Login({
                                             <AppLink
                                                 href={requestAccountUrl}
                                                 routeName="account-request.create"
-                                                className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-primary-dark hover:underline"
+                                                className="inline-flex items-center gap-1 font-semibold text-mas-green hover:text-primary-dark hover:underline"
                                             >
                                                 <span>
                                                     Ajukan Akun Staf untuk email
@@ -268,8 +268,8 @@ export default function Login({
                             autoFocus
                             autoComplete="email"
                             placeholder="nama@email.com"
-                            className={`h-11 w-full rounded-full border border-line bg-white pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 ${
-                                clientEmailError || showEmailFieldError
+                            className={`h-11 w-full rounded-full border bg-white pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F7FAF8] focus:bg-white focus:outline-none focus:ring-2 ${
+                                emailInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
                                     : ''
                             }`}
@@ -317,8 +317,8 @@ export default function Login({
                             required
                             autoComplete="current-password"
                             placeholder="••••••••"
-                            className={`h-11 w-full rounded-full border border-line bg-white pl-10 pr-11 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F5F7FA] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 ${
-                                clientPasswordError || form.errors.password
+                            className={`h-11 w-full rounded-full border bg-white pl-10 pr-11 text-sm text-ink placeholder:text-muted transition-colors duration-150 hover:bg-[#F7FAF8] focus:bg-white focus:outline-none focus:ring-2 ${
+                                passwordInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
                                     : ''
                             }`}
@@ -363,7 +363,7 @@ export default function Login({
                         <AppLink
                             href={route('password.request')}
                             routeName="password.request"
-                            className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-blue-700 hover:text-primary-dark"
+                            className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-mas-green hover:text-primary-dark"
                         >
                             Lupa Kata Sandi?
                         </AppLink>
@@ -373,7 +373,7 @@ export default function Login({
                 <button
                     type="submit"
                     disabled={form.processing}
-                    className={`flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#3E68A8] text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#24457A] active:scale-[0.99] ${
+                    className={`flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#B91C1C] text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#93000B] active:scale-[0.99] ${
                         form.processing
                             ? 'pointer-events-none cursor-wait opacity-75'
                             : ''
@@ -405,7 +405,7 @@ export default function Login({
                 {/* Tombol Google Socialite SSO: wajib full browser navigation (<a>) */}
                 <a
                     href={route('auth.google')}
-                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-line bg-white text-sm font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] active:scale-[0.99]"
+                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-outline bg-white text-sm font-medium text-ink transition-colors duration-150 hover:bg-[#F7FAF8] active:scale-[0.99]"
                 >
                     <svg
                         aria-hidden="true"
