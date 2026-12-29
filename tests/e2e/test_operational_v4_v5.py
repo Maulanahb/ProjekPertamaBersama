@@ -134,30 +134,49 @@ def test_handoff_operasional_to_gudang_option_b_surplus_and_back(page: Page, log
         notif_item.click()
         gp.wait_for_url(re.compile(r"/shopping-list\?.*order_id="))
 
-        # Langsung editable tanpa dialog konfirmasi surat jalan dulu, input segar kosong
+        # Satu tabel terpadu tanpa tabel bawah duplikat atau label teknis AI
+        expect(gp.get_by_text("Sedang Dibuka")).to_have_count(0)
+        expect(gp.get_by_role("button", name="Tambah Nota", exact=True)).to_be_visible()
+        main_text = gp.locator("main").inner_text()
+        for banned in ("Tambah Nota AI", "pembaca nota AI", "nota AI"):
+            assert banned not in main_text, f"Label teknis AI masih muncul: {banned}"
+
         table = gp.get_by_role("region", name="Tabel realisasi belanja dan packing")
         expect(table).to_be_visible()
+        headers = table.locator("thead th").all_inner_texts()
+        assert "Bahan" in headers[0] and "Kebutuhan" in headers[1] and "Gunakan Stok" in headers[2] and "Dibeli" in headers[3], f"Urutan kolom tidak sesuai: {headers}"
+        expect(table.get_by_role("columnheader", name="Kontrak")).to_have_count(0)
+        expect(table.get_by_role("columnheader", name="Tagihan")).to_have_count(0)
+
+        master_cb = gp.get_by_label("Gunakan stok tersedia untuk semua bahan")
+        expect(master_cb).to_be_attached()
+
         bought = table.locator('input[aria-label^="Dibeli "]').first
         delivered = table.locator('input[aria-label^="Dikirim "]').first
         price = table.locator('input[aria-label^="Harga pasar "]').first
-        expect(bought).to_have_value("")
         expect(delivered).to_have_value("")
         expect(price).to_have_value("")
+
+        # Jika ada stok, toggle Gunakan Stok tidak menimpa nilai manual Dibeli
+        row_stock_cb = table.locator('input[type="checkbox"][aria-label^="Gunakan stok "]').first
+        bought.fill("21")
+        if row_stock_cb.count() > 0:
+            row_stock_cb.uncheck()
+            expect(bought).to_have_value("21")
 
         # Tidak ada jargon Susut
         expect(table.get_by_text(re.compile(r"susut", re.I))).to_have_count(0)
 
         # Desimal Indonesia + Option B: beli 21, kirim 20,1 -> sisa 0,9 + checkbox checked default
-        bought.fill("21")
         price.fill("35000")
         delivered.fill("20,1")
-        expect(table.get_by_text(re.compile(r"Sisa pembelian 0,9 "))).to_be_visible()
+        expect(table.get_by_text(re.compile(r"Sisa 0,9 "))).to_be_visible()
         keep_checkbox = table.get_by_label("Simpan sisa ke inventori")
         expect(keep_checkbox).to_be_checked()
 
         # Tidak ada sisa -> kotak tersembunyi
         delivered.fill("21")
-        expect(table.get_by_text(re.compile(r"Sisa pembelian"))).to_have_count(0)
+        expect(table.get_by_text(re.compile(r"Sisa \d"))).to_have_count(0)
 
         # Kembali ada sisa -> checkbox muncul lagi dan tetap tersimpan saat draf disimpan
         delivered.fill("20,1")

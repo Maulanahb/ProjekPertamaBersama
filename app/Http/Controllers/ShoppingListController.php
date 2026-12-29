@@ -101,7 +101,23 @@ class ShoppingListController extends Controller
         $items = $orders->pluck('items')->flatten();
         $lineIds = $items->pluck('id')->flip();
         $ids = $items->pluck('ingredient_id')->filter()->unique()->all();
-        $reserved = SupplyOrderItem::reservations($ids);
+        $reserved = [];
+        $reservedByOrder = [];
+        if ($ids !== []) {
+            $reservationRows = SupplyOrderItem::query()
+                ->whereIn('ingredient_id', $ids)
+                ->whereHas('supplyOrder', fn ($query) => $query->whereIn('status', ['confirmed', 'preparing']))
+                ->groupBy('ingredient_id', 'supply_order_id')
+                ->selectRaw('ingredient_id, supply_order_id, SUM(reserved_quantity) as reserved')
+                ->get();
+            foreach ($reservationRows as $row) {
+                $ingId = (int) $row->ingredient_id;
+                $ordId = (int) $row->supply_order_id;
+                $qty = (float) $row->reserved;
+                $reserved[$ingId] = round(($reserved[$ingId] ?? 0.0) + $qty, 3);
+                $reservedByOrder[$ordId][$ingId] = round(($reservedByOrder[$ordId][$ingId] ?? 0.0) + $qty, 3);
+            }
+        }
         $incoming = IngredientStockTransaction::whereIn('ingredient_id', $ids)->where('transaction_type', 'in')
             ->selectRaw('ingredient_id, MAX(transaction_date) as last_date')->groupBy('ingredient_id')->pluck('last_date', 'ingredient_id');
         $revisions = DB::table('order_revisions')->whereIn('supply_order_id', $orders->modelKeys())->where('status', 'approved')
@@ -118,6 +134,10 @@ class ShoppingListController extends Controller
                 $compatible = $ingredient?->is_active && $unit !== '' && $unit === UnitNormalizer::normalize($ingredient->unit);
                 $needMilli = (int) round(((float) $item->quantity) * 1000);
                 $reservedMilli = (int) round(((float) $item->reserved_quantity) * 1000);
+                $ingId = (int) ($item->ingredient_id ?? 0);
+                $totalReservedForSku = $reserved[$ingId] ?? 0.0;
+                $thisOrderReservedForSku = $reservedByOrder[$order->id][$ingId] ?? 0.0;
+                $otherOrdersReservedForSku = max(0.0, round($totalReservedForSku - $thisOrderReservedForSku, 3));
                 $lineData = [
                     'id' => $item->id,
                     'sku' => $item->ingredient_id,
@@ -127,7 +147,8 @@ class ShoppingListController extends Controller
                     'reserved' => $reservedMilli / 1000,
                     'remaining' => ($needMilli - $reservedMilli) / 1000,
                     'delivered_quantity' => $item->delivered_quantity !== null ? (float) $item->delivered_quantity : null,
-                    'free' => $compatible ? max(0, round($ingredient->current_stock - ($reserved[$ingredient->id] ?? 0), 3)) : 0,
+                    'free' => $compatible ? max(0, round($ingredient->current_stock - $totalReservedForSku, 3)) : 0,
+                    'sku_pool' => $compatible ? max(0, round($ingredient->current_stock - $otherOrdersReservedForSku, 3)) : 0,
                     'incoming' => $incoming[$item->ingredient_id] ?? null,
                 ];
                 if ($admin) {
@@ -344,6 +365,8 @@ class ShoppingListController extends Controller
             'weight_confirmed' => ['required_if:mode,finalize', 'accepted_if:mode,finalize'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['required', 'integer', 'distinct'],
+            'items.*.use_stock' => ['nullable', 'boolean'],
+            'items.*.selected_stock_quantity' => ['nullable', 'numeric', 'min:0', 'decimal:0,3'],
             'items.*.bought_quantity' => ['nullable', 'numeric', 'min:0', 'decimal:0,3'],
             'items.*.delivered_quantity' => [
                 'bail',
@@ -418,19 +441,34 @@ class ShoppingListController extends Controller
                         'realization_date' => $validated['realization_date'] ?? null,
                         'saved_by' => $actor->id,
                         'saved_at' => now()->toIso8601String(),
-                        'items' => array_map(static fn (array $row): array => [
-                            'id' => (int) $row['id'],
-                            'bought_quantity' => array_key_exists('bought_quantity', $row) && $row['bought_quantity'] !== null && $row['bought_quantity'] !== ''
-                                ? round((float) $row['bought_quantity'], 3)
-                                : null,
-                            'delivered_quantity' => array_key_exists('delivered_quantity', $row) && $row['delivered_quantity'] !== null && $row['delivered_quantity'] !== ''
-                                ? round((float) $row['delivered_quantity'], 3)
-                                : null,
-                            'unit_buy_price' => array_key_exists('unit_buy_price', $row) && $row['unit_buy_price'] !== null && $row['unit_buy_price'] !== ''
-                                ? round((float) $row['unit_buy_price'], 2)
-                                : null,
-                            'remainder_action' => ($row['remainder_action'] ?? 'stock') === 'waste' ? 'waste' : 'stock',
-                        ], $validated['items']),
+                        'items' => array_map(static function (array $row): array {
+                            $itemDraft = [
+                                'id' => (int) $row['id'],
+                                'bought_quantity' => array_key_exists('bought_quantity', $row) && $row['bought_quantity'] !== null && $row['bought_quantity'] !== ''
+                                    ? round((float) $row['bought_quantity'], 3)
+                                    : null,
+                                'delivered_quantity' => array_key_exists('delivered_quantity', $row) && $row['delivered_quantity'] !== null && $row['delivered_quantity'] !== ''
+                                    ? round((float) $row['delivered_quantity'], 3)
+                                    : null,
+                                'unit_buy_price' => array_key_exists('unit_buy_price', $row) && $row['unit_buy_price'] !== null && $row['unit_buy_price'] !== ''
+                                    ? round((float) $row['unit_buy_price'], 2)
+                                    : null,
+                                'remainder_action' => ($row['remainder_action'] ?? 'stock') === 'waste' ? 'waste' : 'stock',
+                            ];
+
+                            if (array_key_exists('use_stock', $row) && $row['use_stock'] !== null) {
+                                $useStock = (bool) $row['use_stock'];
+                                $itemDraft['use_stock'] = $useStock;
+                                $itemDraft['selected_stock_quantity'] = $useStock
+                                    && array_key_exists('selected_stock_quantity', $row)
+                                    && $row['selected_stock_quantity'] !== null
+                                    && $row['selected_stock_quantity'] !== ''
+                                    ? round((float) $row['selected_stock_quantity'], 3)
+                                    : 0.0;
+                            }
+
+                            return $itemDraft;
+                        }, $validated['items']),
                     ],
                 ]);
             });
@@ -491,8 +529,30 @@ class ShoppingListController extends Controller
                 return ['idempotent' => false, 'error' => 'Setiap barang pada PO wajib disertakan tepat satu kali.', 'order_id' => $lockedOrder->id];
             }
 
-            // Hitung total susut per ingredient jika pengguna memilih "Susut" untuk selisih (dibeli > dikirim).
+            $ingredientIds = $orderItems
+                ->pluck('ingredient_id')
+                ->filter()
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+            $lockedIngredients = $ingredientIds !== []
+                ? Ingredient::query()
+                    ->whereIn('id', $ingredientIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+            $otherReservations = SupplyOrderItem::reservations($ingredientIds, $lockedOrder->id);
+
+            // Hitung penggunaan stok terpilih dan sisa non-stok (hanya dari alokasi PO/pembelian, tanpa mengurangi stok tak terkait).
             $wasteByIngredient = [];
+            $stockWasteByIngredient = [];
+            $stockWasteCapByIngredient = [];
+            $selectedStockByIngredient = [];
+            $reservationAdjustments = [];
             $linesByIngredient = [];
             $inlineBoughtRows = [];
 
@@ -500,7 +560,9 @@ class ShoppingListController extends Controller
                 /** @var SupplyOrderItem $item */
                 $item = $orderItems[(int) $row['id']];
                 $ingId = (int) ($item->ingredient_id ?? 0);
-                if ($ingId <= 0 || ! $item->ingredient?->is_active) {
+                /** @var Ingredient|null $ingredient */
+                $ingredient = $lockedIngredients->get($ingId);
+                if ($ingId <= 0 || ! $ingredient instanceof Ingredient || ! $ingredient->is_active) {
                     return ['idempotent' => false, 'error' => "Bahan \"{$item->raw_item_name}\" belum terpetakan ke SKU aktif.", 'order_id' => $lockedOrder->id];
                 }
 
@@ -512,29 +574,75 @@ class ShoppingListController extends Controller
                     ? round((float) $row['unit_buy_price'], 2)
                     : 0.0;
                 $remainderAction = (string) ($row['remainder_action'] ?? 'stock');
+                $usesExplicitStock = array_key_exists('use_stock', $row) && $row['use_stock'] !== null;
+                $selectedStock = 0.0;
+                $retainedReserved = (float) $item->reserved_quantity;
+
+                if ($usesExplicitStock) {
+                    $useStock = (bool) $row['use_stock'];
+                    $selectedStock = $useStock
+                        ? round((float) ($row['selected_stock_quantity'] ?? 0), 3)
+                        : 0.0;
+
+                    if ($selectedStock > (float) $item->quantity + 0.0001) {
+                        return ['idempotent' => false, 'error' => "Penggunaan stok {$ingredient->name} melebihi kebutuhan PO ({$item->quantity} {$item->unit}).", 'order_id' => $lockedOrder->id];
+                    }
+
+                    $normalizedItemUnit = UnitNormalizer::normalize((string) $item->unit);
+                    if ($selectedStock > 0.0001 && ($normalizedItemUnit === '' || $normalizedItemUnit !== UnitNormalizer::normalize((string) $ingredient->unit))) {
+                        return ['idempotent' => false, 'error' => "Satuan stok {$ingredient->name} tidak kompatibel dengan master bahan ({$ingredient->unit}).", 'order_id' => $lockedOrder->id];
+                    }
+
+                    $maxDeliverable = round($selectedStock + $bought, 3);
+                    if ($delivered > $maxDeliverable + 0.0001) {
+                        return ['idempotent' => false, 'error' => "Jumlah kirim {$ingredient->name} ({$delivered} {$item->unit}) melebihi stok dipakai + dibeli ({$maxDeliverable} {$item->unit}).", 'order_id' => $lockedOrder->id];
+                    }
+
+                    $selectedStockByIngredient[$ingId] = round(($selectedStockByIngredient[$ingId] ?? 0.0) + $selectedStock, 3);
+                    if ($selectedStock < (float) $item->reserved_quantity - 0.0001) {
+                        $reservationAdjustments[] = ['item' => $item, 'target' => $selectedStock];
+                        $retainedReserved = $selectedStock;
+                    }
+                }
 
                 $linesByIngredient[$ingId][] = [
                     'item' => $item,
                     'delivered' => $delivered,
                     'bought' => $bought,
+                    'retained_reserved' => $retainedReserved,
                 ];
 
-                if ($bought > $delivered + 0.0001 && $remainderAction === 'waste') {
-                    $wasteQty = round($bought - $delivered, 3);
-                    $wasteByIngredient[$ingId] = round(($wasteByIngredient[$ingId] ?? 0.0) + $wasteQty, 3);
+                $surplus = $usesExplicitStock
+                    ? max(0.0, round($selectedStock + $bought - $delivered, 3))
+                    : max(0.0, round($bought - $delivered, 3));
+                $receiptWaste = 0.0;
+
+                if ($surplus > 0.0001 && $remainderAction === 'waste') {
+                    $receiptWaste = min($bought, $surplus);
+                    if ($receiptWaste > 0.0001) {
+                        $wasteByIngredient[$ingId] = round(($wasteByIngredient[$ingId] ?? 0.0) + $receiptWaste, 3);
+                    }
+
+                    if ($usesExplicitStock) {
+                        $stockWaste = round($surplus - $receiptWaste, 3);
+                        if ($stockWaste > 0.0001) {
+                            if (abs($stockWaste - round($stockWaste, 2)) > 1e-9) {
+                                return ['idempotent' => false, 'error' => "Sisa non-stok {$ingredient->name} ({$stockWaste} {$item->unit}) melebihi presisi 2 desimal saldo stok.", 'order_id' => $lockedOrder->id];
+                            }
+                            $lineStockWasteCap = max(0.0, round($selectedStock - max(0.0, $delivered - $bought), 3));
+                            $stockWasteByIngredient[$ingId] = round(($stockWasteByIngredient[$ingId] ?? 0.0) + $stockWaste, 3);
+                            $stockWasteCapByIngredient[$ingId] = round(($stockWasteCapByIngredient[$ingId] ?? 0.0) + $lineStockWasteCap, 3);
+                        }
+                    }
                 }
 
                 if ($bought > 0.0001) {
                     if (empty($validated['receipts']) && $buyPrice <= 0) {
-                        return ['idempotent' => false, 'error' => "Isi harga pasar per {$item->unit} untuk {$item->ingredient->name} sebelum menyelesaikan packing.", 'order_id' => $lockedOrder->id];
+                        return ['idempotent' => false, 'error' => "Isi harga pasar per {$item->unit} untuk {$ingredient->name} sebelum menyelesaikan packing.", 'order_id' => $lockedOrder->id];
                     }
 
-                    $goodQty = $remainderAction === 'waste' && $bought > $delivered + 0.0001
-                        ? $delivered
-                        : $bought;
-                    $damagedQty = $remainderAction === 'waste' && $bought > $delivered + 0.0001
-                        ? round($bought - $delivered, 3)
-                        : 0.0;
+                    $goodQty = round(max(0.0, $bought - $receiptWaste), 3);
+                    $damagedQty = round($receiptWaste, 3);
 
                     $inlineBoughtRows[] = [
                         'ingredient_id' => $ingId,
@@ -544,9 +652,30 @@ class ShoppingListController extends Controller
                         'damaged_quantity' => $damagedQty,
                         'damaged_condition' => MaterialCondition::Rusak->value,
                         'unit_price' => $buyPrice,
-                        'notes' => $damagedQty > 0 ? "Susut packing {$lockedOrder->order_number}" : "Belanja PO {$lockedOrder->order_number}",
+                        'notes' => $damagedQty > 0 ? "Sisa non-stok packing {$lockedOrder->order_number}" : "Belanja PO {$lockedOrder->order_number}",
                     ];
                 }
+            }
+
+            foreach ($selectedStockByIngredient as $ingId => $requestedStock) {
+                if ($requestedStock <= 0.0001) {
+                    continue;
+                }
+                /** @var Ingredient $ingredient */
+                $ingredient = $lockedIngredients->get($ingId);
+                $orderTotalUsable = max(0.0, round((float) $ingredient->current_stock - (float) ($otherReservations[$ingId] ?? 0), 3));
+                if ($requestedStock > $orderTotalUsable + 0.0001) {
+                    return ['idempotent' => false, 'error' => "Stok {$ingredient->name} berubah atau tidak mencukupi (tersedia {$orderTotalUsable} {$ingredient->unit}). Periksa kembali pilihan Gunakan Stok.", 'order_id' => $lockedOrder->id];
+                }
+            }
+
+            foreach ($reservationAdjustments as $adj) {
+                /** @var SupplyOrderItem $adjItem */
+                $adjItem = $adj['item'];
+                $target = (float) $adj['target'];
+                $adjItem->trimReceiptAllocations($target);
+                $adjItem->reserved_quantity = $target;
+                $adjItem->save();
             }
 
             $createdReceipts = [];
@@ -618,7 +747,7 @@ class ShoppingListController extends Controller
             $allocatedRemainingByItem = [];
             foreach ($linesByIngredient as $ingLines) {
                 foreach ($ingLines as $info) {
-                    $alreadyReserved = round((float) $info['item']->reserved_quantity, 3);
+                    $alreadyReserved = round((float) $info['retained_reserved'], 3);
                     $allocatedRemainingByItem[$info['item']->id] = max(0.0, round($info['delivered'] - $alreadyReserved, 3));
                 }
             }
@@ -671,6 +800,63 @@ class ShoppingListController extends Controller
 
             if ($fulfillError !== null) {
                 throw ValidationException::withMessages(['packing' => $fulfillError]);
+            }
+
+            foreach ($stockWasteByIngredient as $ingId => $stockWaste) {
+                if ($stockWaste <= 0.0001) {
+                    continue;
+                }
+                /** @var Ingredient|null $ingredient */
+                $ingredient = $lockedIngredients->get($ingId);
+                if (! $ingredient instanceof Ingredient) {
+                    continue;
+                }
+                $ingredient->refresh();
+                $prevStock = max(0.0, (float) ($ingredient->current_stock ?? 0));
+                $cap = (float) ($stockWasteCapByIngredient[$ingId] ?? 0.0);
+                $safeWaste = round(min($stockWaste, $cap, $prevStock), 2);
+                if ($safeWaste <= 0.0001) {
+                    continue;
+                }
+                $newStock = max(0.0, round($prevStock - $safeWaste, 2));
+                $stockUpdates = ['current_stock' => $newStock];
+                $unitCost = $ingredient->resolvePilotUnitCost();
+
+                if ($newStock <= 0.0001) {
+                    $stockUpdates['inventory_value'] = 0.0;
+                    $stockUpdates['average_unit_cost'] = null;
+                    $stockUpdates['cost_incomplete'] = false;
+                } elseif (! $ingredient->cost_incomplete && $unitCost !== null) {
+                    $prevVal = $ingredient->inventory_value !== null
+                        ? (float) $ingredient->inventory_value
+                        : round($prevStock * (float) $unitCost, 2);
+                    $newVal = round($prevVal - round($safeWaste * $unitCost, 2), 2);
+                    if ($newVal < -0.005) {
+                        $stockUpdates['inventory_value'] = null;
+                        $stockUpdates['average_unit_cost'] = null;
+                        $stockUpdates['cost_incomplete'] = true;
+                    } else {
+                        $stockUpdates['inventory_value'] = max(0.0, $newVal);
+                        $stockUpdates['average_unit_cost'] = round(max(0.0, $newVal) / $newStock, 4);
+                        $stockUpdates['cost_incomplete'] = false;
+                    }
+                } else {
+                    $stockUpdates['inventory_value'] = null;
+                    $stockUpdates['average_unit_cost'] = null;
+                    $stockUpdates['cost_incomplete'] = true;
+                }
+
+                $ingredient->update($stockUpdates);
+                IngredientStockTransaction::create([
+                    'ingredient_id' => $ingredient->id,
+                    'transaction_type' => 'out',
+                    'quantity' => $safeWaste,
+                    'transaction_date' => $realizationDate,
+                    'reference_type' => 'supply_order_waste',
+                    'reference_id' => $lockedOrder->id,
+                    'notes' => "Sisa non-stok packing {$lockedOrder->order_number}",
+                    'created_by' => $actor->id,
+                ]);
             }
 
             $lockedOrder->update(['packing_draft' => null]);

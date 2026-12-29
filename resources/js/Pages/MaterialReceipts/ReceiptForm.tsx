@@ -848,7 +848,7 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                         </div>
                         {!receipt && (
                             <label className="block">
-                                Baca harga dari foto atau PDF nota dengan AI (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
+                                Unggah Nota (foto atau PDF, maks. 8 MB) untuk mengisi harga otomatis. Hasil baca hanya diterapkan setelah Anda menyetujuinya.
                                 <input
                                     className="mt-2 block max-w-full rounded-lg border border-outline bg-white px-2.5 py-1.5 text-xs text-ink"
                                     type="file"
@@ -864,7 +864,7 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                         )}
                         {!receipt && (
                             <label className="block text-xs text-muted">
-                                Lampirkan bukti tanpa AI (opsional)
+                                Lampirkan bukti saja (opsional)
                                 <input
                                     className="mt-1 block max-w-full rounded-lg border border-outline bg-white px-2.5 py-1.5 text-xs text-ink"
                                     type="file"
@@ -891,7 +891,7 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                         )}
                         {reading && (
                             <Button type="button" variant="outline" onClick={keepManual}>
-                                Hentikan AI dan lanjut manual
+                                Hentikan proses dan lanjut manual
                             </Button>
                         )}
                         {suggestion && (
@@ -938,7 +938,7 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                         )}
                         {(reading || notice) && (
                             <p role="status" className="text-xs text-muted">
-                                {reading ? 'Membaca nota…' : notice}
+                                {reading ? 'Diproses…' : notice}
                             </p>
                         )}
                     </Card>
