@@ -35,9 +35,12 @@ export interface FocusOrderContext {
     remaining_by_ingredient: Record<string, { need: number; reserved: number; remaining: number; unit: string }>;
 }
 
-type ReceiptFormProps =
+type ReceiptFormProps = (
     | (ReceiptCreateProps & { initialItems?: ReceiptItem[]; focusOrderContext?: FocusOrderContext | null })
-    | ReceiptEditProps;
+    | ReceiptEditProps
+) & {
+    embedded?: boolean;
+};
 
 const DETAIL_FIELD_KEYS = new Set([
     'purchase_order_id',
@@ -137,7 +140,7 @@ export default function ReceiptForm(props: ReceiptFormProps) {
         }
     }
 
-    const { purchaseOrders, activeIngredients, conditions, flowContext = {}, backUrl } = props;
+    const { purchaseOrders, activeIngredients, conditions, flowContext = {}, backUrl, embedded = false } = props;
     const receipt = 'receipt' in props ? props.receipt : null;
     const focusOrderContext = !receipt && 'focusOrderContext' in props ? (props.focusOrderContext ?? null) : null;
     const poId = 'selectedPoId' in props ? props.selectedPoId : props.receipt.purchase_order_id;
@@ -714,53 +717,8 @@ export default function ReceiptForm(props: ReceiptFormProps) {
             ? 'material-receipts.show'
             : 'material-receipts.index';
 
-    return (
-        <ErpLayout title={title}>
-            <nav
-                aria-label="Navigasi lokasi"
-                className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
-            >
-                <span>{owner ? 'Pengadaan & Stok' : 'Persediaan'}</span>
-                <Icon name="chevron-right" className="h-3 w-3" />
-                {owner ? (
-                    <AppLink
-                        routeName="material-receipts.index"
-                        href={route('material-receipts.index')}
-                        className="hover:text-primary"
-                    >
-                        Pembelian &amp; Penerimaan
-                    </AppLink>
-                ) : (
-                    <span>Pembelian Bahan Baku</span>
-                )}
-                {receipt && (
-                    <>
-                        <Icon name="chevron-right" className="h-3 w-3" />
-                        <AppLink
-                            routeName="material-receipts.show"
-                            href={route('material-receipts.show', receipt.id)}
-                            className="hover:text-primary"
-                        >
-                            {receipt.receipt_number}
-                        </AppLink>
-                    </>
-                )}
-                <Icon name="chevron-right" className="h-3 w-3" />
-                <span className="font-medium text-ink">
-                    {receipt ? 'Ubah Draf' : 'Catat Pembelian'}
-                </span>
-            </nav>
-            <PageHeader
-                title={title}
-                subtitle={
-                    receipt
-                        ? 'Perbarui rincian pembelian selama draf masih menunggu konfirmasi Gudang.'
-                        : shopping.length
-                          ? 'Jumlah mengikuti sisa kebutuhan PO terpilih. Sesuaikan dengan belanja sebenarnya, lalu isi harga atau foto nota.'
-                          : '1. Foto/unggah nota atau isi manual · 2. Periksa baris bahan · 3. Kirim ke Gudang.'
-                }
-            />
-            {!receipt && <ProcurementTabs current="material-receipts.create" />}
+    const formBody = (
+        <>
             <dialog ref={vendorDialog} aria-labelledby="new-vendor" className="w-[min(92vw,26rem)] rounded-xl p-5 text-ink backdrop:bg-black/50"
                 onCancel={event => { if (savingVendor) event.preventDefault(); }}>
                 <form onSubmit={addVendor} className="space-y-4">
@@ -776,53 +734,69 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                 </form>
             </dialog>
             <form ref={formRef} onSubmit={submit} noValidate className="space-y-5">
-                <FlashAlert />
+                {!embedded && <FlashAlert />}
                 <ErrorSummary errors={combinedErrors} />
                 {draftNotice}
                 <RequiredFieldsLegend />
-                <FormField
-                    htmlFor="supplier_id"
-                    label="Vendor (opsional)"
+                <details
+                    open={Boolean(data.supplier_id || data.purchase_order_id || combinedErrors.supplier_id)}
+                    className="rounded-xl border border-line bg-white px-4 py-3"
                 >
-                    <Combobox
-                        id="supplier_id" disabled={Boolean(data.purchase_order_id)}
-                        aria-invalid={Boolean(combinedErrors.supplier_id)}
-                        aria-describedby={combinedErrors.supplier_id ? 'supplier_id-error' : undefined}
-                        value={data.supplier_id}
-                        onValueChange={(value) => {
-                            setData('supplier_id', value);
-                            clearFieldError('supplier_id');
-                        }}
-                        searchPlaceholder="Cari vendor..."
-                        options={[
-                            { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
-                            ...vendors.map((supplier) => ({
-                                value: String(supplier.id),
-                                label: supplier.name,
-                            })),
-                        ]}
-                    />
-                    {data.purchase_order_id && (
-                        <p className="mt-1 text-xs text-muted">
-                            Vendor diisi otomatis dari Pembelian Vendor terpilih.
-                        </p>
-                    )}
-                    {combinedErrors.supplier_id && (
-                        <p id="supplier_id-error" className="mt-1 text-small text-danger-text">
-                            {combinedErrors.supplier_id}
-                        </p>
-                    )}
-                </FormField>
-                {owner && data.supplier_id && (
-                    <a className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary underline"
-                        href={route('suppliers.show', data.supplier_id)} target="_blank" rel="noopener noreferrer">
-                        Lihat harga dan riwayat vendor (tab baru)
-                    </a>
-                )}
-                {!data.purchase_order_id && <Button type="button" onClick={() => {
-                    setVendorError('');
-                    vendorDialog.current?.showModal();
-                }}>Tambah Vendor</Button>}
+                    <summary className="cursor-pointer text-sm font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                        Vendor (opsional)
+                    </summary>
+                    <div className="mt-3 space-y-3 border-t border-line pt-3">
+                        <FormField
+                            htmlFor="supplier_id"
+                            label="Pilih Vendor"
+                        >
+                            <Combobox
+                                id="supplier_id" disabled={Boolean(data.purchase_order_id)}
+                                aria-invalid={Boolean(combinedErrors.supplier_id)}
+                                aria-describedby={combinedErrors.supplier_id ? 'supplier_id-error' : undefined}
+                                value={data.supplier_id}
+                                onValueChange={(value) => {
+                                    setData('supplier_id', value);
+                                    clearFieldError('supplier_id');
+                                }}
+                                searchPlaceholder="Cari vendor..."
+                                options={[
+                                    { value: '', label: 'Tanpa Vendor / Pembelian Langsung' },
+                                    ...vendors.map((supplier) => ({
+                                        value: String(supplier.id),
+                                        label: supplier.name,
+                                    })),
+                                ]}
+                            />
+                            {data.purchase_order_id && (
+                                <p className="mt-1 text-xs text-muted">
+                                    Vendor diisi otomatis dari Pembelian Vendor terpilih.
+                                </p>
+                            )}
+                            {combinedErrors.supplier_id && (
+                                <p id="supplier_id-error" className="mt-1 text-small text-danger-text">
+                                    {combinedErrors.supplier_id}
+                                </p>
+                            )}
+                        </FormField>
+                        <div className="flex flex-wrap items-center gap-3">
+                            {!data.purchase_order_id && (
+                                <Button type="button" size="sm" variant="outline" onClick={() => {
+                                    setVendorError('');
+                                    vendorDialog.current?.showModal();
+                                }}>
+                                    Tambah Vendor
+                                </Button>
+                            )}
+                            {owner && data.supplier_id && (
+                                <a className="inline-flex min-h-9 items-center text-xs font-semibold text-primary underline"
+                                    href={route('suppliers.show', data.supplier_id)} target="_blank" rel="noopener noreferrer">
+                                    Lihat harga dan riwayat vendor (tab baru)
+                                </a>
+                            )}
+                        </div>
+                    </div>
+                </details>
 
                 {activeFocusOrder && (
                     <div
@@ -1586,15 +1560,72 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                 Total belanja Rp {calculated.toLocaleString('id-ID')}
                             </strong>
                         )}
-                        <Button variant="outline" routeName={cancelRouteName} href={cancelHref}>
-                            Batal
-                        </Button>
+                        {!embedded && (
+                            <Button variant="outline" routeName={cancelRouteName} href={cancelHref}>
+                                Batal
+                            </Button>
+                        )}
                         <Button type="submit" disabled={!!suggestion || !data.items.length} loading={processing || reading}>
                             {receipt ? 'Simpan Perubahan Draf' : simple ? 'Simpan dan kirim ke Gudang' : '3. Kirim ke Gudang'}
                         </Button>
                     </div>
                 </Card>
             </form>
+        </>
+    );
+
+    if (embedded) {
+        return <div className="space-y-5">{formBody}</div>;
+    }
+
+    return (
+        <ErpLayout title={title}>
+            <nav
+                aria-label="Navigasi lokasi"
+                className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
+            >
+                <span>{owner ? 'Operasional' : 'Persediaan'}</span>
+                <Icon name="chevron-right" className="h-3 w-3" />
+                {owner ? (
+                    <AppLink
+                        routeName="material-receipts.index"
+                        href={route('material-receipts.index')}
+                        className="hover:text-primary"
+                    >
+                        Pembelian &amp; Penerimaan
+                    </AppLink>
+                ) : (
+                    <span>Belanja &amp; Packing</span>
+                )}
+                {receipt && (
+                    <>
+                        <Icon name="chevron-right" className="h-3 w-3" />
+                        <AppLink
+                            routeName="material-receipts.show"
+                            href={route('material-receipts.show', receipt.id)}
+                            className="hover:text-primary"
+                        >
+                            {receipt.receipt_number}
+                        </AppLink>
+                    </>
+                )}
+                <Icon name="chevron-right" className="h-3 w-3" />
+                <span className="font-medium text-ink">
+                    {receipt ? 'Ubah Draf' : 'Catat Pembelian'}
+                </span>
+            </nav>
+            <PageHeader
+                title={title}
+                subtitle={
+                    receipt
+                        ? 'Perbarui rincian pembelian selama draf masih menunggu konfirmasi Gudang.'
+                        : shopping.length
+                          ? 'Jumlah mengikuti sisa kebutuhan PO terpilih. Sesuaikan dengan belanja sebenarnya, lalu isi harga atau foto nota.'
+                          : '1. Foto/unggah nota atau isi manual · 2. Periksa baris bahan · 3. Kirim ke Gudang.'
+                }
+            />
+            {!receipt && <ProcurementTabs current="material-receipts.create" />}
+            {formBody}
         </ErpLayout>
     );
 }

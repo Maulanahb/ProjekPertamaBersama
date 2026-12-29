@@ -12,6 +12,7 @@ use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MarginDashboardController;
 use App\Http\Controllers\MaterialReceiptController;
 use App\Http\Controllers\MonthlyInvoiceController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderIntakeController;
 use App\Http\Controllers\OrderRevisionController;
 use App\Http\Controllers\Owner\ReportController;
@@ -234,6 +235,8 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->middleware('throttle:step-up')->name('profile.destroy');
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead'])->whereUuid('id')->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
 });
 
 // Ekspor Data Excel/CSV & PDF (khusus internal Super Admin, Admin & Gudang)

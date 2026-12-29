@@ -590,7 +590,7 @@ class OrderIntakeFlowTest extends TestCase
                 ->where('backUrl', $expectedBack)
             );
 
-        // 2. Simpan draf mempertahankan query pada redirect kembali ke review
+        // 2. Simpan draf mempertahankan query pada redirect kembali ke antrean PO
         $draftUrl = route('order-intakes.draft', ['orderIntake' => $targetIntake, ...$query, 'return' => 'https://evil.example']);
         $this->actingAs($admin)
             ->post($draftUrl, [
@@ -599,7 +599,7 @@ class OrderIntakeFlowTest extends TestCase
                 'notes' => 'Catatan estafet R4-02',
                 'items' => [['raw_name' => 'Ayam', 'ingredient_id' => null, 'unit' => 'kg', 'quantity' => 1]],
             ])
-            ->assertRedirect(route('order-intakes.review', ['orderIntake' => $targetIntake, ...$query]));
+            ->assertRedirect(route('order-intakes.index', $query));
 
         // 3. Akses langsung tanpa query fallback ke /order-intakes polos
         $this->actingAs($admin)

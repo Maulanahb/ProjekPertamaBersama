@@ -78,7 +78,7 @@ const toDraftRow = ({ po_unit_price: _poUnitPrice, ...row }: EditableRow): Draft
 };
 
 const PARSER_LABEL: Record<string, string> = {
-    gemini_flash: 'Gemini Flash AI',
+    gemini_flash: 'Pembaca Otomatis',
     local_spreadsheet: 'Parser Excel / CSV',
     rust_csv: 'Parser CSV (Rust)',
     local_text_parser: 'Parser Teks Lokal',

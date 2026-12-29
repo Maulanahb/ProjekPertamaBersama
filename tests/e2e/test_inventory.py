@@ -1,3 +1,4 @@
+import re
 from uuid import uuid4
 
 import pytest
@@ -89,8 +90,10 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
     with page.expect_response("**/material-receipts") as receipts:
         inv_tabs.get_by_role("link", name="Penerimaan Fisik").click()
     expect(page.get_by_role("heading", name="Penerimaan Fisik", exact=True)).to_be_visible()
+    expect(menu.get_by_role("link", name="Persediaan")).to_have_count(1)
     assert menu.get_by_role("link", name="Persediaan").get_attribute("aria-current") == "page"
-    assert menu.get_by_role("link", name="Pembelian Bahan Baku").get_attribute("aria-current") is None
+    expect(menu.get_by_role("link", name="Pembelian Bahan Baku")).to_have_count(0)
+    assert menu.get_by_role("link", name="Belanja & Packing").get_attribute("aria-current") is None
     assert page.request.get("/material-receipts/create").status == 200
 
     response = receipts.value.json()
@@ -126,8 +129,11 @@ def test_warehouse_inventory_and_buy_price_visibility(page: Page, login_as):
 def test_purchase_vendor_dialog(page: Page, login_as, role):
     login_as(role)
     menu = page.get_by_role("navigation", name="Menu modul")
-    menu.get_by_role("link", name="Pembelian Bahan Baku").click()
-    expect(page.get_by_role("heading", name="Catat Pembelian", exact=True)).to_be_visible()
+    expect(menu.get_by_role("link", name="Pembelian Bahan Baku")).to_have_count(0)
+    menu.get_by_role("link", name="Belanja & Packing").click()
+    page.get_by_role("group", name="Jenis belanja").get_by_role("button", name="Untuk Persediaan").click()
+    expect(page.get_by_role("heading", name="Pembelian Stok (Untuk Persediaan)", exact=True)).to_be_visible()
+    page.locator("summary", has_text="Vendor (opsional)").click()
     page.get_by_role("button", name="Tambah Vendor").click()
     dialog = page.get_by_role("dialog")
     name = "Vendor Uji " + uuid4().hex[:10]
@@ -135,7 +141,7 @@ def test_purchase_vendor_dialog(page: Page, login_as, role):
     dialog.get_by_role("button", name="Simpan Vendor").click()
     expect(dialog).to_be_hidden()
     expect(page.get_by_text(name, exact=True).first).to_be_visible()
-    link = page.get_by_role("link", name="Lihat harga dan riwayat vendor")
+    link = page.get_by_role("link", name=re.compile("Lihat harga dan riwayat vendor"))
     if role == "admin":
         with page.expect_popup() as popup:
             link.click()

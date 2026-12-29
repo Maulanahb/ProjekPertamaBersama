@@ -72,12 +72,28 @@ export interface AdminFlowCounts {
     invoice: number;
 }
 
+export interface NotificationItem {
+    id: string;
+    kind: string;
+    title: string;
+    message: string;
+    url: string;
+    read: boolean;
+    createdAt: string;
+}
+
+export interface NotificationsProp {
+    unreadCount: number;
+    items: NotificationItem[];
+}
+
 export interface FoodFlowSharedProps {
     auth: AuthProp;
     app: AppMetadata;
     navigation: NavigationProp;
     adminFlowCounts?: AdminFlowCounts | null;
     navBadges?: Record<string, number>;
+    notifications?: NotificationsProp;
     flash: FlashMessages;
     migratedRoutes: string[];
     errors: Record<string, string>;

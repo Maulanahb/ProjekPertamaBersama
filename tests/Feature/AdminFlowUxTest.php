@@ -179,22 +179,18 @@ class AdminFlowUxTest extends TestCase
                 ->where('adminFlowCounts.invoice', 1)
                 ->where('app.operationalPeriod', $currentMonth)
                 ->where('navigation.groups.0.items.0.label', 'Beranda & Margin')
+                ->where('navigation.groups.1.title', 'Operasional')
                 ->where('navigation.groups.1.items.0.label', 'Pesanan RS')
                 ->where('navigation.groups.1.items.1.label', 'Belanja & Packing')
                 ->where('navigation.groups.1.items.2.label', 'Riwayat Transaksi')
                 ->where('navigation.groups.1.items.3.label', 'Harga Jual')
                 ->where('navigation.groups.1.items.4.label', 'Katalog Bahan (SKU)')
-                ->has('navigation.groups.1.items', 5)
-                ->where('navigation.groups.2.title', 'Gudang & Pengadaan')
-                ->where('navigation.groups.2.isDropdown', true)
-                ->where('navigation.groups.2.defaultOpen', true)
+                ->where('navigation.groups.1.items.5.label', 'Persediaan')
+                ->has('navigation.groups.1.items', 6)
+                ->where('navigation.groups.2.title', 'Master Data')
                 ->has('navigation.groups.2.items', 2)
-                ->where('navigation.groups.2.items.0.label', 'Pembelian Bahan Baku')
-                ->where('navigation.groups.2.items.1.label', 'Kartu Stok')
-                ->where('navigation.groups.3.title', 'Master Data')
-                ->has('navigation.groups.3.items', 2)
-                ->where('navigation.groups.3.items.0.label', 'Manajemen Akun')
-                ->where('navigation.groups.3.items.1.label', 'Cetak Laporan')
+                ->where('navigation.groups.2.items.0.label', 'Manajemen Akun')
+                ->where('navigation.groups.2.items.1.label', 'Cetak Laporan')
             );
 
         // Verify clicking each target route returns the exact count shown in adminFlowCounts
@@ -238,7 +234,7 @@ class AdminFlowUxTest extends TestCase
         ]);
         foreach (['admin.users.index', 'customers.index', 'admin.account-requests.index', 'admin.password-resets.index'] as $route) {
             $this->actingAs($admin)->get(route($route))->assertOk()
-                ->assertInertia(fn ($page) => $page->where('navigation.groups.3.items.0.active', true));
+                ->assertInertia(fn ($page) => $page->where('navigation.groups.2.items.0.active', true));
         }
 
         $adminBadges = $menuService->pendingBadgesForUser($admin);

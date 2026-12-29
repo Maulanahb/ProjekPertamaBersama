@@ -431,7 +431,7 @@ class PortalController extends Controller
         $hasExtractedItems = count((array) ($parsed['items'] ?? [])) > 0;
         $flashType = ($isDuplicate || ! $hasExtractedItems) ? 'warning' : 'success';
         $flashMessage = ! $hasExtractedItems
-            ? 'Dokumen PO tersimpan untuk preview split-screen, namun belum ada baris yang terekstrak otomatis. Lengkapi tabel di sebelah kanan atau aktifkan GEMINI_API_KEY untuk ekstraksi foto/PDF otomatis.'
+            ? 'Dokumen PO tersimpan untuk preview split-screen, namun belum ada baris yang terekstrak otomatis. Lengkapi tabel di sebelah kanan atau aktifkan layanan pembaca otomatis untuk ekstraksi foto/PDF.'
             : ($isDuplicate
                 ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Periksa & revisi tabel di bawah sebelum mengirim ke PT MAS.'
                 : 'PO berhasil dibaca menjadi tabel. Silakan crosscheck & revisi bila ada hasil ekstraksi yang kurang tepat sebelum dikirim ke PT MAS.');

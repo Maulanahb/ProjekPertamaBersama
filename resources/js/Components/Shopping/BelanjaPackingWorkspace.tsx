@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import Icon from '@/Components/Ui/Icon';
 import { getCsrfToken } from '@/lib/navigation';
 import {
@@ -14,6 +13,23 @@ import {
     parseLocaleDecimal,
     parseRupiahInput,
 } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
+
+export interface PackingDraftItem {
+    id: number;
+    bought_quantity?: number | null;
+    delivered_quantity?: number | null;
+    unit_buy_price?: number | null;
+    remainder_action?: 'stock' | 'waste';
+}
+
+export interface PackingDraftPayload {
+    purchase_date?: string | null;
+    realization_date?: string | null;
+    saved_by?: number;
+    saved_at?: string;
+    items?: PackingDraftItem[];
+}
 
 export interface ShoppingLine {
     id: number;
@@ -42,6 +58,7 @@ export interface ShoppingOrder {
     order_url?: string;
     rs: string | null;
     date: string;
+    packing_draft?: PackingDraftPayload | null;
     lines: ShoppingLine[];
     changes: { name: string; delta: number; unit: string }[];
 }
@@ -117,8 +134,8 @@ export default function BelanjaPackingWorkspace({
 }: Props) {
     const allowMarketPrice = admin || Boolean(canInputMarketPrice);
     const [submissionId] = useState(generateSubmissionId);
-    const [purchaseDate, setPurchaseDate] = useState(today);
-    const [realizationDate, setRealizationDate] = useState(today);
+    const [purchaseDate, setPurchaseDate] = useState(order.packing_draft?.purchase_date || today);
+    const [realizationDate, setRealizationDate] = useState(order.packing_draft?.realization_date || today);
     const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
     const [readingAi, setReadingAi] = useState(false);
     const [textInputOpen, setTextInputOpen] = useState(false);
@@ -127,31 +144,111 @@ export default function BelanjaPackingWorkspace({
     const [errorMessage, setErrorMessage] = useState('');
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
-    const [confirmOpen, setConfirmOpen] = useState(false);
     const submittingRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const deliveredInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
     const priceInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
-    const [rowStates, setRowStates] = useState<Record<number, RowState>>(() => {
+    const formatInitialNum = (val: number | null | undefined): string => {
+        if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+            return '';
+        }
+        return String(val).replace('.', ',');
+    };
+
+    const buildInitialRows = (): Record<number, RowState> => {
+        const draftByLine = new Map<number, PackingDraftItem>();
+        for (const d of order.packing_draft?.items ?? []) {
+            draftByLine.set(Number(d.id), d);
+        }
         const init: Record<number, RowState> = {};
         for (const line of order.lines) {
-            const initialNeed = Math.max(0, Number((line.quantity - line.reserved).toFixed(3)));
-            const hasSavedDelivered =
-                line.delivered_quantity !== null && line.delivered_quantity !== undefined;
-            const boughtInit = initialNeed > 0 ? String(initialNeed) : '0';
-            const deliveredInit = hasSavedDelivered
-                ? String(line.delivered_quantity)
-                : String(line.quantity);
-            init[line.id] = {
-                bought: boughtInit,
-                delivered: deliveredInit,
-                deliveredEdited: hasSavedDelivered,
-                buyPrice: '',
-                remainderAction: 'stock',
-            };
+            const saved = draftByLine.get(line.id);
+            if (saved) {
+                init[line.id] = {
+                    bought: formatInitialNum(saved.bought_quantity),
+                    delivered:
+                        saved.delivered_quantity !== null && saved.delivered_quantity !== undefined
+                            ? formatInitialNum(saved.delivered_quantity)
+                            : formatInitialNum(line.delivered_quantity),
+                    deliveredEdited:
+                        (saved.delivered_quantity !== null && saved.delivered_quantity !== undefined) ||
+                        (line.delivered_quantity !== null && line.delivered_quantity !== undefined),
+                    buyPrice: formatInitialNum(saved.unit_buy_price),
+                    remainderAction: saved.remainder_action === 'waste' ? 'waste' : 'stock',
+                };
+            } else {
+                const hasSavedDelivered =
+                    line.delivered_quantity !== null && line.delivered_quantity !== undefined;
+                init[line.id] = {
+                    bought: '',
+                    delivered: hasSavedDelivered ? formatInitialNum(line.delivered_quantity) : '',
+                    deliveredEdited: hasSavedDelivered,
+                    buyPrice: '',
+                    remainderAction: 'stock',
+                };
+            }
         }
         return init;
+    };
+
+    const [rowStates, setRowStates] = useState<Record<number, RowState>>(buildInitialRows);
+    const [initialRowSnapshot] = useState<string>(() => JSON.stringify(buildInitialRows()));
+
+    const packingDraftDirty = useMemo(
+        () =>
+            JSON.stringify(rowStates) !== initialRowSnapshot ||
+            purchaseDate !== (order.packing_draft?.purchase_date || today) ||
+            realizationDate !== (order.packing_draft?.realization_date || today),
+        [rowStates, initialRowSnapshot, purchaseDate, realizationDate, order.packing_draft, today],
+    );
+
+    const packingDraftData = useMemo(
+        () => ({ rowStates, purchaseDate, realizationDate }),
+        [rowStates, purchaseDate, realizationDate],
+    );
+
+    const { clearDraft: clearPackingDraft, notice: packingDraftNotice } = useFormDraft<typeof packingDraftData>({
+        key: `shopping-list:packing:${order.id}`,
+        data: packingDraftData,
+        dirty: packingDraftDirty,
+        version: order.version ?? 1,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            if (typeof saved.purchaseDate === 'string' && saved.purchaseDate) {
+                setPurchaseDate(saved.purchaseDate);
+            }
+            if (typeof saved.realizationDate === 'string' && saved.realizationDate) {
+                setRealizationDate(saved.realizationDate);
+            }
+            if (saved.rowStates && typeof saved.rowStates === 'object') {
+                const validIds = new Set(order.lines.map((l) => l.id));
+                setRowStates((prev) => {
+                    const next = { ...prev };
+                    for (const [key, val] of Object.entries(saved.rowStates)) {
+                        const lineId = Number(key);
+                        if (validIds.has(lineId) && val && typeof val === 'object') {
+                            const entry = val as Partial<RowState>;
+                            next[lineId] = {
+                                bought: typeof entry.bought === 'string' ? entry.bought : prev[lineId]?.bought ?? '',
+                                delivered: typeof entry.delivered === 'string' ? entry.delivered : prev[lineId]?.delivered ?? '',
+                                deliveredEdited: Boolean(entry.deliveredEdited ?? prev[lineId]?.deliveredEdited),
+                                buyPrice: typeof entry.buyPrice === 'string' ? entry.buyPrice : prev[lineId]?.buyPrice ?? '',
+                                remainderAction: entry.remainderAction === 'waste' ? 'waste' : 'stock',
+                            };
+                        }
+                    }
+                    return next;
+                });
+            }
+        },
+        onDiscard: () => {
+            setRowStates(buildInitialRows());
+            setPurchaseDate(order.packing_draft?.purchase_date || today);
+            setRealizationDate(order.packing_draft?.realization_date || today);
+        },
     });
 
     // Kumpulkan sumber harga & total aktual per ingredient dari multi-nota (tanpa rata-rata otomatis).
@@ -259,13 +356,26 @@ export default function BelanjaPackingWorkspace({
         return { totalSell, totalBuy, diff, complete };
     }, [order.lines, rowStates, receiptAggregates, admin, allowMarketPrice]);
 
+    const handleEstimateChangeRef = useRef(onEstimateChange);
+    handleEstimateChangeRef.current = onEstimateChange;
+
+    const totalSellNum = totals.totalSell;
+    const totalBuyNum = totals.totalBuy;
+    const totalDiffNum = totals.diff;
+    const totalCompleteBool = totals.complete;
+
     useEffect(() => {
-        if (!admin || !onEstimateChange) {
+        if (!admin || !handleEstimateChangeRef.current) {
             return;
         }
-        onEstimateChange(totals);
-        return () => onEstimateChange(null);
-    }, [admin, totals, onEstimateChange]);
+        handleEstimateChangeRef.current({
+            totalSell: totalSellNum,
+            totalBuy: totalBuyNum,
+            diff: totalDiffNum,
+            complete: totalCompleteBool,
+        });
+        return () => handleEstimateChangeRef.current?.(null);
+    }, [admin, totalSellNum, totalBuyNum, totalDiffNum, totalCompleteBool]);
 
     const syncFromReceipts = (nextReceipts: SessionReceipt[]) => {
         const totalsBySku = new Map<number, { qty: number; prices: number[] }>();
@@ -292,7 +402,6 @@ export default function BelanjaPackingWorkspace({
                 next[line.id] = {
                     ...cur,
                     bought: nextBought,
-                    delivered: cur.deliveredEdited ? cur.delivered : nextBought,
                     // Jika hanya 1 harga, isi harga referensi otomatis; jika >1 harga, JANGAN rata-rata otomatis!
                     buyPrice: agg.prices.length === 1 ? String(agg.prices[0]) : cur.buyPrice,
                 };
@@ -444,14 +553,61 @@ export default function BelanjaPackingWorkspace({
         setRowStates((prev) => {
             const current = prev[lineId];
             if (!current) return prev;
-            const nextRow = { ...current, ...patch };
-            // Jika jumlah dibeli berubah dan jumlah dikirim belum pernah diedit manual, ikuti jumlah dibeli.
-            if ('bought' in patch && !current.deliveredEdited) {
-                nextRow.delivered = patch.bought ?? current.delivered;
-            }
-            return { ...prev, [lineId]: nextRow };
+            return { ...prev, [lineId]: { ...current, ...patch } };
         });
     };
+
+    const readiness = useMemo(() => {
+        if (order.lines.length === 0) {
+            return { ready: false, reason: 'PO belum memiliki baris barang.' };
+        }
+        for (const line of order.lines) {
+            const st = rowStates[line.id];
+            const rawDelivered = (st?.delivered ?? '').trim();
+            if (rawDelivered === '') {
+                return { ready: false, reason: `Isi kirim aktual untuk ${line.name}.` };
+            }
+            const delivered = parseLocaleDecimal(rawDelivered);
+            if (!Number.isFinite(delivered) || delivered < 0 || rawDelivered.startsWith('-')) {
+                return { ready: false, reason: `Periksa jumlah kirim aktual untuk ${line.name}.` };
+            }
+            const normalizedDelivered = rawDelivered.replace(',', '.');
+            const deliveredDecMatch = /^\d+(?:\.(\d+))?$/.exec(normalizedDelivered);
+            if (!deliveredDecMatch) {
+                return { ready: false, reason: `Format kirim aktual untuk ${line.name} harus angka desimal valid.` };
+            }
+            if ((deliveredDecMatch[1] ?? '').replace(/0+$/, '').length > 2) {
+                return { ready: false, reason: `Kirim aktual untuk ${line.name} maksimal 2 angka desimal.` };
+            }
+            const rawBought = (st?.bought ?? '').trim();
+            const bought = rawBought === '' ? 0 : parseLocaleDecimal(rawBought);
+            if (rawBought !== '') {
+                if (rawBought.startsWith('-') || !/^\d+(?:\.(\d+))?$/.test(rawBought.replace(',', '.'))) {
+                    return { ready: false, reason: `Periksa jumlah dibeli untuk ${line.name}.` };
+                }
+                const boughtDec = (rawBought.replace(',', '.').split('.')[1] ?? '').replace(/0+$/, '');
+                if (boughtDec.length > 3) {
+                    return { ready: false, reason: `Jumlah dibeli untuk ${line.name} maksimal 3 angka desimal.` };
+                }
+            }
+            if (allowMarketPrice) {
+                const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
+                const price = parseRupiahInput(st?.buyPrice ?? '');
+                if (bought > 0 && !agg && price <= 0) {
+                    return { ready: false, reason: `Isi harga pasar per ${line.unit} untuk ${line.name}.` };
+                }
+            }
+            const usableStock = Math.round((line.free + line.reserved) * 1000) / 1000;
+            const maxAvailable = Math.round((usableStock + bought) * 1000) / 1000;
+            if (delivered > maxAvailable + 0.001) {
+                return {
+                    ready: false,
+                    reason: `Stok ${line.name} tidak cukup (maks ${formatDecimal(maxAvailable, 2)} ${line.unit}).`,
+                };
+            }
+        }
+        return { ready: true, reason: 'Siap diselesaikan. Nota dan surat jalan akan terbit otomatis.' };
+    }, [order.lines, rowStates, allowMarketPrice, receiptAggregates]);
 
     const submitAction = (mode: 'draft' | 'finalize', postAction: 'save' | 'whatsapp' | 'print' = 'save') => {
         if (submittingRef.current || submitting) return;
@@ -466,28 +622,26 @@ export default function BelanjaPackingWorkspace({
                     const msg = `Isi jumlah dikirim untuk ${line.name} sebelum finalisasi.`;
                     setFieldErrors({ [`delivered-${line.id}`]: msg });
                     setErrorMessage(msg);
-                    setConfirmOpen(false);
                     window.requestAnimationFrame(() => deliveredInputRefs.current[line.id]?.focus());
                     return;
                 }
                 const delivered = parseLocaleDecimal(rawDelivered);
-                if (delivered < 0) {
+                if (!Number.isFinite(delivered) || delivered < 0) {
                     const msg = `Jumlah dikirim untuk ${line.name} tidak boleh negatif.`;
                     setFieldErrors({ [`delivered-${line.id}`]: msg });
                     setErrorMessage(msg);
-                    setConfirmOpen(false);
                     window.requestAnimationFrame(() => deliveredInputRefs.current[line.id]?.focus());
                     return;
                 }
+                const rawBought = (st?.bought ?? '').trim();
+                const bought = rawBought === '' ? 0 : parseLocaleDecimal(rawBought);
                 if (allowMarketPrice) {
-                    const bought = parseLocaleDecimal(st?.bought ?? '0');
                     const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
                     const price = parseRupiahInput(st?.buyPrice ?? '');
                     if (bought > 0 && !agg && price <= 0) {
                         const msg = `Isi harga pasar per ${line.unit} untuk ${line.name}.`;
                         setFieldErrors({ [`price-${line.id}`]: msg });
                         setErrorMessage(msg);
-                        setConfirmOpen(false);
                         window.requestAnimationFrame(() => priceInputRefs.current[line.id]?.focus());
                         return;
                     }
@@ -496,7 +650,6 @@ export default function BelanjaPackingWorkspace({
                         const msg = `Jumlah kirim ${line.name} (${formatDecimal(delivered, 2)} ${line.unit}) melebihi stok + pembelian (${formatDecimal(maxAvailable, 2)} ${line.unit}).`;
                         setFieldErrors({ [`delivered-${line.id}`]: msg });
                         setErrorMessage(msg);
-                        setConfirmOpen(false);
                         window.requestAnimationFrame(() => deliveredInputRefs.current[line.id]?.focus());
                         return;
                     }
@@ -505,7 +658,6 @@ export default function BelanjaPackingWorkspace({
         }
 
         submittingRef.current = true;
-        setConfirmOpen(false);
         setSubmitting(true);
 
         if (!allowMarketPrice) {
@@ -526,6 +678,12 @@ export default function BelanjaPackingWorkspace({
                 },
                 {
                     preserveScroll: true,
+                    onSuccess: (page) => {
+                        const flash = (page.props as { flash?: { error?: string } }).flash;
+                        if (!flash?.error) {
+                            clearPackingDraft();
+                        }
+                    },
                     onError: (errs) => setErrorMessage(Object.values(errs).flat().join(' ')),
                     onFinish: () => {
                         submittingRef.current = false;
@@ -548,12 +706,14 @@ export default function BelanjaPackingWorkspace({
                 weight_confirmed: mode === 'finalize',
                 items: order.lines.map((line) => {
                     const st = rowStates[line.id];
+                    const rawBought = (st?.bought ?? '').trim();
                     const rawDelivered = (st?.delivered ?? '').trim();
+                    const rawPrice = (st?.buyPrice ?? '').trim();
                     return {
                         id: line.id,
-                        bought_quantity: parseLocaleDecimal(st?.bought ?? '0'),
+                        bought_quantity: rawBought === '' ? (mode === 'draft' ? null : 0) : parseLocaleDecimal(rawBought),
                         delivered_quantity: rawDelivered === '' ? null : parseLocaleDecimal(rawDelivered),
-                        unit_buy_price: parseRupiahInput(st?.buyPrice ?? ''),
+                        unit_buy_price: rawPrice === '' ? (mode === 'draft' ? null : 0) : parseRupiahInput(rawPrice),
                         remainder_action: st?.remainderAction ?? 'stock',
                     };
                 }),
@@ -571,6 +731,12 @@ export default function BelanjaPackingWorkspace({
             },
             {
                 preserveScroll: true,
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                    if (!flash?.error) {
+                        clearPackingDraft();
+                    }
+                },
                 onError: (errs) => setErrorMessage(Object.values(errs).flat().join(' ')),
                 onFinish: () => {
                     submittingRef.current = false;
@@ -836,6 +1002,8 @@ export default function BelanjaPackingWorkspace({
                 </div>
             )}
 
+            {packingDraftNotice && <div className="mt-3">{packingDraftNotice}</div>}
+
             {errorMessage && (
                 <p role="alert" className="mt-3 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger-text">
                     {errorMessage}
@@ -854,7 +1022,7 @@ export default function BelanjaPackingWorkspace({
                         <tr>
                             <th scope="col" className="px-3.5 py-2.5">Bahan / PO</th>
                             {allowMarketPrice && <th scope="col" className="w-28 px-3 py-2.5 text-right">Dibeli</th>}
-                            <th scope="col" className="w-28 px-3 py-2.5 text-right">Dikirim</th>
+                            <th scope="col" className="w-28 px-3 py-2.5 text-right">Kirim aktual</th>
                             {allowMarketPrice && <th scope="col" className="w-32 px-3 py-2.5 text-right">Pasar/satuan</th>}
                             {admin && <th scope="col" className="px-3 py-2.5 text-right">Kontrak</th>}
                             {allowMarketPrice && <th scope="col" className="px-3 py-2.5 text-right">Biaya bahan</th>}
@@ -865,15 +1033,22 @@ export default function BelanjaPackingWorkspace({
                     <tbody className="divide-y divide-line/70 bg-white">
                         {order.lines.map((line) => {
                             const st = rowStates[line.id] ?? {
-                                bought: '0',
-                                delivered: String(line.quantity),
+                                bought: '',
+                                delivered: '',
                                 deliveredEdited: false,
                                 buyPrice: '',
                                 remainderAction: 'stock' as const,
                             };
-                            const bought = parseLocaleDecimal(st.bought);
-                            const delivered = parseLocaleDecimal(st.delivered);
-                            const diffQty = Math.round((bought - delivered) * 1000) / 1000;
+                            const hasBoughtInput = st.bought.trim() !== '';
+                            const hasDeliveredInput = st.delivered.trim() !== '';
+                            const bought = hasBoughtInput ? parseLocaleDecimal(st.bought) : 0;
+                            const delivered = hasDeliveredInput ? parseLocaleDecimal(st.delivered) : 0;
+                            const usableStock = Math.round((line.free + line.reserved) * 1000) / 1000;
+                            const netToBuy = Math.max(0, Math.round((line.quantity - usableStock) * 1000) / 1000);
+                            const diffQty =
+                                hasBoughtInput && hasDeliveredInput
+                                    ? Math.round((bought - delivered) * 1000) / 1000
+                                    : 0;
                             const agg = line.sku ? receiptAggregates.get(line.sku) : undefined;
                             const buyPrice = parseRupiahInput(st.buyPrice);
                             const sellPrice = line.unit_sell_price ?? 0;
@@ -882,8 +1057,8 @@ export default function BelanjaPackingWorkspace({
                                     ? agg.totalCost
                                     : Math.round(bought * buyPrice * 100) / 100;
                             const subtotalSell = Math.round(delivered * sellPrice * 100) / 100;
-                            const maxStockWithPurchase = Math.round((line.free + line.reserved + bought) * 1000) / 1000;
-                            const stockShort = delivered > maxStockWithPurchase + 0.001;
+                            const maxStockWithPurchase = Math.round((usableStock + bought) * 1000) / 1000;
+                            const stockShort = hasDeliveredInput && delivered > maxStockWithPurchase + 0.001;
                             const deliveredError = fieldErrors[`delivered-${line.id}`];
                             const priceError = fieldErrors[`price-${line.id}`];
 
@@ -892,28 +1067,28 @@ export default function BelanjaPackingWorkspace({
                                     <td className="px-3.5 py-3 align-top">
                                         <p className="text-[13px] font-semibold text-ink">{line.name}</p>
                                         <p className="mt-0.5 text-[11px] text-muted tabular-nums">
-                                            {`PO ${formatDecimal(line.quantity, 3)} ${line.unit}`}
-                                            {line.reserved > 0 ? ` · Cadangan ${formatDecimal(line.reserved, 3)}` : ''}
-                                            {line.free > 0 ? ` · Stok bebas ${formatDecimal(line.free, 3)}` : ''}
+                                            {`Dibutuhkan ${formatDecimal(line.quantity, 3)} ${line.unit}`}
+                                            {` · Stok tersedia ${formatDecimal(usableStock, 3)} ${line.unit}`}
+                                            {line.reserved > 0 ? ` (dialokasikan ${formatDecimal(line.reserved, 3)})` : ''}
+                                            {` · Perlu dibeli ${formatDecimal(netToBuy, 3)} ${line.unit}`}
                                         </p>
                                         {allowMarketPrice && diffQty > 0.0001 && (
-                                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-3">
                                                 <span className="font-semibold text-success-text tabular-nums">
-                                                    {`Sisa ${formatDecimal(diffQty, 3)} ${line.unit}`}
+                                                    {`Sisa pembelian ${formatDecimal(diffQty, 3)} ${line.unit}`}
                                                 </span>
-                                                <select
-                                                    aria-label={`Tujuan sisa ${line.name}`}
-                                                    value={st.remainderAction}
-                                                    onChange={(e) =>
-                                                        updateRow(line.id, {
-                                                            remainderAction: e.target.value as 'stock' | 'waste',
-                                                        })
-                                                    }
-                                                    className="rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                                >
-                                                    <option value="stock">Masuk stok</option>
-                                                    <option value="waste">Susut / rusak</option>
-                                                </select>
+                                                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={st.remainderAction !== 'waste'}
+                                                        onChange={(e) =>
+                                                            updateRow(line.id, {
+                                                                remainderAction: e.target.checked ? 'stock' : 'waste',
+                                                            })
+                                                        }
+                                                    />
+                                                    <span>Simpan sisa ke inventori</span>
+                                                </label>
                                             </div>
                                         )}
                                         {stockShort && (
@@ -927,6 +1102,7 @@ export default function BelanjaPackingWorkspace({
                                             <input
                                                 type="text"
                                                 inputMode="decimal"
+                                                placeholder="Isi"
                                                 aria-label={`Dibeli ${line.name}`}
                                                 value={st.bought}
                                                 onChange={(e) => updateRow(line.id, { bought: e.target.value })}
@@ -941,6 +1117,7 @@ export default function BelanjaPackingWorkspace({
                                             }}
                                             type="text"
                                             inputMode="decimal"
+                                            placeholder="Isi"
                                             aria-label={`Dikirim ${line.name}`}
                                             aria-invalid={Boolean(deliveredError || stockShort)}
                                             aria-describedby={deliveredError ? `packing-delivered-${line.id}-error` : undefined}
@@ -1030,8 +1207,8 @@ export default function BelanjaPackingWorkspace({
                 </table>
             </div>
 
-            {/* Pratinjau Nota RS (Admin) atau Pratinjau Surat Jalan Bebas Harga (Gudang) */}
-            {admin ? (
+            {/* Pratinjau Nota RS (Admin) atau Pratinjau Surat Jalan Bebas Harga (Gudang) — tampil saat input siap */}
+            {readiness.ready && (admin ? (
                 <div className="mt-5 rounded-xl border border-line bg-[#F8FAFC] p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                         <div>
@@ -1050,7 +1227,7 @@ export default function BelanjaPackingWorkspace({
 
                     <div className="mt-3 divide-y divide-line/60 text-xs">
                         {order.lines.map((line) => {
-                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? String(line.quantity));
+                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? '');
                             const sellPrice = line.unit_sell_price ?? 0;
                             const lineTotal = Math.round(delivered * sellPrice * 100) / 100;
                             return (
@@ -1097,7 +1274,7 @@ export default function BelanjaPackingWorkspace({
 
                     <div className="mt-3 divide-y divide-line/60 text-xs">
                         {order.lines.map((line) => {
-                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? String(line.quantity));
+                            const delivered = parseLocaleDecimal(rowStates[line.id]?.delivered ?? '');
                             return (
                                 <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                                     <span className="font-medium text-ink">{line.name}</span>
@@ -1118,13 +1295,11 @@ export default function BelanjaPackingWorkspace({
                         )}
                     </div>
                 </div>
-            )}
+            ))}
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                <p className="text-xs text-muted">
-                    {admin
-                        ? 'Simpan Draf tidak memotong stok. Selesaikan Packing mencatat pembelian, sisa stok/susut, dan menerbitkan Nota Final.'
-                        : 'Simpan Draf tidak memotong stok. Selesaikan Packing mencatat pembelian pasar, sisa stok/susut, dan menerbitkan Surat Jalan.'}
+                <p id="packing-readiness-hint" role="status" className="text-xs text-muted">
+                    {readiness.reason}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -1137,107 +1312,15 @@ export default function BelanjaPackingWorkspace({
                     </Button>
                     <Button
                         type="button"
-                        disabled={submitting}
-                        onClick={() => setConfirmOpen(true)}
+                        disabled={submitting || !readiness.ready}
+                        aria-describedby="packing-readiness-hint"
+                        onClick={() => submitAction('finalize', 'save')}
                     >
                         <Icon name="check" className="h-4 w-4" />
-                        <span>Selesaikan Packing</span>
+                        <span>{submitting ? 'Menyimpan...' : 'Selesaikan Packing'}</span>
                     </Button>
                 </div>
             </div>
-
-            {/* Panel Konfirmasi Nota / Surat Jalan Siap Diterbitkan */}
-            <Dialog open={confirmOpen} onOpenChange={(next) => !submitting && setConfirmOpen(next)}>
-                <DialogContent
-                    aria-modal="true"
-                    className="max-w-md rounded-2xl p-6"
-                >
-                    <div className="text-center">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                            {admin ? 'Konfirmasi Penerbitan Nota' : 'Konfirmasi Penerbitan Surat Jalan'}
-                        </p>
-                        <DialogTitle className="mt-1 text-xl font-bold text-ink">
-                            {admin ? 'Nota Siap Diterbitkan' : 'Surat Jalan Siap Diterbitkan'}
-                        </DialogTitle>
-                        <DialogDescription className="mt-2 text-sm text-muted">
-                            {`${order.rs ?? 'Rumah Sakit'}${order.nota_category ? ` · Peruntukan ${order.nota_category}` : ''}`}
-                        </DialogDescription>
-                        <p className="mt-1 font-mono text-xs text-muted">{order.po}</p>
-
-                        {admin && (
-                            <div className="my-5 rounded-xl border border-line bg-[#F8FAFC] py-4">
-                                <p className="text-xs text-muted">Total Tagihan</p>
-                                <p className="mt-1 font-mono text-2xl font-bold text-primary tabular-nums">
-                                    {formatRupiah(totals.totalSell)}
-                                </p>
-                            </div>
-                        )}
-
-                        <div className="mt-4 flex flex-col gap-2">
-                            <Button
-                                type="button"
-                                className="w-full justify-center"
-                                disabled={submitting}
-                                onClick={() => submitAction('finalize', 'save')}
-                            >
-                                <Icon name="check" className="h-4 w-4" />
-                                <span>
-                                    {submitting
-                                        ? admin
-                                            ? 'Menyimpan Nota...'
-                                            : 'Menyimpan Surat Jalan...'
-                                        : admin
-                                          ? 'Simpan Nota Saja'
-                                          : 'Simpan Surat Jalan'}
-                                </span>
-                            </Button>
-                            {admin ? (
-                                <>
-                                    <Button
-                                        type="button"
-                                        variant="secondary"
-                                        className="w-full justify-center"
-                                        disabled={submitting}
-                                        onClick={() => submitAction('finalize', 'whatsapp')}
-                                    >
-                                        <Icon name="send" className="h-4 w-4" />
-                                        <span>Simpan &amp; Buka WhatsApp</span>
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="w-full justify-center"
-                                        disabled={submitting}
-                                        onClick={() => submitAction('finalize', 'print')}
-                                    >
-                                        <Icon name="printer" className="h-4 w-4" />
-                                        <span>Simpan &amp; Cetak Nota</span>
-                                    </Button>
-                                </>
-                            ) : (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="w-full justify-center"
-                                    disabled={submitting}
-                                    onClick={() => submitAction('finalize', 'print')}
-                                >
-                                    <Icon name="printer" className="h-4 w-4" />
-                                    <span>Simpan &amp; Cetak Surat Jalan PDF</span>
-                                </Button>
-                            )}
-                            <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => setConfirmOpen(false)}
-                                className="mt-1 inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-outline bg-white text-xs font-semibold text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            >
-                                Batal
-                            </button>
-                        </div>
-                    </div>
-                </DialogContent>
-            </Dialog>
         </section>
     );
 }

@@ -176,7 +176,7 @@ class OrderIntakeReviewDraftTest extends TestCase
                     ],
                 ],
             ])
-            ->assertRedirect(route('order-intakes.review', $intake))
+            ->assertRedirect(route('order-intakes.index'))
             ->assertSessionHas('success');
 
         $intake->refresh();
@@ -353,7 +353,7 @@ class OrderIntakeReviewDraftTest extends TestCase
             'items' => [
                 ['raw_name' => 'Ayam Dada', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 10],
             ],
-        ])->assertRedirect(route('order-intakes.review', $intake));
+        ])->assertRedirect(route('order-intakes.index'));
 
         $this->assertSame(2, $intake->fresh()->reviewVersion());
 
@@ -409,7 +409,7 @@ class OrderIntakeReviewDraftTest extends TestCase
             'items' => [
                 ['raw_name' => 'Ayam Dada', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 12],
             ],
-        ])->assertRedirect(route('order-intakes.review', $intake));
+        ])->assertRedirect(route('order-intakes.index'));
         $this->assertSame(3, $intake->fresh()->reviewVersion());
         $this->assertSame($adminB->id, $intake->fresh()->reviewed_by);
 
@@ -534,7 +534,7 @@ class OrderIntakeReviewDraftTest extends TestCase
                     'notes' => '[Perlu klarifikasi RS]',
                 ],
             ],
-        ])->assertRedirect(route('order-intakes.review', $intake));
+        ])->assertRedirect(route('order-intakes.index'));
 
         $this->actingAs($admin)
             ->get(route('order-intakes.review', $intake))
@@ -603,7 +603,7 @@ class OrderIntakeReviewDraftTest extends TestCase
                 'nota_category' => 'Dokter',
                 'notes' => 'Koreksi internal rahasia',
             ]],
-        ])->assertRedirect(route('order-intakes.review', $intake));
+        ])->assertRedirect(route('order-intakes.index'));
 
         $payload = [
             'review_version' => 2,
