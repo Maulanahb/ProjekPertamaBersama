@@ -102,7 +102,7 @@ function Comparison({ rows, currentTotal }: { rows: Preview[]; currentTotal?: nu
                                 <td
                                     className={`p-3 font-semibold ${
                                         row.difference > 0
-                                            ? 'text-blue-700'
+                                            ? 'text-mas-green'
                                             : row.difference < 0
                                               ? 'text-amber-800'
                                               : 'text-muted'
@@ -125,7 +125,7 @@ function Comparison({ rows, currentTotal }: { rows: Preview[]; currentTotal?: nu
                         </span>
                         <span className="text-muted">
                             {`Selisih dampak: `}
-                            <strong className={deltaTotal >= 0 ? 'text-blue-700' : 'text-amber-800'}>
+                            <strong className={deltaTotal >= 0 ? 'text-mas-green' : 'text-amber-800'}>
                                 {formatRupiah(deltaTotal, { signed: true })}
                             </strong>
                         </span>
@@ -260,7 +260,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
             </div>
 
             {/* Konteks Tanggal & Periode Harga Asal */}
-            <dl className="grid gap-3 rounded-lg border border-line bg-[#F8FAFC] p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-3 rounded-lg border border-line bg-[#F7FAF8] p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                     <dt className="text-muted">Tanggal Acuan PO Asal</dt>
                     <dd className="mt-0.5 font-semibold text-ink tabular-nums">
@@ -292,7 +292,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
                 </div>
                 <div>
                     <dt className="text-muted">Total Pesanan Saat Ini</dt>
-                    <dd className="mt-0.5 font-semibold text-blue-700 tabular-nums">
+                    <dd className="mt-0.5 font-semibold text-mas-green tabular-nums">
                         {formatRupiah(computedCurrentTotal)}
                     </dd>
                 </div>
@@ -305,7 +305,13 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
             )}
 
             {data.editable && !pending && (
-                <details className="rounded-lg border border-line bg-[#F8FAFC]/50 p-3.5">
+                <>
+                {draftNotice}
+                <details
+                    open={formOpen}
+                    onToggle={(e) => setFormOpen(e.currentTarget.open)}
+                    className="rounded-lg border border-line bg-[#F7FAF8]/50 p-3.5"
+                >
                     <summary className="cursor-pointer font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                         {data.admin ? 'Catat revisi dari WhatsApp' : 'Ajukan revisi pesanan'}
                     </summary>
