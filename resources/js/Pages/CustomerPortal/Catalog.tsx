@@ -85,7 +85,7 @@ export default function CustomerPortalCatalog({ customerName, period, items, cat
                                 <td className="px-4 py-2.5 font-semibold text-ink">{item.name}</td>
                                 <td className="px-4 py-2.5 text-xs text-muted">{item.category}</td>
                                 <td className="px-4 py-2.5 font-mono text-xs">{item.unit}</td>
-                                <td className="px-4 py-2.5 text-right font-mono font-semibold text-blue-700 tabular-nums">
+                                <td className="px-4 py-2.5 text-right font-mono font-semibold text-mas-green tabular-nums">
                                     {formatRupiah(item.contract_price)}
                                 </td>
                             </tr>
