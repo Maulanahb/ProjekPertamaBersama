@@ -70,7 +70,7 @@ export default function GuestLayout({
                                 <AppLink
                                     href={route('account-request.create')}
                                     routeName="account-request.create"
-                                    className="font-semibold text-[#3E68A8] hover:underline"
+                                    className="font-semibold text-secondary hover:underline"
                                 >
                                     Ajukan akun staf
                                 </AppLink>
@@ -82,18 +82,18 @@ export default function GuestLayout({
                 <aside
                     onMouseMove={handleMouseMove}
                     onMouseLeave={handleMouseLeave}
-                    className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-br from-[#BAE6FD] via-[#93C5FD] to-[#60A5FA] px-10 py-10 text-white lg:flex lg:px-12"
+                    className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-br from-[#0F2A1A] via-[#14532D] to-[#166534] px-10 py-10 text-white lg:flex lg:px-12"
                 >
                     <div
-                        className="pointer-events-none absolute -bottom-24 -left-20 h-[440px] w-[440px] rounded-full bg-[#0F2557]/75 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
+                        className="pointer-events-none absolute -bottom-24 -left-20 h-[440px] w-[440px] rounded-full bg-[#0B2214]/75 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
                         style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
                     />
                     <div
-                        className="pointer-events-none absolute -right-16 -top-16 h-[400px] w-[400px] rounded-full bg-[#1E3A8A]/70 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
+                        className="pointer-events-none absolute -right-16 -top-16 h-[400px] w-[400px] rounded-full bg-[#15803D]/60 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
                         style={{ transform: `translate3d(${offset.x * 1.25}px, ${offset.y * 1.25}px, 0)` }}
                     />
                     <div
-                        className="pointer-events-none absolute bottom-10 right-1/4 h-80 w-80 rounded-full bg-[#172554]/65 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
+                        className="pointer-events-none absolute bottom-10 right-1/4 h-80 w-80 rounded-full bg-[#B91C1C]/25 blur-3xl transition-transform duration-300 ease-out motion-reduce:transform-none"
                         style={{ transform: `translate3d(${offset.x * 0.8}px, ${offset.y * 0.8}px, 0)` }}
                     />
 
@@ -128,7 +128,7 @@ export default function GuestLayout({
                         </div>
                         <p className="font-sans text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
                             Kelola suplai bahan baku RS,{' '}
-                            <span className="text-[#EFF6FF]">
+                            <span className="text-[#F0F5F2]">
                                 rapi dari PO hingga invoice.
                             </span>
                         </p>
