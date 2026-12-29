@@ -73,11 +73,10 @@ export function ResetDialog({ name, action, request = false, onClose }: {
                     </button>
                 ))}
             </div>
-            <input type="hidden" name="mode" value={mode} />
-            {mode === 'auto' ? (
-                <div className="space-y-1 rounded-input border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
+            {data.mode === 'auto' ? (
+                <div className="space-y-1 rounded-input border border-border-subtle bg-mas-green-soft/60/70 p-3.5 text-xs text-mas-green-dark">
                     <div className="font-semibold">Kata Sandi Sementara Dibuat Otomatis oleh Sistem</div>
-                    <p className="text-blue-800/90">{request
+                    <p className="text-mas-green-dark/90">{request
                         ? 'Admin tidak perlu mengetik kata sandi manual. Sistem akan membuat kata sandi kuat 12 karakter (huruf besar, huruf kecil, dan angka) dan menampilkannya satu kali setelah disetujui.'
                         : 'Sistem akan membuat kata sandi kuat 12 karakter dan menampilkannya satu kali setelah disimpan.'}</p>
                 </div>
