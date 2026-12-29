@@ -29,6 +29,8 @@ use App\Services\PtMas\OperationalEvidence;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Inertia\Response;
 
 // Halaman root langsung mengarahkan ke dashboard sesuai role bila login, atau halaman masuk PT MAS
 Route::get('/', function (Request $request): RedirectResponse {
@@ -38,6 +40,11 @@ Route::get('/', function (Request $request): RedirectResponse {
 
     return redirect()->route('login');
 })->name('welcome');
+
+// Halaman publik penjelasan alur kerja sistem PT. Manggala Areta Solusindo
+Route::get('/alur-kerja', function (): Response {
+    return Inertia::render('Auth/Workflow');
+})->name('workflow.index');
 
 // Redirect generic dashboard ke dashboard sesuai role
 Route::get('/dashboard', [DashboardController::class, 'index'])
