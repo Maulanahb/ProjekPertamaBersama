@@ -20,59 +20,74 @@ export default {
             },
 
             colors: {
-                // Brand (PT MAS Supply — Calm Analytics)
+                // Brand (PT. Manggala Areta Solusindo — Merah & Hijau)
+                "mas-red": {
+                    DEFAULT: "#B91C1C",
+                    dark: "#881317",
+                    soft: "#FEF2F2",
+                },
+                "mas-green": {
+                    DEFAULT: "#15803D",
+                    dark: "#14532D",
+                    soft: "#DCFCE7",
+                },
                 primary: {
-                    DEFAULT: "#3E68A8", // Slate Blue
-                    dark: "#24457A",
-                    container: "#E4EDF9",
-                    soft: "#E4EDF9",
+                    DEFAULT: "#93000B", // Merah Kirmizi
+                    dark: "#881317",
+                    container: "#B91C1C",
+                    soft: "#FEF2F2",
                 },
                 secondary: {
-                    DEFAULT: "#276C55", // Sage Green
-                    soft: "#E8F6F0",
+                    DEFAULT: "#006D30", // Hijau Hutan
+                    dark: "#14532D",
+                    container: "#DCFCE7",
+                    soft: "#DCFCE7",
                 },
                 accent: {
-                    DEFAULT: "#3E68A8",
-                    dark: "#24457A",
+                    DEFAULT: "#B91C1C",
+                    dark: "#881317",
                 },
                 tertiary: {
-                    DEFAULT: "#7C6A58",
-                    soft: "#F3EFEA",
+                    DEFAULT: "#5D5248",
+                    container: "#EFECE7",
+                    soft: "#F4F1EC",
                 },
-                ink: "#182230",
-                muted: "#526074",
-                canvas: "#F5F7FA",
-                line: "#E1E7F0",
-                outline: "#6B7B8F",
+                ink: "#16201A",
+                muted: "#46574D",
+                canvas: "#F7FAF8",
+                line: "#DCE5DF",
+                outline: "#667A6E",
+                "border-subtle": "#DCE5DF",
+                "border-muted": "#EBF1ED",
                 surface: {
                     bright: "#FFFFFF",
-                    low: "#F0F4F9",
-                    dim: "#E5EAF1",
+                    low: "#F0F5F2",
+                    dim: "#E4ECE7",
                 },
 
                 // Latar gradient body (dipakai di layout: from-wash-from, dst.)
                 wash: {
-                    from: "#F5F7FA",
-                    via: "#F0F4F9",
-                    to: "#E5EAF1",
+                    from: "#F7FAF8",
+                    via: "#F0F5F2",
+                    to: "#E4ECE7",
                 },
 
-                // Sidebar gelap
+                // Sidebar hijau hutan gelap
                 sidebar: {
-                    start: "#141D2B",
-                    end: "#335A94",
-                    surface: "#141D2B",
-                    hover: "#1F2B3D",
-                    active: "#335A94",
-                    text: "#EEF2F7",
-                    muted: "#9AA8BC",
+                    start: "#14532D",
+                    end: "#14532D",
+                    surface: "#14532D",
+                    hover: "#166534",
+                    active: "#B91C1C",
+                    text: "#F2FBF5",
+                    muted: "#A7C9B4",
                 },
 
                 // Status semantik
-                success: { bg: "#E8F6F0", border: "#B8E2D0", text: "#1C5442" },
+                success: { bg: "#DCFCE7", border: "#A7C9B4", text: "#14532D" },
                 warning: { bg: "#FFFBEB", border: "#FDE68A", text: "#B45309" },
-                danger: { bg: "#F9EAEA", border: "#F4D6D6", text: "#A64446" },
-                info: { bg: "#E4EDF9", border: "#C7DAF4", text: "#24457A" },
+                danger: { bg: "#FEF2F2", border: "#FFDAD6", text: "#93000A" },
+                info: { bg: "#F0F5F2", border: "#DCE5DF", text: "#14532D" },
             },
 
             fontSize: {
