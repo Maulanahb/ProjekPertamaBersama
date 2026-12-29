@@ -8,8 +8,8 @@ Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Iner
 
 Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan rumah sakit yang tenang, presisi, mudah dipindai, dan bebas elemen dekoratif berlebihan:
 
-- **Permukaan terang dan kontras tinggi**: latar kanvas sejuk (`#F8FAFC`), kartu putih bersih (`#FFFFFF`), teks utama gelap (`#0F172A`), dan garis pemisah tipis (`#E2E8F0`).
-- **Aksi primer konsisten**: Royal Sapphire (`#1D4ED8`) dan Cobalt (`#2563EB`) khusus untuk CTA utama, tautan aktif, dan indikator fokus.
+- **Permukaan terang dan kontras tinggi**: latar kanvas hijau lembut (`#F7FAF8`), kartu putih bersih (`#FFFFFF`), teks utama gelap (`#16201A`), dan garis pemisah tipis (`#DCE5DF`).
+- **Dua warna identitas resmi PT. Manggala Areta Solusindo**: **Merah Kirmizi** (`#B91C1C` / `#93000B`) untuk CTA utama, tombol masuk, dan penekanan prioritas, serta **Hijau Hutan** (`#15803D` / `#006D30`) untuk aksen fokus input, tautan sekunder, status selesai, dan panel visual berlapis gradasi.
 - **Kepadatan data operasional**: tabel menjadi elemen utama halaman daftar/review; angka kuantitas, stok, harga, dan margin wajib rata kanan dengan `tabular-nums`.
 - **Bebas emoji default**: seluruh ikon menggunakan `<Icon name="..." />` (Lucide React) pada halaman SPA atau `<x-icon name="..." />` pada template cetak Blade. Dilarang memakai emoji Unicode di tombol, label, modal, flash message, atau PDF.
 
@@ -21,27 +21,30 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 
 | Peran | Token Tailwind | Nilai Hex | Penggunaan |
 |---|---|---|---|
-| Primary | `primary` | `#1D4ED8` | Tombol primer, fokus, link aktif |
-| Primary Dark | `primary-dark` | `#1E40AF` | Fokus aksesibel & aksen gelap |
-| Primary Container | `primary-container` | `#2563EB` | Hover tombol primer, ring input |
-| Primary Soft | `primary-soft` | `#DBEAFE` | Sorotan lembut & latar badge info |
-| Secondary / Accent | `secondary` / `accent` | `#0284C7` / `#06B6D4` | Aksen sekunder & seri grafik BI |
-| Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
-| Ink | `ink` | `#0F172A` | Teks utama & judul |
-| Muted | `muted` | `#475569` | Label sekunder & metadata (kontras >=7:1 pada `#F8FAFC`/`#FFFFFF`) |
-| Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
-| Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
-| Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
+| MAS Red | `mas-red` / `mas-red-dark` / `mas-red-soft` | `#B91C1C` / `#881317` / `#FEF2F2` | Identitas merah, CTA, tombol aktif sidebar |
+| MAS Green | `mas-green` / `mas-green-dark` / `mas-green-soft` | `#15803D` / `#14532D` / `#DCFCE7` | Identitas hijau, fokus input, status selesai |
+| Primary | `primary` | `#93000B` | Tombol primer, penekanan prioritas |
+| Primary Dark | `primary-dark` | `#881317` | Fokus aksesibel & hover gelap |
+| Primary Container | `primary-container` | `#B91C1C` | Hover tombol primer & kontainer merah |
+| Primary Soft | `primary-soft` | `#FEF2F2` | Sorotan lembut & latar badge merah |
+| Secondary | `secondary` / `secondary-soft` | `#006D30` / `#DCFCE7` | Aksen sekunder, fokus input, badge sukses |
+| Canvas | `canvas` | `#F7FAF8` | Latar halaman utama |
+| Ink | `ink` | `#16201A` | Teks utama & judul |
+| Muted | `muted` | `#46574D` | Label sekunder & metadata |
+| Batas kontrol | `outline` / `--control-border` | `#667A6E` | Input, tombol sekunder, batas kontrol terang |
+| Petunjuk isian | `--placeholder-color` | `#46574D` | Contoh format pada kolom kosong |
+| Line | `line` / `border-subtle` | `#DCE5DF` | Border panel, tabel, & pemisah |
+| Sidebar Dark | `sidebar-surface` / `sidebar-hover` / `sidebar-active` | `#14532D` / `#166534` / `#B91C1C` | Navigasi sidebar hijau hutan gelap dengan item aktif merah |
+| Success | `success-bg` / `success-border` / `success-text` | `#DCFCE7` / `#A7C9B4` / `#14532D` | Status aktif, lunas, terkirim, aman |
 | Warning | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#FDE68A` / `#B45309` | Menunggu verifikasi, stok menipis, draft |
-| Danger | `danger-bg` / `danger-border` / `danger-text` | `#FEF2F2` / `#FECACA` / `#B91C1C` | Ditolak, dibatalkan, stok habis, error |
-| Info | `info-bg` / `info-border` / `info-text` | `#EFF6FF` / `#BFDBFE` / `#1D4ED8` | Diproses, informasi sistem, status AI |
+| Danger | `danger-bg` / `danger-border` / `danger-text` | `#FEF2F2` / `#FFDAD6` / `#93000A` | Ditolak, dibatalkan, stok habis, error |
+| Info | `info-bg` / `info-border` / `info-text` | `#F0F5F2` / `#DCE5DF` / `#14532D` | Diproses, informasi sistem, status AI |
 
 Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan warna saja.
 
 ### Tipografi
 
-- **Display / Heading (`font-display`)**: `Plus Jakarta Sans` (fallback `Jakarta Fallback`, sans-serif)
-- **Body / Tabel (`font-sans`)**: `Inter` (fallback `Inter Fallback`, sans-serif)
+- **Body / Heading / Tabel (`font-sans`, `font-display`, `font-mono`)**: `Inter` (fallback `Inter Fallback`, sans-serif) secara menyeluruh untuk seluruh antarmuka.
 - **Skala Tipografi**:
   - `text-h1`: `32px / 40px` (`-0.02em`, `600`) — judul halaman utama
   - `text-h2`: `22px / 28px` (`-0.01em`, `600`) — judul seksi
@@ -53,7 +56,7 @@ Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan 
 
 ### Radius & Elevasi
 
-- `rounded-card`: `16px`, `rounded-input` / `rounded-btn`: `8px`
+- `rounded-card`: `20px`, `rounded-input` / `rounded-btn`: `10px`, `rounded-full`: `9999px`
 - `shadow-card`, `shadow-popover`, `shadow-modal`, `shadow-glow` (gunakan elevasi lembut dan border `border-line`, hindari bayangan berat bertumpuk).
 
 ---
