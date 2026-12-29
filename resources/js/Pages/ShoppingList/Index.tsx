@@ -11,8 +11,10 @@ import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
 import { useFormDraft } from '@/lib/useFormDraft';
+import ReceiptForm from '@/Pages/MaterialReceipts/ReceiptForm';
+import type { ReceiptCreateProps } from '@/types/inventory';
 
 type Line = ShoppingLine;
 type Order = ShoppingOrder;
@@ -35,8 +37,26 @@ type Source = {
     destinations: { id: number; order_number: string; quantity: number }[];
 };
 
+type RecentReceiptRow = {
+    id: number;
+    receipt_number: string;
+    receipt_date: string | null;
+    supplier_name: string | null;
+    po_number: string | null;
+    status: string;
+    status_short_label: string;
+    status_variant: 'info' | 'success' | 'warning' | 'danger' | 'neutral';
+    ingredient_names: string[];
+    good_quantity: number;
+    damaged_quantity: number;
+    total_amount?: number;
+};
+
 type Props = {
     rows: Order[];
+    mode?: 'rs' | 'stock';
+    purchaseForm?: ReceiptCreateProps;
+    recentReceipts?: RecentReceiptRow[];
     customers?: CustomerFilterOption[];
     selectedCustomerId?: string;
     activeOrderId?: number | null;
@@ -48,6 +68,7 @@ type Props = {
     all: boolean;
     overdue?: boolean;
     overdueCount?: number;
+    upcomingCount?: number;
     sources: Source[];
     admin: boolean;
     canInputMarketPrice?: boolean;
@@ -504,6 +525,9 @@ function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'source
 
 export default function ShoppingList({
     rows,
+    mode = 'rs',
+    purchaseForm,
+    recentReceipts = [],
     customers = [],
     selectedCustomerId = '',
     activeOrderId = null,
@@ -515,10 +539,12 @@ export default function ShoppingList({
     all,
     overdue = false,
     overdueCount = 0,
+    upcomingCount = 0,
     sources,
     admin,
     canInputMarketPrice,
 }: Props) {
+    const isStockMode = mode === 'stock';
     const allowMarketPrice = canInputMarketPrice ?? admin;
     const [viewMode, setViewMode] = useState<ViewMode>('per_rs');
     const viewTabRefs = useRef<Partial<Record<ViewMode, HTMLButtonElement | null>>>({});
@@ -551,10 +577,7 @@ export default function ShoppingList({
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             return activeOrderId;
         }
-        if (rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
-            return rows[0].id;
-        }
-        return null;
+        return rows.length > 0 ? rows[0].id : null;
     });
     const [liveEstimate, setLiveEstimate] = useState<{
         totalSell: number;
@@ -578,9 +601,9 @@ export default function ShoppingList({
         }
         if (activeOrderId && rows.some((r) => r.id === activeOrderId)) {
             setOpenPackingOrderId(activeOrderId);
-        } else if (rows.length > 0 && (selectedCustomerId || rows.length === 1)) {
+        } else if (rows.length > 0) {
             setOpenPackingOrderId((prev) => (prev && rows.some((r) => r.id === prev) ? prev : rows[0].id));
-        } else if (rows.length === 0) {
+        } else {
             setOpenPackingOrderId(null);
         }
     }, [rowsSignature, rows, activeOrderId, selectedCustomerId]);
@@ -633,15 +656,18 @@ export default function ShoppingList({
 
     const handleHospitalChange = (nextCustomerId: string) => {
         const nextParams: Record<string, string | number | undefined> = {
+            mode: isStockMode ? 'stock' : undefined,
             customer_id: nextCustomerId || undefined,
         };
-        if (overdue) {
-            nextParams.overdue = 1;
-        } else if (all) {
-            nextParams.all = 1;
-        } else if (from !== today || to !== today) {
-            nextParams.from = from;
-            nextParams.to = to;
+        if (!isStockMode) {
+            if (overdue) {
+                nextParams.overdue = 1;
+            } else if (all) {
+                nextParams.all = 1;
+            } else if (from !== today || to !== today) {
+                nextParams.from = from;
+                nextParams.to = to;
+            }
         }
         visitShoppingList(nextParams);
     };
@@ -932,6 +958,216 @@ export default function ShoppingList({
                 mode={admin ? 'admin' : 'gudang'}
                 customerId={selectedCustomerId}
             />
+
+            {/* Switch jenis belanja: Pesanan RS vs Untuk Persediaan (menggabungkan Pembelian Bahan Baku) */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <div
+                    role="group"
+                    aria-label="Jenis belanja"
+                    className="inline-flex rounded-full border border-outline bg-[#F5F7FA] p-1"
+                >
+                    <button
+                        type="button"
+                        aria-pressed={!isStockMode}
+                        onClick={() =>
+                            visitShoppingList({
+                                mode: 'rs',
+                                customer_id: selectedCustomerId || undefined,
+                                ...(overdue ? { overdue: 1 } : all ? { all: 1 } : from !== today || to !== today ? { from, to } : {}),
+                            })
+                        }
+                        className={`min-h-9 rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                            !isStockMode
+                                ? 'bg-primary text-white shadow-sm'
+                                : 'text-muted hover:text-ink'
+                        }`}
+                    >
+                        Pesanan RS
+                    </button>
+                    <button
+                        type="button"
+                        aria-pressed={isStockMode}
+                        onClick={() =>
+                            visitShoppingList({
+                                mode: 'stock',
+                                customer_id: selectedCustomerId || undefined,
+                            })
+                        }
+                        className={`min-h-9 rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                            isStockMode
+                                ? 'bg-primary text-white shadow-sm'
+                                : 'text-muted hover:text-ink'
+                        }`}
+                    >
+                        Untuk Persediaan
+                    </button>
+                </div>
+
+                {isStockMode && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                        {admin ? (
+                            <>
+                                <AppLink
+                                    href={route('material-receipts.index')}
+                                    routeName="material-receipts.index"
+                                    className={pillBtn}
+                                >
+                                    Riwayat Pembelian
+                                </AppLink>
+                                <AppLink
+                                    href={route('purchase-orders.index')}
+                                    routeName="purchase-orders.index"
+                                    className={pillBtn}
+                                >
+                                    Pesanan Vendor
+                                </AppLink>
+                                <AppLink
+                                    href={route('suppliers.index')}
+                                    routeName="suppliers.index"
+                                    className={pillBtn}
+                                >
+                                    Daftar &amp; Riwayat Vendor
+                                </AppLink>
+                            </>
+                        ) : (
+                            <AppLink
+                                href={route('material-receipts.index')}
+                                routeName="material-receipts.index"
+                                className={pillBtn}
+                            >
+                                Penerimaan Fisik
+                            </AppLink>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {isStockMode ? (
+                <div className="space-y-6 print:hidden">
+                    <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
+                        <div className="mb-4 border-b border-line pb-3">
+                            <h2 className="text-base font-bold text-ink">
+                                Pembelian Stok (Untuk Persediaan)
+                            </h2>
+                            <p className="mt-0.5 text-xs text-muted">
+                                Catat pembelian langsung untuk stok gudang tanpa terikat pesanan RS. Bisa foto/unggah nota AI atau isi manual; vendor bersifat opsional.
+                            </p>
+                        </div>
+                        {purchaseForm && <ReceiptForm {...purchaseForm} embedded />}
+                    </section>
+
+                    <section className="overflow-hidden rounded-2xl border border-line bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+                            <h2 className="text-sm font-bold text-ink">
+                                Riwayat Pembelian &amp; Penerimaan Terbaru
+                            </h2>
+                            <AppLink
+                                href={route('material-receipts.index')}
+                                routeName="material-receipts.index"
+                                className="text-xs font-semibold text-primary hover:underline"
+                            >
+                                Lihat Semua
+                            </AppLink>
+                        </div>
+                        <div
+                            tabIndex={0}
+                            role="region"
+                            aria-label="Riwayat pembelian terbaru"
+                            className="table-region"
+                        >
+                            <table className="w-full min-w-[640px] text-left text-xs">
+                                <thead className="border-b border-line bg-slate-50 text-muted">
+                                    <tr>
+                                        <th scope="col" className="px-4 py-2.5">No. Penerimaan</th>
+                                        <th scope="col" className="px-4 py-2.5">Tanggal</th>
+                                        <th scope="col" className="px-4 py-2.5">Vendor / Sumber</th>
+                                        <th scope="col" className="px-4 py-2.5">Bahan</th>
+                                        {admin && <th scope="col" className="px-4 py-2.5 text-right">Total</th>}
+                                        <th scope="col" className="px-4 py-2.5">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-line">
+                                    {recentReceipts.length === 0 ? (
+                                        <tr>
+                                            <td
+                                                colSpan={admin ? 6 : 5}
+                                                className="px-4 py-6 text-center text-muted"
+                                            >
+                                                Belum ada pembelian persediaan yang tercatat.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        recentReceipts.map((rc) => (
+                                            <tr key={rc.id} className="hover:bg-slate-50/70">
+                                                <td className="px-4 py-3 font-semibold">
+                                                    <AppLink
+                                                        href={route('material-receipts.show', rc.id)}
+                                                        routeName="material-receipts.show"
+                                                        className="text-primary hover:underline"
+                                                    >
+                                                        {rc.receipt_number}
+                                                    </AppLink>
+                                                </td>
+                                                <td className="px-4 py-3 tabular-nums">
+                                                    {formatCompactDate(rc.receipt_date)}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    {rc.supplier_name ?? 'Tanpa vendor'}
+                                                    {rc.po_number && (
+                                                        <span className="ml-1.5 text-[11px] text-muted">
+                                                            {`· ${rc.po_number}`}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <span className="text-ink">
+                                                        {rc.ingredient_names.slice(0, 2).join(', ') || '-'}
+                                                        {rc.ingredient_names.length > 2 &&
+                                                            ` +${rc.ingredient_names.length - 2} lainnya`}
+                                                    </span>
+                                                    <span className="ml-1.5 text-[11px] text-muted tabular-nums">
+                                                        {`(Baik ${formatDecimal(rc.good_quantity, 3)})`}
+                                                    </span>
+                                                </td>
+                                                {admin && (
+                                                    <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
+                                                        {rc.total_amount !== undefined
+                                                            ? formatRupiah(rc.total_amount)
+                                                            : '-'}
+                                                    </td>
+                                                )}
+                                                <td className="px-4 py-3">
+                                                    <Badge variant={rc.status_variant}>
+                                                        {rc.status_short_label}
+                                                    </Badge>
+                                                </td>
+                                            </tr>
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+            ) : (
+                <>
+            {upcomingCount > 0 && !all && rows.length === 0 && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-info-border bg-info-bg px-4 py-3 text-xs text-info-text print:hidden"
+                >
+                    <span className="font-semibold">
+                        {`Ada ${upcomingCount} PO disetujui untuk jadwal kirim berikutnya.`}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => visitShoppingList({ all: 1, customer_id: selectedCustomerId || undefined })}
+                        className="inline-flex min-h-8 items-center rounded-full border border-primary bg-white px-3.5 py-1 font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        Lihat Semua PO Disetujui
+                    </button>
+                </div>
+            )}
 
             {/* Panel Terpadu Belanja & Packing Satu Halaman untuk PO Aktif */}
             {activePackingOrder && (
@@ -1593,6 +1829,8 @@ export default function ShoppingList({
                     </>
                 );
             })()}
+                </>
+            )}
         </ErpLayout>
     );
 }

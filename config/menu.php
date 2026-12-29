@@ -1,27 +1,22 @@
 <?php
 
 $dashboard = ['label' => 'Beranda', 'route' => 'dashboard', 'icon' => 'grid'];
-$kartuStok = ['label' => 'Kartu Stok', 'route' => ['stock-cards.index'], 'icon' => 'bar'];
-$pengadaanVendor = ['label' => 'Pembelian Bahan Baku', 'route' => ['material-receipts.create'], 'badgeKey' => 'material-receipts.index', 'icon' => 'inbox'];
 $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 'printer'];
 
 return [
 
-    // 1. Super Admin (Pemilik PT MAS) — Akses penuh ERP, Margin BI, Manajemen Akun & Pengadaan
+    // 1. Super Admin (Pemilik PT MAS) — Operasional terpadu (RS + Gudang dipisah garis tipis), akses penuh Margin BI & Akun
     'super_admin' => [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
-        ['title' => 'Pesanan & Penagihan RS', 'items' => [
+        ['title' => 'Operasional', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
             ['label' => 'Riwayat Transaksi', 'route' => ['transaction-history.index'], 'badgeKey' => null, 'icon' => 'clipboard'],
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
-        ]],
-        ['title' => 'Gudang & Pengadaan', 'collapsible' => true, 'items' => [
-            $pengadaanVendor,
-            $kartuStok,
+            ['label' => 'Persediaan', 'route' => ['stock-cards.index'], 'badgeKey' => 'persediaan.index', 'icon' => 'bar'],
         ]],
         ['title' => 'Master Data', 'items' => [
             ['label' => 'Manajemen Akun', 'route' => ['admin.users.index'], 'icon' => 'users'],
@@ -34,7 +29,7 @@ return [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda Operasional', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
-        ['title' => 'Pesanan & Penagihan RS', 'items' => [
+        ['title' => 'Operasional', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Nota & Invoice', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'monthly-invoices.index', 'icon' => 'file'],
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'clipboard'],
@@ -46,14 +41,11 @@ return [
         ]],
     ],
 
-    // 3. Gudang & Pengiriman — Operasional Fisik, Belanja & Packing (2 Tab), Catat Pembelian terpisah, Persediaan (3 Tab), Bebas 100% Harga Jual & Margin
+    // 3. Gudang & Pengiriman — Belanja & Packing (Pesanan RS + Untuk Persediaan + Surat Jalan Hari Ini), Persediaan (3 Tab), bebas harga jual/kontrak/margin
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
-        ['title' => 'Operasional RS', 'items' => [
+        ['title' => 'Operasional', 'items' => [
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
-        ]],
-        ['title' => 'Persediaan', 'items' => [
-            ['label' => 'Pembelian Bahan Baku', 'route' => ['material-receipts.create'], 'badgeKey' => null, 'icon' => 'inbox'],
             ['label' => 'Persediaan', 'route' => ['ingredients.index'], 'badgeKey' => 'persediaan.index', 'icon' => 'package'],
         ]],
         ['title' => 'Laporan', 'items' => [$laporan]],

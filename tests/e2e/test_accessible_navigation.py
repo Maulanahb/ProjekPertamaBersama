@@ -67,7 +67,7 @@ def test_admin_reflow_skip_link_and_palette_focus(page: Page, login_as):
     page.keyboard.press("Escape")
     expect(search).to_be_focused()
 
-    trigger = page.locator('[data-sidebar-group="Gudang & Pengadaan"]')
+    trigger = page.locator("#erp-sidebar").get_by_role("link", name="Persediaan")
     trigger.focus()
     page.keyboard.press("Control+k")
     expect(page.get_by_role("dialog")).to_be_visible()

@@ -13,6 +13,10 @@ class SupplyOrder extends Model
 {
     use SoftDeletes;
 
+    protected $hidden = [
+        'packing_draft',
+    ];
+
     protected $fillable = [
         'order_number',
         'nota_number',
@@ -29,6 +33,7 @@ class SupplyOrder extends Model
         'total_cost_amount',
         'notes',
         'billing_dispute_reason',
+        'packing_draft',
         'created_by',
         'confirmed_by',
         'confirmed_at',
@@ -43,6 +48,7 @@ class SupplyOrder extends Model
             'delivery_date' => 'date',
             'total_sell_amount' => 'decimal:2',
             'total_cost_amount' => 'decimal:2',
+            'packing_draft' => 'array',
             'confirmed_at' => 'datetime',
             'delivered_at' => 'datetime',
         ];

@@ -1,5 +1,6 @@
 ﻿import { router, useForm, usePage } from "@inertiajs/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import FlashAlert from "@/Components/Feedback/FlashAlert";
 import { DateInput, RequiredFieldsLegend } from "@/Components/Forms/FormInputs";
 import AppLink from "@/Components/Navigation/AppLink";
 import Pagination from "@/Components/Tables/Pagination";
@@ -466,6 +467,10 @@ export default function OrderIntakesIndex({
                         })}
                     </div>
                 </div>
+            </div>
+
+            <div className="mb-4">
+                <FlashAlert />
             </div>
 
             {!createOpen && manualDraftRestored && (
@@ -1389,13 +1394,8 @@ export default function OrderIntakesIndex({
                             >
                                 <Icon name="send" className="h-4 w-4" />
                                 {form.processing
-                                    ? "Mengekstrak PO..."
-                                    : geminiEnabled &&
-                                        ["image", "pdf", "text"].includes(
-                                            form.data.source_type,
-                                        )
-                                      ? "Baca dengan Gemini"
-                                      : "Proses & Buka Layar Tinjau"}
+                                    ? "Diproses…"
+                                    : "Proses"}
                             </Button>
                         </div>
                         {processReason && (

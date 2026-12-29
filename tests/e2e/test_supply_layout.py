@@ -23,6 +23,7 @@ def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, 
     login_as(role)
     page.goto("/supply-orders?status=confirmed")
     page.locator('a[href^="/supply-orders/"]').first.click()
+    page.wait_for_url(re.compile(r"/supply-orders/\d+"))
     amount = page.get_by_role("spinbutton", name=re.compile("^Jumlah timbang")).first
     review = page.get_by_role("button", name="Tinjau Hasil Timbang")
     if role == "admin":
@@ -179,7 +180,8 @@ def test_review_draft_conflict_keeps_local_edits_until_reload(page: Page, login_
         other_quantity.fill("13")
         quantity.fill(saved)
         page.get_by_role("button", name="Simpan Draf Tinjauan", exact=True).click()
-        expect(page.get_by_text(re.compile(r"Draf tinjauan tersimpan \(v\d+\)"))).to_be_visible()
+        page.wait_for_url(re.compile(r"/order-intakes(?:\?|$)"))
+        expect(page.get_by_text(re.compile(r"Draf tinjauan(?: PO)? tersimpan \(v\d+\)")).first).to_be_visible()
         stale.get_by_role("button", name="Simpan Draf Tinjauan", exact=True).click()
         expect(stale.get_by_text("Konflik Versi Draf Tinjauan", exact=True)).to_be_visible()
         expect(other_quantity).to_have_value("13")
@@ -313,7 +315,15 @@ def test_order_intake_back_link_preserves_whitelisted_query(page: Page, login_as
 
     review_path = page.url.split("/", 3)[3]
     page.get_by_role("button", name="Simpan Draf Tinjauan", exact=True).click()
-    expect(page.get_by_text(re.compile(r"Draf tinjauan tersimpan \(v\d+\)"))).to_be_visible()
+    page.wait_for_url(re.compile(r"/order-intakes\?"))
+    expect(page.get_by_text(re.compile(r"Draf tinjauan(?: PO)? tersimpan \(v\d+\)")).first).to_be_visible()
+    back_qs = parse_qs(urlsplit(page.url).query)
+    assert back_qs.get("search") == ["TEST-R4-02-PO-007"]
+    assert back_qs.get("status") == ["needs_review"]
+    expect(page.locator("#intake-search")).to_have_value("TEST-R4-02-PO-007")
+
+    page.locator('a:visible', has_text="Tinjau Pesanan").first.click()
+    page.wait_for_url(re.compile(r"/order-intakes/\d+/review\?"))
     page.reload()
     reloaded_qs = parse_qs(urlsplit(page.url).query)
     assert reloaded_qs.get("search") == ["TEST-R4-02-PO-007"]

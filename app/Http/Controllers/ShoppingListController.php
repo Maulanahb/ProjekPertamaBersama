@@ -42,17 +42,19 @@ class ShoppingListController extends Controller
         return back()->with('success', 'Pilihan PO tersimpan untuk Admin dan Gudang.');
     }
 
-    public function index(Request $request): Response
+    public function index(Request $request, MaterialReceiptController $receiptController): Response
     {
         $filter = $request->validate([
             'from' => 'sometimes|date_format:Y-m-d',
             'to' => 'required_with:from|date_format:Y-m-d|after_or_equal:from',
             'all' => 'sometimes|boolean',
             'overdue' => 'sometimes|boolean',
+            'mode' => 'sometimes|in:rs,stock',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'order_id' => 'nullable|integer',
             'search' => 'nullable|string|max:120',
         ]);
+        $mode = ($filter['mode'] ?? 'rs') === 'stock' ? 'stock' : 'rs';
         $today = today()->toDateString();
         $from = $filter['from'] ?? $today;
         $to = $filter['to'] ?? $today;
@@ -81,6 +83,7 @@ class ShoppingListController extends Controller
         }
 
         $admin = $request->user()->isAdmin();
+        $owner = $request->user()->isSuperAdmin();
         $orders = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
             ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->when($overdue, fn ($q) => $q->whereDate('delivery_date', '<', $today))
@@ -90,6 +93,10 @@ class ShoppingListController extends Controller
         $overdueCount = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
             ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
             ->whereDate('delivery_date', '<', $today)
+            ->count();
+        $upcomingCount = SupplyOrder::whereIn('status', ['confirmed', 'preparing'])
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
+            ->whereDate('delivery_date', '>', $today)
             ->count();
         $items = $orders->pluck('items')->flatten();
         $lineIds = $items->pluck('id')->flip();
@@ -142,6 +149,7 @@ class ShoppingListController extends Controller
                 'order_url' => route('supply-orders.show', $order),
                 'rs' => $order->customer?->name ?? '-',
                 'date' => $order->delivery_date->toDateString(),
+                'packing_draft' => is_array($order->packing_draft) ? $order->packing_draft : null,
                 'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes),
                 'lines' => $lines,
             ];
@@ -290,11 +298,24 @@ class ShoppingListController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'city']);
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'sources', 'admin', 'customers', 'initialSearch') + [
+        $stockPayload = $mode === 'stock'
+            ? [
+                'purchaseForm' => [
+                    ...$receiptController->formOptions($owner),
+                    'shoppingItems' => [],
+                    'selectedPoId' => null,
+                    'today' => $today,
+                ],
+                'recentReceipts' => $receiptController->recentReceiptsForShoppingList($owner),
+            ]
+            : [];
+
+        return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'upcomingCount', 'sources', 'admin', 'customers', 'initialSearch', 'mode') + [
             'canInputMarketPrice' => $request->user()->canInputMarketPrice(),
             'tomorrow' => today()->addDay()->toDateString(),
             'selectedCustomerId' => $selectedCustomerId !== null ? (string) $selectedCustomerId : '',
             'activeOrderId' => $activeOrderId,
+            ...$stockPayload,
         ]);
     }
 
@@ -385,6 +406,34 @@ class ShoppingListController extends Controller
             if ($errorMessage !== null) {
                 return back()->with('error', $errorMessage);
             }
+
+            DB::transaction(function () use ($supplyOrder, $validated, $actor): void {
+                $locked = SupplyOrder::query()->lockForUpdate()->find($supplyOrder->id);
+                if (! $locked instanceof SupplyOrder || ! in_array($locked->status, ['confirmed', 'preparing'], true)) {
+                    return;
+                }
+                $locked->update([
+                    'packing_draft' => [
+                        'purchase_date' => $validated['purchase_date'] ?? null,
+                        'realization_date' => $validated['realization_date'] ?? null,
+                        'saved_by' => $actor->id,
+                        'saved_at' => now()->toIso8601String(),
+                        'items' => array_map(static fn (array $row): array => [
+                            'id' => (int) $row['id'],
+                            'bought_quantity' => array_key_exists('bought_quantity', $row) && $row['bought_quantity'] !== null && $row['bought_quantity'] !== ''
+                                ? round((float) $row['bought_quantity'], 3)
+                                : null,
+                            'delivered_quantity' => array_key_exists('delivered_quantity', $row) && $row['delivered_quantity'] !== null && $row['delivered_quantity'] !== ''
+                                ? round((float) $row['delivered_quantity'], 3)
+                                : null,
+                            'unit_buy_price' => array_key_exists('unit_buy_price', $row) && $row['unit_buy_price'] !== null && $row['unit_buy_price'] !== ''
+                                ? round((float) $row['unit_buy_price'], 2)
+                                : null,
+                            'remainder_action' => ($row['remainder_action'] ?? 'stock') === 'waste' ? 'waste' : 'stock',
+                        ], $validated['items']),
+                    ],
+                ]);
+            });
 
             return back()->with('success', 'Draf belanja & packing tersimpan. Stok belum berubah.');
         }
@@ -565,11 +614,12 @@ class ShoppingListController extends Controller
                 $createdReceipts[] = $confirmedReceipt;
             }
 
-            // Tautkan alokasi penerimaan ke seluruh baris PO per SKU (termasuk jika ada >1 baris dengan SKU sama).
+            // Tautkan alokasi penerimaan baru hanya untuk selisih kirim yang belum tercakup alokasi sebelumnya (mencegah hitung ganda).
             $allocatedRemainingByItem = [];
             foreach ($linesByIngredient as $ingLines) {
                 foreach ($ingLines as $info) {
-                    $allocatedRemainingByItem[$info['item']->id] = $info['delivered'];
+                    $alreadyReserved = round((float) $info['item']->reserved_quantity, 3);
+                    $allocatedRemainingByItem[$info['item']->id] = max(0.0, round($info['delivered'] - $alreadyReserved, 3));
                 }
             }
             foreach ($createdReceipts as $confirmedReceipt) {
@@ -622,6 +672,8 @@ class ShoppingListController extends Controller
             if ($fulfillError !== null) {
                 throw ValidationException::withMessages(['packing' => $fulfillError]);
             }
+
+            $lockedOrder->update(['packing_draft' => null]);
 
             return ['idempotent' => false, 'error' => null, 'order_id' => $lockedOrder->id];
         });

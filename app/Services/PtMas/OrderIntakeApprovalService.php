@@ -2,6 +2,8 @@
 
 namespace App\Services\PtMas;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Models\Customer;
 use App\Models\CustomerItemAlias;
 use App\Models\Ingredient;
@@ -10,9 +12,11 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Notifications\WorkflowHandoffNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 class OrderIntakeApprovalService
@@ -540,6 +544,47 @@ class OrderIntakeApprovalService
                 'approved_at' => now(),
                 'review_version' => $lockedIntake->reviewVersion() + 1,
             ]);
+
+            $rsName = $customer->name;
+            $orderCount = $createdOrders->count();
+            $orderLabels = $createdOrders->pluck('order_number')->implode(', ');
+            $targetUrl = route('shopping-list.index', [
+                'customer_id' => $customer->id,
+                'order_id' => $primaryOrder->id,
+            ], false);
+            $primaryOrderId = $primaryOrder->id;
+            $customerId = $customer->id;
+            $primaryOrderNumber = $primaryOrder->order_number;
+            $approverId = $approver->id;
+            $approverName = $approver->name;
+
+            DB::afterCommit(static function () use ($rsName, $orderCount, $orderLabels, $targetUrl, $primaryOrderId, $customerId, $primaryOrderNumber, $approverId, $approverName): void {
+                $recipients = User::query()
+                    ->notArchived()
+                    ->where('status', UserStatus::Aktif->value)
+                    ->whereIn('role', [UserRole::Gudang->value, UserRole::SuperAdmin->value])
+                    ->where('id', '!=', $approverId)
+                    ->get();
+
+                if ($recipients->isEmpty()) {
+                    return;
+                }
+
+                $message = $orderCount > 1
+                    ? "PO {$rsName} ({$orderCount} pesanan: {$orderLabels}) siap dibelanjakan dan dipacking."
+                    : "PO {$rsName} ({$orderLabels}) siap dibelanjakan dan dipacking.";
+
+                Notification::send($recipients, new WorkflowHandoffNotification([
+                    'kind' => 'po_sent_to_warehouse',
+                    'title' => 'PO Baru dari Admin',
+                    'message' => $message,
+                    'url' => $targetUrl,
+                    'supply_order_id' => $primaryOrderId,
+                    'customer_id' => $customerId,
+                    'order_number' => $primaryOrderNumber,
+                    'actor_name' => $approverName,
+                ]));
+            });
 
             return $createdOrders;
         });

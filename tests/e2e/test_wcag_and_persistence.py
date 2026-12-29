@@ -377,7 +377,7 @@ def test_persist_operational_draft_guard_security_and_logout_cleanup(page: Page,
         dialog.dismiss()
 
     page.once("dialog", dismiss_once)
-    page.locator("#erp-sidebar").get_by_role("link", name="Kartu Stok").click()
+    page.locator("#erp-sidebar").get_by_role("link", name="Persediaan").click()
     assert dialog_messages, "Guard perubahan belum disimpan tidak muncul saat klik sidebar"
     assert "/material-receipts/create" in page.url
 

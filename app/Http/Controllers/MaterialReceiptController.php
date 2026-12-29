@@ -1064,7 +1064,7 @@ class MaterialReceiptController extends Controller
      *     conditions: list<array{value: string, label: string}>
      * }
      */
-    private function formOptions(bool $owner = true): array
+    public function formOptions(bool $owner = true): array
     {
         $purchaseOrders = PurchaseOrder::query()
             ->when(! $owner, fn (Builder $query): Builder => $query->whereRaw('1 = 0'))
@@ -1124,6 +1124,48 @@ class MaterialReceiptController extends Controller
                 ->map(fn (MaterialCondition $condition): array => ['value' => $condition->value, 'label' => $condition->label()])
                 ->values()->all(),
         ];
+    }
+
+    /**
+     * Ringkasan riwayat pembelian terbaru untuk tab "Untuk Persediaan" di Belanja & Packing.
+     * Gudang bebas harga beli/catatan internal finansial.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function recentReceiptsForShoppingList(bool $canViewPrices): array
+    {
+        return MaterialReceipt::query()
+            ->with([
+                'purchaseOrder:id,order_number,vendor_id',
+                'purchaseOrder.vendor:id,name',
+                'supplier:id,name',
+                'creator:id,name',
+                'confirmer:id,name',
+                'receiver:id,name',
+                'details.ingredient:id,name,unit',
+            ])
+            ->orderByDesc('receipt_date')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get()
+            ->map(function (MaterialReceipt $receipt) use ($canViewPrices): array {
+                $row = [
+                    ...$this->receiptHeader($receipt),
+                    'ingredient_names' => $receipt->details->map(static fn (MaterialReceiptDetail $detail): string => $detail->resolvedIngredientName())->all(),
+                    'good_quantity' => round($receipt->details->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->condition->isAccepted())->sum('quantity'), 3),
+                    'damaged_quantity' => round($receipt->details->reject(static fn (MaterialReceiptDetail $detail): bool => $detail->condition->isAccepted())->sum('quantity'), 3),
+                ];
+
+                if ($canViewPrices) {
+                    $row['total_amount'] = round($receipt->details->sum(
+                        static fn (MaterialReceiptDetail $detail): float => (float) $detail->quantity * (float) ($detail->unit_price ?? 0)
+                    ), 2);
+                }
+
+                return $row;
+            })
+            ->values()
+            ->all();
     }
 
     /**

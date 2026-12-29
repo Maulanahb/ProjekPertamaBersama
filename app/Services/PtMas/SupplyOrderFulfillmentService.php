@@ -2,13 +2,17 @@
 
 namespace App\Services\PtMas;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Notifications\WorkflowHandoffNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 class SupplyOrderFulfillmentService
 {
@@ -422,6 +426,42 @@ class SupplyOrderFulfillmentService
 
             if ($validated['status'] === 'delivered') {
                 $lockedOrder->recalculateTotals();
+            }
+
+            if ($firstDelivery) {
+                $rsName = $lockedOrder->customer?->name ?? 'Rumah Sakit';
+                $notaLabel = $lockedOrder->nota_number ?: $lockedOrder->order_number;
+                $orderId = $lockedOrder->id;
+                $customerId = $lockedOrder->customer_id;
+                $orderNumber = $lockedOrder->order_number;
+                $actorId = $actor->id;
+                $actorName = $actor->name;
+                $targetUrl = route('supply-orders.show', $orderId, false);
+
+                DB::afterCommit(static function () use ($rsName, $notaLabel, $orderId, $customerId, $orderNumber, $actorId, $actorName, $targetUrl): void {
+                    $recipients = User::query()
+                        ->notArchived()
+                        ->where('status', UserStatus::Aktif->value)
+                        ->whereIn('role', [UserRole::Admin->value, UserRole::SuperAdmin->value])
+                        ->where('id', '!=', $actorId)
+                        ->get();
+
+                    if ($recipients->isEmpty()) {
+                        return;
+                    }
+
+                    Notification::send($recipients, new WorkflowHandoffNotification([
+                        'kind' => 'packing_completed',
+                        'title' => 'Packing Selesai — Nota Terbit',
+                        'message' => "Packing {$rsName} ({$notaLabel}) selesai oleh {$actorName}. Nota final siap dilihat, dicetak, atau dikirim.",
+                        'url' => $targetUrl,
+                        'supply_order_id' => $orderId,
+                        'customer_id' => $customerId,
+                        'order_number' => $orderNumber,
+                        'nota_number' => $notaLabel,
+                        'actor_name' => $actorName,
+                    ]));
+                });
             }
 
             return null;

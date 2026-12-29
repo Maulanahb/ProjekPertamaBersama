@@ -282,7 +282,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
                 })),
             );
         } catch {
-            setError('Gemini tidak tersedia. Isi perubahan secara manual di bawah.');
+            setError('Pembaca otomatis tidak tersedia. Isi perubahan secara manual di bawah.');
         } finally {
             setBusy(false);
         }
@@ -400,7 +400,7 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
                                     onClick={interpret}
                                 >
                                     <Icon name="activity" className="h-3.5 w-3.5" />
-                                    <span>Baca dengan Gemini dan isi ulang baris</span>
+                                    <span>{busy ? 'Diproses…' : 'Proses'}</span>
                                 </Button>
                                 <span className="text-[11px] text-muted">
                                     Hasil AI hanya mengisi pratinjau baris; persetujuan tetap manual.

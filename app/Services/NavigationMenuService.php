@@ -229,14 +229,18 @@ class NavigationMenuService
                 ),
             );
 
+            $pendingReceipts = (int) ($row->material_receipts ?? 0);
+            $lowIngredients = (int) ($row->low_ingredients ?? 0);
+
             return array_filter([
-                'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+                'ingredients.index' => $lowIngredients,
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
                 'supply-orders.nota' => (int) ($row->nota_today ?? 0),
                 'monthly-invoices.index' => (int) ($row->unbilled_current_month ?? 0),
                 'purchase-orders.index' => (int) ($row->open_purchase_orders ?? 0),
-                'material-receipts.index' => (int) ($row->material_receipts ?? 0),
+                'material-receipts.index' => $pendingReceipts,
+                'persediaan.index' => $lowIngredients + $pendingReceipts,
                 'shopping-list.index' => (int) ($row->shopping_today ?? 0),
                 'admin.users.index' => (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0),
                 'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
@@ -261,7 +265,7 @@ class NavigationMenuService
                 'material-receipts.index' => $pendingReceipts,
                 'ingredients.index' => $lowIngredients,
                 'persediaan.index' => $lowIngredients + $pendingReceipts,
-                'shopping-list.index' => (int) ($row->shopping_today ?? 0),
+                'shopping-list.index' => (int) ($row->fulfillment_orders ?? 0),
                 'supply-orders.index' => (int) ($row->fulfillment_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);
         }
@@ -300,11 +304,27 @@ class NavigationMenuService
             if ($request->routeIs('shopping-list.*')) {
                 return true;
             }
+            if ($request->user()?->isSuperAdmin()) {
+                return $request->routeIs(
+                    'supply-orders.*',
+                    'monthly-invoices.*',
+                    'material-receipts.*',
+                    'purchase-orders.*',
+                    'suppliers.*',
+                );
+            }
             if ($request->user()?->isAdmin()) {
                 return $request->routeIs('supply-orders.*', 'monthly-invoices.*');
             }
             if ($request->user()?->isGudang()) {
-                return $request->routeIs('supply-orders.*');
+                return $request->routeIs(
+                    'supply-orders.*',
+                    'material-receipts.create',
+                    'material-receipts.store',
+                    'material-receipts.vendors.*',
+                    'material-receipts.interpret',
+                    'suppliers.*',
+                );
             }
 
             return false;

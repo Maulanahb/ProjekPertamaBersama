@@ -574,7 +574,7 @@ class OrderIntakeController extends Controller
 
         $parsed = $gemini->parse('text', null, $text, null);
         if (empty($parsed['items'])) {
-            return back()->withErrors(['raw_text' => 'Gemini belum berhasil membaca barang. Periksa pesan, coba lagi atau lanjutkan input manual.']);
+            return back()->withErrors(['raw_text' => 'Pembaca otomatis belum berhasil membaca barang. Periksa pesan, coba lagi atau lanjutkan input manual.']);
         }
 
         DB::transaction(function () use ($orderIntake, $parsed, $text, $expectedVersion): void {
@@ -593,11 +593,11 @@ class OrderIntakeController extends Controller
             $validParsedDocDate = OrderIntake::validIsoDate($rawParsedDate);
 
             if (is_string($rawParsedDate) && trim($rawParsedDate) !== '' && $validParsedDocDate === null) {
-                $parsedWarnings[] = 'Tanggal dokumen PO yang terbaca Gemini tidak valid sehingga diabaikan.';
+                $parsedWarnings[] = 'Tanggal dokumen PO yang terbaca otomatis tidak valid sehingga diabaikan.';
             }
 
             if ($existingDocDate !== null && $validParsedDocDate !== null && $existingDocDate !== $validParsedDocDate) {
-                $parsedWarnings[] = "Tanggal dokumen PO sebelumnya ({$existingDocDate}) dipertahankan; Gemini membaca {$validParsedDocDate}.";
+                $parsedWarnings[] = "Tanggal dokumen PO sebelumnya ({$existingDocDate}) dipertahankan; hasil pembacaan otomatis menunjukkan {$validParsedDocDate}.";
             }
 
             $nextDocDate = $existingDocDate ?? $validParsedDocDate;
@@ -657,7 +657,7 @@ class OrderIntakeController extends Controller
         $saved = $this->approvalService->saveReviewDraft($orderIntake, $request->validated(), $actor);
 
         return redirect()
-            ->route('order-intakes.review', ['orderIntake' => $saved, ...$this->extractQueueQuery($request)])
+            ->route('order-intakes.index', $this->extractQueueQuery($request))
             ->with('success', "Draf tinjauan PO tersimpan (v{$saved->reviewVersion()}). PO belum disetujui dan stok belum berubah.");
     }
 
@@ -1016,7 +1016,7 @@ class OrderIntakeController extends Controller
             'items.*.nota_category' => ['nullable', 'string', 'max:40'],
             'items.*.save_alias' => ['nullable', 'boolean'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
-            'next_step' => ['nullable', 'in:order,shopping'],
+            'next_step' => ['nullable', 'in:order,shopping,queue'],
         ], [
             'items.required' => 'Minimal satu baris barang wajib tersedia sebelum menyetujui PO.',
             'corrected_order_date.before_or_equal' => 'Tanggal koreksi acuan harga tidak boleh melebihi tanggal pengiriman.',
@@ -1027,13 +1027,15 @@ class OrderIntakeController extends Controller
         $orders = $this->approvalService->approveMany($orderIntake, $validated, $actor);
         /** @var SupplyOrder $primary */
         $primary = $orders->firstOrFail();
+        $rsName = $primary->customer?->name ?? 'Rumah Sakit';
+        $nextStep = (string) ($validated['next_step'] ?? 'queue');
 
         $flashMessage = $orders->count() > 1
-            ? 'PO campuran dipecah menjadi '.$orders->count().' pesanan & nota terpisah: '
+            ? "PO {$rsName} disetujui dan dipecah menjadi ".$orders->count().' pesanan di antrean Gudang: '
                 .$orders->map(static fn (SupplyOrder $o): string => ($o->nota_number ?: $o->order_number).($o->nota_category ? " ({$o->nota_category})" : ''))->implode(', ').'.'
-            : "PO masuk resmi menjadi Order {$primary->order_number} & Nota {$primary->nota_number}.";
+            : "PO {$rsName} ({$primary->order_number}) disetujui dan dikirim ke antrean Gudang.";
 
-        if (($validated['next_step'] ?? null) === 'shopping' && $actor->canAccessWarehouse()) {
+        if ($nextStep === 'shopping' && $actor->canAccessWarehouse()) {
             return redirect()
                 ->route('shopping-list.index', [
                     'customer_id' => $primary->customer_id,
@@ -1042,8 +1044,14 @@ class OrderIntakeController extends Controller
                 ->with('success', $flashMessage);
         }
 
+        if ($nextStep === 'order') {
+            return redirect()
+                ->route('supply-orders.show', $primary)
+                ->with('success', $flashMessage);
+        }
+
         return redirect()
-            ->route('supply-orders.show', $primary)
+            ->route('order-intakes.index', $this->extractQueueQuery($request))
             ->with('success', $flashMessage);
     }
 

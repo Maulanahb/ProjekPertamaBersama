@@ -84,6 +84,14 @@ class HandleInertiaRequests extends Middleware
                     'nav-badges',
                 ),
             },
+            'notifications' => match (true) {
+                $request->user() === null => ['unreadCount' => 0, 'items' => []],
+                $request->user()->isGudang() || $request->user()->isCustomer() => fn (): array => $this->resolveNotifications($request->user()),
+                default => Inertia::defer(
+                    fn (): array => $this->resolveNotifications($request->user()),
+                    'nav-badges',
+                ),
+            },
             'flash' => fn (): array => $this->resolveFlash($request),
             'migratedRoutes' => fn (): array => array_values((array) config('inertia_migration.migrated_routes', [])),
         ];
@@ -215,6 +223,56 @@ class HandleInertiaRequests extends Middleware
             'operationalPeriodFull' => $now->translatedFormat('F Y'),
             'dashboardRoute' => $user instanceof User ? $user->getDashboardRoute() : null,
             'logoUrl' => null,
+        ];
+    }
+
+    /**
+     * Serialisasi ringkas notifikasi in-app milik pengguna aktif saja (tanpa email/WA otomatis).
+     *
+     * @return array{
+     *     unreadCount: int,
+     *     items: list<array{
+     *         id: string,
+     *         kind: string,
+     *         title: string,
+     *         message: string,
+     *         url: string,
+     *         read: bool,
+     *         createdAt: string
+     *     }>
+     * }
+     */
+    private function resolveNotifications(?User $user): array
+    {
+        if (! $user instanceof User) {
+            return ['unreadCount' => 0, 'items' => []];
+        }
+
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $unreadCount = $user->unreadNotifications()->count();
+        $items = $user->notifications()
+            ->latest()
+            ->limit(10)
+            ->get()
+            ->map(static function ($notification) use ($tz): array {
+                $data = is_array($notification->data) ? $notification->data : [];
+
+                return [
+                    'id' => (string) $notification->id,
+                    'kind' => (string) ($data['kind'] ?? 'info'),
+                    'title' => (string) ($data['title'] ?? 'Pemberitahuan'),
+                    'message' => (string) ($data['message'] ?? ''),
+                    'url' => (string) ($data['url'] ?? ''),
+                    'read' => $notification->read_at !== null,
+                    'createdAt' => $notification->created_at?->copy()->timezone($tz)->locale('id')->translatedFormat('d M H:i') ?? '',
+                ];
+            })
+            ->values()
+            ->all();
+
+        return [
+            'unreadCount' => $unreadCount,
+            'items' => $items,
         ];
     }
 

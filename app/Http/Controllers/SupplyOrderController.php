@@ -590,6 +590,7 @@ class SupplyOrderController extends Controller
             DB::table('receipt_allocations')->whereIn('supply_order_item_id', $order->items()->select('id'))->delete();
             $order->items()->update(['reserved_quantity' => 0]);
             $order->status = 'cancelled';
+            $order->packing_draft = null;
             $order->cancelled_at = now();
             $order->cancelled_by = $request->user()->id;
             $order->cancellation_reason = $reason;

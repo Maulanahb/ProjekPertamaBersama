@@ -219,8 +219,7 @@ class HospitalSupplyCycleTest extends TestCase
                         'Riwayat Transaksi',
                         'Harga Jual',
                         'Katalog Bahan (SKU)',
-                        'Pembelian Bahan Baku',
-                        'Kartu Stok',
+                        'Persediaan',
                         'Manajemen Akun',
                         'Cetak Laporan',
                     ] && $activeLabels === ['Belanja & Packing'];

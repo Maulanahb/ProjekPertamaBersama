@@ -188,28 +188,12 @@ interface EditableRow {
     candidates: MatchedIntakeItem['candidates'];
 }
 
-type IssueCode = 'unmapped' | 'clarification' | 'unit' | 'price' | 'qty' | 'discrepancy';
+type IssueCode = 'unmapped' | 'unit' | 'price' | 'qty' | 'discrepancy';
 type IssueFilter = 'all' | 'issues' | IssueCode;
 
 interface RowIssue {
     code: IssueCode;
     label: string;
-}
-
-const CLARIFICATION_TAG = '[Perlu klarifikasi RS]';
-
-function hasClarificationMark(notes: string): boolean {
-    return notes.toLowerCase().includes('perlu klarifikasi');
-}
-
-function toggleClarificationText(notes: string): string {
-    if (hasClarificationMark(notes)) {
-        return notes
-            .replace(/\[Perlu klarifikasi RS\]\s*/gi, '')
-            .replace(/perlu klarifikasi rs:?\s*/gi, '')
-            .trim();
-    }
-    return notes.trim() ? `${CLARIFICATION_TAG} ${notes.trim()}` : CLARIFICATION_TAG;
 }
 
 function serializeEditableDraft(state: {
@@ -406,7 +390,7 @@ export default function OrderIntakeReview({
 
     const missingCorrectionReason = isDateCorrectionActive && !correctionReason.trim();
     const busyReason = gemini.processing
-        ? 'Gemini sedang membaca pesan.'
+        ? 'Pesan sedang diproses…'
         : savingDraft
           ? 'Draf tinjauan sedang disimpan.'
           : submitting
@@ -420,7 +404,7 @@ export default function OrderIntakeReview({
         busyReason ||
         conflictReason ||
         (!geminiEnabled
-            ? 'Gemini belum dikonfigurasi. Gunakan Tambah Baris.'
+            ? 'Pembaca otomatis belum dikonfigurasi. Gunakan Tambah Baris.'
             : !gemini.data.raw_text.trim()
               ? 'Tempel pesan WhatsApp terlebih dahulu.'
               : '');
@@ -752,14 +736,15 @@ export default function OrderIntakeReview({
                     if (!flash?.error) {
                         clearDraftRef.current();
                     }
-                    const nextIntake = (page.props as unknown as Props).intake;
-                    const nextVersion = nextIntake?.review_version ?? loadedVersion + 1;
-                    setLoadedVersion(nextVersion);
-                    setConflictMessage(null);
-                    setSavedSnapshot(snapshotAtSubmit);
-                    setDraftSavedNotice(
-                        `Draf tinjauan tersimpan (v${nextVersion}). PO belum disetujui dan stok belum berubah.`,
-                    );
+                    const nextIntake = (page.props as Partial<Props>).intake;
+                    if (nextIntake && typeof nextIntake.review_version === 'number') {
+                        setLoadedVersion(nextIntake.review_version);
+                        setConflictMessage(null);
+                        setSavedSnapshot(snapshotAtSubmit);
+                        setDraftSavedNotice(
+                            `Draf tinjauan tersimpan (v${nextIntake.review_version}). PO belum disetujui dan stok belum berubah.`,
+                        );
+                    }
                 },
                 onError: (errs) => {
                     if (errs.review_version) {
@@ -771,12 +756,12 @@ export default function OrderIntakeReview({
         );
     };
 
-    const handleApprove = (e: FormEvent) => {
-        e.preventDefault();
+    const submitApprove = (nextStep: 'queue' | 'shopping') => {
         if (isLocked || approvalReason) return;
+        const resolvedStep = nextStep === 'shopping' && canAccessWarehouse ? 'shopping' : 'queue';
         setSubmitting(true);
         router.post(
-            `/order-intakes/${intake.id}/approve`,
+            `/order-intakes/${intake.id}/approve${querySuffix}`,
             {
                 review_version: loadedVersion,
                 external_po_number:
@@ -804,7 +789,7 @@ export default function OrderIntakeReview({
                     nota_category: r.nota_category.trim() || null,
                     notes: r.notes || null,
                 })),
-                next_step: canAccessWarehouse ? 'shopping' : 'order',
+                next_step: resolvedStep,
             },
             {
                 preserveState: true,
@@ -823,6 +808,11 @@ export default function OrderIntakeReview({
                 onFinish: () => setSubmitting(false),
             },
         );
+    };
+
+    const handleApprove = (e: FormEvent) => {
+        e.preventDefault();
+        submitApprove('queue');
     };
 
     const handleReject = () => {
@@ -867,26 +857,22 @@ export default function OrderIntakeReview({
     const rowIssues = useMemo<Array<RowIssue[]>>(() => {
         return rows.map((row) => {
             const list: RowIssue[] = [];
-            const needsClarification = hasClarificationMark(row.notes);
-            if (needsClarification) {
-                list.push({ code: 'clarification', label: 'Perlu klarifikasi RS' });
-            }
             if (!row.ingredient_id) {
                 list.push({
                     code: 'unmapped',
-                    label: row.candidates.length > 1 ? 'Belum terpetakan (kandidat ganda)' : 'Belum terpetakan',
+                    label: row.candidates.length > 1 ? 'Perlu diperiksa · kandidat ganda' : 'Perlu diperiksa · belum cocok katalog',
                 });
             } else {
                 const sku = catalogById.get(row.ingredient_id);
                 if (!sku || !row.unit || sku.unit.toLowerCase() !== row.unit.trim().toLowerCase()) {
-                    list.push({ code: 'unit', label: `Periksa satuan${sku ? ` (katalog: ${sku.unit})` : ''}` });
+                    list.push({ code: 'unit', label: `Perlu diperiksa · satuan${sku ? ` (katalog: ${sku.unit})` : ''}` });
                 }
                 if (periodPricing ? !priceList[row.ingredient_id] && !(parseRupiahInput(row.manual_price) > 0) : !sku?.contract_price) {
-                    list.push({ code: 'price', label: 'Harga belum tersedia' });
+                    list.push({ code: 'price', label: 'Perlu diperiksa · harga belum ada' });
                 }
             }
             if (!(parseLocaleDecimal(row.quantity) > 0)) {
-                list.push({ code: 'qty', label: 'Periksa jumlah' });
+                list.push({ code: 'qty', label: 'Perlu diperiksa · jumlah tidak valid' });
             }
             if (row.price_discrepancy) {
                 list.push({ code: 'discrepancy', label: 'Harga PO berbeda' });
@@ -898,7 +884,6 @@ export default function OrderIntakeReview({
     const issueSummary = useMemo(() => {
         const counts: Record<IssueCode, number> = {
             unmapped: 0,
-            clarification: 0,
             unit: 0,
             price: 0,
             qty: 0,
@@ -1464,7 +1449,7 @@ export default function OrderIntakeReview({
                                         disabled={!!messageReason}
                                         aria-describedby={messageReason ? 'gemini-reason' : undefined}
                                     >
-                                        {gemini.processing ? 'Membaca pesan...' : 'Baca dengan Gemini'}
+                                        {gemini.processing ? 'Diproses…' : 'Proses'}
                                     </Button>
                                     <Button
                                         type="button"
@@ -1765,9 +1750,8 @@ export default function OrderIntakeReview({
                                 {(
                                     [
                                         ['all', `Semua (${rows.length})`, true],
-                                        ['issues', `Semua Masalah (${issueSummary.rowsWithIssues})`, true],
+                                        ['issues', `Perlu diperiksa (${issueSummary.rowsWithIssues})`, true],
                                         ['unmapped', `Belum terpetakan (${issueSummary.counts.unmapped})`, issueSummary.counts.unmapped > 0],
-                                        ['clarification', `Perlu klarifikasi (${issueSummary.counts.clarification})`, issueSummary.counts.clarification > 0],
                                         ['unit', `Beda satuan (${issueSummary.counts.unit})`, issueSummary.counts.unit > 0],
                                         ['price', `Harga belum ada (${issueSummary.counts.price})`, issueSummary.counts.price > 0],
                                         ['qty', `Cek jumlah (${issueSummary.counts.qty})`, issueSummary.counts.qty > 0],
@@ -1803,10 +1787,16 @@ export default function OrderIntakeReview({
                         tabIndex={0}
                         className="relative overflow-x-auto rounded-lg border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                        <table aria-labelledby="intake-lines" className="w-full min-w-[700px] text-left text-xs">
+                        <p className="border-b border-line bg-slate-50/70 px-3 py-1.5 text-[11px] text-muted">
+                            Tarik tepi kanan judul kolom <strong>Nama di PO RS</strong> untuk melebarkan kolom. Geser tabel ke samping bila layar sempit.
+                        </p>
+                        <table aria-labelledby="intake-lines" className="w-full min-w-[860px] text-left text-xs">
                             <thead className="border-b border-line bg-slate-50 font-semibold uppercase tracking-wider text-muted">
                                 <tr>
-                                    <th scope="col" className="px-2.5 py-2">
+                                    <th
+                                        scope="col"
+                                        className="min-w-[240px] max-w-[600px] resize-x overflow-auto px-2.5 py-2 align-middle"
+                                    >
                                         Nama di PO RS
                                         {!isLocked && (
                                             <>
@@ -1816,10 +1806,7 @@ export default function OrderIntakeReview({
                                             </>
                                         )}
                                     </th>
-                                    <th scope="col" className="w-32 px-2.5 py-2">
-                                        Harga Kontrak
-                                    </th>
-                                    <th scope="col" className="px-2.5 py-2">
+                                    <th scope="col" className="min-w-[210px] px-2.5 py-2">
                                         Barang katalog
                                         {!isLocked && (
                                             <>
@@ -1848,6 +1835,9 @@ export default function OrderIntakeReview({
                                                 <span className="sr-only"> (wajib diisi)</span>
                                             </>
                                         )}
+                                    </th>
+                                    <th scope="col" className="w-40 px-2.5 py-2">
+                                        Harga Kontrak
                                     </th>
                                     <th scope="col" className="w-28 px-2.5 py-2 text-right">
                                         Subtotal
@@ -1882,7 +1872,6 @@ export default function OrderIntakeReview({
                                     : skuOptions;
                                 const canFillPrice = !isLocked && periodPricing && !!pricePeriodMeta && !priceLoading &&
                                     !priceError && !!row.ingredient_id && !priceList[row.ingredient_id];
-                                const markedClarification = hasClarificationMark(row.notes);
                                 const rowHasBlockingIssue = currentIssues.some((it) => it.code !== 'discrepancy');
 
                                 return (
@@ -1895,13 +1884,11 @@ export default function OrderIntakeReview({
                                     >
                                         <tr
                                             className={
-                                                markedClarification
-                                                    ? 'bg-amber-50/80'
-                                                    : rowHasBlockingIssue
-                                                      ? 'bg-red-50/35'
-                                                      : row.price_discrepancy
-                                                        ? 'bg-amber-50/50'
-                                                        : ''
+                                                rowHasBlockingIssue
+                                                    ? 'bg-amber-50/55'
+                                                    : row.price_discrepancy
+                                                      ? 'bg-amber-50/35'
+                                                      : ''
                                             }
                                         >
                                             <td className="px-2.5 py-2.5 align-top">
@@ -1914,7 +1901,7 @@ export default function OrderIntakeReview({
                                                     type="text"
                                                     value={row.raw_name}
                                                     onChange={(e) => updateRow(idx, 'raw_name', e.target.value)}
-                                                    className="w-full rounded border border-outline px-2 py-1 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-primary"
+                                                    className="w-full min-w-[210px] rounded border border-outline px-2 py-1 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-primary"
                                                     required
                                                     aria-required={!isLocked || undefined}
                                                 />
@@ -1924,43 +1911,10 @@ export default function OrderIntakeReview({
                                                             PO: {formatRupiah(row.po_unit_price)}
                                                         </span>
                                                     )}
-                                                    {markedClarification && (
-                                                        <Badge variant="warning">Perlu klarifikasi RS</Badge>
+                                                    {!isLocked && rowHasBlockingIssue && (
+                                                        <Badge variant="warning">Perlu diperiksa</Badge>
                                                     )}
                                                 </div>
-                                            </td>
-                                            <td className="px-2.5 py-2.5 align-top">
-                                                <input
-                                                    aria-label={`Harga jual baris ${idx + 1}`}
-                                                    type="text"
-                                                    inputMode="numeric"
-                                                    value={row.unit_sell_price}
-                                                    readOnly={!canFillPrice}
-                                                    placeholder={canFillPrice ? 'Isi harga' : undefined}
-                                                    onChange={event => {
-                                                        const value = event.target.value;
-                                                        const parsedPrice = parseRupiahInput(value);
-                                                        setRows(previous => previous.map((entry, index) => index === idx
-                                                            ? { ...entry, manual_price: value, unit_sell_price: value,
-                                                                price_discrepancy: entry.po_unit_price !== null && parsedPrice > 0 && Math.abs(entry.po_unit_price - parsedPrice) > 1 }
-                                                            : entry));
-                                                    }}
-                                                    title={canFillPrice ? 'Harga jual untuk barang belum tercantum di kontrak' : 'Harga mengikuti kontrak'}
-                                                    className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary ${
-                                                        !canFillPrice
-                                                            ? 'cursor-not-allowed border-blue-200 bg-blue-50/70 font-semibold text-blue-800'
-                                                            : 'border-amber-700 bg-white text-ink'
-                                                    }`}
-                                                    required={canFillPrice}
-                                                    aria-required={canFillPrice || undefined}
-                                                />
-                                                {canFillPrice && (
-                                                    <p className="mt-1 text-[11px] font-medium text-amber-800">
-                                                        {row.save_to_contract && canSaveToCurrentMonthContract
-                                                            ? 'Simpan ke kontrak'
-                                                            : 'Khusus PO ini'}
-                                                    </p>
-                                                )}
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 {isLocked ? (
@@ -2053,6 +2007,63 @@ export default function OrderIntakeReview({
                                                     aria-required={!isLocked || undefined}
                                                 />
                                             </td>
+                                            <td className="px-2.5 py-2.5 align-top">
+                                                <input
+                                                    aria-label={`Harga jual baris ${idx + 1}`}
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    value={row.unit_sell_price}
+                                                    readOnly={!canFillPrice}
+                                                    placeholder={canFillPrice ? 'Isi harga' : undefined}
+                                                    onChange={event => {
+                                                        const value = event.target.value;
+                                                        const parsedPrice = parseRupiahInput(value);
+                                                        setRows(previous => previous.map((entry, index) => index === idx
+                                                            ? { ...entry, manual_price: value, unit_sell_price: value,
+                                                                price_discrepancy: entry.po_unit_price !== null && parsedPrice > 0 && Math.abs(entry.po_unit_price - parsedPrice) > 1 }
+                                                            : entry));
+                                                    }}
+                                                    title={canFillPrice ? 'Harga jual untuk barang belum tercantum di kontrak' : 'Harga mengikuti kontrak'}
+                                                    className={`w-full rounded border px-2 py-1 text-right font-mono text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-primary ${
+                                                        !canFillPrice
+                                                            ? 'cursor-not-allowed border-blue-200 bg-blue-50/70 font-semibold text-blue-800'
+                                                            : 'border-amber-700 bg-white text-ink'
+                                                    }`}
+                                                    required={canFillPrice}
+                                                    aria-required={canFillPrice || undefined}
+                                                />
+                                                {canFillPrice && (
+                                                    <div className="mt-1 space-y-1 text-[10px] leading-tight text-amber-900">
+                                                        <p className="font-medium">Belum ada di kontrak</p>
+                                                        {canSaveToCurrentMonthContract ? (
+                                                            <div className="flex flex-col gap-0.5">
+                                                                <label className="inline-flex cursor-pointer items-center gap-1">
+                                                                    <input
+                                                                        type="radio"
+                                                                        name={`price-scope-${idx}`}
+                                                                        className="h-3.5 w-3.5"
+                                                                        checked={!row.save_to_contract}
+                                                                        onChange={() => updateRow(idx, 'save_to_contract', false)}
+                                                                    />
+                                                                    <span>PO ini saja</span>
+                                                                </label>
+                                                                <label className="inline-flex cursor-pointer items-center gap-1 font-medium text-primary-dark">
+                                                                    <input
+                                                                        type="radio"
+                                                                        name={`price-scope-${idx}`}
+                                                                        className="h-3.5 w-3.5"
+                                                                        checked={row.save_to_contract}
+                                                                        onChange={() => updateRow(idx, 'save_to_contract', true)}
+                                                                    />
+                                                                    <span>Simpan ke kontrak</span>
+                                                                </label>
+                                                            </div>
+                                                        ) : (
+                                                            <p className="text-muted">Khusus PO ini</p>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </td>
                                             <td className="px-2.5 py-2.5 text-right align-top font-mono text-xs font-semibold tabular-nums text-ink">
                                                 {(() => {
                                                     const sub =
@@ -2078,43 +2089,6 @@ export default function OrderIntakeReview({
                                                 )}
                                             </td>
                                         </tr>
-                                        {canFillPrice && (
-                                            <tr className="bg-amber-50/70">
-                                                <td colSpan={7} className="px-3 py-2.5 text-xs text-amber-950">
-                                                    <p className="font-semibold">
-                                                        {`${catalogById.get(row.ingredient_id ?? 0)?.name || row.raw_name} belum memiliki harga kontrak untuk ${intake.customer_name} bulan ini. Masukkan harga jual untuk melanjutkan.`}
-                                                    </p>
-                                                    <div className="mt-2 flex flex-wrap items-center gap-4">
-                                                        <label className="inline-flex cursor-pointer items-center gap-1.5">
-                                                            <input
-                                                                type="radio"
-                                                                name={`price-scope-${idx}`}
-                                                                checked={!row.save_to_contract}
-                                                                onChange={() => updateRow(idx, 'save_to_contract', false)}
-                                                            />
-                                                            <span>Gunakan untuk PO ini saja</span>
-                                                        </label>
-                                                        {canSaveToCurrentMonthContract ? (
-                                                            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-primary-dark">
-                                                                <input
-                                                                    type="radio"
-                                                                    name={`price-scope-${idx}`}
-                                                                    checked={row.save_to_contract}
-                                                                    onChange={() => updateRow(idx, 'save_to_contract', true)}
-                                                                />
-                                                                <span>
-                                                                    {`Simpan juga ke kontrak ${intake.customer_name} (${formatPeriodMonth(orderDate.slice(0, 7))})`}
-                                                                </span>
-                                                            </label>
-                                                        ) : (
-                                                            <span className="text-[11px] text-muted">
-                                                                Simpan ke kontrak otomatis hanya tersedia untuk kontrak khusus RS bulan berjalan.
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        )}
                                         <tr>
                                             <td colSpan={7} className="px-3 pb-3">
                                                 <div className="flex flex-wrap items-center gap-3">
@@ -2137,27 +2111,6 @@ export default function OrderIntakeReview({
                                                             className="w-36 rounded border border-outline bg-white px-2 py-1 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary read-only:bg-slate-50"
                                                         />
                                                     </div>
-                                                    {!isLocked && (
-                                                        <button
-                                                            type="button"
-                                                            aria-pressed={markedClarification}
-                                                            onClick={() =>
-                                                                updateRow(idx, 'notes', toggleClarificationText(row.notes))
-                                                            }
-                                                            className={`inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                                markedClarification
-                                                                    ? 'border-amber-700 bg-amber-100 text-amber-950'
-                                                                    : 'border-outline bg-white text-muted hover:border-amber-700 hover:text-amber-900'
-                                                            }`}
-                                                        >
-                                                            <Icon name="alert-circle" className="h-3 w-3" />
-                                                            <span>
-                                                                {markedClarification
-                                                                    ? 'Hapus Tanda Klarifikasi'
-                                                                    : 'Tandai Klarifikasi'}
-                                                            </span>
-                                                        </button>
-                                                    )}
                                                     <div className="min-w-[200px] flex-1">
                                                         <ItemNote
                                                             name={row.raw_name || String(idx + 1)}
@@ -2240,14 +2193,22 @@ export default function OrderIntakeReview({
                                         aria-describedby={approvalReason ? 'approval-reason' : undefined}
                                     >
                                         <Icon name="check" className="h-4 w-4" />
-                                        {canAccessWarehouse
-                                            ? splitPreviewGroups.length > 1
-                                                ? `Setujui & Lanjut Belanja (${splitPreviewGroups.length} Nota)`
-                                                : 'Setujui & Lanjut Belanja'
-                                            : splitPreviewGroups.length > 1
-                                              ? `Setujui Pesanan (${splitPreviewGroups.length} Nota)`
-                                              : 'Setujui Pesanan'}
+                                        {splitPreviewGroups.length > 1
+                                            ? `Setujui & Kirim ke Gudang (${splitPreviewGroups.length} Nota)`
+                                            : 'Setujui & Kirim ke Gudang'}
                                     </Button>
+                                    {canAccessWarehouse && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            disabled={!!approvalReason}
+                                            aria-describedby={approvalReason ? 'approval-reason' : undefined}
+                                            onClick={() => submitApprove('shopping')}
+                                        >
+                                            <Icon name="cart" className="h-4 w-4" />
+                                            <span>Setujui &amp; Langsung Belanja</span>
+                                        </Button>
+                                    )}
                                 </>
                             )}
                         </div>

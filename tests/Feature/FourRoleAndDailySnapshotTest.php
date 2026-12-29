@@ -569,7 +569,7 @@ class FourRoleAndDailySnapshotTest extends TestCase
             $this->actingAs($gudang)->get($purchaseUrl)
                 ->assertOk()
                 ->assertInertia(fn (Assert $page) => $page
-                    ->where('navigation.groups', fn ($groups): bool => $activeLabels($groups->all()) === ['Pembelian Bahan Baku'])
+                    ->where('navigation.groups', fn ($groups): bool => $activeLabels($groups->all()) === ['Belanja & Packing'])
                 );
         }
 
