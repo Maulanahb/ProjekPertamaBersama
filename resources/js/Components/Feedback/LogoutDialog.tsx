@@ -102,7 +102,7 @@ export default function LogoutDialog({
                 )}
 
                 <div className="mt-4 flex items-center gap-3 rounded-lg border border-line bg-slate-50 p-3 text-left">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-display text-xs font-bold text-white shadow-sm">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-mas-red font-display text-xs font-bold text-white shadow-sm">
                         {user.initials}
                     </div>
                     <div className="min-w-0 flex-1">
