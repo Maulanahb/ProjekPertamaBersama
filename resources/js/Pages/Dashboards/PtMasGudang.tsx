@@ -216,13 +216,7 @@ export default function PtMasGudangDashboard({
                                         const meta = getSupplyOrderStatus(row.status);
                                         const overdue = daysOverdue(row.delivery_date, today);
                                         return (
-                                            <tr key={row.id} className="hover:bg-slate-50/70">
-                                                <td className="px-4 py-3">
-                                                    <div className="font-mono text-xs font-bold text-ink">{row.order_number}</div>
-                                                    {row.nota_number && (
-                                                        <div className="font-mono text-[11px] text-blue-700">{row.nota_number}</div>
-                                                    )}
-                                                </td>
+                                            <tr key={row.id} className="hover:bg-[#F7FAF8]">
                                                 <td className="px-4 py-3">
                                                     <div className="font-semibold text-ink">{row.customer_name}</div>
                                                     {row.customer_city && <div className="text-xs text-muted">{row.customer_city}</div>}
@@ -259,7 +253,7 @@ export default function PtMasGudangDashboard({
                 <div className="rounded-xl border border-line bg-white p-5">
                     <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-sm font-bold text-ink">Penerimaan Barang Vendor Menunggu Konfirmasi</h2>
-                        <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">
+                        <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-mas-green hover:underline">
                             Buka Semua
                         </AppLink>
                     </div>
@@ -288,7 +282,7 @@ export default function PtMasGudangDashboard({
                 <div className="rounded-xl border border-line bg-white p-5">
                     <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-sm font-bold text-ink">Peringatan Stok Minimum Bahan</h2>
-                        <AppLink href="/ingredients" routeName="ingredients.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">
+                        <AppLink href="/ingredients" routeName="ingredients.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-mas-green hover:underline">
                             Lihat Katalog
                         </AppLink>
                     </div>
