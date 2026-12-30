@@ -45,6 +45,29 @@ class MarginAnalyticsService
      */
     public function summary(?string $period = null, ?int $comparisonCustomerId = null): array
     {
+        return $this->summaryWithContext($period, $comparisonCustomerId, includeProfit: true)['props'];
+    }
+
+    /**
+     * Susun ringkasan beserta konteks model yang sudah dimuat agar tren harian & BI keuangan
+     * dapat berbagi data tanpa mengulang kueri DB.
+     *
+     * @return array{
+     *     props: array<string, mixed>,
+     *     context: array{
+     *         orders: Collection<int, SupplyOrder>,
+     *         expenses: Collection<int, OperationalExpense>,
+     *         final_invoices: Collection<int, MonthlyInvoice>,
+     *         now: Carbon,
+     *     }
+     * }
+     */
+    public function summaryWithContext(
+        ?string $period = null,
+        ?int $comparisonCustomerId = null,
+        bool $includeProfit = true,
+        ?int $scopeCustomerId = null,
+    ): array {
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
         $nowTz = now($tz);
         $todayTz = $nowTz->toDateString();
@@ -54,10 +77,13 @@ class MarginAnalyticsService
             ? $period
             : $nowTz->format('Y-m');
 
-        $periodDate = Carbon::createFromFormat('!Y-m', $resolvedPeriod);
+        $periodDate = Carbon::createFromFormat('!Y-m', $resolvedPeriod, $tz)->startOfMonth();
         $start = $periodDate->copy()->startOfMonth()->toDateString();
         $end = $periodDate->copy()->endOfMonth()->toDateString();
         $endExclusive = $periodDate->copy()->addMonth()->startOfMonth()->toDateString();
+        $previousMonthStart = $periodDate->copy()->subMonth()->startOfMonth()->toDateString();
+        $previousMonthEnd = $periodDate->copy()->subMonth()->endOfMonth()->toDateString();
+        $invoicePaidWindowStart = min($previousMonthStart, min($todayTz, $previousMonthEnd));
         $activePriceAsOf = min($todayTz, $end);
 
         $orders = SupplyOrder::query()
@@ -80,6 +106,7 @@ class MarginAnalyticsService
             ->get();
 
         $orderStats = SupplyOrder::query()
+            ->when($scopeCustomerId !== null, fn ($query) => $query->where('customer_id', $scopeCustomerId))
             ->selectRaw(
                 "SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN 1 ELSE 0 END) AS pipeline_order_count,
                 COALESCE(SUM(CASE WHEN status IN ('pending', 'confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ? THEN total_sell_amount ELSE 0 END), 0) AS pipeline_revenue,
@@ -89,7 +116,9 @@ class MarginAnalyticsService
                 [$start, $endExclusive, $start, $endExclusive, $todayTz, $todayTz, $tomorrowTz]
             )
             ->selectSub(
-                SupplyOrder::query()->readyForBilling($start, $end)->selectRaw('COUNT(*)'),
+                SupplyOrder::query()->readyForBilling($start, $end)
+                    ->when($scopeCustomerId !== null, fn ($query) => $query->where('customer_id', $scopeCustomerId))
+                    ->selectRaw('COUNT(*)'),
                 'unbilled_notas'
             )
             ->first();
@@ -101,16 +130,18 @@ class MarginAnalyticsService
         $activeFulfillmentCount = (int) ($orderStats?->active_fulfillment_count ?? 0);
         $unbilledNotas = (int) ($orderStats?->unbilled_notas ?? 0);
 
-        $expenses = OperationalExpense::query()
-            ->leftJoin('users as u', 'u.id', '=', 'operational_expenses.created_by')
-            ->select(['operational_expenses.*', 'u.name as creator_name'])
-            ->where('operational_expenses.expense_date', '>=', $start)
-            ->where('operational_expenses.expense_date', '<', $endExclusive)
-            ->latest('operational_expenses.expense_date')
-            ->latest('operational_expenses.id')
-            ->get();
+        $expenses = $includeProfit
+            ? OperationalExpense::query()
+                ->leftJoin('users as u', 'u.id', '=', 'operational_expenses.created_by')
+                ->select(['operational_expenses.*', 'u.name as creator_name'])
+                ->where('operational_expenses.expense_date', '>=', $start)
+                ->where('operational_expenses.expense_date', '<', $endExclusive)
+                ->latest('operational_expenses.expense_date')
+                ->latest('operational_expenses.id')
+                ->get()
+            : collect();
 
-        $totalExpenses = round((float) $expenses->sum('amount'), 2);
+        $totalExpenses = $includeProfit ? round((float) $expenses->sum('amount'), 2) : 0.0;
 
         $comparisonCustomer = $comparisonCustomerId !== null
             ? Customer::query()->find($comparisonCustomerId, ['id', 'name'])
@@ -179,6 +210,7 @@ class MarginAnalyticsService
         $needsReviewIntakes = OrderIntake::query()
             ->with('customer:id,name')
             ->where('status', 'needs_review')
+            ->when($scopeCustomerId !== null, fn ($query) => $query->where('customer_id', $scopeCustomerId))
             ->get(['id', 'customer_id', 'external_po_number', 'nota_category', 'delivery_date', 'parsed_payload', 'created_at']);
 
         $queueEntries = $needsReviewIntakes->map(static function (OrderIntake $intake) use ($nowTz, $todayTz, $tz): array {
@@ -228,47 +260,63 @@ class MarginAnalyticsService
             ->values()
             ->all();
 
-        $allConfirmedReceiptDetails = $this->loadConfirmedReceiptDetailsUpTo($endExclusive);
-        $purchaseReceiptDetails = $allConfirmedReceiptDetails
-            ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) <= $end)
-            ->values();
-        $physicalReceiptDetails = $allConfirmedReceiptDetails
-            ->filter(function (MaterialReceiptDetail $detail) use ($end): bool {
-                $receiptDate = $this->detailReceiptDate($detail);
+        $allConfirmedReceiptDetails = $includeProfit
+            ? $this->loadConfirmedReceiptDetailsUpTo($endExclusive)
+            : collect();
+        $purchaseReceiptDetails = $includeProfit
+            ? $allConfirmedReceiptDetails
+                ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) <= $end)
+                ->values()
+            : collect();
+        $physicalReceiptDetails = $includeProfit
+            ? $allConfirmedReceiptDetails
+                ->filter(function (MaterialReceiptDetail $detail) use ($end): bool {
+                    $receiptDate = $this->detailReceiptDate($detail);
 
-                return $detail->condition instanceof MaterialCondition
-                    && $detail->condition->isAccepted()
-                    && $receiptDate !== null
-                    && $receiptDate <= $end;
-            })
-            ->values();
+                    return $detail->condition instanceof MaterialCondition
+                        && $detail->condition->isAccepted()
+                        && $receiptDate !== null
+                        && $receiptDate <= $end;
+                })
+                ->values()
+            : collect();
 
-        $pricedPurchaseDetails = $purchaseReceiptDetails
-            ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->unit_price !== null)
-            ->values();
-        $inPeriodReceiptIds = $pricedPurchaseDetails
-            ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) >= $start)
-            ->pluck('ingredient_id');
-        $priorReceiptIds = $pricedPurchaseDetails
-            ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) < $start)
-            ->pluck('ingredient_id');
+        $pricedPurchaseDetails = $includeProfit
+            ? $purchaseReceiptDetails
+                ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->unit_price !== null)
+                ->values()
+            : collect();
+        $inPeriodReceiptIds = $includeProfit
+            ? $pricedPurchaseDetails
+                ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) >= $start)
+                ->pluck('ingredient_id')
+            : collect();
+        $priorReceiptIds = $includeProfit
+            ? $pricedPurchaseDetails
+                ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) < $start)
+                ->pluck('ingredient_id')
+            : collect();
 
-        $watchedIds = $inPeriodReceiptIds
-            ->concat($priorReceiptIds)
-            ->filter()
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->unique()
-            ->take(6)
-            ->values()
-            ->all();
+        $watchedIds = $includeProfit
+            ? $inPeriodReceiptIds
+                ->concat($priorReceiptIds)
+                ->filter()
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->take(6)
+                ->values()
+                ->all()
+            : [];
 
-        $recentPriceLogRows = IngredientPriceLog::query()
-            ->leftJoin('users as u', 'u.id', '=', 'ingredient_price_logs.changed_by')
-            ->select(['ingredient_price_logs.*', 'u.name as changer_name'])
-            ->latest('ingredient_price_logs.recorded_at')
-            ->latest('ingredient_price_logs.id')
-            ->limit(15)
-            ->get();
+        $recentPriceLogRows = $includeProfit
+            ? IngredientPriceLog::query()
+                ->leftJoin('users as u', 'u.id', '=', 'ingredient_price_logs.changed_by')
+                ->select(['ingredient_price_logs.*', 'u.name as changer_name'])
+                ->latest('ingredient_price_logs.recorded_at')
+                ->latest('ingredient_price_logs.id')
+                ->limit(15)
+                ->get()
+            : collect();
 
         $referencedIngredientIds = [];
         foreach ($orders as $order) {
@@ -325,6 +373,7 @@ class MarginAnalyticsService
                 'monthly_invoices.customer_id',
                 'monthly_invoices.adjustment_amount',
                 'monthly_invoices.issue_date',
+                'monthly_invoices.due_date',
                 'monthly_invoices.paid_date',
                 'monthly_invoices.paid_at',
                 'monthly_invoices.paid_amount',
@@ -334,17 +383,17 @@ class MarginAnalyticsService
                 'inv_c.name as customer_name',
             ])
             ->whereIn('monthly_invoices.status', MonthlyInvoice::FINAL_STATUSES)
-            ->where(static function (Builder $query) use ($start, $endExclusive, $resolvedPeriod, $linkedInvoiceIds): void {
-                $query->where(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
+            ->where(static function (Builder $query) use ($invoicePaidWindowStart, $endExclusive, $resolvedPeriod, $linkedInvoiceIds): void {
+                $query->where(static function (Builder $paidInPeriod) use ($invoicePaidWindowStart, $endExclusive): void {
                     $paidInPeriod->where('monthly_invoices.status', MonthlyInvoice::STATUS_PAID)
-                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
-                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
+                        ->where(static function (Builder $date) use ($invoicePaidWindowStart, $endExclusive): void {
+                            $date->where(static function (Builder $byPaidDate) use ($invoicePaidWindowStart, $endExclusive): void {
                                 $byPaidDate->whereNotNull('monthly_invoices.paid_date')
-                                    ->where('monthly_invoices.paid_date', '>=', $start)
+                                    ->where('monthly_invoices.paid_date', '>=', $invoicePaidWindowStart)
                                     ->where('monthly_invoices.paid_date', '<', $endExclusive);
-                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
+                            })->orWhere(static function (Builder $fallback) use ($invoicePaidWindowStart, $endExclusive): void {
                                 $fallback->whereNull('monthly_invoices.paid_date')
-                                    ->where('monthly_invoices.paid_at', '>=', $start)
+                                    ->where('monthly_invoices.paid_at', '>=', $invoicePaidWindowStart)
                                     ->where('monthly_invoices.paid_at', '<', $endExclusive);
                             });
                         });
@@ -392,16 +441,18 @@ class MarginAnalyticsService
             $purchaseReceiptDetails,
             $finalInvoices,
         );
-        $purchasePriceAnalytics = $this->buildPurchasePriceAnalytics(
-            $start,
-            $end,
-            $activePriceAsOf,
-            $activePricePeriodLabel,
-            $prices,
-            $orders,
-            $purchaseReceiptDetails,
-            $allIngredients,
-        );
+        $purchasePriceAnalytics = $includeProfit
+            ? $this->buildPurchasePriceAnalytics(
+                $start,
+                $end,
+                $activePriceAsOf,
+                $activePricePeriodLabel,
+                $prices,
+                $orders,
+                $purchaseReceiptDetails,
+                $allIngredients,
+            )
+            : null;
 
         $revenueByHospital = array_map(static fn (array $row): array => [
             'customer_id' => $row['customer_id'],
@@ -420,28 +471,36 @@ class MarginAnalyticsService
             'is_cost_complete' => $row['is_cost_complete'],
         ], $ownerReport['by_hospital']);
 
-        $watchedItems = $allIngredients
-            ->filter(static fn (Ingredient $i): bool => in_array($i->id, $watchedIds, true))
-            ->values();
+        $watchedItems = $includeProfit
+            ? $allIngredients
+                ->filter(static fn (Ingredient $i): bool => in_array($i->id, $watchedIds, true))
+                ->values()
+            : collect();
 
-        $marketTrendAnalytics = $this->buildMarketTrendAnalytics(
-            $watchedItems->all(),
-            $prices,
-            $pricedPurchaseDetails->groupBy('ingredient_id'),
-            $start,
-        );
+        $marketTrendAnalytics = $includeProfit
+            ? $this->buildMarketTrendAnalytics(
+                $watchedItems->all(),
+                $prices,
+                $pricedPurchaseDetails->groupBy('ingredient_id'),
+                $start,
+            )
+            : [];
 
-        $priceComparisonChart = [
-            'labels' => array_map(static fn (array $series): string => "{$series['name']} ({$series['unit']})", $marketTrendAnalytics),
-            'sellPrices' => array_column($marketTrendAnalytics, 'contract_price'),
-            'buyPrices' => array_column($marketTrendAnalytics, 'current_buy_price'),
-            'sources' => array_column($marketTrendAnalytics, 'price_source_label'),
-            'dates' => array_column($marketTrendAnalytics, 'latest_price_date'),
-            'isCarryOver' => array_column($marketTrendAnalytics, 'is_carry_over'),
-        ];
+        $priceComparisonChart = $includeProfit
+            ? [
+                'labels' => array_map(static fn (array $series): string => "{$series['name']} ({$series['unit']})", $marketTrendAnalytics),
+                'sellPrices' => array_column($marketTrendAnalytics, 'contract_price'),
+                'buyPrices' => array_column($marketTrendAnalytics, 'current_buy_price'),
+                'sources' => array_column($marketTrendAnalytics, 'price_source_label'),
+                'dates' => array_column($marketTrendAnalytics, 'latest_price_date'),
+                'isCarryOver' => array_column($marketTrendAnalytics, 'is_carry_over'),
+            ]
+            : [];
 
         // BI #3: Top 8 Item Terlaris (dihitung terpisah per metrik sebelum dipotong top 8)
-        $topItemsByMetric = $this->buildTopItemsByMetric($orders->all(), $ingredientsById);
+        $topItemsByMetric = $includeProfit
+            ? $this->buildTopItemsByMetric($orders->all(), $ingredientsById)
+            : ['revenue' => [], 'margin' => [], 'qty' => []];
         $topItems = $topItemsByMetric['revenue'];
 
         // BI #4: Analisis Rasio Retur & Akurasi Timbang Pengiriman
@@ -495,7 +554,7 @@ class MarginAnalyticsService
         $operatingProfit = $business['estimated_operating_profit'];
         $operatingMarginPct = $business['estimated_operating_margin_pct'];
 
-        return [
+        $props = [
             'period' => $resolvedPeriod,
             'today' => $todayTz,
             'summary' => [
@@ -560,6 +619,16 @@ class MarginAnalyticsService
             'recentPriceLogs' => $recentPriceLogs,
             'expenses' => $expensesList,
             'volatileOptions' => $volatileOptions,
+        ];
+
+        return [
+            'props' => $props,
+            'context' => [
+                'orders' => $orders,
+                'expenses' => $expenses,
+                'final_invoices' => $finalInvoices,
+                'now' => $nowTz,
+            ],
         ];
     }
 

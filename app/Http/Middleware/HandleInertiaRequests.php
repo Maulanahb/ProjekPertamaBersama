@@ -74,7 +74,7 @@ class HandleInertiaRequests extends Middleware
             'app' => fn (): array => $this->resolveAppMetadata($request->user()),
             'navigation' => fn (): array => $this->navigationMenuService->forUser($request->user(), $request),
             'adminFlowCounts' => fn (): ?array => ($request->user()?->isAdmin() && $this->isAdminFlowRoute($request))
-                ? $this->resolveAdminFlowCounts($request->user())
+                ? $this->resolveAdminFlowCounts($request)
                 : null,
             'navBadges' => match (true) {
                 $request->user() === null => [],
@@ -318,6 +318,7 @@ class HandleInertiaRequests extends Middleware
             'dashboard',
             'admin.dashboard',
             'admin.margin.*',
+            'admin.analytics',
             'order-intakes.*',
             'shopping-list.*',
             'supply-orders.*',
@@ -331,9 +332,14 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array{po_masuk: int, belanja: int, timbang: int, nota: int, invoice: int}
      */
-    private function resolveAdminFlowCounts(?User $user): array
+    private function resolveAdminFlowCounts(Request $request): array
     {
-        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
+        $canAccessWarehouse = (bool) $request->user()?->canAccessWarehouse();
+        $customerId = $request->routeIs('admin.dashboard', 'admin.analytics', 'admin.margin.index')
+            ? $request->integer('customer_id')
+            : 0;
+        $scope = $customerId ? 'customer_id = ? AND ' : '';
+        $scopeBindings = $customerId ? [$customerId] : [];
         $now = now((string) config('app.timezone', 'Asia/Jakarta'));
         $today = $now->toDateString();
         $tomorrow = $now->copy()->addDay()->toDateString();
@@ -345,18 +351,23 @@ class HandleInertiaRequests extends Middleware
         $nextMonthStartTs = $now->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
 
         $warehouseSelect = $canAccessWarehouse
-            ? "(SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,"
+            ? "(SELECT COUNT(*) FROM supply_orders WHERE {$scope}deleted_at IS NULL AND status IN ('confirmed', 'preparing') AND delivery_date >= ? AND delivery_date < ?) AS belanja,
+                (SELECT COUNT(*) FROM supply_orders WHERE {$scope}deleted_at IS NULL AND status IN ('confirmed', 'preparing')) AS timbang,"
             : '0 AS belanja, 0 AS timbang,';
 
         $bindings = $canAccessWarehouse
             ? [
+                ...$scopeBindings,
+                ...$scopeBindings,
                 $today,
                 $tomorrow,
+                ...$scopeBindings,
+                ...$scopeBindings,
                 $todayStart,
                 $tomorrowStart,
                 $today,
                 $tomorrow,
+                ...$scopeBindings,
                 true,
                 $monthStartTs,
                 $nextMonthStartTs,
@@ -364,10 +375,13 @@ class HandleInertiaRequests extends Middleware
                 $nextMonthStartDate,
             ]
             : [
+                ...$scopeBindings,
+                ...$scopeBindings,
                 $todayStart,
                 $tomorrowStart,
                 $today,
                 $tomorrow,
+                ...$scopeBindings,
                 true,
                 $monthStartTs,
                 $nextMonthStartTs,
@@ -377,10 +391,10 @@ class HandleInertiaRequests extends Middleware
 
         $row = DB::selectOne(
             "SELECT
-                (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS po_masuk,
+                (SELECT COUNT(*) FROM order_intakes WHERE {$scope}status = 'needs_review') AS po_masuk,
                 {$warehouseSelect}
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
-                (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
+                (SELECT COUNT(*) FROM supply_orders WHERE {$scope}deleted_at IS NULL AND status = 'delivered' AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS nota,
+                (SELECT COUNT(*) FROM supply_orders WHERE {$scope}deleted_at IS NULL AND status = 'delivered' AND monthly_invoice_id IS NULL AND (billing_dispute_reason IS NULL OR TRIM(billing_dispute_reason) = '') AND EXISTS (SELECT 1 FROM customers WHERE customers.id = supply_orders.customer_id AND customers.deleted_at IS NULL AND customers.is_active = ?) AND ((delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ?) OR (delivered_at IS NULL AND delivery_date >= ? AND delivery_date < ?))) AS invoice",
             $bindings,
         );
 

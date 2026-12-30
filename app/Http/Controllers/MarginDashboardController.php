@@ -6,12 +6,14 @@ use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
 use App\Models\OperationalExpense;
 use App\Models\User;
+use App\Services\PtMas\ActionQueueService;
+use App\Services\PtMas\BiFinanceService;
 use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
+use App\Services\PtMas\OrderFunnelService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
 class MarginDashboardController extends Controller
@@ -24,23 +26,32 @@ class MarginDashboardController extends Controller
         Request $request,
         DashboardController $dashboard,
         DailySnapshotService $snapshots,
+        OrderFunnelService $funnel,
+        BiFinanceService $biFinance,
+        ActionQueueService $actionQueue,
     ): InertiaResponse {
-        /** @var User $user */
-        $user = $request->user();
-        $validated = $request->validate([
-            'period' => ['nullable', 'string'],
-            'comparison_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
-            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
-        ]);
-        $period = is_string($validated['period'] ?? null) ? $validated['period'] : null;
-        $selectedCustomerId = isset($validated['customer_id'])
-            ? (int) $validated['customer_id']
-            : (isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null);
+        return $dashboard->admin($request, $this->analytics, $snapshots, $funnel, $biFinance, $actionQueue);
+    }
 
-        return Inertia::render(
-            'Dashboards/PtMasAdmin',
-            $dashboard->buildAdminPayload($user, $period, $selectedCustomerId, $this->analytics, $snapshots),
-        );
+    public function updateTargets(Request $request): RedirectResponse
+    {
+        $amount = ['present', 'nullable', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999999.99'];
+        $targets = $request->validate([
+            'period' => ['required', 'date_format:Y-m'],
+            'revenue' => $amount,
+            'cash_in' => $amount,
+            'margin_percent' => ['present', 'nullable', 'numeric', 'decimal:0,2', 'min:0.01', 'max:100'],
+        ]);
+
+        DB::table('monthly_targets')->upsert([
+            ...$targets,
+            'updated_by' => $request->user()->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], ['period'], ['revenue', 'cash_in', 'margin_percent', 'updated_by', 'updated_at']);
+
+        return to_route('admin.analytics', ['period' => $targets['period']])
+            ->with('success', 'Target bulanan berhasil disimpan.');
     }
 
     public function updateMarketPrice(Request $request): RedirectResponse

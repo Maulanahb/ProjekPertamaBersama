@@ -12,11 +12,13 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\PtMas\ActionQueueService;
 use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\PricePeriodService;
 use App\Services\PtMas\UnitNormalizer;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,9 +52,20 @@ class PortalController extends Controller
         return $customer;
     }
 
-    public function dashboard(Request $request): InertiaResponse
+    public function dashboard(Request $request, ActionQueueService $actionQueue): InertiaResponse
     {
         $customer = $this->requireCustomer($request);
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $nowTz = Carbon::now($tz);
+        $todayDate = $nowTz->toDateString();
+        $dueSoonLimit = $nowTz->copy()->addDays(7)->toDateString();
+        $currentPeriod = $nowTz->format('Y-m');
+        $currentMonthStart = $nowTz->copy()->startOfMonth()->toDateString();
+        $currentMonthEnd = $nowTz->copy()->endOfMonth()->toDateString();
+        $prevMonthCarbon = $nowTz->copy()->startOfMonth()->subMonth();
+        $previousPeriod = $prevMonthCarbon->format('Y-m');
+        $previousMonthStart = $prevMonthCarbon->copy()->startOfMonth()->toDateString();
+        $previousMonthEnd = $prevMonthCarbon->copy()->endOfMonth()->toDateString();
 
         $recentOrders = SupplyOrder::query()
             ->with('items:id,supply_order_id,quantity,unit_sell_price')
@@ -120,6 +133,139 @@ class PortalController extends Controller
             ->values()
             ->all();
 
+        $unpaidInvoices = MonthlyInvoice::query()
+            ->where('customer_id', $customer->id)
+            ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
+            ->orderBy('due_date')
+            ->orderBy('id')
+            ->get(['id', 'invoice_number', 'due_date', 'total_amount', 'status']);
+
+        $overdueCount = 0;
+        $overdueTotal = 0.0;
+        $dueSoonCount = 0;
+        $dueSoonTotal = 0.0;
+        $nearestDueDate = null;
+        $nearestDueInvoiceNumber = null;
+
+        foreach ($unpaidInvoices as $inv) {
+            $dueDate = $inv->due_date?->toDateString();
+            $amount = (float) $inv->total_amount;
+            if ($dueDate !== null && $nearestDueDate === null) {
+                $nearestDueDate = $dueDate;
+                $nearestDueInvoiceNumber = (string) $inv->invoice_number;
+            }
+            if ($dueDate !== null && $dueDate < $todayDate) {
+                $overdueCount++;
+                $overdueTotal += $amount;
+            } elseif ($dueDate !== null && $dueDate <= $dueSoonLimit) {
+                $dueSoonCount++;
+                $dueSoonTotal += $amount;
+            }
+        }
+
+        $computeCustomerNetSpend = static function (int $customerId, string $period, string $start, string $end): array {
+            $orders = SupplyOrder::query()
+                ->select([
+                    'supply_orders.id',
+                    'supply_orders.monthly_invoice_id',
+                    'supply_orders.total_sell_amount',
+                    'mi.id as final_invoice_id',
+                    'mi.adjustment_amount as final_invoice_adjustment',
+                ])
+                ->leftJoin('monthly_invoices as mi', static function (JoinClause $join) use ($period): void {
+                    $join->on('mi.id', '=', 'supply_orders.monthly_invoice_id')
+                        ->on('mi.customer_id', '=', 'supply_orders.customer_id')
+                        ->where('mi.billing_period', '=', $period)
+                        ->whereIn('mi.status', MonthlyInvoice::FINAL_STATUSES);
+                })
+                ->where('supply_orders.customer_id', $customerId)
+                ->where('supply_orders.status', 'delivered')
+                ->realizedInPeriod($start, $end)
+                ->get();
+
+            $gross = 0.0;
+            $adjustment = 0.0;
+            $seenInvoices = [];
+
+            foreach ($orders as $order) {
+                $gross += round((float) $order->total_sell_amount, 2);
+                $invId = $order->getAttribute('final_invoice_id');
+                if ($invId !== null && ! isset($seenInvoices[(int) $invId])) {
+                    $seenInvoices[(int) $invId] = true;
+                    $adjustment += round((float) ($order->getAttribute('final_invoice_adjustment') ?? 0), 2);
+                }
+            }
+
+            return [
+                'net_spend' => round($gross + $adjustment, 2),
+                'orders_count' => $orders->count(),
+            ];
+        };
+
+        $currentSpend = $computeCustomerNetSpend((int) $customer->id, $currentPeriod, $currentMonthStart, $currentMonthEnd);
+        $previousSpend = $computeCustomerNetSpend((int) $customer->id, $previousPeriod, $previousMonthStart, $previousMonthEnd);
+
+        $currentMonthStartTs = $nowTz->copy()->startOfMonth()->startOfDay()->toDateTimeString();
+        $nextMonthStart = $nowTz->copy()->startOfMonth()->addMonth()->toDateString();
+        $nextMonthStartTs = $nowTz->copy()->startOfMonth()->addMonth()->startOfDay()->toDateTimeString();
+
+        $categoryRows = DB::table('supply_order_items as soi')
+            ->join('supply_orders as so', static function (JoinClause $join) use ($customer): void {
+                $join->on('so.id', '=', 'soi.supply_order_id')
+                    ->where('so.customer_id', '=', $customer->id)
+                    ->where('so.status', '=', 'delivered')
+                    ->whereNull('so.deleted_at');
+            })
+            ->leftJoin('ingredients as ing', 'ing.id', '=', 'soi.ingredient_id')
+            ->where(static function ($periodQuery) use ($currentMonthStart, $nextMonthStart, $currentMonthStartTs, $nextMonthStartTs): void {
+                $periodQuery
+                    ->where(static function ($deliveredQuery) use ($currentMonthStartTs, $nextMonthStartTs): void {
+                        $deliveredQuery->whereNotNull('so.delivered_at')
+                            ->where('so.delivered_at', '>=', $currentMonthStartTs)
+                            ->where('so.delivered_at', '<', $nextMonthStartTs);
+                    })
+                    ->orWhere(static function ($scheduledQuery) use ($currentMonthStart, $nextMonthStart): void {
+                        $scheduledQuery->whereNull('so.delivered_at')
+                            ->where('so.delivery_date', '>=', $currentMonthStart)
+                            ->where('so.delivery_date', '<', $nextMonthStart);
+                    });
+            })
+            ->selectRaw("COALESCE(NULLIF(TRIM(ing.category), ''), 'Lainnya') as category_name, SUM(soi.subtotal_sell) as total_spend, COUNT(*) as items_count")
+            ->groupByRaw("COALESCE(NULLIF(TRIM(ing.category), ''), 'Lainnya')")
+            ->orderByDesc('total_spend')
+            ->get();
+
+        $totalCategorySpend = (float) $categoryRows->sum(static fn (object $row): float => (float) ($row->total_spend ?? 0));
+        $topCategories = $categoryRows->take(5)->map(static function (object $row) use ($totalCategorySpend): array {
+            $spend = round((float) ($row->total_spend ?? 0), 2);
+
+            return [
+                'category' => (string) $row->category_name,
+                'total_spend' => $spend,
+                'items_count' => (int) ($row->items_count ?? 0),
+                'share_pct' => $totalCategorySpend > 0 ? round(($spend / $totalCategorySpend) * 100, 1) : 0.0,
+            ];
+        })->values()->all();
+
+        $spendAnalytics = [
+            'period_label' => $nowTz->copy()->locale('id')->translatedFormat('M Y'),
+            'previous_period_label' => $prevMonthCarbon->copy()->locale('id')->translatedFormat('M Y'),
+            'current_spend' => $currentSpend['net_spend'],
+            'current_orders_count' => $currentSpend['orders_count'],
+            'previous_spend' => $previousSpend['net_spend'],
+            'previous_orders_count' => $previousSpend['orders_count'],
+            'mom_change_pct' => $previousSpend['net_spend'] > 0
+                ? round((($currentSpend['net_spend'] - $previousSpend['net_spend']) / $previousSpend['net_spend']) * 100, 1)
+                : null,
+            'overdue_count' => $overdueCount,
+            'overdue_total' => round($overdueTotal, 2),
+            'due_soon_count' => $dueSoonCount,
+            'due_soon_total' => round($dueSoonTotal, 2),
+            'nearest_due_date' => $nearestDueDate,
+            'nearest_due_invoice_number' => $nearestDueInvoiceNumber,
+            'top_categories' => $topCategories,
+        ];
+
         return Inertia::render('CustomerPortal/Dashboard', [
             'customer' => [
                 'id' => $customer->id,
@@ -134,8 +280,15 @@ class PortalController extends Controller
                 'delivered_orders' => SupplyOrder::query()->where('customer_id', $customer->id)->where('status', 'delivered')->count(),
                 'draft_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'customer_draft')->count(),
                 'pending_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'needs_review')->count(),
-                'unpaid_invoices_total' => (float) MonthlyInvoice::query()->where('customer_id', $customer->id)->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)->sum('total_amount'),
+                'unpaid_invoices_total' => round((float) $unpaidInvoices->sum('total_amount'), 2),
             ],
+            'actionQueue' => $actionQueue->forCustomerPortal(
+                unpaidInvoices: $unpaidInvoices,
+                draftIntakes: $draftIntakes,
+                pendingIntakes: $pendingIntakes,
+                today: $todayDate,
+            ),
+            'spendAnalytics' => $spendAnalytics,
             'recentOrders' => $recentOrders,
             'draftIntakes' => $draftIntakes,
             'pendingIntakes' => $pendingIntakes,

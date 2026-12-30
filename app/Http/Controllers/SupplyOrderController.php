@@ -39,7 +39,10 @@ class SupplyOrderController extends Controller
         $customerId = (is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId) && (int) $rawCustomerId > 0
             ? (int) $rawCustomerId
             : null;
-        $today = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $rawPeriod = trim((string) $request->query('period', ''));
+        $resolvedPeriod = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawPeriod) === 1 ? $rawPeriod : '';
+        $today = now($tz)->toDateString();
 
         $query = SupplyOrder::query()
             ->with($canViewFinancials
@@ -58,7 +61,13 @@ class SupplyOrderController extends Controller
             $query->with('items:id,supply_order_id,quantity,delivered_quantity,unit_cost_price,unit_cost_snapshot,subtotal_cost,is_cost_complete');
         }
 
-        if ($status !== '' && in_array($status, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
+        if ($resolvedPeriod !== '') {
+            $periodStart = Carbon::createFromFormat('!Y-m', $resolvedPeriod, $tz)->startOfMonth()->toDateString();
+            $periodEnd = Carbon::createFromFormat('!Y-m', $resolvedPeriod, $tz)->endOfMonth()->toDateString();
+            $query->where('status', 'delivered')->realizedInPeriod($periodStart, $periodEnd);
+            $status = 'delivered';
+            $tab = '';
+        } elseif ($status !== '' && in_array($status, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
             $query->where('status', $status);
             $tab = '';
         } elseif ($tab === 'timbang') {
@@ -175,6 +184,7 @@ class SupplyOrderController extends Controller
                 'search' => $search,
                 'tab' => $tab,
                 'customer_id' => $customerId !== null ? (string) $customerId : '',
+                'period' => $resolvedPeriod,
             ],
             'stats' => $stats,
         ]);
@@ -518,9 +528,13 @@ class SupplyOrderController extends Controller
         $returnTab = (string) $request->query('tab', '');
         $returnSearch = trim((string) $request->query('search', ''));
         $returnCustomerId = $request->integer('customer_id');
+        $returnPeriod = trim((string) $request->query('period', ''));
         $returnPage = $request->integer('page');
 
-        if ($returnStatus !== '' && in_array($returnStatus, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $returnPeriod) === 1) {
+            $backParams['period'] = $returnPeriod;
+            $backParams['status'] = 'delivered';
+        } elseif ($returnStatus !== '' && in_array($returnStatus, ['pending', 'confirmed', 'preparing', 'delivered', 'cancelled'], true)) {
             $backParams['status'] = $returnStatus;
         } elseif (in_array($returnTab, ['timbang', 'nota'], true)) {
             $backParams['tab'] = $returnTab;

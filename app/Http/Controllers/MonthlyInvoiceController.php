@@ -44,17 +44,22 @@ class MonthlyInvoiceController extends Controller
             MonthlyInvoice::STATUS_ISSUED,
             MonthlyInvoice::STATUS_SENT,
             MonthlyInvoice::STATUS_PAID,
+            'unpaid',
             'overdue',
             'awaiting_verification',
         ];
         $statusFilter = in_array($rawStatus, $allowedStatuses, true) ? $rawStatus : '';
+        $filterCustomerRequested = $request->boolean('filter_customer');
+        $requestedCustomerId = (int) $request->query('customer_id', 0);
         $today = $now->copy()->startOfDay();
 
         $invoiceQuery = MonthlyInvoice::query()
             ->with('customer:id,name,city,payment_term_days')
             ->latest('id');
 
-        if ($statusFilter === 'overdue') {
+        if ($statusFilter === 'unpaid') {
+            $invoiceQuery->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES);
+        } elseif ($statusFilter === 'overdue') {
             $invoiceQuery
                 ->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
                 ->where('due_date', '<', $today->toDateString());
@@ -66,12 +71,6 @@ class MonthlyInvoiceController extends Controller
         } elseif ($statusFilter !== '') {
             $invoiceQuery->where('status', $statusFilter);
         }
-
-        $invoices = $invoiceQuery
-            ->get()
-            ->map(static fn (MonthlyInvoice $inv): array => self::serializeInvoiceRow($inv, $today))
-            ->values()
-            ->all();
 
         $month = $this->invoiceService->validatePeriod($selectedPeriod);
         $periodStart = $month->copy()->startOfMonth()->toDateString();
@@ -106,14 +105,25 @@ class MonthlyInvoiceController extends Controller
             ->values()
             ->all();
 
-        $requestedCustomerId = (int) $request->query('customer_id', 0);
         $validCustomerIds = array_column($customers, 'id');
-        if ($requestedCustomerId > 0 && in_array($requestedCustomerId, $validCustomerIds, true)) {
+        $isRequestedCustomerValid = $requestedCustomerId > 0 && in_array($requestedCustomerId, $validCustomerIds, true);
+        if ($isRequestedCustomerValid) {
             $selectedCustomerId = $requestedCustomerId;
         } else {
             $firstWithUnbilled = collect($customers)->firstWhere('unbilled_nota_count', '>', 0);
             $selectedCustomerId = $firstWithUnbilled['id'] ?? ($customers[0]['id'] ?? 0);
         }
+
+        $applyCustomerFilter = $filterCustomerRequested && $isRequestedCustomerValid;
+        if ($applyCustomerFilter) {
+            $invoiceQuery->where('customer_id', $requestedCustomerId);
+        }
+
+        $invoices = $invoiceQuery
+            ->get()
+            ->map(static fn (MonthlyInvoice $inv): array => self::serializeInvoiceRow($inv, $today))
+            ->values()
+            ->all();
 
         $selection = $selectedCustomerId > 0
             ? $this->invoiceService->inspectPeriodCandidates($selectedCustomerId, $selectedPeriod)
@@ -139,6 +149,7 @@ class MonthlyInvoiceController extends Controller
                 'customer_id' => $selectedCustomerId > 0 ? (string) $selectedCustomerId : '',
                 'billing_period' => $selectedPeriod,
                 'status' => $statusFilter,
+                'filter_customer' => $applyCustomerFilter,
             ],
             'billingSummary' => $this->invoiceService->billingSummary($today),
             'selection' => $selection,
@@ -358,11 +369,15 @@ class MonthlyInvoiceController extends Controller
             MonthlyInvoice::STATUS_ISSUED,
             MonthlyInvoice::STATUS_SENT,
             MonthlyInvoice::STATUS_PAID,
+            'unpaid',
             'overdue',
             'awaiting_verification',
         ];
         if (in_array($rawStatus, $allowedStatuses, true)) {
             $params['status'] = $rawStatus;
+        }
+        if ($request->boolean('filter_customer') && isset($params['customer_id'])) {
+            $params['filter_customer'] = 1;
         }
 
         return $params;

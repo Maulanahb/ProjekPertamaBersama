@@ -5,15 +5,19 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
-use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\PtMas\ActionQueueService;
+use App\Services\PtMas\BiFinanceService;
 use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
+use App\Services\PtMas\OrderFunnelService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -34,6 +38,9 @@ class DashboardController extends Controller
         Request $request,
         MarginAnalyticsService $analytics,
         DailySnapshotService $snapshots,
+        OrderFunnelService $funnel,
+        BiFinanceService $biFinance,
+        ActionQueueService $actionQueue,
     ): InertiaResponse {
         /** @var User $user */
         $user = $request->user();
@@ -44,19 +51,34 @@ class DashboardController extends Controller
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
         ]);
         $period = is_string($validated['period'] ?? null) ? $validated['period'] : null;
-        $selectedCustomerId = isset($validated['customer_id'])
-            ? (int) $validated['customer_id']
-            : (isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null);
+        $selectedCustomerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
+        $hasComparisonParam = array_key_exists('comparison_customer_id', $validated);
+        $comparisonCustomerId = $hasComparisonParam
+            ? ($validated['comparison_customer_id'] !== null ? (int) $validated['comparison_customer_id'] : null)
+            : $selectedCustomerId;
 
         return Inertia::render(
             'Dashboards/PtMasAdmin',
-            $this->buildAdminPayload($user, $period, $selectedCustomerId, $analytics, $snapshots),
+            $this->buildAdminPayload(
+                user: $user,
+                period: $period,
+                selectedCustomerId: $selectedCustomerId,
+                analytics: $analytics,
+                snapshots: $snapshots,
+                comparisonCustomerId: $comparisonCustomerId,
+                useExplicitComparisonCustomer: $hasComparisonParam,
+                analyticsMode: $request->routeIs('admin.analytics', 'admin.margin.index'),
+                funnel: $funnel,
+                biFinance: $biFinance,
+                actionQueue: $actionQueue,
+            ),
         );
     }
 
     /**
-     * Susun payload terpadu untuk /admin/dashboard dan /admin/margin agar metrik hero,
-     * tren harian, antrean aktif, dan pembatasan peran tetap satu sumber kebenaran.
+     * Susun payload terpadu untuk /admin/dashboard, /admin/analytics, dan /admin/margin
+     * agar metrik hero, BI finance, action queue, funnel PO, tren harian, antrean aktif,
+     * dan pembatasan peran tetap satu sumber kebenaran.
      *
      * @return array<string, mixed>
      */
@@ -66,13 +88,48 @@ class DashboardController extends Controller
         ?int $selectedCustomerId,
         MarginAnalyticsService $analytics,
         DailySnapshotService $snapshots,
+        ?int $comparisonCustomerId = null,
+        bool $useExplicitComparisonCustomer = false,
+        bool $analyticsMode = false,
+        ?OrderFunnelService $funnel = null,
+        ?BiFinanceService $biFinance = null,
+        ?ActionQueueService $actionQueue = null,
     ): array {
         $canViewProfit = $user->canViewProfitAndMargin();
+        $resolvedComparisonCustomerId = $useExplicitComparisonCustomer
+            ? $comparisonCustomerId
+            : $selectedCustomerId;
 
-        $data = $analytics->summary($period, $selectedCustomerId);
+        $funnel ??= app(OrderFunnelService::class);
+        $biFinance ??= app(BiFinanceService::class);
+        $actionQueue ??= app(ActionQueueService::class);
+
+        $summaryBundle = $analytics->summaryWithContext(
+            $period,
+            $resolvedComparisonCustomerId,
+            includeProfit: $canViewProfit,
+            scopeCustomerId: $selectedCustomerId,
+        );
+        $data = $summaryBundle['props'];
+        $context = $summaryBundle['context'];
         $resolvedPeriod = (string) ($data['period'] ?? now((string) config('app.timezone', 'Asia/Jakarta'))->format('Y-m'));
 
-        $dailyTrend = $snapshots->dailyTrendForPeriod($resolvedPeriod, $selectedCustomerId, includeProfit: $canViewProfit);
+        $dailyTrend = $snapshots->dailyTrendForPeriod(
+            $resolvedPeriod,
+            $selectedCustomerId,
+            includeProfit: $canViewProfit,
+            prefetchedOrders: $context['orders'],
+            prefetchedExpenses: $canViewProfit ? $context['expenses'] : null,
+        );
+
+        $finance = $biFinance->buildForDashboard(
+            $resolvedPeriod,
+            $selectedCustomerId,
+            canViewProfit: $canViewProfit,
+            currentPeriodOrders: $context['orders'],
+            relevantFinalInvoices: $context['final_invoices'],
+            now: $context['now'],
+        );
 
         // Daftar PO & pekerjaan aktif operasional (ringkas di bawah hero card)
         $activeOrders = SupplyOrder::query()
@@ -132,75 +189,35 @@ class DashboardController extends Controller
             ->values()
             ->all();
 
-        $selectedHospitalRow = $selectedCustomerId !== null
-            ? collect($data['ownerReport']['by_hospital'] ?? [])->firstWhere('customer_id', $selectedCustomerId)
-            : null;
-
-        if ($selectedCustomerId !== null) {
-            $periodStart = (string) ($data['timeReconciliation']['period_start'] ?? Carbon::createFromFormat('!Y-m', $resolvedPeriod)->startOfMonth()->toDateString());
-            $periodEnd = (string) ($data['timeReconciliation']['period_end'] ?? Carbon::createFromFormat('!Y-m', $resolvedPeriod)->endOfMonth()->toDateString());
-            $selectedRevenue = round((float) ($selectedHospitalRow['revenue'] ?? 0), 2);
-            $selectedOrdersCount = (int) ($selectedHospitalRow['orders_count'] ?? 0);
-            $selectedIsCostComplete = (bool) ($selectedHospitalRow['is_cost_complete'] ?? true);
-            $selectedCogs = $selectedIsCostComplete ? round((float) ($selectedHospitalRow['estimated_cogs'] ?? 0), 2) : null;
-            $selectedProfit = $selectedIsCostComplete
-                ? ($selectedHospitalRow !== null ? round((float) ($selectedHospitalRow['estimated_gross_profit'] ?? 0), 2) : 0.0)
-                : null;
-            $selectedMarginPct = ($selectedIsCostComplete && $selectedHospitalRow !== null && $selectedHospitalRow['estimated_gross_margin_pct'] !== null)
-                ? round((float) $selectedHospitalRow['estimated_gross_margin_pct'], 2)
-                : null;
-            $scopedPendingIntakes = OrderIntake::query()
-                ->where('customer_id', $selectedCustomerId)
-                ->where('status', 'needs_review')
-                ->count();
-            $scopedUnbilledNotas = SupplyOrder::query()
-                ->where('customer_id', $selectedCustomerId)
-                ->readyForBilling($periodStart, $periodEnd)
-                ->count();
-        } else {
-            $selectedRevenue = round((float) ($data['summary']['total_revenue'] ?? 0), 2);
-            $selectedOrdersCount = (int) ($data['summary']['order_count'] ?? 0);
-            $selectedIsCostComplete = (bool) ($data['summary']['is_cost_complete'] ?? true);
-            $selectedCogs = $selectedIsCostComplete && $data['summary']['total_cogs'] !== null
-                ? round((float) $data['summary']['total_cogs'], 2)
-                : null;
-            $selectedProfit = $data['summary']['net_profit'] ?? null;
-            $selectedMarginPct = $data['summary']['operating_margin_pct'] ?? $data['summary']['net_margin_pct'] ?? null;
-            $scopedPendingIntakes = (int) ($data['summary']['pending_intakes'] ?? 0);
-            $scopedUnbilledNotas = (int) ($data['summary']['unbilled_notas'] ?? 0);
-        }
-
-        $heroCashMetrics = $selectedCustomerId !== null
-            ? $analytics->scopedCashMetricsForPeriod($resolvedPeriod, $selectedCustomerId)
-            : [
-                'receivables_total' => (float) ($data['summary']['period_end_receivables_total'] ?? 0),
-                'receivables_count' => (int) ($data['summary']['period_end_receivables_count'] ?? 0),
-                'cash_in_total' => (float) ($data['summary']['cash_in_total'] ?? 0),
-                'cash_in_count' => (int) ($data['summary']['cash_in_count'] ?? 0),
-            ];
+        $heroMetrics = $finance['heroMetrics'];
+        $heroMetrics['pending_intakes_count'] = (int) ($data['summary']['pending_intakes'] ?? 0);
+        $heroMetrics['unbilled_notas_count'] = (int) ($data['summary']['unbilled_notas'] ?? 0);
 
         $data['canViewProfit'] = $canViewProfit;
         $data['selectedCustomerId'] = $selectedCustomerId;
         $data['activeOrders'] = $activeOrders;
-        $heroMetrics = [
-            'revenue' => $selectedRevenue,
-            'orders_count' => $selectedOrdersCount,
-            'profit' => $canViewProfit ? $selectedProfit : null,
-            'receivables_total' => $heroCashMetrics['receivables_total'],
-            'receivables_count' => $heroCashMetrics['receivables_count'],
-            'cash_in_total' => $heroCashMetrics['cash_in_total'],
-            'cash_in_count' => $heroCashMetrics['cash_in_count'],
-            'pending_intakes_count' => $scopedPendingIntakes,
-            'unbilled_notas_count' => $scopedUnbilledNotas,
-        ];
-        if ($canViewProfit) {
-            $heroMetrics['cogs'] = $selectedCogs;
-            $heroMetrics['margin_pct'] = $selectedMarginPct;
-            $heroMetrics['is_cost_complete'] = $selectedIsCostComplete;
-        }
         $data['heroMetrics'] = $heroMetrics;
+        $data['biFinance'] = $finance['biFinance'];
+        $data['kpiBreakdowns'] = $finance['kpiBreakdowns'];
+
+        $incompleteLinesCount = $canViewProfit
+            ? (int) ($finance['biFinance']['incomplete_lines_count'] ?? 0)
+            : 0;
+        $data['actionQueue'] = $actionQueue->forAdminDashboard(
+            reviewQueue: $data['reviewQueue'] ?? [],
+            activeOrders: $activeOrders,
+            finalInvoices: $context['final_invoices'],
+            selectedCustomerId: $selectedCustomerId,
+            period: $resolvedPeriod,
+            today: (string) ($data['today'] ?? today()->toDateString()),
+            canViewProfit: $canViewProfit,
+            canAccessWarehouse: $user->canAccessWarehouse(),
+            unbilledNotas: (int) ($data['summary']['unbilled_notas'] ?? 0),
+            incompleteLinesCount: $incompleteLinesCount,
+        );
 
         if (! $canViewProfit) {
+            unset($data['kpiBreakdowns']['profit']);
             // Admin Operasional tidak boleh menerima data laba, HPP, margin, biaya lain, atau antrean/laporan gudang di props Inertia
             $cashFields = ['cash_in_total', 'cash_in_count', 'period_end_receivables_total', 'period_end_receivables_count'];
             $data['summary'] = Arr::only($data['summary'], [
@@ -231,7 +248,8 @@ class DashboardController extends Controller
                     'customer_id' => $row['customer_id'] ?? null,
                     'customer_name' => $row['customer_name'] ?? '-',
                     'orders_count' => $row['orders_count'] ?? 0,
-                    'total_revenue' => $row['revenue'] ?? 0,
+                    'revenue' => round((float) ($row['revenue'] ?? $row['total_revenue'] ?? 0), 2),
+                    'total_revenue' => round((float) ($row['revenue'] ?? $row['total_revenue'] ?? 0), 2),
                 ],
                 (array) ($data['revenueByHospital'] ?? []),
             );
@@ -248,20 +266,34 @@ class DashboardController extends Controller
         }
 
         $data['dailyTrend'] = $dailyTrend;
+        $data['analyticsMode'] = $analyticsMode;
+        $data['biFunnel'] = $funnel->forPeriod($resolvedPeriod, $selectedCustomerId);
+
+        if ($canViewProfit && $selectedCustomerId === null) {
+            $targets = DB::table('monthly_targets')->where('period', $resolvedPeriod)->first();
+            $data['monthlyTargets'] = [
+                'revenue' => isset($targets->revenue) ? (float) $targets->revenue : null,
+                'margin_percent' => isset($targets->margin_percent) ? (float) $targets->margin_percent : null,
+                'cash_in' => isset($targets->cash_in) ? (float) $targets->cash_in : null,
+            ];
+        }
 
         return $data;
     }
 
-    public function gudang(Request $request): InertiaResponse
+    public function gudang(Request $request, ActionQueueService $actionQueue): InertiaResponse
     {
         $validated = $request->validate([
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
         ]);
         $selectedCustomerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
 
-        $today = Carbon::now((string) config('app.timezone', 'Asia/Jakarta'));
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $today = Carbon::now($tz);
         $todayDate = $today->toDateString();
         $tomorrowDate = $today->copy()->addDay()->toDateString();
+        $monthStart = $today->copy()->startOfMonth()->toDateString();
+        $monthEnd = $today->copy()->endOfMonth()->toDateString();
 
         $fulfillmentQueue = SupplyOrder::query()
             ->with('customer:id,name,city')
@@ -343,6 +375,69 @@ class DashboardController extends Controller
 
         $lowStockCount = Ingredient::query()->active()->lowStock()->count();
 
+        $deliveredMonthOrders = SupplyOrder::query()
+            ->where('status', 'delivered')
+            ->realizedInPeriod($monthStart, $monthEnd)
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
+            ->get(['id', 'delivery_date', 'delivered_at']);
+
+        $totalDelivered = $deliveredMonthOrders->count();
+        $onTimeCount = 0;
+        $lateCount = 0;
+        $deliveredOrderIds = [];
+
+        foreach ($deliveredMonthOrders as $deliveredOrder) {
+            $deliveredOrderIds[] = $deliveredOrder->id;
+            $realizedDate = $deliveredOrder->delivered_at
+                ? $deliveredOrder->delivered_at->copy()->timezone($tz)->toDateString()
+                : $deliveredOrder->delivery_date->toDateString();
+            if ($realizedDate <= $deliveredOrder->delivery_date->toDateString()) {
+                $onTimeCount++;
+            } else {
+                $lateCount++;
+            }
+        }
+
+        $exactCount = 0;
+        $shortCount = 0;
+        $overCount = 0;
+        $totalLines = 0;
+
+        if ($deliveredOrderIds !== []) {
+            $deliveredLines = SupplyOrderItem::query()
+                ->whereIn('supply_order_id', $deliveredOrderIds)
+                ->get(['quantity', 'delivered_quantity']);
+
+            foreach ($deliveredLines as $line) {
+                if ($line->delivered_quantity === null) {
+                    continue;
+                }
+                $totalLines++;
+                $ordered = (float) $line->quantity;
+                $delivered = (float) $line->delivered_quantity;
+                if ($delivered < $ordered - 0.001) {
+                    $shortCount++;
+                } elseif ($delivered > $ordered + 0.001) {
+                    $overCount++;
+                } else {
+                    $exactCount++;
+                }
+            }
+        }
+
+        $deliveryQuality = [
+            'period_label' => $today->copy()->locale('id')->translatedFormat('M Y'),
+            'total_delivered' => $totalDelivered,
+            'on_time_count' => $onTimeCount,
+            'late_count' => $lateCount,
+            'on_time_rate_pct' => $totalDelivered > 0 ? round(($onTimeCount / $totalDelivered) * 100, 1) : null,
+            'total_lines' => $totalLines,
+            'exact_count' => $exactCount,
+            'short_count' => $shortCount,
+            'over_count' => $overCount,
+            'exact_rate_pct' => $totalLines > 0 ? round(($exactCount / $totalLines) * 100, 1) : null,
+        ];
+
         $customers = Customer::query()
             ->where('is_active', true)
             ->orderBy('name')
@@ -361,6 +456,14 @@ class DashboardController extends Controller
                 'pending_receipts' => $pendingReceiptCount,
                 'low_stock_count' => $lowStockCount,
             ],
+            'actionQueue' => $actionQueue->forGudangDashboard(
+                fulfillmentQueue: $fulfillmentQueue,
+                lowStockItems: $lowStockItems,
+                pendingReceipts: $pendingReceipts,
+                today: $todayDate,
+                selectedCustomerId: $selectedCustomerId,
+            ),
+            'deliveryQuality' => $deliveryQuality,
             'fulfillmentQueue' => $fulfillmentQueue,
             'pendingReceipts' => $pendingReceipts,
             'lowStockItems' => $lowStockItems,
