@@ -27,6 +27,12 @@
         .nota-header { background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom: 0; padding: 5px 7px; font-size: 9px; }
         .muted { color: #475569; font-size: 8.5px; }
         .note-box { margin-top: 12px; padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 8.5px; }
+        .sign-table { width: 100%; margin-top: 26px; border-collapse: collapse; page-break-inside: avoid; }
+        .sign-table td { width: 50%; text-align: center; vertical-align: top; padding: 0 12px; }
+        .sign-label { font-size: 8.5px; color: #334155; }
+        .sign-space { height: 52px; }
+        .sign-line { border-top: 1px solid #64748b; width: 78%; margin: 0 auto; padding-top: 4px; font-size: 9px; font-weight: bold; color: #0f172a; }
+        .sign-role { font-size: 8px; color: #475569; margin-top: 2px; }
         .printed { margin-top: 10px; font-size: 8px; color: #64748b; text-align: right; }
     </style>
 </head>
@@ -257,6 +263,22 @@
         <strong>Catatan rekonsiliasi</strong><br>
         Tagihan hanya mencakup nota final (status Terkirim) yang dihitung dari Qty Aktual &times; Harga Kontrak Tersimpan pada masing-masing PO, ditambah koreksi tagihan resmi bila ada. PO yang masih diproses, berselisih, atau dibatalkan dicatat terpisah pada Rekap Semua PO RS.
     </div>
+    <table class="sign-table">
+        <tr>
+            <td>
+                <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                <div class="sign-space"></div>
+                <div class="sign-line">Pak Iwan</div>
+                <div class="sign-role">Pemilik PT MAS Supply</div>
+            </td>
+            <td>
+                <div class="sign-label">Mengetahui / Diterima oleh,<br>Pihak Rumah Sakit</div>
+                <div class="sign-space"></div>
+                <div class="sign-line">{{ $customer['name'] ?? 'Pihak Rumah Sakit' }}</div>
+                <div class="sign-role">Perwakilan Rumah Sakit</div>
+            </td>
+        </tr>
+    </table>
     <div class="printed">Dicetak pada {{ $dataset['printed_at']->format('d/m/Y H:i') }} WIB</div>
 </body>
 </html>

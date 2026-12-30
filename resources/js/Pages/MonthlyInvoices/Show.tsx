@@ -1062,6 +1062,10 @@ export default function MonthlyInvoiceShow({
                                 Daftar Invoice
                             </Button>
                         )}
+                        <a href={`/monthly-invoices/${invoice.id}/print`} target="_blank" rel="noreferrer"
+                            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary">
+                            <Icon name="pencil" className="h-4 w-4" /> Tanda Tangan &amp; Cetak
+                        </a>
                         <a href={invoice.pdf_url} target="_blank" rel="noreferrer"
                             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="printer" className="h-4 w-4" /> Unduh PDF

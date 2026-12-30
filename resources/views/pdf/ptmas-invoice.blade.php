@@ -22,6 +22,12 @@
         .items .num { text-align: right; font-variant-numeric: tabular-nums; }
         .total td { background: #eff6ff; font-weight: bold; font-size: 11px; color: #1e3a8a; }
         .note-box { margin-top: 14px; padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 9px; }
+        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; page-break-inside: avoid; }
+        .sign-table td { width: 50%; text-align: center; vertical-align: top; padding: 0 12px; }
+        .sign-label { font-size: 9px; color: #334155; }
+        .sign-space { height: 54px; }
+        .sign-line { border-top: 1px solid #64748b; width: 78%; margin: 0 auto; padding-top: 4px; font-size: 9.5px; font-weight: bold; color: #0f172a; }
+        .sign-role { font-size: 8.5px; color: #475569; margin-top: 2px; }
         .printed { margin-top: 12px; font-size: 8px; color: #64748b; text-align: right; }
     </style>
 </head>
@@ -193,6 +199,22 @@
         Silakan cocokkan nomor nota, referensi PO, dan nominal dengan dokumen penerimaan rumah sakit.
         Jika ada perbedaan, hubungi PT MAS Supply dengan menyertakan nomor invoice dan nota terkait.
     </div>
+    <table class="sign-table">
+        <tr>
+            <td>
+                <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                <div class="sign-space"></div>
+                <div class="sign-line">Pak Iwan</div>
+                <div class="sign-role">Pemilik PT MAS Supply</div>
+            </td>
+            <td>
+                <div class="sign-label">Mengetahui / Diterima oleh,<br>Pihak Rumah Sakit</div>
+                <div class="sign-space"></div>
+                <div class="sign-line">{{ $invoice->customer?->name ?? 'Pihak Rumah Sakit' }}</div>
+                <div class="sign-role">Perwakilan Rumah Sakit</div>
+            </td>
+        </tr>
+    </table>
     <div class="printed">Dicetak pada {{ $printedAt->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</div>
 </body>
 </html>

@@ -17,9 +17,12 @@
         .items th { background: #eff6ff; color: #1e3a8a; font-size: 9px; text-transform: uppercase; text-align: left; }
         .num { text-align: right; font-variant-numeric: tabular-nums; }
         .total-row td { background: #f8fafc; font-weight: bold; font-size: 11px; }
-        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; }
-        .sign-table td { width: 33%; text-align: center; vertical-align: bottom; height: 70px; }
-        .sign-line { border-top: 1px solid #64748b; width: 75%; margin: 0 auto; padding-top: 4px; font-size: 9px; }
+        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; page-break-inside: avoid; }
+        .sign-table td { text-align: center; vertical-align: top; padding: 0 12px; }
+        .sign-label { font-size: 9px; color: #334155; }
+        .sign-space { height: 54px; }
+        .sign-line { border-top: 1px solid #64748b; width: 78%; margin: 0 auto; padding-top: 4px; font-size: 9.5px; font-weight: bold; color: #0f172a; }
+        .sign-role { font-size: 8.5px; color: #475569; margin-top: 2px; }
     </style>
 </head>
 <body>
@@ -106,14 +109,46 @@
 
     @if ($draft)
         <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
+    @elseif ($showPrices)
+        <table class="sign-table">
+            <tr>
+                <td style="width: 50%;">
+                    <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">Pak Iwan</div>
+                    <div class="sign-role">Pemilik PT MAS Supply</div>
+                </td>
+                <td style="width: 50%;">
+                    <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">{{ $order->customer?->name ?? 'Pihak Rumah Sakit' }}</div>
+                    <div class="sign-role">Instalasi Gizi / Penerima RS</div>
+                </td>
+            </tr>
+        </table>
     @else
-    <table class="sign-table">
-        <tr>
-            <td><div class="sign-line">Admin PT MAS</div></td>
-            <td><div class="sign-line">Bagian Gudang / Kurir</div></td>
-            <td><div class="sign-line">Penerima Instalasi Gizi RS</div></td>
-        </tr>
-    </table>
+        <table class="sign-table">
+            <tr>
+                <td style="width: 33.33%;">
+                    <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">Pak Iwan</div>
+                    <div class="sign-role">Pemilik PT MAS Supply</div>
+                </td>
+                <td style="width: 33.33%;">
+                    <div class="sign-label">Pengirim,<br>PT MAS Supply</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">Bagian Gudang / Kurir</div>
+                    <div class="sign-role">Pengiriman</div>
+                </td>
+                <td style="width: 33.34%;">
+                    <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">{{ $order->customer?->name ?? 'Pihak Rumah Sakit' }}</div>
+                    <div class="sign-role">Instalasi Gizi / Penerima RS</div>
+                </td>
+            </tr>
+        </table>
     @endif
     <div style="margin-top: 14px; font-size: 8px; color: #64748b; text-align: right;">
         Dicetak otomatis dari Sistem PT MAS pada {{ $printedAt->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
