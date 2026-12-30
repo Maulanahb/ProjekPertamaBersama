@@ -248,7 +248,6 @@ export default function OrderIntakeReview({
         [backUrl],
     );
     const baseOrderDate = intake.order_date;
-    const originalOrderDate = intake.document_order_date || baseOrderDate;
     const initialDraft = intake.status === 'needs_review' ? intake.review_draft ?? null : null;
     const initialCorrectingDate = Boolean(
         initialDraft &&
@@ -1526,10 +1525,15 @@ export default function OrderIntakeReview({
                             />
                         </div>
                         <div>
-                            <p className="mb-1 text-xs font-semibold text-ink">Tanggal Dokumen / Acuan</p>
+                            <p className="mb-1 text-xs font-semibold text-ink">Tanggal Acuan Harga</p>
                             <p className="py-1.5 text-sm tabular-nums text-ink">
-                                {formatCompactDate(originalOrderDate)}
+                                {formatCompactDate(orderDate)}
                             </p>
+                            {intake.document_order_date && intake.document_order_date !== orderDate && (
+                                <p className="text-[11px] tabular-nums text-muted">
+                                    {`Dok: ${formatCompactDate(intake.document_order_date)}`}
+                                </p>
+                            )}
                         </div>
                         <div>
                             <label htmlFor="review-delivery" className="mb-1 block text-xs font-semibold text-ink">

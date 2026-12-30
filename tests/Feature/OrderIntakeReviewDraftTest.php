@@ -229,7 +229,7 @@ class OrderIntakeReviewDraftTest extends TestCase
                 ->where('intake.reviewer_name', 'Admin Pemeriksa A')
                 ->where('intake.approver_name', null)
                 ->where('intake.document_order_date', '2026-01-31')
-                ->where('intake.order_date', '2026-01-31')
+                ->where('intake.order_date', '2026-02-01')
                 ->where('intake.review_draft.external_po_number', 'PO-RS-REVISI-01')
                 ->where('intake.review_draft.nota_category', 'Pasien')
                 ->where('intake.review_draft.delivery_date', '2026-02-04')
@@ -551,6 +551,7 @@ class OrderIntakeReviewDraftTest extends TestCase
 
     public function test_gudang_customer_guest_and_inactive_admin_cannot_access_or_see_admin_review_draft(): void
     {
+        $this->travelTo('2026-02-08 09:00:00');
         $admin = User::factory()->admin()->create(['name' => 'Admin Rahasia Internal']);
         $inactiveAdmin = User::factory()->admin()->inactive()->create();
         $gudang = User::factory()->gudang()->create();

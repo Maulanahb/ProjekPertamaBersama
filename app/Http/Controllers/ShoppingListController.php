@@ -170,7 +170,7 @@ class ShoppingListController extends Controller
                 'order_url' => route('supply-orders.show', $order),
                 'rs' => $order->customer?->name ?? '-',
                 'date' => $order->delivery_date->toDateString(),
-                'packing_draft' => is_array($order->packing_draft) ? $order->packing_draft : null,
+                'packing_draft' => $this->sanitizePackingDraft($order->packing_draft),
                 'changes' => array_map(fn ($r) => ['name' => $r['name'], 'delta' => $r['delta'], 'unit' => $r['unit']], $changes),
                 'lines' => $lines,
             ];
@@ -939,5 +939,60 @@ class ShoppingListController extends Controller
         });
 
         return back()->with('success', 'Cadangan diperbarui. Saldo fisik tetap sampai realisasi.');
+    }
+
+    /**
+     * Whitelist eksplisit field packing_draft agar properti sensitif harga jual/kontrak
+     * tidak pernah ikut terkirim ke Inertia props Gudang.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function sanitizePackingDraft(mixed $draft): ?array
+    {
+        if (! is_array($draft)) {
+            return null;
+        }
+
+        $items = [];
+        if (isset($draft['items']) && is_array($draft['items'])) {
+            foreach ($draft['items'] as $rawItem) {
+                if (! is_array($rawItem) || ! isset($rawItem['id']) || ! is_numeric($rawItem['id'])) {
+                    continue;
+                }
+
+                $item = [
+                    'id' => (int) $rawItem['id'],
+                    'bought_quantity' => isset($rawItem['bought_quantity']) && is_numeric($rawItem['bought_quantity'])
+                        ? round((float) $rawItem['bought_quantity'], 3)
+                        : null,
+                    'delivered_quantity' => isset($rawItem['delivered_quantity']) && is_numeric($rawItem['delivered_quantity'])
+                        ? round((float) $rawItem['delivered_quantity'], 3)
+                        : null,
+                    'unit_buy_price' => isset($rawItem['unit_buy_price']) && is_numeric($rawItem['unit_buy_price'])
+                        ? round((float) $rawItem['unit_buy_price'], 2)
+                        : null,
+                    'remainder_action' => ($rawItem['remainder_action'] ?? 'stock') === 'waste' ? 'waste' : 'stock',
+                ];
+
+                if (array_key_exists('use_stock', $rawItem) && $rawItem['use_stock'] !== null) {
+                    $item['use_stock'] = (bool) $rawItem['use_stock'];
+                    $item['selected_stock_quantity'] = $item['use_stock']
+                        && isset($rawItem['selected_stock_quantity'])
+                        && is_numeric($rawItem['selected_stock_quantity'])
+                        ? round((float) $rawItem['selected_stock_quantity'], 3)
+                        : 0.0;
+                }
+
+                $items[] = $item;
+            }
+        }
+
+        return [
+            'purchase_date' => isset($draft['purchase_date']) && is_string($draft['purchase_date']) ? $draft['purchase_date'] : null,
+            'realization_date' => isset($draft['realization_date']) && is_string($draft['realization_date']) ? $draft['realization_date'] : null,
+            'saved_by' => isset($draft['saved_by']) && is_numeric($draft['saved_by']) ? (int) $draft['saved_by'] : null,
+            'saved_at' => isset($draft['saved_at']) && is_string($draft['saved_at']) ? $draft['saved_at'] : null,
+            'items' => $items,
+        ];
     }
 }

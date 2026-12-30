@@ -11,17 +11,10 @@ import {
     formatDecimal,
     formatPurposeCode,
     formatRupiah,
-    parseLocaleDecimal as parseGroupedDecimal,
+    parseLocaleDecimal,
     parseRupiahInput,
 } from '@/lib/units';
 import { useFormDraft } from '@/lib/useFormDraft';
-
-function parseLocaleDecimal(raw: string): number {
-    // Packing accepts a single dot or comma as the decimal separator without breaking multi-dot numbers.
-    const trimmed = raw.trim();
-    const hasSingleDot = !trimmed.includes(',') && (trimmed.match(/\./g) ?? []).length === 1;
-    return parseGroupedDecimal(hasSingleDot ? trimmed.replace('.', ',') : trimmed);
-}
 
 export interface PackingDraftItem {
     id: number;

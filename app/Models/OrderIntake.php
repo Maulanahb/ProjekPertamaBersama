@@ -151,16 +151,6 @@ class OrderIntake extends Model
             }
         }
 
-        $docDate = self::validIsoDate($payload['document_order_date'] ?? null);
-        if ($docDate !== null) {
-            return $docDate;
-        }
-
-        $storedOrderDate = self::validIsoDate($payload['order_date'] ?? null);
-        if ($storedOrderDate !== null) {
-            return $storedOrderDate;
-        }
-
         return $this->inputDate();
     }
 

@@ -56,16 +56,38 @@
             </div>
         </div>
 
+        {{-- Status Feedback Persistensi TTD Pemilik --}}
+        <p x-show="persistMessage" x-cloak :role="persistError ? 'alert' : 'status'"
+           :class="persistError ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'"
+           class="mt-3 rounded-lg border px-3 py-2 text-xs font-medium"
+           x-text="persistMessage"></p>
+
         {{-- Action Buttons --}}
-        <div class="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
+        <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
             <button type="button" @click="clearCanvas()" class="inline-flex items-center gap-1.5 rounded-xl border border-line px-3.5 py-2 text-xs font-semibold text-muted hover:bg-slate-50 transition">
                 <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                 Bersihkan Kanvas
             </button>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <button type="button" @click="signModalOpen = false" class="rounded-xl px-4 py-2 text-xs font-semibold text-muted hover:text-ink transition">
                     Batal
+                </button>
+                <button type="button"
+                        x-show="canPersistOwnerSig && activeKey === 'signer1' && saveOwnerSigUrl && defaultSig1DataUri"
+                        x-cloak
+                        :disabled="persistingOwnerSig || deletingOwnerSig"
+                        @click="deleteOwnerSignaturePermanently()"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition">
+                    <span x-text="deletingOwnerSig ? 'Menghapus...' : 'Hapus TTD Permanen'"></span>
+                </button>
+                <button type="button"
+                        x-show="canPersistOwnerSig && activeKey === 'signer1' && saveOwnerSigUrl"
+                        x-cloak
+                        :disabled="persistingOwnerSig || deletingOwnerSig"
+                        @click="saveOwnerSignaturePermanently()"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-primary bg-primary/5 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-60 transition">
+                    <span x-text="persistingOwnerSig ? 'Menyimpan...' : 'Simpan Permanen (TTD Pemilik)'"></span>
                 </button>
                 <button type="button" @click="saveSignature()" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-xs font-semibold text-white shadow-md hover:bg-primary-dark transition">
                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -78,10 +100,23 @@
 </div>
 
 <script>
-function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
+function digitalSignatureApp(
+    defaultSigner1 = '',
+    defaultSigner2 = '',
+    defaultSig1DataUri = null,
+    canPersistOwnerSig = false,
+    saveOwnerSigUrl = '',
+) {
     return {
         signer1Name: defaultSigner1,
         signer2Name: defaultSigner2,
+        defaultSig1DataUri: defaultSig1DataUri || null,
+        canPersistOwnerSig: Boolean(canPersistOwnerSig),
+        saveOwnerSigUrl: saveOwnerSigUrl || '',
+        persistingOwnerSig: false,
+        deletingOwnerSig: false,
+        persistMessage: '',
+        persistError: false,
         signModalOpen: false,
         activeKey: '',
         activeName: '',
@@ -100,10 +135,11 @@ function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
         ctx: null,
 
         initSignatures() {
-            // Tanda tangan dan timestamp selalu mulai dari kondisi bersih (reset otomatis saat halaman dibuka)
-            this.signatures.signer1 = null;
+            // Tanda tangan pemilik (signer1) kosong secara default (siap tinta basah) kecuali super_admin menyimpan TTD permanen;
+            // tanda tangan pihak Rumah Sakit (signer2) wajib selalu mulai kosong.
+            this.signatures.signer1 = this.defaultSig1DataUri || null;
             this.signatures.signer2 = null;
-            this.timestamps.signer1 = '';
+            this.timestamps.signer1 = this.defaultSig1DataUri ? 'Tanda tangan pemilik tersimpan' : '';
             this.timestamps.signer2 = '';
 
             // Bersihkan sisa penyimpanan sesi & legacy localStorage agar tidak menempel lintas akun/dokumen
@@ -127,6 +163,8 @@ function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
             this.activeKey = key;
             this.activeName = name;
             this.activeRole = role;
+            this.persistMessage = '';
+            this.persistError = false;
             this.signModalOpen = true;
             this.hasDrawn = false;
 
@@ -261,6 +299,110 @@ function digitalSignatureApp(defaultSigner1 = '', defaultSigner2 = '') {
             }
 
             this.signModalOpen = false;
+        },
+
+        readCsrfHeaders() {
+            const headers = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            };
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta && meta.content) {
+                headers['X-CSRF-TOKEN'] = meta.content;
+                return headers;
+            }
+            const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+            if (match && match[1]) {
+                headers['X-XSRF-TOKEN'] = decodeURIComponent(match[1]);
+            }
+            return headers;
+        },
+
+        async saveOwnerSignaturePermanently() {
+            if (!this.canPersistOwnerSig || this.activeKey !== 'signer1' || !this.saveOwnerSigUrl) {
+                return;
+            }
+            if (!this.hasDrawn) {
+                this.persistError = true;
+                this.persistMessage = 'Silakan goreskan tanda tangan pada kanvas terlebih dahulu, atau klik "Ttd Otomatis".';
+                return;
+            }
+
+            const dataUrl = this.canvas.toDataURL('image/png');
+            this.persistingOwnerSig = true;
+            this.persistError = false;
+            this.persistMessage = '';
+
+            try {
+                const response = await fetch(this.saveOwnerSigUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: this.readCsrfHeaders(),
+                    body: JSON.stringify({ signature_data_url: dataUrl }),
+                });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok || !payload.ok) {
+                    const errText = payload?.errors?.signature_data_url?.[0]
+                        || payload?.message
+                        || 'Gagal menyimpan tanda tangan pemilik.';
+                    this.persistError = true;
+                    this.persistMessage = errText;
+                    return;
+                }
+
+                this.defaultSig1DataUri = dataUrl;
+                this.signatures.signer1 = dataUrl;
+                this.timestamps.signer1 = 'Tanda tangan pemilik tersimpan';
+                this.persistError = false;
+                this.persistMessage = payload.message || 'Tanda tangan pemilik berhasil disimpan permanen.';
+            } catch (err) {
+                this.persistError = true;
+                this.persistMessage = 'Terjadi gangguan koneksi saat menyimpan tanda tangan pemilik.';
+            } finally {
+                this.persistingOwnerSig = false;
+            }
+        },
+
+        async deleteOwnerSignaturePermanently() {
+            if (!this.canPersistOwnerSig || this.activeKey !== 'signer1' || !this.saveOwnerSigUrl || !this.defaultSig1DataUri) {
+                return;
+            }
+
+            this.deletingOwnerSig = true;
+            this.persistError = false;
+            this.persistMessage = '';
+
+            try {
+                const response = await fetch(this.saveOwnerSigUrl, {
+                    method: 'DELETE',
+                    credentials: 'same-origin',
+                    headers: this.readCsrfHeaders(),
+                });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok || !payload.ok) {
+                    this.persistError = true;
+                    this.persistMessage = payload?.message || 'Gagal menghapus tanda tangan pemilik permanen.';
+                    return;
+                }
+
+                this.defaultSig1DataUri = null;
+                this.signatures.signer1 = null;
+                this.timestamps.signer1 = '';
+                this.hasDrawn = false;
+                try {
+                    sessionStorage.removeItem('foodflow_sig_signer1');
+                    sessionStorage.removeItem('foodflow_sig_time_signer1');
+                    localStorage.removeItem('foodflow_sig_signer1');
+                    localStorage.removeItem('foodflow_sig_time_signer1');
+                } catch (err) {}
+                this.persistError = false;
+                this.persistMessage = payload.message || 'Tanda tangan pemilik permanen dihapus. Kolom tanda tangan kembali kosong untuk tinta basah.';
+            } catch (err) {
+                this.persistError = true;
+                this.persistMessage = 'Terjadi gangguan koneksi saat menghapus tanda tangan pemilik.';
+            } finally {
+                this.deletingOwnerSig = false;
+            }
         },
 
         removeSignature(key) {

@@ -298,7 +298,7 @@ class OrderIntakeController extends Controller
         $inputDate = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
         $parsed['document_order_date'] = $docDate;
         $parsed['input_date'] = $inputDate;
-        $parsed['order_date'] = $docDate ?? $inputDate;
+        $parsed['order_date'] = $inputDate;
         $parsed['po_number'] = OrderIntake::poNumber(Customer::findOrFail($validated['customer_id']), true);
         $intake = OrderIntake::create([
             'customer_id' => (int) $validated['customer_id'],
@@ -604,8 +604,8 @@ class OrderIntakeController extends Controller
             $inputDate = $draft->inputDate();
             $hasCorrection = ! empty($existingPayload['order_date_corrected_at']);
             $nextEffectiveOrderDate = $hasCorrection
-                ? (OrderIntake::validIsoDate($existingPayload['order_date'] ?? null) ?? $nextDocDate ?? $inputDate)
-                : ($nextDocDate ?? $inputDate);
+                ? (OrderIntake::validIsoDate($existingPayload['order_date'] ?? null) ?? $inputDate)
+                : $inputDate;
 
             $mergedPayload = array_replace($existingPayload, $parsed, [
                 'po_number' => $existingPayload['po_number'] ?? null,

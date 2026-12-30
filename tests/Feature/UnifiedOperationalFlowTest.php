@@ -192,6 +192,10 @@ class UnifiedOperationalFlowTest extends TestCase
                 'document_order_date' => $prevStart,
                 'input_date' => $today,
                 'order_date' => $prevStart,
+                'order_date_corrected_from' => $today,
+                'order_date_correction_reason' => 'Uji kontrak lintas bulan',
+                'order_date_corrected_by' => $adminA->id,
+                'order_date_corrected_at' => now()->toIso8601String(),
                 'items' => [],
             ],
         ]);
@@ -881,5 +885,193 @@ class UnifiedOperationalFlowTest extends TestCase
         $createdOrder = SupplyOrder::query()->where('intake_id', $validIntake->id)->firstOrFail();
         $this->assertEquals(10000.0, (float) $createdOrder->total_sell_amount);
         $this->assertSame('ikat', $createdOrder->items()->firstOrFail()->unit);
+    }
+
+    public function test_bug_v2_013_wortel_1_035_kg_text_extraction_review_and_approve_subtotal(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Desimal Presisi', 'nota_code' => 'RSDP', 'is_active' => true]);
+        $wortel = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'current_stock' => 5, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $this->createPublishedCustomerPeriod($superAdmin, $rs, now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString(), [
+            $wortel->id => ['name' => 'Wortel', 'unit' => 'kg', 'price' => 22000],
+        ]);
+
+        // Ekstraksi teks "Wortel 1,035 kg" menghasilkan quantity 1.035 (bukan 1035)
+        $this->actingAs($superAdmin)->post(route('order-intakes.store'), [
+            'customer_id' => $rs->id,
+            'source_type' => 'text',
+            'delivery_date' => $today,
+            'raw_text' => 'Wortel 1,035 kg',
+        ])->assertRedirect();
+
+        $intake = OrderIntake::query()->where('customer_id', $rs->id)->latest('id')->firstOrFail();
+
+        $this->actingAs($superAdmin)
+            ->get(route('order-intakes.review', $intake))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('matchedItems.0.quantity', 1.035)
+                ->where('matchedItems.0.ingredient_id', $wortel->id));
+
+        // Simpan draf dengan 1.035 lalu approve -> subtotal Rp22.770 (bukan Rp22.770.000)
+        $this->actingAs($superAdmin)->post(route('order-intakes.approve', $intake), [
+            'review_version' => 1,
+            'delivery_date' => $today,
+            'items' => [[
+                'raw_name' => 'Wortel',
+                'ingredient_id' => $wortel->id,
+                'unit' => 'kg',
+                'quantity' => 1.035,
+            ]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $order = SupplyOrder::query()->where('intake_id', $intake->id)->firstOrFail();
+        $this->assertEquals(22770.0, (float) $order->total_sell_amount);
+        $this->assertEquals(1.035, (float) $order->items()->firstOrFail()->quantity);
+    }
+
+    public function test_bug_v2_007_packing_rejects_unconfirmed_receipt_subtotal_difference_atomically(): void
+    {
+        $gudang = User::factory()->gudang()->create();
+        $admin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Selisih Nota', 'nota_code' => 'RSSN', 'is_active' => true]);
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'PO-091226-RSSN',
+            'nota_number' => '091226-RSSN',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'created_by' => $admin->id,
+            'confirmed_by' => $admin->id,
+            'confirmed_at' => now(),
+        ]);
+
+        $line = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Fillet',
+            'unit' => 'kg',
+            'quantity' => 2,
+            'unit_sell_price' => 45000,
+            'subtotal_sell' => 90000,
+        ]);
+
+        $basePayload = [
+            'mode' => 'finalize',
+            'version' => 1,
+            'purchase_date' => $today,
+            'realization_date' => $today,
+            'weight_confirmed' => true,
+            'items' => [[
+                'id' => $line->id,
+                'use_stock' => false,
+                'selected_stock_quantity' => 0,
+                'bought_quantity' => 2,
+                'delivered_quantity' => 2,
+                'unit_buy_price' => 35000,
+                'remainder_action' => 'stock',
+            ]],
+            'receipts' => [[
+                'label' => 'Nota Pasar',
+                'purchase_date' => $today,
+                'invoice_total' => 80000,
+                'checked_difference' => false,
+                'items' => [[
+                    'ingredient_id' => $ayam->id,
+                    'unit' => 'kg',
+                    'quantity' => 2,
+                    'unit_price' => 35000,
+                ]],
+            ]],
+        ];
+
+        // Ditolak server-side & rollback atomik ketika checked_difference = false (80.000 vs 70.000)
+        $this->actingAs($gudang)
+            ->post(route('shopping-list.complete-packing', $order), $basePayload)
+            ->assertSessionHasErrors('invoice_total');
+
+        $this->assertDatabaseCount('material_receipts', 0);
+        $this->assertSame('confirmed', $order->refresh()->status);
+        $this->assertEquals(0.0, (float) $ayam->refresh()->current_stock);
+
+        // Berhasil ketika selisih dikonfirmasi (checked_difference = true)
+        $basePayload['receipts'][0]['checked_difference'] = true;
+        $this->actingAs($gudang)
+            ->post(route('shopping-list.complete-packing', $order), $basePayload)
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('material_receipts', 1);
+        $this->assertSame('delivered', $order->refresh()->status);
+    }
+
+    public function test_bug_v2_010_gudang_shopping_list_sanitizes_packing_draft_against_price_leak(): void
+    {
+        $gudang = User::factory()->gudang()->create();
+        $admin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Isolasi Draft', 'nota_code' => 'RSID', 'is_active' => true]);
+        $tomat = Ingredient::factory()->create(['name' => 'Tomat', 'unit' => 'kg', 'current_stock' => 5, 'standard_price' => 12345, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'PO-101226-RSID',
+            'nota_number' => '101226-RSID',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'total_sell_amount' => 987654,
+            'packing_draft' => [
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'saved_by' => $admin->id,
+                'saved_at' => now()->toIso8601String(),
+                'total_sell_amount' => 987654,
+                'average_unit_cost' => 11111,
+                'items' => [[
+                    'id' => 1,
+                    'use_stock' => true,
+                    'selected_stock_quantity' => 1,
+                    'bought_quantity' => 2,
+                    'delivered_quantity' => 3,
+                    'unit_buy_price' => 12000,
+                    'remainder_action' => 'stock',
+                    'unit_sell_price' => 25000,
+                    'selling_price' => 26000,
+                    'standard_price' => 12345,
+                    'average_unit_cost' => 11111,
+                    'total_sell_amount' => 75000,
+                ]],
+            ],
+            'created_by' => $admin->id,
+            'confirmed_by' => $admin->id,
+            'confirmed_at' => now(),
+        ]);
+
+        SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $tomat->id,
+            'raw_item_name' => 'Tomat',
+            'unit' => 'kg',
+            'quantity' => 3,
+            'unit_sell_price' => 25000,
+            'subtotal_sell' => 75000,
+        ]);
+
+        $response = $this->actingAs($gudang)->get(route('shopping-list.index', ['all' => 1]));
+        $response->assertOk();
+
+        $json = json_encode($response->viewData('page')['props']['rows'] ?? [], JSON_THROW_ON_ERROR);
+        foreach (['unit_sell_price', 'selling_price', 'standard_price', 'average_unit_cost', 'total_sell_amount'] as $forbiddenKey) {
+            $this->assertStringNotContainsString('"'.$forbiddenKey.'"', $json, "Key sensitif {$forbiddenKey} bocor ke payload Gudang!");
+        }
     }
 }

@@ -14,7 +14,13 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { useFormDraft } from '@/lib/useFormDraft';
 import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
-import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
+import {
+    formatCompactDate,
+    formatCompactDateTime,
+    formatDecimal,
+    formatRupiah,
+    parseLocaleDecimal,
+} from '@/lib/units';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface CustomerIntakeDetail {
@@ -317,14 +323,14 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         return item && item.unit.toLowerCase() === row.unit.trim().toLowerCase() ? item.price : null;
     });
     const totalEstimate = rows.reduce((sum, row, idx) =>
-        sum + (parseFloat(row.quantity) || 0) * (linePrices[idx] ?? 0), 0);
+        sum + parseLocaleDecimal(row.quantity) * (linePrices[idx] ?? 0), 0);
 
     const [reviewRows, setReviewRows] = useState<Set<number> | null>(null);
     const missingUnits = rows.filter(row => !row.unit.trim()).length;
     const unmapped = rows.filter(row => !row.ingredient_id).length;
-    const invalidQty = rows.filter(row => !(Number(row.quantity) > 0)).length;
+    const invalidQty = rows.filter(row => !(parseLocaleDecimal(row.quantity) > 0)).length;
     const firstIssueIdx = rows.findIndex(
-        row => !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(Number(row.quantity) > 0),
+        row => !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0),
     );
 
     const distinctSplitCategories = useMemo(() => {
@@ -351,7 +357,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
     const toggleReview = () => {
         setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
-            !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(Number(row.quantity) > 0) ? [idx] : [],
+            !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0) ? [idx] : [],
         )));
     };
 
@@ -373,7 +379,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         raw_name: r.raw_name.trim(),
                         ingredient_id: r.ingredient_id,
                         unit: r.unit.trim(),
-                        quantity: parseFloat(r.quantity),
+                        quantity: parseLocaleDecimal(r.quantity),
                         nota_category: r.nota_category.trim() || null,
                         notes: r.notes.trim() || null,
                     })),
@@ -901,7 +907,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     </tr>
                                 </thead>
                                 {rows.map((row, idx) => {
-                                    const qtyNum = parseFloat(row.quantity) || 0;
+                                    const qtyNum = parseLocaleDecimal(row.quantity);
                                     const price = linePrices[idx];
                                     const subtotal = qtyNum * (price ?? 0);
                                     if (reviewRows && !reviewRows.has(idx)) return null;
@@ -950,15 +956,15 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <input
-                                                        type="number"
+                                                        type="text"
+                                                        inputMode="decimal"
                                                         aria-label={`Jumlah ${row.raw_name || idx + 1}`}
-                                                        step="0.001"
-                                                        min="0.001"
+                                                        aria-invalid={isEditable && !(parseLocaleDecimal(row.quantity) > 0)}
                                                         value={row.quantity}
                                                         onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
                                                         disabled={!isEditable}
                                                         required
-                                                        className="w-full min-w-[6rem] rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums disabled:bg-slate-50"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">

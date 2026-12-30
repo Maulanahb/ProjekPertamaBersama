@@ -339,7 +339,8 @@ export function formatPurposeCode(purpose: string | null | undefined): string {
 }
 
 /**
- * Parse input desimal Indonesia ("2,5", "1,03") maupun standar ("2.5") menjadi angka.
+ * Parse input desimal Indonesia ("2,5", "1,035") maupun standar ("2.5", "1.035") menjadi angka.
+ * Titik hanya dianggap pemisah ribuan bila disertai koma desimal ("1.250,5") atau >= 2 kelompok ribuan ("1.000.000").
  */
 export function parseLocaleDecimal(raw: string | number | null | undefined): number {
     if (typeof raw === 'number') {
@@ -349,8 +350,7 @@ export function parseLocaleDecimal(raw: string | number | null | undefined): num
     if (!clean) {
         return 0;
     }
-    // Format angka dengan pemisah ribuan titik dan koma desimal: "1.250,5"
-    if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(clean)) {
+    if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(clean) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(clean)) {
         const normalized = clean.replace(/\./g, '').replace(',', '.');
         const parsed = Number(normalized);
         return Number.isFinite(parsed) ? parsed : 0;

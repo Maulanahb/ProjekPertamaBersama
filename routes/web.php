@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountRequestController as AdminAccountRequestController;
+use App\Http\Controllers\Admin\OwnerSignatureController;
 use App\Http\Controllers\Admin\PasswordResetRequestController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\CustomerController;
@@ -91,6 +92,9 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
+
+    Route::post('/owner-signature', [OwnerSignatureController::class, 'store'])->name('owner-signature.store');
+    Route::delete('/owner-signature', [OwnerSignatureController::class, 'destroy'])->name('owner-signature.destroy');
 });
 
 // 2. Staff Gudang & Pengiriman (khusus Super Admin & Gudang)
