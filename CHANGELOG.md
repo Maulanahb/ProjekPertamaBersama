@@ -2,6 +2,11 @@
 
 Tanggal rilis mengacu pada penggabungan kode. Versi PRD menandai revisi dokumen. Status pengujian lapangan dicatat terpisah oleh tim QA.
 
+## Belum dirilis · 30 Desember 2026 (QA BUG-006..011 & R5 TASK-56 Satuan Pesanan)
+
+- **QA BUG-V2-006, 007, 009, 011**: Menyeragamkan pemisah desimal titik/koma tunggal di Packing, mewajibkan konfirmasi selisih subtotal nota di UI & server sebelum finalisasi Packing (selaras dengan `Catat Pembelian`), membatasi nomor PO eksternal AI pada teks hanya untuk nomor tertulis eksplisit, dan menyelaraskan `Saran beli` ekspor TXT per PO dengan stok pilihan Packing.
+- **R5 TASK-56 (Satuan Pesanan & Nominal Rupiah)**: Mempertahankan satuan sesuai kontrak (`ikat` tetap `ikat`, `kg` tetap `kg`, tanpa konversi otomatis), menahan pesanan nominal rupiah (`Rp10.000`/`10 ribu`) sebagai catatan nominal tanpa qty fisik agar tidak terbaca ribuan, serta mempertahankan dan menandai baris bersatuan tak dikenal (`satuan-X`), satuan kosong, atau qty `0`/negatif hingga diperbaiki sebelum persetujuan.
+
 ## Belum dirilis · 27 Desember 2026 (Alur 4 Tahap, Belanja & Packing, Riwayat Transaksi, Hardening)
 
 - **Alur Operasional 4 Tahap & Tab Terpadu**: Menyatukan navigasi `Belanja & Packing`, `Nota Harian`, dan `Invoice Bulanan` (`NotaInvoiceTabs`), menyederhanakan tab Kelola Akun (`AccountTabs`), menghapus badge Gemini Vision di header `Pesanan RS`, serta menjadikan Nomor PO otomatis read-only.

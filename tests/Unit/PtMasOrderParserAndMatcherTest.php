@@ -715,4 +715,125 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertNotNull($labeledResult);
         $this->assertSame('001/RSSA/XII/2026', $labeledResult['external_po_number']);
     }
+
+    public function test_local_parser_handles_r5_rupiah_nominal_unknown_units_and_non_positive_quantities(): void
+    {
+        $parser = new LocalTextOrderParser;
+
+        $text = implode("\n", [
+            '- Wortel 1 kg',
+            '- sawi 2 ikat',
+            '- wortel Rp10.000',
+            '- daun bawang 10 ribu',
+            '- item Rp0',
+            '- item -Rp10.000',
+            '- Wortel 1',
+            '- ayam 50okg',
+            '- sawi 2 satuan-X',
+            '- Wortel 0 kg',
+            '- sawi -2 ikat',
+        ]);
+
+        $result = $parser->parse($text);
+        $items = $result['items'];
+        $warnings = implode(' | ', $result['warnings']);
+
+        // Seluruh 11 baris dipertahankan (tidak ada yang hilang diam-diam)
+        $this->assertCount(11, $items);
+
+        // kg & ikat tetap sesuai satuan sumber (tanpa konversi otomatis ikat -> kg)
+        $this->assertSame('Wortel', $items[0]['raw_name']);
+        $this->assertSame(1.0, $items[0]['quantity']);
+        $this->assertSame('kg', $items[0]['unit']);
+
+        $this->assertSame('sawi', $items[1]['raw_name']);
+        $this->assertSame(2.0, $items[1]['quantity']);
+        $this->assertSame('ikat', $items[1]['unit']);
+
+        // Nominal rupiah (Opsi A): qty=0, unit='', catatan nominal Rp10.000 (bukan 10.000 kg/pcs)
+        $this->assertSame('wortel', $items[2]['raw_name']);
+        $this->assertSame(0.0, $items[2]['quantity']);
+        $this->assertSame('', $items[2]['unit']);
+        $this->assertStringContainsString('Rp10.000', (string) $items[2]['notes']);
+
+        $this->assertSame('daun bawang', $items[3]['raw_name']);
+        $this->assertSame(0.0, $items[3]['quantity']);
+        $this->assertSame('', $items[3]['unit']);
+        $this->assertStringContainsString('Rp10.000', (string) $items[3]['notes']);
+
+        // Nominal Rp0 & -Rp10.000: qty=0 + warning
+        $this->assertSame(0.0, $items[4]['quantity']);
+        $this->assertSame(0.0, $items[5]['quantity']);
+        $this->assertStringContainsString('harus lebih dari Rp0', $warnings);
+
+        // Satuan kosong, typo 50okg, dan satuan asing satuan-X semua tetap tampil
+        $this->assertSame('Wortel', $items[6]['raw_name']);
+        $this->assertSame(1.0, $items[6]['quantity']);
+        $this->assertSame('', $items[6]['unit']);
+
+        $this->assertSame('ayam', $items[7]['raw_name']);
+        $this->assertSame(0.0, $items[7]['quantity']);
+        $this->assertSame('kg', $items[7]['unit']);
+
+        $this->assertSame('sawi', $items[8]['raw_name']);
+        $this->assertSame(2.0, $items[8]['quantity']);
+        $this->assertSame('satuan-x', $items[8]['unit']);
+        $this->assertStringContainsString('satuan-X', $warnings);
+        $this->assertFalse(UnitNormalizer::isKnown('satuan-x'));
+        $this->assertTrue(UnitNormalizer::isKnown('ikat'));
+
+        // Qty 0 dan negatif dipertahankan dengan qty=0 + warning
+        $this->assertSame(0.0, $items[9]['quantity']);
+        $this->assertSame('kg', $items[9]['unit']);
+        $this->assertSame(0.0, $items[10]['quantity']);
+        $this->assertSame('ikat', $items[10]['unit']);
+        $this->assertStringContainsString('harus lebih dari 0', $warnings);
+    }
+
+    public function test_gemini_guards_against_rupiah_nominal_misread_negative_qty_and_unknown_unit(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => null,
+                                'items' => [
+                                    ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+                                    ['raw_name' => 'sawi', 'quantity' => -2, 'unit' => 'ikat'],
+                                    ['raw_name' => 'bayam', 'quantity' => 2, 'unit' => 'satuan-X'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, "- wortel Rp10.000\n- sawi -2 ikat\n- bayam 2 satuan-X", null);
+
+        $this->assertNotNull($result);
+        $this->assertCount(3, $result['items']);
+
+        // Nominal Rp10.000 tidak boleh lolos sebagai 10.000 kg
+        $this->assertSame(0.0, $result['items'][0]['quantity']);
+        $this->assertSame('', $result['items'][0]['unit']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', (string) $result['items'][0]['notes']);
+
+        // Qty negatif dinolkan agar ditahan saat review
+        $this->assertSame(0.0, $result['items'][1]['quantity']);
+
+        // Satuan asing ditandai warning
+        $this->assertSame('satuan-x', $result['items'][2]['unit']);
+        $warnings = implode(' | ', $result['warnings']);
+        $this->assertStringContainsString('nominal rupiah', $warnings);
+        $this->assertStringContainsString('satuan-X', $warnings);
+    }
 }
