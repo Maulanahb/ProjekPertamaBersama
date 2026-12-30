@@ -160,15 +160,20 @@ class OrderIntake extends Model
         $todayIso = ($today ?? now($tz))->copy()->timezone($tz)->toDateString();
         $rawSubmittedAt = is_array($this->parsed_payload) ? ($this->parsed_payload['submitted_at'] ?? null) : null;
 
-        if (is_string($rawSubmittedAt) && trim($rawSubmittedAt) !== '') {
-            try {
-                return Carbon::parse($rawSubmittedAt)->timezone($tz)->toDateString() === $todayIso;
-            } catch (\Throwable) {
-                // Fallback to created_at when submitted_at is malformed.
-            }
+        return (self::submissionTime($rawSubmittedAt)?->toDateString() ?? $this->inputDate()) === $todayIso;
+    }
+
+    public static function submissionTime(mixed $timestamp): ?Carbon
+    {
+        if (! is_string($timestamp) || trim($timestamp) === '') {
+            return null;
         }
 
-        return $this->inputDate() === $todayIso;
+        try {
+            return Carbon::parse($timestamp)->timezone((string) config('app.timezone', 'Asia/Jakarta'));
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function customer(): BelongsTo

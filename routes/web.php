@@ -89,6 +89,8 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
+    Route::get('/analytics', [DashboardController::class, 'admin'])->name('analytics');
+    Route::put('/analytics/targets', [MarginDashboardController::class, 'updateTargets'])->name('analytics.targets');
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');

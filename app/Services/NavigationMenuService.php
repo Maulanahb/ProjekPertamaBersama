@@ -389,7 +389,7 @@ class NavigationMenuService
         if ($routeName === 'dashboard') {
             return $request->routeIs('dashboard')
                 || $request->routeIs($dashboardRoute)
-                || (in_array($role, ['super_admin', 'admin'], true) && $request->routeIs('admin.margin.index'));
+                || (in_array($role, ['super_admin', 'admin'], true) && $request->routeIs('admin.analytics', 'admin.margin.index'));
         }
 
         if ($routeName === 'stock-cards.index') {

@@ -1,5 +1,7 @@
 # Kamus data PT MAS Supply (FoodFlow Vol 2)
 
+`monthly_targets` menyimpan satu baris per bulan (`period` berformat YYYY-MM). Target omzet bersih dan kas masuk dalam rupiah, target margin kotor dalam persen. Nilai kosong berarti belum ditetapkan. Kolom `updated_by` mencatat pemilik terakhir yang memperbarui target. Target berlaku untuk seluruh RS.
+
 `customers.nota_code` dapat kosong. Kode yang diisi harus unik, termasuk untuk pelanggan yang diarsipkan. Pengubahan profil tidak menulis ulang nomor PO atau nota yang sudah diterbitkan.
 
 `customer_po_sequences` menyimpan penghitung `last_number` per `suffix` bulan dan kode RS, misalnya `1226-HTKP`. `OrderIntake::poNumber()` memakai bulan saat nomor dipesan dan menaikkan penghitung dalam transaksi. Draf menyimpan nomor seperti `PO-011226-HTKP` di `parsed_payload.po_number`. Untuk RS berkode, persetujuan menyalinnya ke `supply_orders.order_number`. API langsung memesan nomor saat membuat pesanan. Tanpa kode RS, nomor intake memakai tanggal dan 12 karakter acak, sedangkan persetujuan intake memakai `SupplyOrder::generateOrderNumber()`.
