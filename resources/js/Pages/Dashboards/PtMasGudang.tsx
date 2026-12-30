@@ -264,7 +264,7 @@ export default function PtMasGudangDashboard({
                             className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:block"
                         >
                             <table className="w-full min-w-[720px] text-left text-sm">
-                                <thead className="border-b border-line bg-surface-low text-xs font-semibold uppercase tracking-wider text-muted">
+                                <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th scope="col" className="px-4 py-3">Rumah Sakit</th>
                                         <th scope="col" className="px-4 py-3">PO / Surat Jalan</th>
@@ -349,7 +349,7 @@ export default function PtMasGudangDashboard({
                                     key={rc.id}
                                     href={`/material-receipts/${rc.id}?from=gudang-dashboard`}
                                     routeName="material-receipts.show"
-                                    className="surface-well bento-interactive min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs hover:border-primary/40 hover:bg-white"
+                                    className="bento-interactive flex min-h-10 items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                                 >
                                     <div className="min-w-0">
                                         <p className="break-words font-semibold text-ink">{rc.supplier_name}</p>
@@ -376,7 +376,7 @@ export default function PtMasGudangDashboard({
                             {lowStockItems.map((it) => (
                                 <AppLink
                                     key={it.id}
-                                    href={`/stock-cards?search=${encodeURIComponent(it.name)}`}
+                                    href={`/stock-cards?ingredient_id=${encodeURIComponent(String(it.id))}`}
                                     routeName="stock-cards.index"
                                     className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-red-200/70 bg-red-50/40 px-3.5 py-2 text-xs transition-colors hover:border-red-300 hover:bg-red-50/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                 >

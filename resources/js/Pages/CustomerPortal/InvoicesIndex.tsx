@@ -60,17 +60,17 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                         <AppLink
                             href="/portal/orders"
                             routeName="portal.orders.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
-                            <Icon name="file" className="h-3.5 w-3.5 text-slate-500" />
+                            <Icon name="file" className="h-3.5 w-3.5 text-muted" />
                             <span>Riwayat &amp; Nota</span>
                         </AppLink>
                         <AppLink
                             href="/portal/dashboard"
                             routeName="portal.dashboard"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
-                            <Icon name="arrow-left" className="h-3.5 w-3.5 text-slate-500" />
+                            <Icon name="arrow-left" className="h-3.5 w-3.5 text-muted" />
                             <span>Ringkasan RS</span>
                         </AppLink>
                     </div>
@@ -152,7 +152,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                         <div className="shrink-0 text-right tabular-nums">
                                             <p className="text-sm font-bold text-ink">{formatRupiah(inv.total_amount)}</p>
                                             {inv.adjustment_amount !== 0 && (
-                                                <p className="text-[11px] text-muted">{`Koreksi ${formatRupiah(inv.adjustment_amount)}`}</p>
+                                                <p className="text-xs text-muted">{`Koreksi ${formatRupiah(inv.adjustment_amount)}`}</p>
                                             )}
                                         </div>
                                     </div>
@@ -163,7 +163,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                         {inv.has_payment_mismatch && <Badge variant="danger">Selisih Pembayaran</Badge>}
                                     </div>
                                     {inv.has_payment_mismatch && inv.payment_check_note && (
-                                        <p className="rounded-lg border border-warning-border bg-warning-bg px-2.5 py-1.5 text-[11px] text-warning-text">
+                                        <p className="rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-xs text-warning-text">
                                             {inv.payment_check_note}
                                         </p>
                                     )}
@@ -174,7 +174,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                             target="_blank"
                                             rel="noreferrer"
                                             aria-label={`Unduh PDF invoice ${inv.invoice_number}`}
-                                            className="min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 whitespace-nowrap rounded-btn border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                            className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-full border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                                         >
                                             <Icon name="printer" className="h-4 w-4" />
                                             Unduh PDF
@@ -249,7 +249,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                                 target="_blank"
                                                 rel="noreferrer"
                                                 aria-label={`Unduh PDF invoice ${inv.invoice_number}`}
-                                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 whitespace-nowrap rounded-btn border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                className="inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                                             >
                                                 <Icon name="printer" className="h-4 w-4" />
                                                 Unduh PDF
