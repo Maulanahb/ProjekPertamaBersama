@@ -485,7 +485,7 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $textResult = $parser->parse('text', null, 'Wortel 3 kg', null);
         $this->assertNotNull($textResult);
         $this->assertSame('orcarouter_deepseek', $textResult['parser_engine']);
-        $this->assertSame('PO/FB/001', $textResult['external_po_number']);
+        $this->assertNull($textResult['external_po_number']);
         $this->assertCount(1, $textResult['items']);
         $this->assertStringContainsString('dialihkan otomatis ke OrcaRouter', implode(' ', $textResult['warnings']));
 
@@ -643,5 +643,76 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertStringContainsString('429', (string) $parser->lastError());
         $this->assertStringContainsString('503', (string) $parser->lastError());
         $this->assertStringContainsString('Fallback OrcaRouter', (string) $parser->lastError());
+    }
+
+    public function test_gemini_ignores_unlabelled_heading_as_external_po_and_keeps_explicit_po_number(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fakeSequence('generativelanguage.googleapis.com/*')
+            // 1. BUG-V2-009: pesan tanpa nomor PO eksplisit, AI keliru mengembalikan potongan judul
+            ->push([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => 'QA REG 2912',
+                                'items' => [
+                                    ['raw_name' => 'QA REG 2912 BAHAN UJI', 'quantity' => 1, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200)
+            // 2. Nomor PO eksplisit berawalan PO-
+            ->push([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => 'PO-QA-REG-DATE-2912',
+                                'items' => [
+                                    ['raw_name' => 'Wortel', 'quantity' => 1, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200)
+            // 3. Nomor PO eksplisit didahului label "No. PO:"
+            ->push([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => '001/RSSA/XII/2026',
+                                'items' => [
+                                    ['raw_name' => 'Wortel', 'quantity' => 2, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200);
+
+        $parser = app(GeminiOrderParser::class);
+
+        $dummyResult = $parser->parse('text', null, "QA REG 2912 NO-DATE DUMMY\n- QA REG 2912 BAHAN UJI 1 kg", null);
+        $this->assertNotNull($dummyResult);
+        $this->assertNull($dummyResult['external_po_number']);
+        $this->assertStringContainsString('tidak tertulis eksplisit', implode(' ', $dummyResult['warnings']));
+        $this->assertSame('QA REG 2912 BAHAN UJI', $dummyResult['items'][0]['raw_name']);
+
+        $prefixedResult = $parser->parse('text', null, "PO-QA-REG-DATE-2912\n- Wortel 1 kg", null);
+        $this->assertNotNull($prefixedResult);
+        $this->assertSame('PO-QA-REG-DATE-2912', $prefixedResult['external_po_number']);
+
+        $labeledResult = $parser->parse('text', null, "No. PO: 001/RSSA/XII/2026\n- Wortel 2 kg", null);
+        $this->assertNotNull($labeledResult);
+        $this->assertSame('001/RSSA/XII/2026', $labeledResult['external_po_number']);
     }
 }

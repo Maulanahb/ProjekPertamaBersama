@@ -251,7 +251,7 @@ class GeminiOrderParser
         try {
             $text = trim((string) data_get($response->json(), 'candidates.0.content.parts.0.text', ''));
 
-            return $this->decodeExtractionJson($text, 'gemini_flash', 'Gemini');
+            return $this->decodeExtractionJson($text, 'gemini_flash', 'Gemini', $filePath ? null : $rawText);
         } catch (Throwable $e) {
             $this->lastError = 'Gagal menghubungi Gemini API: '.$e->getMessage();
 
@@ -351,7 +351,7 @@ class GeminiOrderParser
             $rawContent = data_get($response->json(), 'choices.0.message.content', '');
             $text = is_string($rawContent) ? trim($rawContent) : '';
 
-            return $this->decodeExtractionJson($text, 'orcarouter_deepseek', 'OrcaRouter');
+            return $this->decodeExtractionJson($text, 'orcarouter_deepseek', 'OrcaRouter', $filePath ? null : $rawText);
         } catch (Throwable $e) {
             $this->lastError = 'Gagal memproses respons OrcaRouter API: '.$e->getMessage();
 
@@ -365,9 +365,33 @@ class GeminiOrderParser
             'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
             'Ekstrak daftar barang yang dipesan dari dokumen/teks berikut ke JSON valid dengan struktur EXACT:',
             '{"external_po_number": string|null, "customer_name": string|null, "order_date": "YYYY-MM-DD"|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
-            'Isi order_date hanya dari tanggal pemesanan yang tertulis jelas di PO asli. Jika hanya ada jadwal kirim, isi delivery_date dan biarkan order_date null. Jangan buat tanggal atau nomor PO sistem.',
-            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris. Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); salin raw_name persis termasuk salah ketik, jangan mengoreksi nama atau mengarang item yang tidak ada.',
+            'Isi order_date hanya dari tanggal pemesanan yang tertulis jelas di PO asli. Jika hanya ada jadwal kirim, isi delivery_date dan biarkan order_date null. Jangan buat tanggal atau nomor PO sistem. Isi external_po_number HANYA jika dokumen/teks secara eksplisit menuliskan nomor PO/order (berawalan PO-/PO//WA-/ORD- atau didahului label seperti No. PO, Nomor PO, PO:, PO#, No. Order, No. Pesanan, Ref). Jangan pernah mengambil judul pesan, kode uji/catatan biasa, atau awalan nama barang sebagai external_po_number; jika tidak ada nomor PO eksplisit, isi null.',
+            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris. Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); salin raw_name persis termasuk awalan teks/kode item dan salah ketik, jangan memotong nama atau mengarang item yang tidak ada.',
         ]);
+    }
+
+    /**
+     * Memastikan nomor PO eksternal hasil ekstraksi AI benar-benar tertulis eksplisit
+     * pada pesan sumber (berprefiks PO/order atau didahului label nomor PO/order),
+     * bukan sekadar potongan judul pesan atau nama item.
+     */
+    private function isExplicitExternalPoNumber(string $candidate, string $sourceText): bool
+    {
+        $quoted = preg_quote($candidate, '/');
+
+        if (! preg_match('/(?<![\pL\pN])'.$quoted.'(?![\pL\pN])/iu', $sourceText)) {
+            return false;
+        }
+
+        if (preg_match('/^(?:PO|WA|ORD|SO|DO|PR|RFQ)[\/\-_#][A-Z0-9][A-Z0-9\/\-_.]+$/i', $candidate)) {
+            return true;
+        }
+
+        if (preg_match('/(?:^|[\r\n])\s*(?:no\.?|nomor|number|ref\.?|kode)?\s*(?:po|p\.o\.?|purchase\s+order|order|pesanan|dokumen|surat|faktur|nota)\s*(?:no\.?|nomor)?\s*[:#\-=]\s*'.$quoted.'(?=$|[\s,;)\r\n])/iu', $sourceText)) {
+            return true;
+        }
+
+        return (bool) preg_match('/(?:^|[\r\n])\s*(?:no\.?|nomor)\s+(?:po|p\.o\.?|purchase\s+order|order|pesanan)\s+'.$quoted.'(?=$|[\s,;)\r\n])/iu', $sourceText);
     }
 
     /**
@@ -381,7 +405,7 @@ class GeminiOrderParser
      *     warnings: list<string>
      * }|null
      */
-    private function decodeExtractionJson(string $text, string $parserEngine, string $providerLabel): ?array
+    private function decodeExtractionJson(string $text, string $parserEngine, string $providerLabel, ?string $sourceText): ?array
     {
         if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/is', $text, $m)) {
             $text = $m[1];
@@ -427,10 +451,16 @@ class GeminiOrderParser
             $warnings[] = 'Tanggal dokumen PO yang terbaca AI tidak valid sehingga diabaikan.';
         }
 
+        $externalPo = is_string($decoded['external_po_number'] ?? null) ? trim($decoded['external_po_number']) : '';
+        if ($externalPo !== '' && $sourceText !== null && ! $this->isExplicitExternalPoNumber($externalPo, $sourceText)) {
+            $externalPo = '';
+            $warnings[] = 'Nomor PO dari AI tidak tertulis eksplisit pada pesan sumber dan diabaikan.';
+        }
+
         return [
             'customer_name' => is_string($decoded['customer_name'] ?? null) ? trim($decoded['customer_name']) : null,
             'order_date' => $dates->errors()->has('order_date') ? null : ($decoded['order_date'] ?? null),
-            'external_po_number' => isset($decoded['external_po_number']) && is_string($decoded['external_po_number']) ? trim($decoded['external_po_number']) : null,
+            'external_po_number' => $externalPo !== '' ? $externalPo : null,
             'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
             'items' => $items,
             'parser_engine' => $parserEngine,

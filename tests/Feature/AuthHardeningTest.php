@@ -345,7 +345,7 @@ class AuthHardeningTest extends TestCase
         $this->assertStringContainsString('Lupa Kata Sandi?', (string) $loginSource);
         $this->assertStringContainsString('autoComplete="email"', (string) $loginSource);
         $this->assertStringContainsString('autoComplete="current-password"', (string) $loginSource);
-        $this->assertStringContainsString('placeholder="nama@email.com"', (string) $loginSource);
+        $this->assertStringContainsString('placeholder="nama@ptmas.co.id"', (string) $loginSource);
         $this->assertStringNotContainsString('admin@foodflow.test', (string) $loginSource);
         $this->assertStringContainsString('showEmailFieldError', (string) $loginSource);
 
