@@ -7,6 +7,7 @@ use App\Enums\MaterialReceiptStatus;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
+use App\Models\MarketPriceNote;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\MonthlyInvoice;
@@ -633,19 +634,40 @@ class MarginAnalyticsService
     }
 
     /**
-     * Susun referensi harga beli terverifikasi (baca-saja) untuk bulan kalender sebelum tanggal mulai draf kontrak.
+     * Susun referensi harga beli terverifikasi (baca-saja) untuk bulan kalender sebelum tanggal mulai draf kontrak,
+     * atau untuk rentang tanggal kustom inklusif bila referenceStart & referenceEnd diisi.
      *
      * @param  list<int>  $ingredientIds
      * @return array<string, mixed>
      */
-    public function purchasePriceReferenceForPreviousMonth(string $draftStartsOn, array $ingredientIds): array
-    {
+    public function purchasePriceReferenceForPreviousMonth(
+        string $draftStartsOn,
+        array $ingredientIds,
+        ?string $referenceStart = null,
+        ?string $referenceEnd = null,
+    ): array {
         $uniqueIds = array_values(array_unique(array_map('intval', $ingredientIds)));
-        $refMonth = Carbon::createFromFormat('!Y-m-d', $draftStartsOn)->startOfMonth()->subMonth();
+        $isCustomRange = $referenceStart !== null && $referenceEnd !== null;
+
+        if ($isCustomRange) {
+            $startDate = Carbon::createFromFormat('!Y-m-d', $referenceStart);
+            $endDate = Carbon::createFromFormat('!Y-m-d', $referenceEnd);
+            $refMonth = $startDate->copy()->startOfMonth();
+            $start = $startDate->toDateString();
+            $end = $endDate->toDateString();
+            $endExclusive = $endDate->copy()->addDay()->toDateString();
+            $referencePeriodLabel = $start === $end
+                ? $startDate->copy()->locale('id')->translatedFormat('j F Y')
+                : $startDate->copy()->locale('id')->translatedFormat('j M Y').' – '.$endDate->copy()->locale('id')->translatedFormat('j M Y');
+        } else {
+            $refMonth = Carbon::createFromFormat('!Y-m-d', $draftStartsOn)->startOfMonth()->subMonth();
+            $start = $refMonth->copy()->startOfMonth()->toDateString();
+            $end = $refMonth->copy()->endOfMonth()->toDateString();
+            $endExclusive = $refMonth->copy()->addMonth()->startOfMonth()->toDateString();
+            $referencePeriodLabel = $refMonth->copy()->locale('id')->translatedFormat('F Y');
+        }
+
         $referencePeriod = $refMonth->format('Y-m');
-        $start = $refMonth->copy()->startOfMonth()->toDateString();
-        $end = $refMonth->copy()->endOfMonth()->toDateString();
-        $endExclusive = $refMonth->copy()->addMonth()->startOfMonth()->toDateString();
 
         $ingredients = $uniqueIds === []
             ? collect()
@@ -672,6 +694,7 @@ class MarginAnalyticsService
             }
         }
 
+        $marketNotesByIngredient = $this->loadMarketPriceNotes($resolvedIds, $start, $end);
         $converter = app(UnitConverter::class);
         $items = [];
 
@@ -701,6 +724,7 @@ class MarginAnalyticsService
                 'multi_price_dates' => $history['multi_price_dates'],
                 'daily_trend' => $history['daily_trend'],
                 'transactions' => $history['transactions'],
+                'market_notes' => $marketNotesByIngredient[$ingId] ?? [],
             ];
         }
 
@@ -709,10 +733,34 @@ class MarginAnalyticsService
             'reference_period' => $referencePeriod,
             'reference_start' => $start,
             'reference_end' => $end,
-            'reference_period_label' => $refMonth->copy()->locale('id')->translatedFormat('F Y'),
+            'reference_period_label' => $referencePeriodLabel,
             'is_read_only' => true,
             'items' => $items,
         ];
+    }
+
+    /**
+     * Catatan harga pasar manual dalam rentang tanggal, terbaru lebih dahulu (termasuk riwayat koreksi).
+     *
+     * @param  list<int>  $ingredientIds
+     * @return array<int, list<array{id: int, date: string, price: float, reason: string|null, changed_by: string, recorded_at: string, unit: string}>>
+     */
+    private function loadMarketPriceNotes(array $ingredientIds, string $start, string $end): array
+    {
+        if ($ingredientIds === []) {
+            return [];
+        }
+
+        return MarketPriceNote::query()
+            ->with('changer:id,name')
+            ->whereIntegerInRaw('ingredient_id', $ingredientIds)
+            ->whereBetween('date', [$start, $end])
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('ingredient_id')
+            ->map(static fn (Collection $notes): array => $notes->map->toAuditPayload()->all())
+            ->all();
     }
 
     /**
@@ -1994,6 +2042,8 @@ class MarginAnalyticsService
      *         min_buy_price: float,
      *         max_buy_price: float,
      *         weighted_avg_buy_price: ?float,
+     *         total_quantity: float,
+     *         total_value: float,
      *         line_count: int,
      *         is_multi_price: bool,
      *     }>,
@@ -2053,6 +2103,7 @@ class MarginAnalyticsService
                 'unit_price' => $unitPrice,
                 'comparable' => $comparable,
                 'normalized_unit_price' => $normalizedUnitPrice !== null ? round($normalizedUnitPrice, 2) : null,
+                'normalized_quantity' => $normalizedQty !== null ? round($normalizedQty, 3) : null,
                 'total_value' => round($qty * $unitPrice, 2),
                 'receipt_url' => route('material-receipts.show', $receiptId),
                 '_norm_qty' => $normalizedQty,
@@ -2099,6 +2150,8 @@ class MarginAnalyticsService
                     'min_buy_price' => round((float) min($dayNormPrices), 2),
                     'max_buy_price' => round((float) max($dayNormPrices), 2),
                     'weighted_avg_buy_price' => $daySumQty > 0 ? round($daySumValue / $daySumQty, 2) : null,
+                    'total_quantity' => round($daySumQty, 3),
+                    'total_value' => round($daySumValue, 2),
                     'line_count' => count($dayTxs),
                     'is_multi_price' => $isMultiPrice,
                 ];
