@@ -268,17 +268,29 @@ def test_completed_request_removes_only_its_draft(page: Page, login_as, kind, co
     assert "Catatan 1" in page.evaluate("JSON.stringify(sessionStorage)")
 
 
+def _open_first_invoice_detail(page: Page) -> None:
+    for target_url in ("/monthly-invoices?status=issued", "/monthly-invoices"):
+        page.goto(target_url, wait_until="networkidle")
+        expect(page.get_by_role("heading", level=1)).to_be_visible()
+        href = page.locator('a:visible[href^="/monthly-invoices/"]').evaluate_all(
+            r"""els => {
+                const match = els.find(el => /^\/monthly-invoices\/\d+(\?.*)?$/.test(el.getAttribute('href') || ''));
+                return match ? match.getAttribute('href') : null;
+            }"""
+        )
+        if href:
+            link = page.locator(f'a:visible[href="{href}"]').first
+            expect(link).to_be_visible()
+            link.click()
+            page.wait_for_url(re.compile(r"/monthly-invoices/\d+"))
+            return
+    raise AssertionError("Tidak ditemukan tautan detail invoice /monthly-invoices/{id}")
+
+
 def test_wcag06_invoice_correction_uses_indonesian_errors_and_focus(page: Page, login_as):
     login_as("admin")
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto("/monthly-invoices?status=issued")
-    invoice_link = page.locator('a:visible[href^="/monthly-invoices/"]').first
-    if invoice_link.count() == 0:
-        page.goto("/monthly-invoices")
-        invoice_link = page.locator('a:visible[href^="/monthly-invoices/"]').first
-    expect(invoice_link).to_be_visible()
-    invoice_link.click()
-    page.wait_for_url(re.compile(r"/monthly-invoices/\d+"))
+    _open_first_invoice_detail(page)
 
     expect(page.locator("#proof-only")).to_have_attribute("aria-required", "true")
     expect(page.locator("#proof-only")).to_have_accessible_name(re.compile("wajib diisi"))
@@ -459,14 +471,7 @@ def test_persist02_and_persist03_shopping_supply_and_invoice_correction(page: Pa
     expect(shopping_notice).to_be_hidden()
 
     # PERSIST-03: MonthlyInvoices/Show CorrectionForm survives refresh & discards cleanly
-    page.goto("/monthly-invoices?status=issued")
-    invoice_link = page.locator('a:visible[href^="/monthly-invoices/"]').first
-    if invoice_link.count() == 0:
-        page.goto("/monthly-invoices")
-        invoice_link = page.locator('a:visible[href^="/monthly-invoices/"]').first
-    expect(invoice_link).to_be_visible()
-    invoice_link.click()
-    page.wait_for_url(re.compile(r"/monthly-invoices/\d+"))
+    _open_first_invoice_detail(page)
     if page.locator("#delta").count() > 0:
         page.locator("#delta").fill("12500")
         page.locator("#reason").fill("Koreksi uji persistensi lokal")

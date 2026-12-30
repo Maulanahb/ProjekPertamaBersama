@@ -63,6 +63,20 @@ interface Props {
 }
 
 export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], spendAnalytics, recentOrders, draftIntakes = [], pendingIntakes }: Props) {
+    const safeActionQueue = Array.isArray(actionQueue) ? actionQueue : [];
+    const queuedDraftIds = new Set(
+        safeActionQueue
+            .filter((item) => item.id.startsWith('portal-draft-'))
+            .map((item) => Number(item.id.replace('portal-draft-', ''))),
+    );
+    const queuedPendingIds = new Set(
+        safeActionQueue
+            .filter((item) => item.id.startsWith('portal-pending-'))
+            .map((item) => Number(item.id.replace('portal-pending-', ''))),
+    );
+    const remainingDraftIntakes = draftIntakes.filter((it) => !queuedDraftIds.has(it.id));
+    const remainingPendingIntakes = pendingIntakes.filter((it) => !queuedPendingIds.has(it.id));
+
     return (
         <ErpLayout title={`Portal ${customer.name}`}>
             <PageHeader
@@ -205,17 +219,17 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 </section>
             )}
 
-            {draftIntakes.length > 0 && (
+            {remainingDraftIntakes.length > 0 && (
                 <div className="mb-6 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card">
                     <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-mas-green-dark">
                         <Icon name="pencil" className="h-4 w-4 text-mas-green" />
-                        <span>{`Periksa Ulang Draf PO (${draftIntakes.length})`}</span>
+                        <span>{`Periksa Ulang Draf PO (${remainingDraftIntakes.length})`}</span>
                     </div>
                     <p className="mb-3 text-xs text-mas-green-dark/80">
                         Periksa &amp; revisi tabel hasil baca otomatis lalu klik Konfirmasi agar pesanan resmi masuk ke antrean PT MAS.
                     </p>
                     <div className="grid gap-2.5 sm:grid-cols-2">
-                        {draftIntakes.map((it) => (
+                        {remainingDraftIntakes.map((it) => (
                             <AppLink
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
@@ -237,14 +251,14 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 </div>
             )}
 
-            {pendingIntakes.length > 0 && (
+            {remainingPendingIntakes.length > 0 && (
                 <div className="mb-6 rounded-card border border-amber-200/90 bg-amber-50/40 p-4 shadow-card">
                     <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-amber-900">
                         <Icon name="clock" className="h-4 w-4 text-amber-600" />
-                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
+                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${remainingPendingIntakes.length})`}</span>
                     </div>
                     <div className="grid gap-2.5 sm:grid-cols-2">
-                        {pendingIntakes.map((it) => (
+                        {remainingPendingIntakes.map((it) => (
                             <AppLink
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
