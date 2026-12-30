@@ -281,7 +281,7 @@ class MonthlyInvoiceService
 
             foreach ($eligibleOrders as $order) {
                 if (empty($order->nota_number)) {
-                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
+                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber($customer, $order->nota_category, $order->order_date)]);
                 }
             }
 
@@ -381,7 +381,7 @@ class MonthlyInvoiceService
                 abort(404);
             }
 
-            Customer::query()->lockForUpdate()->findOrFail($customerId);
+            $customer = Customer::query()->lockForUpdate()->findOrFail($customerId);
             $locked = MonthlyInvoice::query()->lockForUpdate()->findOrFail($monthlyInvoice->id);
             if (! $locked->isDraft()) {
                 throw ValidationException::withMessages(['invoice' => 'Hanya invoice berstatus Draf yang dapat direkap ulang.']);
@@ -421,7 +421,7 @@ class MonthlyInvoiceService
 
             foreach ($newEligible as $order) {
                 if (empty($order->nota_number)) {
-                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
+                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber($customer, $order->nota_category, $order->order_date)]);
                 }
             }
 
@@ -603,7 +603,7 @@ class MonthlyInvoiceService
 
             foreach ($orders as $order) {
                 if (empty($order->nota_number)) {
-                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
+                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber($customer, $order->nota_category, $order->order_date)]);
                 }
             }
 

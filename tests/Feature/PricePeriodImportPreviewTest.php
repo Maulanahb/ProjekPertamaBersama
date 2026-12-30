@@ -359,6 +359,180 @@ class PricePeriodImportPreviewTest extends TestCase
         }
     }
 
+    public function test_xlsx_pattern_one_row14_date_header_ignores_side_columns_blank_unit_and_rounds_price(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+        $bahanA = Ingredient::factory()->create(['name' => 'Bahan Uji Satu', 'unit' => 'kg', 'is_active' => true]);
+        Ingredient::factory()->create(['name' => 'Bahan Uji Dua', 'unit' => 'kg', 'is_active' => true]);
+        $bahanC = Ingredient::factory()->create(['name' => 'Bahan Uji Tiga', 'unit' => 'kg', 'is_active' => true]);
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'ptmas_pola1_').'.xlsx';
+        $this->buildPola1Workbook($tmpPath);
+
+        try {
+            $upload = new UploadedFile(
+                $tmpPath,
+                'Update harga PT MAS per Desember 2026.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true,
+            );
+
+            $res = $this->actingAs($admin)->postJson(route('admin.price-periods.import-preview'), [
+                'file' => $upload,
+                'customer_id' => $rs->id,
+                'starts_on' => '2027-01-01',
+                'ends_on' => '2027-01-31',
+            ]);
+
+            $res->assertOk()
+                ->assertJsonPath('sheets', ['Desember 2026'])
+                ->assertJsonPath('sheet', 0);
+
+            $rows = $res->json('rows');
+            $this->assertCount(3, $rows);
+
+            // Baris 15: harga >2 desimal dibulatkan dengan peringatan; kolom R-V diabaikan.
+            $this->assertSame(15, $rows[0]['row']);
+            $this->assertSame('Bahan Uji Satu', $rows[0]['name']);
+            $this->assertSame('kg', $rows[0]['unit']);
+            $this->assertSame(39564.73, $rows[0]['price']);
+            $this->assertSame($bahanA->id, $rows[0]['ingredient_id']);
+            $this->assertSame(['Harga dibulatkan ke 2 angka desimal; harap periksa.'], $rows[0]['issues']);
+
+            // Baris 16: satuan kosong di Excel ditandai.
+            $this->assertSame(16, $rows[1]['row']);
+            $this->assertSame('Bahan Uji Dua', $rows[1]['name']);
+            $this->assertSame('', $rows[1]['unit']);
+            $this->assertNull($rows[1]['ingredient_id']);
+            $this->assertContains('Satuan kosong.', $rows[1]['issues']);
+
+            // Baris 17: angka sisa di kolom R-V tidak menimpa harga utama.
+            $this->assertSame(17, $rows[2]['row']);
+            $this->assertSame('Bahan Uji Tiga', $rows[2]['name']);
+            $this->assertSame('kg', $rows[2]['unit']);
+            $this->assertSame(12000, $rows[2]['price']);
+            $this->assertSame($bahanC->id, $rows[2]['ingredient_id']);
+            $this->assertSame([], $rows[2]['issues']);
+        } finally {
+            @unlink($tmpPath);
+        }
+    }
+
+    public function test_xlsx_pattern_two_multi_sheet_descriptive_units_and_same_name_different_packaging(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+        $bahanEmpat = Ingredient::factory()->create(['name' => 'Bahan Uji Empat', 'unit' => '25 kg', 'is_active' => true]);
+        $bahanLima = Ingredient::factory()->create(['name' => 'Bahan Uji Lima', 'unit' => 'botol merek 385 ml', 'is_active' => true]);
+        $bahanEnam = Ingredient::factory()->create(['name' => 'Bahan Uji Enam', 'unit' => 'pack/500 gram', 'is_active' => true]);
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'ptmas_pola2_').'.xlsx';
+        $this->buildPola2Workbook($tmpPath);
+
+        try {
+            $upload = new UploadedFile(
+                $tmpPath,
+                'Daftar-Harga-Mitra-Multi-Sheet.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true,
+            );
+
+            $res = $this->actingAs($admin)->postJson(route('admin.price-periods.import-preview'), [
+                'file' => $upload,
+                'customer_id' => $rs->id,
+                'starts_on' => '2027-01-01',
+                'ends_on' => '2027-01-31',
+            ]);
+
+            $res->assertOk()
+                ->assertJsonPath('sheets', ['Desember 2026', 'Nov 2026'])
+                ->assertJsonPath('sheet', 0);
+
+            $rows = $res->json('rows');
+            $this->assertCount(5, $rows);
+
+            // Satuan deskriptif mempertahankan spasi yang terbaca.
+            $this->assertSame(7, $rows[0]['row']);
+            $this->assertSame('25 kg', $rows[0]['unit']);
+            $this->assertSame($bahanEmpat->id, $rows[0]['ingredient_id']);
+
+            $this->assertSame(8, $rows[1]['row']);
+            $this->assertSame('botol merek 385 ml', $rows[1]['unit']);
+            $this->assertSame($bahanLima->id, $rows[1]['ingredient_id']);
+
+            $this->assertSame(9, $rows[2]['row']);
+            $this->assertSame('pack/500 gram', $rows[2]['unit']);
+            $this->assertSame($bahanEnam->id, $rows[2]['ingredient_id']);
+
+            // Nama sama beda kemasan tidak ditandai duplikat satu sama lain.
+            $this->assertSame('Kecap manis', $rows[3]['name']);
+            $this->assertSame('botol merek 385 ml', $rows[3]['unit']);
+            $this->assertSame('Kecap manis', $rows[4]['name']);
+            $this->assertSame('refill merek 520 ml', $rows[4]['unit']);
+            foreach ([$rows[3]['issues'], $rows[4]['issues']] as $issues) {
+                foreach ($issues as $issue) {
+                    $this->assertStringStartsNotWith('Duplikat dengan baris', $issue);
+                }
+            }
+
+            // Pergantian sheet=1 membaca sheet kedua.
+            $upload2 = new UploadedFile(
+                $tmpPath,
+                'Daftar-Harga-Mitra-Multi-Sheet.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true,
+            );
+
+            $resSheet2 = $this->actingAs($admin)->postJson(route('admin.price-periods.import-preview'), [
+                'file' => $upload2,
+                'customer_id' => $rs->id,
+                'starts_on' => '2026-12-01',
+                'ends_on' => '2026-12-31',
+                'sheet' => 1,
+            ]);
+
+            $resSheet2->assertOk()
+                ->assertJsonPath('sheets', ['Desember 2026', 'Nov 2026'])
+                ->assertJsonPath('sheet', 1);
+
+            $rowsSheet2 = $resSheet2->json('rows');
+            $this->assertCount(1, $rowsSheet2);
+            $this->assertSame(7, $rowsSheet2[0]['row']);
+            $this->assertSame('Bahan Uji Tujuh', $rowsSheet2[0]['name']);
+            $this->assertSame('refill merek 520 ml', $rowsSheet2[0]['unit']);
+            $this->assertSame(21000, $rowsSheet2[0]['price']);
+        } finally {
+            @unlink($tmpPath);
+        }
+    }
+
+    public function test_legacy_xls_file_is_rejected_with_xlsx_or_csv_conversion_message(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+
+        $legacyXls = UploadedFile::fake()->createWithContent(
+            'Daftar-Harga-RS-Legacy.xls',
+            "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".str_repeat("\x00", 256),
+        );
+
+        $this->actingAs($admin)->postJson(route('admin.price-periods.import-preview'), [
+            'file' => $legacyXls,
+            'customer_id' => $rs->id,
+            'starts_on' => '2027-01-01',
+            'ends_on' => '2027-01-31',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['file'])
+            ->assertJsonFragment([
+                'file' => ['Format .xls (Excel lama) belum didukung. Simpan ulang berkas sebagai .xlsx atau .csv di Microsoft Excel / LibreOffice, lalu unggah kembali.'],
+            ]);
+    }
+
     public function test_xlsx_rejects_xxe_doctype_and_path_traversal_targets(): void
     {
         $admin = User::factory()->superAdmin()->create();
@@ -588,6 +762,85 @@ class PricePeriodImportPreviewTest extends TestCase
   </sheetData>
 </worksheet>');
 
+        $zip->close();
+    }
+
+    private function buildPola1Workbook(string $path): void
+    {
+        $rows = implode('', [
+            $this->xlsxInlineRow(1, ['A' => 'PT MAS SUPPLY']),
+            $this->xlsxInlineRow(14, ['A' => 'NO', 'B' => 'Nama barang', 'C' => 'Satuan', 'D' => '01 December 2026']),
+            $this->xlsxInlineRow(15, ['A' => 1, 'B' => 'Bahan Uji Satu', 'C' => 'kg', 'D' => 39564.731, 'R' => 111, 'S' => 222, 'T' => 333, 'U' => 444, 'V' => 555]),
+            $this->xlsxInlineRow(16, ['A' => 2, 'B' => 'Bahan Uji Dua', 'D' => 14000, 'R' => 9, 'V' => 8]),
+            $this->xlsxInlineRow(17, ['A' => 3, 'B' => 'Bahan Uji Tiga', 'C' => 'kg', 'D' => 12000, 'R' => 5, 'S' => 6, 'T' => 7, 'U' => 8, 'V' => 9]),
+        ]);
+
+        $this->buildWorkbookFromSheetXml($path, [['name' => 'Desember 2026', 'sheetXml' => $rows]]);
+    }
+
+    private function buildPola2Workbook(string $path): void
+    {
+        $sheet1 = implode('', [
+            $this->xlsxInlineRow(6, ['A' => 'No', 'B' => 'Bahan Makanan', 'C' => 'Satuan', 'D' => 'Harga']),
+            $this->xlsxInlineRow(7, ['A' => 1, 'B' => 'Bahan Uji Empat', 'C' => '25 kg', 'D' => 150000]),
+            $this->xlsxInlineRow(8, ['A' => 2, 'B' => 'Bahan Uji Lima', 'C' => 'botol merek 385 ml', 'D' => 22000]),
+            $this->xlsxInlineRow(9, ['A' => 3, 'B' => 'Bahan Uji Enam', 'C' => 'pack/500 gram', 'D' => 18000]),
+            $this->xlsxInlineRow(10, ['A' => 4, 'B' => 'Kecap manis', 'C' => 'botol merek 385 ml', 'D' => 15000]),
+            $this->xlsxInlineRow(11, ['A' => 5, 'B' => 'Kecap manis', 'C' => 'refill merek 520 ml', 'D' => 17000]),
+        ]);
+        $sheet2 = implode('', [
+            $this->xlsxInlineRow(6, ['A' => 'No', 'B' => 'Bahan Makanan', 'C' => 'Satuan', 'D' => 'Harga']),
+            $this->xlsxInlineRow(7, ['A' => 1, 'B' => 'Bahan Uji Tujuh', 'C' => 'refill merek 520 ml', 'D' => 21000]),
+        ]);
+
+        $this->buildWorkbookFromSheetXml($path, [
+            ['name' => 'Desember 2026', 'sheetXml' => $sheet1],
+            ['name' => 'Nov 2026', 'sheetXml' => $sheet2],
+        ]);
+    }
+
+    /**
+     * @param  array<string, string|int|float>  $cells
+     */
+    private function xlsxInlineRow(int $row, array $cells): string
+    {
+        $xml = '';
+        foreach ($cells as $col => $value) {
+            if (is_int($value) || is_float($value)) {
+                $xml .= '<c r="'.$col.$row.'"><v>'.$value.'</v></c>';
+            } else {
+                $xml .= '<c r="'.$col.$row.'" t="inlineStr"><is><t>'.htmlspecialchars($value, ENT_XML1).'</t></is></c>';
+            }
+        }
+
+        return '<row r="'.$row.'">'.$xml.'</row>';
+    }
+
+    /**
+     * @param  list<array{name: string, sheetXml: string}>  $sheets
+     */
+    private function buildWorkbookFromSheetXml(string $path, array $sheets): void
+    {
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true);
+
+        $sheetEntries = '';
+        $sheetRels = '';
+        foreach ($sheets as $idx => $sheet) {
+            $num = $idx + 1;
+            $sheetEntries .= '<sheet name="'.htmlspecialchars($sheet['name'], ENT_XML1 | ENT_QUOTES).'" sheetId="'.$num.'" r:id="rId'.$num.'"/>';
+            $sheetRels .= '<Relationship Id="rId'.$num.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'.$num.'.xml"/>';
+            $zip->addFromString(
+                'xl/worksheets/sheet'.$num.'.xml',
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'.$sheet['sheetXml'].'</sheetData></worksheet>',
+            );
+        }
+
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'.$sheetEntries.'</sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$sheetRels.'</Relationships>');
         $zip->close();
     }
 }

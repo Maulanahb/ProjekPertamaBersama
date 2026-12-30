@@ -75,21 +75,26 @@ class UnitNormalizer
 
     public static function normalize(?string $unit): string
     {
-        $clean = strtolower(trim((string) preg_replace('/\s+/', '', str_replace("\u{00A0}", '', (string) $unit))));
-        if ($clean === '') {
+        $normalizedSpaces = strtolower(trim((string) preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', (string) $unit))));
+        if ($normalizedSpaces === '') {
             return 'pcs';
         }
 
-        return self::MAP[$clean] ?? $clean;
+        $compact = str_replace(' ', '', $normalizedSpaces);
+        if (isset(self::MAP[$compact])) {
+            return self::MAP[$compact];
+        }
+
+        return $normalizedSpaces;
     }
 
     public static function isKnown(?string $unit): bool
     {
-        $clean = strtolower(trim((string) preg_replace('/\s+/', '', str_replace("\u{00A0}", '', (string) $unit))));
-        if ($clean === '') {
+        $normalizedSpaces = strtolower(trim((string) preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', (string) $unit))));
+        if ($normalizedSpaces === '') {
             return false;
         }
 
-        return array_key_exists($clean, self::MAP);
+        return array_key_exists(str_replace(' ', '', $normalizedSpaces), self::MAP);
     }
 }

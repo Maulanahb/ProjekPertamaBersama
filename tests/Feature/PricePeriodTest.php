@@ -46,7 +46,7 @@ class PricePeriodTest extends TestCase
         ])->assertSessionHasNoErrors();
         $order = SupplyOrder::sole();
         $this->assertSame('PO-011226-HPSN', $order->order_number);
-        $this->assertSame('011226-HPSN', $order->nota_number);
+        $this->assertSame('011226-HPSN-Dapur-Barat', $order->nota_number);
         $this->assertSame('Dapur Barat', $order->nota_category);
         $this->assertSame('2026-12-22', $order->order_date->toDateString());
         $this->travelTo('2027-01-01 10:00:00');
@@ -209,14 +209,14 @@ class PricePeriodTest extends TestCase
         $this->assertSame('011226-HKPN', SupplyOrder::generateNotaNumber($hkpn, null, $dec));
 
         $notaHpsn1 = SupplyOrder::generateNotaNumber($hpsn, 'Pasien', $dec);
-        $this->assertSame('011226-HPSN', $notaHpsn1);
+        $this->assertSame('011226-HPSN-Pasien', $notaHpsn1);
         SupplyOrder::create([
             'order_number' => 'SO-TEST-2', 'nota_number' => $notaHpsn1, 'nota_category' => 'Pasien', 'customer_id' => $hpsn->id,
             'source_type' => 'manual', 'order_date' => '2026-12-22', 'delivery_date' => '2026-12-22', 'status' => 'confirmed',
         ]);
-        $this->assertSame('021226-HPSN', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
+        $this->assertSame('021226-HPSN-Marketing', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
 
-        $this->assertSame('011226-HBBD', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
+        $this->assertSame('011226-HBBD-Karyawan', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
 
         // Ekspor Excel & CSV format PT MAS (khusus Admin)
         $xlsxRes = $this->actingAs($admin)->get('/admin/price-periods/2/export?format=xlsx');
@@ -229,6 +229,32 @@ class PricePeriodTest extends TestCase
         $this->assertStringContainsString('RS Hermina Badung Bali (HBBD)', $csvRes->streamedContent());
 
         $this->actingAs(User::factory()->gudang()->create())->get('/admin/price-periods/2/export')->assertForbidden();
+    }
+
+    public function test_nota_number_suffix_uses_sanitized_peruntukan_without_category_fallback(): void
+    {
+        $dec = Carbon::parse('2026-12-22');
+        $htkp = Customer::factory()->create(['nota_code' => 'HTKP', 'nota_categories' => null]);
+        $hkpn = Customer::factory()->create(['nota_code' => 'HKPN', 'nota_categories' => null]);
+        $hpsn = Customer::factory()->create(['nota_code' => 'HPSN', 'nota_categories' => ['Pasien', 'Karyawan', 'Dokter', 'Marketing']]);
+        $hbbd = Customer::factory()->create(['nota_code' => 'HBBD', 'nota_categories' => ['Pasien', 'Karyawan']]);
+
+        $this->assertSame('011226-HTKP', SupplyOrder::generateNotaNumber($htkp, null, $dec));
+        $this->assertSame('011226-HKPN', SupplyOrder::generateNotaNumber($hkpn, null, $dec));
+
+        // Tanpa peruntukan tidak fallback ke kategori pertama RS.
+        $this->assertSame('011226-HPSN', SupplyOrder::generateNotaNumber($hpsn, null, $dec));
+        // Kategori custom berspasi/simbol disanitasi rapi.
+        $this->assertSame('011226-HPSN-Rawat-Inap-VIP', SupplyOrder::generateNotaNumber($hpsn, 'Rawat Inap / VIP', $dec));
+
+        $first = SupplyOrder::generateNotaNumber($hpsn, 'Pasien', $dec);
+        $this->assertSame('011226-HPSN-Pasien', $first);
+        SupplyOrder::create([
+            'order_number' => 'SO-SUFFIX-1', 'nota_number' => $first, 'nota_category' => 'Pasien', 'customer_id' => $hpsn->id,
+            'source_type' => 'manual', 'order_date' => '2026-12-22', 'delivery_date' => '2026-12-22', 'status' => 'confirmed',
+        ]);
+        $this->assertSame('021226-HPSN-Marketing', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
+        $this->assertSame('011226-HBBD-Karyawan', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
     }
 
     public function test_purchase_reference_previous_month_handles_year_rollover_same_day_units_empty_seven_skus_and_read_only(): void
