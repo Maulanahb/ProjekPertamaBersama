@@ -404,7 +404,7 @@ class PortalController extends Controller
         $inputDate = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
         $parsed['document_order_date'] = $docDate;
         $parsed['input_date'] = $inputDate;
-        $parsed['order_date'] = $docDate ?? $inputDate;
+        $parsed['order_date'] = $inputDate;
         $deliveryDate = ($validated['delivery_date'] ?? null) ?: ($parsed['delivery_date'] ?? null);
 
         $intake = OrderIntake::create([

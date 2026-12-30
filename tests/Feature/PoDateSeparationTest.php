@@ -60,13 +60,13 @@ class PoDateSeparationTest extends TestCase
         return [$janId, $febId];
     }
 
-    public function test_admin_po_dated_jan_31_entered_feb_1_uses_jan_price_and_realization_in_feb_bills_in_feb(): void
+    public function test_admin_po_dated_jan_31_entered_feb_1_uses_feb_price_and_realization_in_feb_bills_in_feb(): void
     {
         $this->travelTo('2026-02-01 09:00:00');
         $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['nota_code' => 'HJAN', 'is_active' => true]);
         $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 50, 'is_active' => true]);
-        [$janPeriodId] = $this->publishJanFebPeriods($admin, $rs->id, [$ayam->id => 40000], [$ayam->id => 50000]);
+        [$janPeriodId, $febPeriodId] = $this->publishJanFebPeriods($admin, $rs->id, [$ayam->id => 40000], [$ayam->id => 50000]);
 
         $this->actingAs($admin)->post(route('order-intakes.store'), [
             'customer_id' => $rs->id,
@@ -79,11 +79,12 @@ class PoDateSeparationTest extends TestCase
         $intake = OrderIntake::sole();
         $this->assertSame('2026-01-31', $intake->documentOrderDate());
         $this->assertSame('2026-02-01', $intake->inputDate());
-        $this->assertSame('2026-01-31', $intake->effectiveOrderDate());
+        $this->assertSame('2026-02-01', $intake->effectiveOrderDate());
 
-        // Manipulasi order_date biasa di payload approve tetap diabaikan untuk PO bernomor sistem
+        // Kirim pada 2026-02-02 tidak mengubah tanggal acuan harga draf (2026-02-01); manipulasi order_date biasa diabaikan
+        $this->travelTo('2026-02-02 09:00:00');
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
-            'order_date' => '2026-02-01',
+            'order_date' => '2026-01-31',
             'delivery_date' => '2026-02-02',
             'items' => [
                 ['raw_name' => 'Ayam Fillet', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 3],
@@ -91,9 +92,10 @@ class PoDateSeparationTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $order = SupplyOrder::sole()->load('items');
-        $this->assertSame('2026-01-31', $order->order_date->toDateString());
-        $this->assertSame($janPeriodId, (int) $order->items->first()->price_period_id);
-        $this->assertEquals(40000.0, (float) $order->items->first()->unit_sell_price);
+        $this->assertSame('2026-02-01', $order->order_date->toDateString());
+        $this->assertSame($febPeriodId, (int) $order->items->first()->price_period_id);
+        $this->assertNotSame($janPeriodId, (int) $order->items->first()->price_period_id);
+        $this->assertEquals(50000.0, (float) $order->items->first()->unit_sell_price);
 
         // Realisasi di Feb -> omzet & invoice masuk Feb 2026
         $this->actingAs($admin)->post(route('supply-orders.fulfill', $order), [
@@ -116,9 +118,9 @@ class PoDateSeparationTest extends TestCase
         ])->assertSessionHasNoErrors();
         $invoice = MonthlyInvoice::sole();
         $this->assertSame('2026-02', $invoice->billing_period);
-        $this->assertEquals(120000.0, (float) $invoice->total_amount);
+        $this->assertEquals(150000.0, (float) $invoice->total_amount);
 
-        // PDF Invoice menampilkan Tgl PO dokumen asli 31/01/2026
+        // PDF Invoice tetap menampilkan Tgl PO dokumen asli 31/01/2026
         $html = view('pdf.ptmas-invoice', [
             'invoice' => $invoice->fresh(['customer', 'supplyOrders.items', 'supplyOrders.intake']),
             'printedAt' => now(),
@@ -127,22 +129,22 @@ class PoDateSeparationTest extends TestCase
 
         // Koreksi tanggal setelah approved ditolak / di-redirect tanpa mengubah order_date
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
-            'corrected_order_date' => '2026-02-01',
+            'corrected_order_date' => '2026-01-31',
             'order_date_correction_reason' => 'Coba ubah pasca approve',
             'delivery_date' => '2026-02-02',
             'items' => [['raw_name' => 'Ayam Fillet', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 3]],
         ])->assertRedirect(route('supply-orders.show', $order));
-        $this->assertSame('2026-01-31', $order->fresh()->order_date->toDateString());
+        $this->assertSame('2026-02-01', $order->fresh()->order_date->toDateString());
     }
 
-    public function test_portal_po_dated_jan_31_entered_feb_1_uses_jan_price_and_ignores_customer_date_correction(): void
+    public function test_portal_po_dated_jan_31_entered_feb_1_uses_feb_price_and_ignores_customer_date_correction(): void
     {
         $this->travelTo('2026-02-01 09:00:00');
         $admin = User::factory()->admin()->create();
         $rs = Customer::factory()->create(['nota_code' => 'HPRT', 'is_active' => true]);
         $rsUser = User::factory()->customer($rs->id)->create();
         $sawi = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'kg', 'current_stock' => 50, 'is_active' => true]);
-        [$janId] = $this->publishJanFebPeriods($admin, $rs->id, [$sawi->id => 15000], [$sawi->id => 20000]);
+        [$janId, $febId] = $this->publishJanFebPeriods($admin, $rs->id, [$sawi->id => 15000], [$sawi->id => 20000]);
 
         $this->actingAs($rsUser)->post(route('portal.orders.store-intake'), [
             'source_type' => 'text',
@@ -155,19 +157,19 @@ class PoDateSeparationTest extends TestCase
         $intake = OrderIntake::sole();
         $this->assertSame('2026-01-31', $intake->documentOrderDate());
         $this->assertSame('2026-02-01', $intake->inputDate());
-        $this->assertSame('2026-01-31', $intake->effectiveOrderDate());
+        $this->assertSame('2026-02-01', $intake->effectiveOrderDate());
 
         // Customer mengirim corrected_order_date saat submit -> diabaikan total
         $this->actingAs($rsUser)->post(route('portal.intakes.submit', $intake), [
             'delivery_date' => '2026-02-02',
-            'order_date' => '2026-02-01',
-            'corrected_order_date' => '2026-02-01',
+            'order_date' => '2026-01-31',
+            'corrected_order_date' => '2026-01-31',
             'order_date_correction_reason' => 'Percobaan manipulasi RS',
             'items' => [['raw_name' => 'Sawi Hijau', 'ingredient_id' => $sawi->id, 'unit' => 'kg', 'quantity' => 5]],
         ])->assertSessionHasNoErrors();
 
         $intake->refresh();
-        $this->assertSame('2026-01-31', $intake->effectiveOrderDate());
+        $this->assertSame('2026-02-01', $intake->effectiveOrderDate());
         $this->assertArrayNotHasKey('order_date_corrected_at', $intake->parsed_payload);
 
         // Portal reviewIntake tidak mengirim audit koreksi internal Admin
@@ -176,7 +178,7 @@ class PoDateSeparationTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('intake.document_order_date', '2026-01-31')
                 ->where('intake.input_date', '2026-02-01')
-                ->where('intake.order_date', '2026-01-31')
+                ->where('intake.order_date', '2026-02-01')
                 ->missing('intake.order_date_correction'));
 
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
@@ -185,8 +187,9 @@ class PoDateSeparationTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $order = SupplyOrder::sole()->load('items');
-        $this->assertSame($janId, (int) $order->items->first()->price_period_id);
-        $this->assertEquals(15000.0, (float) $order->items->first()->unit_sell_price);
+        $this->assertSame($febId, (int) $order->items->first()->price_period_id);
+        $this->assertNotSame($janId, (int) $order->items->first()->price_period_id);
+        $this->assertEquals(20000.0, (float) $order->items->first()->unit_sell_price);
     }
 
     public function test_manual_po_without_doc_date_uses_input_date_and_admin_correction_requires_reason(): void
@@ -281,7 +284,7 @@ class PoDateSeparationTest extends TestCase
         $this->assertSame('2026-02-01', $intake->inputDate());
         $this->assertSame($number, $intake->parsed_payload['po_number']);
         $this->assertSame('2026-01-31', $intake->documentOrderDate());
-        $this->assertSame('2026-01-31', $intake->effectiveOrderDate());
+        $this->assertSame('2026-02-01', $intake->effectiveOrderDate());
 
         // Tanpa harga terbit -> gagal atomik
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
@@ -318,15 +321,96 @@ class PoDateSeparationTest extends TestCase
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), $payload)
             ->assertSessionHasErrors('confirmed_price_source');
 
-        // Dengan confirmed_price_source -> 3 nota split berbagi price_period_id bulan dokumen sama
+        // Dengan confirmed_price_source -> 3 nota split berbagi price_period_id & tanggal acuan draf (2026-02-01)
         $this->actingAs($admin)->post(route('order-intakes.approve', $intake), $payload + ['confirmed_price_source' => "period-{$gapPeriodId}"])
             ->assertSessionHasNoErrors();
 
         $orders = SupplyOrder::query()->where('intake_id', $intake->id)->with('items')->orderBy('id')->get();
         $this->assertCount(3, $orders);
         foreach ($orders as $order) {
-            $this->assertSame('2026-01-31', $order->order_date->toDateString());
+            $this->assertSame('2026-02-01', $order->order_date->toDateString());
             $this->assertSame($gapPeriodId, (int) $order->items->first()->price_period_id);
         }
+    }
+
+    public function test_bug_v2_008_doc_nov_30_draft_dec_29_submit_dec_30_uses_dec_draft_price(): void
+    {
+        $this->travelTo('2026-12-29 09:00:00');
+        $admin = User::factory()->admin()->create();
+        $rs = Customer::factory()->create(['nota_code' => 'HB08', 'is_active' => true]);
+        $rsUser = User::factory()->customer($rs->id)->create();
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'current_stock' => 50, 'is_active' => true]);
+
+        DB::table('price_periods')->insert([
+            [
+                'customer_id' => $rs->id,
+                'starts_on' => '2026-11-01',
+                'ends_on' => '2026-11-30',
+                'prices' => json_encode([$ayam->id => ['name' => 'Ayam Fillet', 'unit' => 'kg', 'price' => 40000]], JSON_THROW_ON_ERROR),
+                'published_at' => now(),
+                'created_by' => $admin->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'customer_id' => $rs->id,
+                'starts_on' => '2026-12-01',
+                'ends_on' => '2026-12-29',
+                'prices' => json_encode([$ayam->id => ['name' => 'Ayam Fillet', 'unit' => 'kg', 'price' => 45000]], JSON_THROW_ON_ERROR),
+                'published_at' => now(),
+                'created_by' => $admin->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'customer_id' => $rs->id,
+                'starts_on' => '2026-12-30',
+                'ends_on' => '2026-12-31',
+                'prices' => json_encode([$ayam->id => ['name' => 'Ayam Fillet', 'unit' => 'kg', 'price' => 48000]], JSON_THROW_ON_ERROR),
+                'published_at' => now(),
+                'created_by' => $admin->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        // Draf dibuat 2026-12-29 dengan tanggal dokumen 2026-11-30
+        $this->actingAs($rsUser)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'document_order_date' => '2026-11-30',
+            'delivery_date' => '2026-12-31',
+            'raw_text' => 'Ayam Fillet 4 kg',
+        ])->assertSessionHasNoErrors();
+
+        $intake = OrderIntake::sole();
+        $this->assertSame('2026-11-30', $intake->documentOrderDate());
+        $this->assertSame('2026-12-29', $intake->inputDate());
+        $this->assertSame('2026-12-29', $intake->effectiveOrderDate());
+
+        // Kirim & setujui pada 2026-12-30 -> harga tetap mengacu tanggal draf 2026-12-29 (Rp 45.000), bukan Nov (40.000) atau 30 Des (48.000)
+        $this->travelTo('2026-12-30 10:00:00');
+        $this->actingAs($rsUser)->post(route('portal.intakes.submit', $intake), [
+            'delivery_date' => '2026-12-31',
+            'items' => [['raw_name' => 'Ayam Fillet', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 4]],
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($admin)->get(route('order-intakes.review', $intake))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('intake.document_order_date', '2026-11-30')
+                ->where('intake.input_date', '2026-12-29')
+                ->where('intake.order_date', '2026-12-29')
+                ->where('matchedItems.0.contract_price', 45000));
+
+        $this->actingAs($admin)->post(route('order-intakes.approve', $intake), [
+            'delivery_date' => '2026-12-31',
+            'items' => [['raw_name' => 'Ayam Fillet', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 4]],
+        ])->assertSessionHasNoErrors();
+
+        $order = SupplyOrder::sole()->load('items');
+        $this->assertSame('2026-12-29', $order->order_date->toDateString());
+        $this->assertSame('2026-11-30', $order->intake?->documentOrderDate());
+        $this->assertEquals(45000.0, (float) $order->items->first()->unit_sell_price);
+        $this->assertEquals(180000.0, (float) $order->total_sell_amount);
     }
 }
