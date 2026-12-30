@@ -44,10 +44,11 @@ export default function ExecutiveKpiStrip({
             : summary.operating_margin_pct;
     const heroProfit: number | null =
         heroMetrics?.profit !== undefined ? heroMetrics.profit : (operatingProfit ?? null);
-    const grossMarginPct =
-        selectedCustomerId && heroProfit !== null && revenue > 0
+    const displayedMarginPct = selectedCustomerId
+        ? heroProfit !== null && revenue > 0
             ? (heroProfit / revenue) * 100
-            : (summary.gross_margin_pct ?? operatingMargin ?? null);
+            : null
+        : (operatingMargin ?? null);
 
     const invoiceHref = `/monthly-invoices?billing_period=${encodeURIComponent(period)}${customerQuery}`;
     const notaHref = `/supply-orders?tab=nota${customerQuery}`;
@@ -181,15 +182,15 @@ export default function ExecutiveKpiStrip({
 
             <div className="bento-card flex min-w-0 flex-col justify-between p-4">
                 <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                        {selectedCustomerId ? 'Est. Laba Kotor RS' : 'Est. Laba & Margin'}
+                    <span className="truncate text-xs font-semibold uppercase tracking-wider text-muted">
+                        {selectedCustomerId ? 'Est. Laba Kotor RS' : 'Est. Laba Bersih'}
                     </span>
-                    {complete && grossMarginPct !== null ? (
-                        <Badge variant={profitIsNegative ? 'danger' : 'success'}>
-                            {formatPercent(grossMarginPct)}
+                    {complete && displayedMarginPct !== null ? (
+                        <Badge variant={profitIsNegative ? 'danger' : 'success'} className="shrink-0">
+                            {formatPercent(displayedMarginPct)}
                         </Badge>
                     ) : (
-                        <Badge variant="warning">Belum lengkap</Badge>
+                        <Badge variant="warning" className="shrink-0">Belum lengkap</Badge>
                     )}
                 </div>
                 <p

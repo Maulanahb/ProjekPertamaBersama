@@ -564,11 +564,11 @@ def test_wcag14_date_month_invoice_legend_and_import_preview_privacy(page: Page,
     expect(invoice_year).to_be_visible()
     expect(invoice_year).to_have_attribute("aria-required", "true")
 
-    # WCAG-14: nama aksesibel tahun MonthInput di /admin/dashboard (header opsional & detail analitik wajib)
+    # WCAG-14: nama aksesibel tahun MonthInput di /admin/dashboard (header opsional) & /admin/margin (wajib)
     page.goto("/admin/dashboard")
     header_year = page.locator('select[aria-label="Tahun Bulan laporan"]').first
     expect(header_year).to_be_visible()
-    page.get_by_text("Analitik Lengkap, Perbandingan Harga & Biaya Lain").click()
+    page.goto("/admin/margin")
     dashboard_year = page.locator('select[aria-label="Tahun Bulan laporan (wajib diisi)"]').first
     expect(dashboard_year).to_be_visible()
     expect(dashboard_year).to_have_attribute("aria-required", "true")

@@ -151,7 +151,8 @@ export default function MiniSparkline({
     const linePath = buildSmoothPath(coords);
     const first = coords[0];
     const last = coords[coords.length - 1];
-    const areaPath = `${linePath} L ${last.x.toFixed(2)} ${(height - padBottom).toFixed(2)} L ${first.x.toFixed(2)} ${(height - padBottom).toFixed(2)} Z`;
+    const areaBaselineY = zeroY ?? height - padBottom;
+    const areaPath = `${linePath} L ${last.x.toFixed(2)} ${areaBaselineY.toFixed(2)} L ${first.x.toFixed(2)} ${areaBaselineY.toFixed(2)} Z`;
 
     const shownIndex = activeIndex !== null && activeIndex < points.length ? activeIndex : points.length - 1;
     const shownPoint = points[shownIndex];

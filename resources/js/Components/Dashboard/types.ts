@@ -290,12 +290,23 @@ export function formatCompactRp(value: number): string {
 }
 
 export function shortHospitalLabel(name: string, city: string): string {
-    if (name.length <= 22) {
+    if (name.length <= 24) {
         return name;
     }
-    return city && city !== '-'
-        ? `${name.slice(0, 14).trim()} (${city})`
-        : `${name.slice(0, 22)}...`;
+    const words = name.trim().split(/\s+/);
+    let compact = '';
+    for (const word of words) {
+        if (city && city !== '-' && word.toLowerCase() === city.toLowerCase()) {
+            break;
+        }
+        const candidate = compact ? `${compact} ${word}` : word;
+        if (candidate.length > 18) {
+            break;
+        }
+        compact = candidate;
+    }
+    const base = compact || name.slice(0, 18).trim();
+    return city && city !== '-' ? `${base} (${city})` : `${base}...`;
 }
 
 export function formatLocalCalendarDate(date: Date): string {
