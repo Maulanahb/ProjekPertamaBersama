@@ -1,5 +1,5 @@
 import type { ChartConfiguration } from 'chart.js';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import { FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -18,60 +18,37 @@ import {
     formatCompactDate,
     formatCompactDateTime,
     formatDecimal,
-    formatPeriodMonth,
     formatRupiah,
 } from '@/lib/units';
 import type {
     PreviousMonthPurchaseReferenceItem,
-    PreviousMonthPurchaseReferenceResponse,
 } from '@/types/ptmas';
 import type { CatalogItem } from './ImportPreviewPanel';
+import {
+    addDaysIso,
+    dailyPriceSeries,
+    dayIndexFromStart,
+    diffDaysInclusive,
+    formatRangeLabel,
+    formatShortAxisDate,
+    groupMarketNotes,
+    previewPreviousCalendarMonth,
+} from './referenceUtils';
+
+export { previewPreviousCalendarMonth };
 
 interface PurchaseReferencePanelProps {
     catalog: CatalogItem[];
-    startsOn: string;
-    onReferenceLoaded?: (data: PreviousMonthPurchaseReferenceResponse | null) => void;
+    itemsById: Record<number, PreviousMonthPurchaseReferenceItem>;
+    refWindow: { start: string; end: string; label: string } | null;
+    hasUnappliedRange: boolean;
 }
 
-const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';
 const CHART_SKU_LIMIT = 6;
 const MAX_SELECT_SKUS = 100;
 
 function formatPrice(value: number | null): string {
     return value === null ? 'Belum tersedia' : formatRupiah(value);
-}
-
-export function previewPreviousCalendarMonth(startsOn: string): {
-    label: string;
-    start: string;
-    end: string;
-} | null {
-    const match = startsOn.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!match) {
-        return null;
-    }
-
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const prevYear = month === 1 ? year - 1 : year;
-    const prevMonth = month === 1 ? 12 : month - 1;
-    const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
-    const mm = String(prevMonth).padStart(2, '0');
-
-    return {
-        label: formatPeriodMonth(`${prevYear}-${mm}`),
-        start: `${prevYear}-${mm}-01`,
-        end: `${prevYear}-${mm}-${String(lastDay).padStart(2, '0')}`,
-    };
-}
-
-function dayOfMonth(isoDate: string): number {
-    return Number(isoDate.slice(8, 10));
-}
-
-function formatDayTick(yearMonthPrefix: string, rawDay: number): string {
-    const day = String(Math.round(rawDay)).padStart(2, '0');
-    return formatCompactDate(`${yearMonthPrefix}-${day}`).replace(/\s+\d{4}$/, '');
 }
 
 export function ReferenceTransactionsDialog({
@@ -90,9 +67,8 @@ export function ReferenceTransactionsDialog({
         () => new Set(item.multi_price_dates),
         [item.multi_price_dates],
     );
-    const yearMonthPrefix = referenceStart.slice(0, 7);
-    const minDay = dayOfMonth(referenceStart) || 1;
-    const maxDay = dayOfMonth(referenceEnd) || 31;
+    const totalDays = Math.max(1, diffDaysInclusive(referenceStart, referenceEnd));
+    const crossesYear = referenceStart.slice(0, 4) !== referenceEnd.slice(0, 4);
 
     const comparablePoints = useMemo(
         () =>
@@ -102,7 +78,7 @@ export function ReferenceTransactionsDialog({
                     const txDate = tx.purchase_date ?? tx.receipt_date;
                     return {
                         isoDate: txDate,
-                        day: dayOfMonth(txDate),
+                        x: dayIndexFromStart(txDate, referenceStart),
                         price: tx.normalized_unit_price as number,
                         receiptNumber: tx.receipt_number,
                         supplierName: tx.supplier_name,
@@ -111,9 +87,26 @@ export function ReferenceTransactionsDialog({
                         isMultiPrice: multiPriceDateSet.has(txDate),
                     };
                 })
-                .filter((pt) => Number.isFinite(pt.day) && pt.day >= minDay && pt.day <= maxDay)
-                .sort((a, b) => a.day - b.day),
-        [item.transactions, maxDay, minDay, multiPriceDateSet],
+                .filter((pt) => Number.isFinite(pt.x) && pt.x >= 0 && pt.x < totalDays)
+                .sort((a, b) => a.x - b.x),
+        [item.transactions, multiPriceDateSet, referenceStart, totalDays],
+    );
+
+    const noteGroups = useMemo(() => groupMarketNotes(item.market_notes), [item.market_notes]);
+    const noteChartPoints = useMemo(
+        () =>
+            noteGroups
+                .filter((grp) => grp.unit.trim().toLowerCase() === item.unit.trim().toLowerCase())
+                .map((grp) => ({
+                    isoDate: grp.date,
+                    x: dayIndexFromStart(grp.date, referenceStart),
+                    price: grp.active.price,
+                    unit: grp.unit,
+                    changedBy: grp.active.changed_by,
+                }))
+                .filter((pt) => Number.isFinite(pt.x) && pt.x >= 0 && pt.x < totalDays)
+                .sort((a, b) => a.x - b.x),
+        [noteGroups, referenceStart, totalDays, item.unit],
     );
 
     const dailyAvgByDate = useMemo(
@@ -125,14 +118,15 @@ export function ReferenceTransactionsDialog({
     );
 
     const dailyTrendConfig = useMemo<ChartConfiguration<'line'>>(() => {
-        const minPrice = comparablePoints.reduce(
-            (acc, pt) => Math.min(acc, pt.price),
-            Number.POSITIVE_INFINITY,
-        );
+        const minPrice = [
+            ...comparablePoints.map((pt) => pt.price),
+            ...noteChartPoints.map((pt) => pt.price),
+        ].reduce((acc, val) => Math.min(acc, val), Number.POSITIVE_INFINITY);
+
         const datasets: ChartConfiguration<'line'>['data']['datasets'] = [
             {
                 label: `Harga transaksi sebanding (per ${item.unit})`,
-                data: comparablePoints.map((pt) => ({ x: pt.day, y: pt.price })),
+                data: comparablePoints.map((pt) => ({ x: pt.x, y: pt.price })),
                 showLine: false,
                 pointRadius: 5,
                 pointHoverRadius: 7,
@@ -150,12 +144,8 @@ export function ReferenceTransactionsDialog({
         if (item.daily_trend.length > 1) {
             datasets.push({
                 label: 'Rata-rata tertimbang harian',
-                data: item.daily_trend
-                    .filter((entry) => entry.weighted_avg_buy_price !== null)
-                    .map((entry) => ({
-                        x: dayOfMonth(entry.date),
-                        y: entry.weighted_avg_buy_price as number,
-                    })),
+                data: dailyPriceSeries(item.daily_trend, referenceStart) as Array<{ x: number; y: number }>,
+                spanGaps: false,
                 borderColor: '#64748B',
                 borderWidth: 1.5,
                 borderDash: [4, 3],
@@ -164,6 +154,21 @@ export function ReferenceTransactionsDialog({
                 pointHitRadius: 0,
                 tension: 0,
                 fill: false,
+            });
+        }
+
+        if (noteChartPoints.length > 0) {
+            datasets.push({
+                label: 'Catatan pasar manual (terpisah)',
+                data: noteChartPoints.map((pt) => ({ x: pt.x, y: pt.price })),
+                showLine: false,
+                pointStyle: 'triangle',
+                pointRadius: 6,
+                pointHoverRadius: 8,
+                pointHitRadius: 12,
+                pointBorderWidth: 1.5,
+                pointBackgroundColor: '#15803D',
+                pointBorderColor: '#FFFFFF',
             });
         }
 
@@ -183,20 +188,38 @@ export function ReferenceTransactionsDialog({
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 12,
-                            color: '#526074',
+                            color: '#5B666E',
                         },
                     },
                     tooltip: {
-                        filter: (tooltipItem) => tooltipItem.datasetIndex === 0,
+                        filter: (tooltipItem) => {
+                            const ds = tooltipItem.dataset.label ?? '';
+                            return !ds.startsWith('Rata-rata tertimbang');
+                        },
                         callbacks: {
                             title: (items) => {
                                 const first = items[0];
-                                const point = first ? comparablePoints[first.dataIndex] : undefined;
+                                if (!first) {
+                                    return '';
+                                }
+                                if ((first.dataset.label ?? '').startsWith('Catatan pasar')) {
+                                    const note = noteChartPoints[first.dataIndex];
+                                    return note
+                                        ? `${formatCompactDate(note.isoDate)} · Catatan manual`
+                                        : '';
+                                }
+                                const point = comparablePoints[first.dataIndex];
                                 return point
                                     ? `${formatCompactDate(point.isoDate)} · ${point.receiptNumber}`
                                     : '';
                             },
                             label: (ctx) => {
+                                if ((ctx.dataset.label ?? '').startsWith('Catatan pasar')) {
+                                    const note = noteChartPoints[ctx.dataIndex];
+                                    return note
+                                        ? `Catatan pasar: ${formatRupiah(note.price)}/${note.unit} (${note.changedBy})`
+                                        : '';
+                                }
                                 const point = comparablePoints[ctx.dataIndex];
                                 if (!point) {
                                     return '';
@@ -204,6 +227,9 @@ export function ReferenceTransactionsDialog({
                                 return `Harga: ${formatRupiah(point.price)}/${item.unit} (${formatDecimal(point.quantity, 3)} ${point.unit}, ${point.supplierName})`;
                             },
                             afterLabel: (ctx) => {
+                                if ((ctx.dataset.label ?? '').startsWith('Catatan pasar')) {
+                                    return 'Tidak masuk bobot rata-rata nota.';
+                                }
                                 const point = comparablePoints[ctx.dataIndex];
                                 if (!point || !point.isMultiPrice) {
                                     return '';
@@ -219,17 +245,20 @@ export function ReferenceTransactionsDialog({
                 scales: {
                     x: {
                         type: 'linear',
-                        min: minDay,
-                        max: maxDay,
+                        min: 0,
+                        max: Math.max(0, totalDays - 1),
                         ticks: {
                             precision: 0,
                             maxTicksLimit: 10,
                             callback: (val) => {
-                                const num = Number(val);
-                                if (!Number.isInteger(num) || num < minDay || num > maxDay) {
+                                const num = Math.round(Number(val));
+                                if (!Number.isInteger(Number(val)) || num < 0 || num >= totalDays) {
                                     return '';
                                 }
-                                return formatDayTick(yearMonthPrefix, num);
+                                return formatShortAxisDate(
+                                    addDaysIso(referenceStart, num),
+                                    crossesYear,
+                                );
                             },
                         },
                         grid: { display: false },
@@ -244,7 +273,16 @@ export function ReferenceTransactionsDialog({
                 },
             },
         };
-    }, [comparablePoints, dailyAvgByDate, item.daily_trend, item.unit, maxDay, minDay, yearMonthPrefix]);
+    }, [
+        comparablePoints,
+        crossesYear,
+        dailyAvgByDate,
+        item.daily_trend,
+        item.unit,
+        noteChartPoints,
+        referenceStart,
+        totalDays,
+    ]);
 
     return (
         <>
@@ -257,7 +295,7 @@ export function ReferenceTransactionsDialog({
                 </DialogClose>
             </div>
             <DialogDescription>
-                {`Transaksi pembelian terverifikasi pada ${periodLabel}. Klik nomor penerimaan untuk membuka dokumen sumber.`}
+                {`Transaksi pembelian terkonfirmasi pada ${periodLabel} (${formatRangeLabel(referenceStart, referenceEnd)}). Klik nomor penerimaan untuk membuka dokumen sumber.`}
             </DialogDescription>
 
             {item.multi_price_dates.length > 0 ? (
@@ -279,50 +317,48 @@ export function ReferenceTransactionsDialog({
                 </p>
             )}
 
-            <div className="mt-4 rounded-xl border border-line bg-[#F7FAF8] p-4">
+            <div className="mt-4 rounded-xl border border-line bg-surface-low/60 p-4">
                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                     <h4 className="text-xs font-bold text-ink">
                         {`Tren Harga Harian Sebanding (per ${item.unit})`}
                     </h4>
                     <span className="text-[11px] text-muted tabular-nums">
-                        {`${formatCompactDate(referenceStart)} – ${formatCompactDate(referenceEnd)}`}
+                        {formatRangeLabel(referenceStart, referenceEnd)}
                     </span>
                 </div>
-                {comparablePoints.length > 0 ? (
+                {comparablePoints.length > 0 || noteChartPoints.length > 0 ? (
                     <>
                         <div className="h-[220px]">
                             <ChartCanvas
                                 config={dailyTrendConfig}
-                                ariaLabel={`Grafik tren harga beli harian ${item.name} per ${item.unit} pada ${periodLabel}`}
+                                ariaLabel={`Grafik tren harga beli harian ${item.name} per ${item.unit} pada ${formatRangeLabel(referenceStart, referenceEnd)}`}
                             />
                         </div>
                         <p className="mt-2 text-[11px] text-muted">
-                            {item.multi_price_dates.length > 0
-                                ? 'Titik cokelat menandakan lebih dari satu harga pada tanggal yang sama tanpa urutan intra-hari.'
-                                : 'Satu titik menampilkan satu transaksi sebanding pada tanggal pembeliannya.'}
+                            Garis terputus menunjukkan hari tanpa pembelian. Segitiga hijau menampilkan catatan pasar manual sebagai pembanding terpisah.
                         </p>
                     </>
                 ) : (
                     <p className="rounded-lg border border-dashed border-line bg-white px-4 py-5 text-center text-xs text-muted">
-                        {`Belum ada pembelian dengan satuan sebanding pada ${periodLabel} untuk menampilkan tren harian.`}
+                        Belum ada pembelian terkonfirmasi pada rentang ini untuk menampilkan tren harian.
                     </p>
                 )}
             </div>
 
             {item.transactions.length === 0 ? (
                 <p className="mt-4 text-sm text-muted">
-                    {`Belum ada pembelian terverifikasi pada ${periodLabel} untuk SKU ini.`}
+                    Belum ada pembelian terkonfirmasi pada rentang ini untuk SKU ini.
                 </p>
             ) : (
                 <div
                     role="region"
                     tabIndex={0}
                     aria-labelledby={tableCaptionId}
-                    className="mt-4 max-h-[60vh] overflow-x-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="table-region mt-4 max-h-[50vh] overflow-auto rounded-xl border border-line bg-white"
                 >
                     <table className="w-full min-w-[680px] text-left text-xs tabular-nums text-ink">
                         <caption id={tableCaptionId} className="px-3 py-2.5 text-left font-semibold text-ink">
-                            {`Seluruh transaksi ${item.name} periode ${periodLabel}`}
+                            {`Seluruh transaksi ${item.name} (${formatRangeLabel(referenceStart, referenceEnd)})`}
                         </caption>
                         <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-muted">
                             <tr>
@@ -386,58 +422,74 @@ export function ReferenceTransactionsDialog({
                     </table>
                 </div>
             )}
+
+            {noteGroups.length > 0 && (
+                <div className="mt-4 rounded-xl border border-line bg-surface-low/50 p-3.5 text-xs">
+                    <h4 className="font-bold text-ink">
+                        Catatan pasar manual (terpisah dari rata-rata nota)
+                    </h4>
+                    <ul className="mt-2 space-y-2">
+                        {noteGroups.map((grp) => (
+                            <li key={grp.key} className="rounded-lg border border-line bg-white px-3 py-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-semibold text-ink">
+                                        {`${formatCompactDate(grp.date)} · ${formatRupiah(grp.active.price)}/${grp.unit}`}
+                                    </span>
+                                    <Badge variant="info">
+                                        {grp.history.length > 0 ? `Aktif (${grp.history.length} versi lama)` : 'Aktif'}
+                                    </Badge>
+                                </div>
+                                <p className="mt-0.5 text-[11px] text-muted">
+                                    {`${formatCompactDateTime(grp.active.recorded_at)} · ${grp.active.changed_by}`}
+                                    {grp.active.reason ? ` · ${grp.active.reason}` : ''}
+                                </p>
+                                {grp.history.length > 0 && (
+                                    <details className="mt-1.5">
+                                        <summary className="cursor-pointer text-[11px] font-medium text-secondary">
+                                            {`Lihat ${grp.history.length} versi sebelumnya`}
+                                        </summary>
+                                        <ul className="mt-1 space-y-1 border-t border-line pt-1 text-[11px] text-muted">
+                                            {grp.history.map((rev) => (
+                                                <li key={rev.id}>
+                                                    {`${formatRupiah(rev.price)}/${rev.unit} · ${formatCompactDateTime(rev.recorded_at)} · ${rev.changed_by}`}
+                                                    {rev.reason ? ` — ${rev.reason}` : ''}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </details>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
         </>
     );
 }
 
 export default function PurchaseReferencePanel({
     catalog,
-    startsOn,
-    onReferenceLoaded,
+    itemsById,
+    refWindow,
+    hasUnappliedRange,
 }: PurchaseReferencePanelProps) {
     const searchInputId = useId();
     const tableCaptionId = useId();
     const [skuQuery, setSkuQuery] = useState('');
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const [staleNotice, setStaleNotice] = useState('');
-    const [data, setData] = useState<PreviousMonthPurchaseReferenceResponse | null>(null);
-    const abortRef = useRef<AbortController | null>(null);
-    const requestIdRef = useRef(0);
-    const prevStartsOnRef = useRef(startsOn);
-    const hasDataRef = useRef(false);
-
-    const cancelActiveRequest = () => {
-        requestIdRef.current += 1;
-        if (abortRef.current) {
-            abortRef.current.abort();
-            abortRef.current = null;
+    const data = useMemo(() => {
+        if (!refWindow || !selectedIds.length) {
+            return null;
         }
-    };
 
-    useEffect(() => {
-        return () => cancelActiveRequest();
-    }, []);
-
-    useEffect(() => {
-        if (prevStartsOnRef.current !== startsOn) {
-            prevStartsOnRef.current = startsOn;
-            const hadDataOrLoading = hasDataRef.current || abortRef.current !== null;
-            cancelActiveRequest();
-            hasDataRef.current = false;
-            setData(null);
-            setLoading(false);
-            setError('');
-            setStaleNotice(
-                hadDataOrLoading
-                    ? 'Tanggal mulai draf berubah. Klik Muat Referensi untuk memeriksa bulan kalender sebelumnya.'
-                    : '',
-            );
-        }
-    }, [startsOn]);
-
-    const refWindow = useMemo(() => previewPreviousCalendarMonth(startsOn), [startsOn]);
+        return {
+            reference_start: refWindow.start,
+            reference_end: refWindow.end,
+            reference_period_label: refWindow.label,
+            items: selectedIds.map((id) => itemsById[id]).filter(Boolean),
+        };
+    }, [refWindow, selectedIds, itemsById]);
 
     const filteredCatalog = useMemo(() => {
         const needle = skuQuery.trim().toLowerCase();
@@ -469,106 +521,8 @@ export default function PurchaseReferencePanel({
         const nextIds = isSelected
             ? selectedIds.filter((item) => item !== id)
             : [...selectedIds, id];
-        const hadDataOrLoading = hasDataRef.current || abortRef.current !== null || staleNotice !== '';
-
-        cancelActiveRequest();
-        hasDataRef.current = false;
         setSelectedIds(nextIds);
-        setData(null);
-        setLoading(false);
         setError('');
-        setStaleNotice(
-            hadDataOrLoading && nextIds.length > 0
-                ? 'Pilihan SKU berubah. Klik Muat Referensi untuk memperbarui ringkasan.'
-                : '',
-        );
-    };
-
-    const loadReference = async () => {
-        if (!startsOn) {
-            cancelActiveRequest();
-            hasDataRef.current = false;
-            setData(null);
-            setLoading(false);
-            setError('Isi tanggal mulai draf terlebih dahulu.');
-            return;
-        }
-        if (selectedIds.length === 0) {
-            cancelActiveRequest();
-            hasDataRef.current = false;
-            setData(null);
-            setLoading(false);
-            setError('Pilih minimal satu SKU untuk melihat referensi.');
-            return;
-        }
-
-        cancelActiveRequest();
-        const requestId = requestIdRef.current;
-        const controller = new AbortController();
-        abortRef.current = controller;
-
-        hasDataRef.current = false;
-        setData(null);
-        setLoading(true);
-        setError('');
-        setStaleNotice('');
-
-        try {
-            const params = new URLSearchParams({ starts_on: startsOn });
-            for (const id of selectedIds) {
-                params.append('ingredient_ids[]', String(id));
-            }
-
-            const response = await fetch(`${REFERENCE_ENDPOINT}?${params.toString()}`, {
-                method: 'GET',
-                headers: { Accept: 'application/json' },
-                credentials: 'same-origin',
-                signal: controller.signal,
-            });
-
-            const payload = await response.json().catch(() => null);
-            if (requestId !== requestIdRef.current) {
-                return;
-            }
-
-            if (!response.ok) {
-                const firstError =
-                    payload && typeof payload === 'object' && 'errors' in payload
-                        ? Object.values(payload.errors as Record<string, string[]>).flat()[0]
-                        : null;
-                setError(
-                    firstError ||
-                        (payload && typeof payload === 'object' && 'message' in payload
-                            ? String(payload.message)
-                            : 'Gagal memuat referensi harga beli.'),
-                );
-                return;
-            }
-
-            if (
-                !payload ||
-                typeof payload !== 'object' ||
-                !Array.isArray((payload as { items?: unknown }).items)
-            ) {
-                setError('Format respons referensi harga beli tidak valid. Silakan muat ulang halaman.');
-                return;
-            }
-
-            hasDataRef.current = true;
-            const parsed = payload as PreviousMonthPurchaseReferenceResponse;
-            setData(parsed);
-            onReferenceLoaded?.(parsed);
-        } catch (err) {
-            if ((err as { name?: string })?.name === 'AbortError' || requestId !== requestIdRef.current) {
-                return;
-            }
-            setError('Koneksi gagal saat memuat referensi harga beli.');
-        } finally {
-            if (requestId === requestIdRef.current) {
-                abortRef.current = null;
-                setLoading(false);
-            }
-        }
     };
 
     const chartItems = useMemo(
@@ -608,7 +562,7 @@ export default function PurchaseReferencePanel({
                     {
                         label: 'Maks',
                         data: chartItems.map((item) => item.max_buy_price),
-                        backgroundColor: '#276C55',
+                        backgroundColor: '#15803D',
                         borderRadius: 6,
                     },
                 ],
@@ -626,7 +580,7 @@ export default function PurchaseReferencePanel({
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 16,
-                            color: '#526074',
+                            color: '#5B666E',
                         },
                     },
                     tooltip: {
@@ -652,29 +606,34 @@ export default function PurchaseReferencePanel({
     );
 
     return (
-        <section className="space-y-3 rounded-xl border border-line bg-[#F7FAF8] p-4">
+        <section className="space-y-3 rounded-xl border border-line bg-surface-low/60 p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-bold text-ink">
-                            Referensi Harga Beli Bulan Sebelumnya
+                            Grafik Perbandingan Acuan Pembelian
                         </h3>
-                        <Badge variant="warning">Khusus Admin · Baca-saja</Badge>
+                        <Badge variant="warning">Khusus Pemilik · Baca-saja</Badge>
                     </div>
                     <p className="mt-1 text-xs text-muted">
                         {refWindow
-                            ? `Acuan bulan sebelumnya: ${refWindow.label} (${formatCompactDate(refWindow.start)} – ${formatCompactDate(refWindow.end)}). `
-                            : 'Isi tanggal mulai draf untuk menentukan bulan acuan. '}
-                        Hanya baca; tidak mengubah draf atau kontrak terbit.
+                            ? `Rentang acuan aktif: ${formatRangeLabel(refWindow.start, refWindow.end)}. Sinkron dengan tabel draf di atas.`
+                            : 'Isi tanggal mulai draf atau tentukan rentang acuan untuk membandingkan harga beli.'}
                     </p>
                 </div>
             </div>
+
+            {hasUnappliedRange && (
+                <p role="status" className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
+                    Rentang baru belum diterapkan pada tabel draf. Tekan <strong>Terapkan acuan</strong> untuk menyamakan tabel dan grafik.
+                </p>
+            )}
 
             <div className="space-y-2">
                 <div className="flex flex-wrap items-end gap-2">
                     <div className="min-w-[200px] flex-1">
                         <label htmlFor={searchInputId} className="mb-1 block text-xs font-semibold text-ink">
-                            Cari &amp; Pilih SKU untuk Referensi
+                            Cari &amp; Pilih SKU untuk Grafik
                         </label>
                         <input
                             id={searchInputId}
@@ -693,30 +652,13 @@ export default function PurchaseReferencePanel({
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={selectedIds.length === 0 && !data}
+                        disabled={selectedIds.length === 0}
                         onClick={() => {
-                            cancelActiveRequest();
-                            hasDataRef.current = false;
                             setSelectedIds([]);
-                            setData(null);
                             setError('');
-                            setStaleNotice('');
-                            setLoading(false);
                         }}
                     >
                         Kosongkan Pilihan
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        loading={loading}
-                        loadingText="Memuat..."
-                        disabled={!startsOn || selectedIds.length === 0}
-                        onClick={loadReference}
-                    >
-                        <Icon name="search" className="h-3.5 w-3.5" />
-                        <span>{`Muat Referensi (${selectedIds.length})`}</span>
                     </Button>
                 </div>
 
@@ -759,17 +701,13 @@ export default function PurchaseReferencePanel({
             {error && (
                 <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
                 >
-                    <Icon name="alert" className="h-4 w-4 shrink-0" />
-                    <span>{error}</span>
+                    <div className="flex items-center gap-2">
+                        <Icon name="alert" className="h-4 w-4 shrink-0" />
+                        <span>{error}</span>
+                    </div>
                 </div>
-            )}
-
-            {staleNotice && (
-                <p role="status" className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
-                    {staleNotice}
-                </p>
             )}
 
             {data && (
@@ -777,10 +715,10 @@ export default function PurchaseReferencePanel({
                     <div className="rounded-xl border border-line bg-white p-4">
                         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                             <h4 className="text-xs font-bold text-ink">
-                                {`Ringkasan Min / Rata-rata Tertimbang / Maks · ${data.reference_period_label}`}
+                                {`Ringkasan Min / Rata-rata Tertimbang / Maks · ${formatRangeLabel(data.reference_start, data.reference_end)}`}
                             </h4>
                             <span className="text-[11px] text-muted tabular-nums">
-                                {`${formatCompactDate(data.reference_start)} – ${formatCompactDate(data.reference_end)}`}
+                                {formatRangeLabel(data.reference_start, data.reference_end)}
                             </span>
                         </div>
                         {data.items.length > CHART_SKU_LIMIT && (
@@ -792,12 +730,12 @@ export default function PurchaseReferencePanel({
                             <div className="h-[240px]">
                                 <ChartCanvas
                                     config={barConfig}
-                                    ariaLabel={`Grafik perbandingan harga beli minimum, rata-rata tertimbang, dan maksimum bulan ${data.reference_period_label}`}
+                                    ariaLabel={`Grafik perbandingan harga beli minimum, rata-rata tertimbang, dan maksimum rentang ${formatRangeLabel(data.reference_start, data.reference_end)}`}
                                 />
                             </div>
                         ) : (
                             <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-xs text-muted">
-                                {`Belum ada pembelian dengan satuan sebanding pada ${data.reference_period_label} untuk 6 SKU pertama.`}
+                                Belum ada pembelian terkonfirmasi pada rentang ini untuk 6 SKU pertama.
                             </p>
                         )}
                     </div>
@@ -806,11 +744,11 @@ export default function PurchaseReferencePanel({
                         role="region"
                         tabIndex={0}
                         aria-labelledby={tableCaptionId}
-                        className="max-h-[60vh] overflow-x-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="table-region max-h-[60vh] overflow-auto rounded-xl border border-line bg-white"
                     >
                         <table className="w-full min-w-[740px] text-left text-xs tabular-nums text-ink">
                             <caption id={tableCaptionId} className="px-4 py-2.5 text-left font-bold text-ink">
-                                {`Referensi Harga Beli Terverifikasi (${data.items.length} SKU · ${data.reference_period_label})`}
+                                {`Referensi Harga Beli Terkonfirmasi (${data.items.length} SKU · ${formatRangeLabel(data.reference_start, data.reference_end)})`}
                             </caption>
                             <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-muted">
                                 <tr>
@@ -824,78 +762,84 @@ export default function PurchaseReferencePanel({
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-line">
-                                {data.items.map((item) => (
-                                    <tr key={item.ingredient_id} className="hover:bg-[#F7FAF8]">
-                                        <th scope="row" className="min-w-44 p-3 font-semibold text-ink">
-                                            <span className="mr-1 text-muted">{`#${item.ingredient_id}`}</span>
-                                            {item.name}
-                                            <span className="block font-normal text-muted">{item.unit}</span>
-                                        </th>
-                                        <td className="whitespace-nowrap p-3 text-right">
-                                            {item.period_transaction_count}
-                                        </td>
-                                        <td className="whitespace-nowrap p-3 text-right">
-                                            {formatPrice(item.min_buy_price)}
-                                        </td>
-                                        <td className="whitespace-nowrap p-3 text-right">
-                                            {formatPrice(item.max_buy_price)}
-                                        </td>
-                                        <td className="whitespace-nowrap p-3 text-right font-semibold">
-                                            {formatPrice(item.weighted_avg_buy_price)}
-                                        </td>
-                                        <td className="min-w-48 p-3 text-muted">
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {item.transactions.length === 0 && (
-                                                    <span>{`Kosong pada ${data.reference_period_label}`}</span>
-                                                )}
-                                                {item.incompatible_lines_count > 0 && (
-                                                    <Badge variant="warning">
-                                                        {`${item.incompatible_lines_count} satuan tak sebanding`}
-                                                    </Badge>
-                                                )}
-                                                {item.multi_price_dates.length > 0 ? (
-                                                    <Badge variant="warning">
-                                                        {item.multi_price_dates.length === 1
-                                                            ? `Multi-harga · ${formatCompactDate(item.multi_price_dates[0])}`
-                                                            : `Multi-harga · ${item.multi_price_dates.length} tanggal`}
-                                                    </Badge>
-                                                ) : (
-                                                    item.same_day_order_ambiguous && (
-                                                        <Badge variant="warning">Multi-harga hari sama</Badge>
-                                                    )
-                                                )}
-                                                {item.transactions.length > 0 &&
-                                                    item.incompatible_lines_count === 0 &&
-                                                    item.multi_price_dates.length === 0 &&
-                                                    !item.same_day_order_ambiguous && (
-                                                        <span>Siap dijadikan acuan</span>
+                                {data.items.map((item) => {
+                                    const noteCount = groupMarketNotes(item.market_notes).length;
+                                    return (
+                                        <tr key={item.ingredient_id} className="hover:bg-surface-low/60">
+                                            <th scope="row" className="min-w-44 p-3 font-semibold text-ink">
+                                                <span className="mr-1 text-muted">{`#${item.ingredient_id}`}</span>
+                                                {item.name}
+                                                <span className="block font-normal text-muted">{item.unit}</span>
+                                            </th>
+                                            <td className="whitespace-nowrap p-3 text-right">
+                                                {item.period_transaction_count}
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 text-right">
+                                                {formatPrice(item.min_buy_price)}
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 text-right">
+                                                {formatPrice(item.max_buy_price)}
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 text-right font-semibold">
+                                                {formatPrice(item.weighted_avg_buy_price)}
+                                            </td>
+                                            <td className="min-w-48 p-3 text-muted">
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {item.transactions.length === 0 && (
+                                                        <span>Belum ada nota</span>
                                                     )}
-                                            </div>
-                                        </td>
-                                        <td className="whitespace-nowrap p-3 text-right">
-                                            <Dialog>
-                                                <DialogTrigger asChild>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="secondary"
-                                                        aria-label={`Lihat transaksi ${item.name}`}
-                                                    >
-                                                        Lihat Transaksi
-                                                    </Button>
-                                                </DialogTrigger>
-                                                <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto text-left">
-                                                    <ReferenceTransactionsDialog
-                                                        item={item}
-                                                        periodLabel={data.reference_period_label}
-                                                        referenceStart={data.reference_start}
-                                                        referenceEnd={data.reference_end}
-                                                    />
-                                                </DialogContent>
-                                            </Dialog>
-                                        </td>
-                                    </tr>
-                                ))}
+                                                    {noteCount > 0 && (
+                                                        <Badge variant="info">{`${noteCount} tgl catatan manual`}</Badge>
+                                                    )}
+                                                    {item.incompatible_lines_count > 0 && (
+                                                        <Badge variant="warning">
+                                                            {`${item.incompatible_lines_count} satuan tak sebanding`}
+                                                        </Badge>
+                                                    )}
+                                                    {item.multi_price_dates.length > 0 ? (
+                                                        <Badge variant="warning">
+                                                            {item.multi_price_dates.length === 1
+                                                                ? `Multi-harga · ${formatCompactDate(item.multi_price_dates[0])}`
+                                                                : `Multi-harga · ${item.multi_price_dates.length} tanggal`}
+                                                        </Badge>
+                                                    ) : (
+                                                        item.same_day_order_ambiguous && (
+                                                            <Badge variant="warning">Multi-harga hari sama</Badge>
+                                                        )
+                                                    )}
+                                                    {item.transactions.length > 0 &&
+                                                        item.incompatible_lines_count === 0 &&
+                                                        item.multi_price_dates.length === 0 &&
+                                                        !item.same_day_order_ambiguous && (
+                                                            <span>Siap dijadikan acuan</span>
+                                                        )}
+                                                </div>
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 text-right">
+                                                <Dialog>
+                                                    <DialogTrigger asChild>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="secondary"
+                                                            aria-label={`Lihat transaksi ${item.name}`}
+                                                        >
+                                                            Lihat Transaksi
+                                                        </Button>
+                                                    </DialogTrigger>
+                                                    <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto text-left">
+                                                        <ReferenceTransactionsDialog
+                                                            item={item}
+                                                            periodLabel={data.reference_period_label}
+                                                            referenceStart={data.reference_start}
+                                                            referenceEnd={data.reference_end}
+                                                        />
+                                                    </DialogContent>
+                                                </Dialog>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>

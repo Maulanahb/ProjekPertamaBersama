@@ -1,0 +1,282 @@
+export const MAX_REFERENCE_RANGE_DAYS = 366;
+
+export interface DailyTrendMathInput {
+    date: string;
+    weighted_avg_buy_price: number | null;
+    total_quantity?: number;
+    total_value?: number;
+}
+
+export interface MovingAverage7dPoint {
+    date: string;
+    x: number;
+    value: number;
+    daysInWindow: number;
+    totalQty: number;
+}
+
+export interface MovingAverage7dSeries {
+    byDate: Record<string, { value: number; daysInWindow: number; totalQty: number }>;
+    chartPoints: Array<{
+        x: number;
+        y: number | null;
+        date?: string;
+        daysInWindow?: number;
+        totalQty?: number;
+    }>;
+    latest: MovingAverage7dPoint | null;
+}
+
+export function isIsoDate(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+    const [y, m, d] = value.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function addDaysIso(isoDate: string, days: number): string {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + days));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function diffDaysInclusive(startIso: string, endIso: string): number {
+    if (!isIsoDate(startIso) || !isIsoDate(endIso) || endIso < startIso) {
+        return 0;
+    }
+    const [sy, sm, sd] = startIso.split('-').map(Number);
+    const [ey, em, ed] = endIso.split('-').map(Number);
+    const ms = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+    return Math.floor(ms / 86_400_000) + 1;
+}
+
+export function dayIndexFromStart(isoDate: string, startIso: string): number {
+    const [sy, sm, sd] = startIso.split('-').map(Number);
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(sy, sm - 1, sd)) / 86_400_000);
+}
+
+export function validateReferenceRange(
+    start: string,
+    end: string,
+    todayIso: string,
+): { startError: string | null; endError: string | null; rangeError: string | null } {
+    if (!start && !end) {
+        return {
+            startError: 'Isi tanggal awal acuan.',
+            endError: 'Isi tanggal akhir acuan.',
+            rangeError: 'Isi tanggal awal dan akhir acuan pembelian.',
+        };
+    }
+    const startError = !start
+        ? 'Tanggal awal wajib diisi.'
+        : !isIsoDate(start)
+          ? 'Format tanggal awal tidak valid.'
+          : start > todayIso
+            ? 'Tanggal awal tidak boleh di masa depan.'
+            : null;
+    const endError = !end
+        ? 'Tanggal akhir wajib diisi.'
+        : !isIsoDate(end)
+          ? 'Format tanggal akhir tidak valid.'
+          : end > todayIso
+            ? 'Tanggal akhir tidak boleh di masa depan.'
+            : null;
+    const rangeError =
+        !startError && !endError && start > end
+            ? 'Tanggal awal tidak boleh melewati tanggal akhir.'
+            : !startError && !endError && diffDaysInclusive(start, end) > MAX_REFERENCE_RANGE_DAYS
+              ? `Rentang tanggal acuan maksimal ${MAX_REFERENCE_RANGE_DAYS} hari (1 tahun).`
+              : null;
+
+    return { startError, endError, rangeError };
+}
+
+/**
+ * Hitung rata-rata bergerak 7 hari kalender inklusif [d-6, d] dari tren harian terkonfirmasi.
+ * Memakai pembobotan volume (total_value / total_quantity) bila seluruh titik dalam jendela
+ * memiliki bobot volume valid; jeda > 6 hari memutus garis karena jendela tidak tumpang tindih.
+ */
+export function computeMovingAverage7d(
+    trend: ReadonlyArray<DailyTrendMathInput>,
+    startIso: string,
+): MovingAverage7dSeries {
+    const active = trend
+        .filter((pt) => pt.weighted_avg_buy_price !== null)
+        .map((pt) => ({
+            date: pt.date,
+            x: dayIndexFromStart(pt.date, startIso),
+            price: pt.weighted_avg_buy_price as number,
+            totalQuantity: pt.total_quantity,
+            totalValue: pt.total_value,
+        }))
+        .filter((pt) => Number.isFinite(pt.x))
+        .sort((a, b) => a.x - b.x);
+
+    const byDate: Record<string, { value: number; daysInWindow: number; totalQty: number }> = {};
+    const chartPoints: MovingAverage7dSeries['chartPoints'] = [];
+    let latest: MovingAverage7dPoint | null = null;
+
+    for (let i = 0; i < active.length; i++) {
+        const cur = active[i];
+        let sumPrice = 0;
+        let sumQty = 0;
+        let sumValue = 0;
+        let count = 0;
+        let allWeighted = true;
+
+        for (let j = i; j >= 0; j--) {
+            const candidate = active[j];
+            if (cur.x - candidate.x > 6) {
+                break;
+            }
+            sumPrice += candidate.price;
+            count += 1;
+
+            if (
+                candidate.totalQuantity !== undefined &&
+                Number.isFinite(candidate.totalQuantity) &&
+                candidate.totalQuantity > 0 &&
+                candidate.totalValue !== undefined &&
+                Number.isFinite(candidate.totalValue)
+            ) {
+                sumQty += candidate.totalQuantity;
+                sumValue += candidate.totalValue;
+            } else {
+                allWeighted = false;
+            }
+        }
+
+        const totalQty = allWeighted ? Number(sumQty.toFixed(3)) : 0;
+        const value =
+            allWeighted && sumQty > 0
+                ? Number((sumValue / sumQty).toFixed(2))
+                : Number((sumPrice / count).toFixed(2));
+
+        byDate[cur.date] = { value, daysInWindow: count, totalQty };
+
+        const prev = chartPoints.at(-1);
+        if (prev && prev.y !== null && cur.x - prev.x > 6) {
+            chartPoints.push({ x: prev.x + 1, y: null });
+        }
+        chartPoints.push({ x: cur.x, y: value, date: cur.date, daysInWindow: count, totalQty });
+        latest = { date: cur.date, x: cur.x, value, daysInWindow: count, totalQty };
+    }
+
+    return { byDate, chartPoints, latest };
+}
+
+/**
+ * Hitung saran harga jual dari rata-rata tertimbang dan target margin (%).
+ * Pembulatan ke atas ke rupiah bulat: contoh 38.875 / (1 - 0.15) = 45.735,29 -> 45.736.
+ */
+export function suggestPriceFromMargin(avgBuyPrice: number | null, targetMarginPct: number): number | null {
+    if (
+        avgBuyPrice === null ||
+        !Number.isFinite(avgBuyPrice) ||
+        avgBuyPrice <= 0 ||
+        !Number.isFinite(targetMarginPct) ||
+        targetMarginPct < 0 ||
+        targetMarginPct >= 100
+    ) {
+        return null;
+    }
+
+    const raw = avgBuyPrice / (1 - targetMarginPct / 100);
+    if (!Number.isFinite(raw)) {
+        return null;
+    }
+    return Math.ceil(Number(raw.toFixed(6)));
+}
+
+/**
+ * Hitung estimasi margin (%) terhadap harga beli acuan: (harga_jual - acuan) / harga_jual * 100.
+ * Nilai jual Rp0 atau kosong mengembalikan null.
+ */
+export function computeEstimatedMarginPct(
+    sellPrice: number | null,
+    avgBuyPrice: number | null,
+): number | null {
+    if (
+        sellPrice === null ||
+        !Number.isFinite(sellPrice) ||
+        sellPrice <= 0 ||
+        avgBuyPrice === null ||
+        !Number.isFinite(avgBuyPrice)
+    ) {
+        return null;
+    }
+    return ((sellPrice - avgBuyPrice) / sellPrice) * 100;
+}
+
+export function validateTargetMarginInput(raw: string): { value: number | null; error: string | null } {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+        return { value: null, error: null };
+    }
+    const normalized = trimmed.replace(',', '.');
+    if (!/^\d+(\.\d+)?$/.test(normalized)) {
+        return { value: null, error: 'Masukkan angka persen yang valid.' };
+    }
+    const num = Number(normalized);
+    if (!Number.isFinite(num)) {
+        return { value: null, error: 'Masukkan angka persen yang valid.' };
+    }
+    if (num < 0 || num >= 100) {
+        return { value: null, error: 'Target margin harus di antara 0% sampai kurang dari 100%.' };
+    }
+    return { value: num, error: null };
+}
+
+/**
+ * Parser angka harga rupiah Indonesia yang menolak format ambigu (mis. ribuan koma "34,000").
+ */
+export function parseIndonesianPrice(raw: string): { value: number | null; error: string | null } {
+    const cleaned = raw.trim().replace(/^rp\.?\s*/i, '').trim();
+    if (!cleaned) {
+        return { value: null, error: 'Harga pasar wajib diisi.' };
+    }
+    if (cleaned.startsWith('-')) {
+        return { value: null, error: 'Harga pasar harus lebih dari nol.' };
+    }
+    if (!/^[\d.,]+$/.test(cleaned)) {
+        return { value: null, error: 'Format harga tidak valid. Contoh: 29500 atau 29.500.' };
+    }
+
+    let numericString: string;
+    if (cleaned.includes(',')) {
+        const match = cleaned.match(/^([1-9]\d{0,2}(?:\.\d{3})*|\d+),(\d{1,2})$/);
+        if (!match) {
+            return {
+                value: null,
+                error: 'Format angka tidak valid. Gunakan titik untuk ribuan dan koma untuk maksimal 2 desimal (contoh: 34.000,50).',
+            };
+        }
+        numericString = `${match[1].replaceAll('.', '')}.${match[2]}`;
+    } else if (cleaned.includes('.')) {
+        if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(cleaned)) {
+            numericString = cleaned.replaceAll('.', '');
+        } else if (/^\d+\.\d{1,2}$/.test(cleaned)) {
+            numericString = cleaned;
+        } else {
+            return {
+                value: null,
+                error: 'Format harga tidak valid. Gunakan contoh: 34.000 atau 34000.5.',
+            };
+        }
+    } else {
+        numericString = cleaned;
+    }
+
+    const value = Number(numericString);
+    if (!Number.isFinite(value) || value <= 0) {
+        return { value: null, error: 'Harga pasar harus lebih dari nol.' };
+    }
+    if (value > 999_999_999_999.99) {
+        return { value: null, error: 'Harga pasar melebihi batas maksimum.' };
+    }
+
+    return { value: Number(value.toFixed(2)), error: null };
+}

@@ -467,6 +467,7 @@ export interface PurchasePriceTransaction {
     unit_price: number;
     comparable: boolean;
     normalized_unit_price: number | null;
+    normalized_quantity: number | null;
     total_value: number;
     receipt_url: string;
 }
@@ -505,11 +506,23 @@ export interface PurchasePriceAnalytics {
     items: PurchasePriceRiskItem[];
 }
 
+export interface PurchaseMarketNote {
+    id: number;
+    date: string;
+    price: number;
+    reason: string | null;
+    changed_by: string;
+    recorded_at: string;
+    unit: string;
+}
+
 export interface PurchaseReferenceDailyTrendPoint {
     date: string;
     min_buy_price: number;
     max_buy_price: number;
     weighted_avg_buy_price: number | null;
+    total_quantity?: number;
+    total_value?: number;
     line_count: number;
     is_multi_price: boolean;
 }
@@ -529,6 +542,7 @@ export interface PreviousMonthPurchaseReferenceItem {
     multi_price_dates: string[];
     daily_trend: PurchaseReferenceDailyTrendPoint[];
     transactions: PurchasePriceTransaction[];
+    market_notes?: PurchaseMarketNote[];
 }
 
 export interface PreviousMonthPurchaseReferenceResponse {
