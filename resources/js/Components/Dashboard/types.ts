@@ -254,13 +254,123 @@ export interface DashboardSummary {
     period_end_receivables_count?: number;
 }
 
+export interface BiFinancePrevious {
+    revenue: number;
+    profit?: number | null;
+    cash_in_total: number;
+    receivables_total: number;
+}
+
+export interface BiFinanceAging {
+    days_0_30: number;
+    days_31_60: number;
+    days_over_60: number;
+}
+
+export interface BiFinancePayload {
+    previous_period: string;
+    previous: BiFinancePrevious;
+    aging: BiFinanceAging;
+    dso_days: number | null;
+    as_of: string;
+    incomplete_lines_count?: number;
+    margin_percent?: number | null;
+}
+
+export interface KpiBreakdownItem {
+    id: number;
+    label: string;
+    sublabel: string;
+    value: number | null;
+    share_pct: number | null;
+    is_overdue?: boolean;
+    note: string | null;
+    href: string;
+    route_name: string;
+}
+
+export interface KpiBreakdownsMap {
+    revenue?: KpiBreakdownItem[];
+    profit?: KpiBreakdownItem[];
+    receivables?: KpiBreakdownItem[];
+    cash_in?: KpiBreakdownItem[];
+}
+
+export interface ActionQueueItem {
+    id: string;
+    severity: 'critical' | 'warning' | 'info';
+    title: string;
+    detail: string;
+    age_label: string;
+    owner_label: string;
+    action_label: string;
+    href: string;
+    route_name: string;
+}
+
+export interface BiFunnelStage {
+    label: string;
+    count: number;
+    conversion_percent: number | null;
+    lead_hours: number | null;
+}
+
+export interface MonthlyTargets {
+    revenue: number | null;
+    margin_percent: number | null;
+    cash_in: number | null;
+}
+
+export interface DeliveryQuality {
+    period_label: string;
+    total_delivered: number;
+    on_time_count: number;
+    late_count: number;
+    on_time_rate_pct: number | null;
+    total_lines: number;
+    exact_count: number;
+    short_count: number;
+    over_count: number;
+    exact_rate_pct: number | null;
+}
+
+export interface SpendAnalyticsCategory {
+    category: string;
+    total_spend: number;
+    items_count: number;
+    share_pct: number;
+}
+
+export interface SpendAnalytics {
+    period_label: string;
+    previous_period_label: string;
+    current_spend: number;
+    current_orders_count: number;
+    previous_spend: number;
+    previous_orders_count: number;
+    mom_change_pct: number | null;
+    overdue_count: number;
+    overdue_total: number;
+    due_soon_count: number;
+    due_soon_total: number;
+    nearest_due_date: string | null;
+    nearest_due_invoice_number: string | null;
+    top_categories: SpendAnalyticsCategory[];
+}
+
 export interface PtMasAdminDashboardProps {
     period: string;
     today?: string;
     canViewProfit?: boolean;
     selectedCustomerId?: number | null;
+    analyticsMode?: boolean;
     activeOrders?: ActiveOrderRow[] | null;
     heroMetrics?: DashboardHeroMetrics;
+    biFinance?: BiFinancePayload | null;
+    kpiBreakdowns?: KpiBreakdownsMap | null;
+    actionQueue?: ActionQueueItem[] | null;
+    biFunnel?: BiFunnelStage[] | null;
+    monthlyTargets?: MonthlyTargets | null;
     dailyTrend?: DailyTrendPayload;
     timeReconciliation?: TimeReconciliationSummary | null;
     ownerReport?: OwnerFinancialReport | null;

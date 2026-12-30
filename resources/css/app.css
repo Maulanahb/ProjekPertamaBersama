@@ -528,9 +528,43 @@ table,
     transition-delay: 0.32s;
 }
 
+/* Styled native <progress> bar (Baseline-safe separate pseudo-element rules) */
+progress.mas-progress {
+    --progress-bar-radius: 9999px;
+    appearance: none;
+    border: 0 solid;
+    overflow: clip;
+    border-radius: var(--progress-bar-radius);
+    background: var(--progress-bar-track, #eceef1);
+}
+
+progress.mas-progress::-webkit-progress-bar {
+    background: transparent;
+}
+
+progress.mas-progress::-webkit-progress-value {
+    background: var(--progress-bar-fill, #15803d);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.3s ease;
+}
+
+progress.mas-progress::-moz-progress-bar {
+    background: var(--progress-bar-fill, #15803d);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.3s ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
+    }
+
+    progress.mas-progress::-webkit-progress-value {
+        transition: none;
+    }
+
+    progress.mas-progress::-moz-progress-bar {
+        transition: none;
     }
 
     .reveal,
