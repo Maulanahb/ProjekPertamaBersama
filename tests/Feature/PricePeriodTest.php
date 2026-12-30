@@ -386,6 +386,7 @@ class PricePeriodTest extends TestCase
         $this->assertEquals(32000, $gr['min_buy_price']);
         $this->assertEquals(40000, $gr['max_buy_price']);
         $this->assertEquals(34000, $gr['weighted_avg_buy_price']);
+        $this->assertEquals(2, array_sum(array_column($gr['transactions'], 'normalized_quantity')));
         $this->assertSame(['2026-12-12'], $gr['multi_price_dates']);
         $this->assertCount(2, $gr['transactions']);
 

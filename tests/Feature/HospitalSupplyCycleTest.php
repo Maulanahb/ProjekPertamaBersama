@@ -217,6 +217,7 @@ class HospitalSupplyCycleTest extends TestCase
                         'Pesanan RS',
                         'Belanja & Packing',
                         'Riwayat Transaksi',
+                        'Harga Beli',
                         'Harga Jual',
                         'Katalog Bahan (SKU)',
                         'Persediaan',
