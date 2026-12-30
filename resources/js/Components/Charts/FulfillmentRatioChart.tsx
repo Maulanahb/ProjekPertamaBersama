@@ -109,11 +109,34 @@ export default function FulfillmentRatioChart({
                         );
                     })}
                 </svg>
+            </div>
 
-                {hoveredRing && (
-                    <div className="pointer-events-none absolute -bottom-1 rounded-[10px] border border-ink/[0.08] bg-white px-2.5 py-1 text-xs font-medium text-ink shadow-popover">
-                        {hoveredRing.label}: <span className="font-bold tabular-nums">{hoveredRing.count}</span> baris item
-                    </div>
+            <div
+                aria-live="polite"
+                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs tabular-nums transition-colors ${
+                    hoveredRing
+                        ? 'border-ink/[0.1] bg-surface-low text-ink'
+                        : 'border-ink/[0.05] bg-surface-low/65 text-muted'
+                }`}
+            >
+                {hoveredRing ? (
+                    <>
+                        <span className="flex min-w-0 items-center gap-2 font-medium">
+                            <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: hoveredRing.color }}
+                            />
+                            <span className="truncate">{hoveredRing.label}</span>
+                        </span>
+                        <span className="shrink-0 font-semibold text-ink">
+                            {`${hoveredRing.count} baris (${Math.round((hoveredRing.count / safeTotal) * 100)}%)`}
+                        </span>
+                    </>
+                ) : (
+                    <>
+                        <span>{`Total ${total} baris item`}</span>
+                        <span>Arahkan pointer ke cincin</span>
+                    </>
                 )}
             </div>
 

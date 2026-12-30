@@ -23,6 +23,92 @@ function formatBadgeCount(count: number): string {
     return count > 99 ? '99+' : String(count);
 }
 
+function BentoPageSkeleton() {
+    return (
+        <div
+            data-page-skeleton="true"
+            className="skeleton-surface space-y-5"
+            aria-busy="true"
+            aria-hidden="true"
+            inert
+        >
+            {/* Skeleton PageHeader */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-2">
+                    <div className="skeleton-shape h-7 w-52 rounded-lg" />
+                    <div className="skeleton-shape h-4 w-80 max-w-full rounded-md" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="skeleton-shape h-10 w-44 rounded-full" />
+                    <div className="skeleton-shape h-10 w-36 rounded-full" />
+                    <div className="skeleton-shape h-10 w-24 rounded-full" />
+                </div>
+            </div>
+
+            {/* Skeleton Zona 1 Hero Bento Cards */}
+            <div className="grid gap-4 lg:grid-cols-2">
+                {[0, 1].map((idx) => (
+                    <div key={idx} className="bento-card flex flex-col gap-4 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex-1 space-y-2.5">
+                                <div className="skeleton-shape h-3.5 w-32 rounded" />
+                                <div className="skeleton-shape h-8 w-48 rounded-lg" />
+                                <div className="skeleton-shape h-3.5 w-56 rounded" />
+                            </div>
+                            <div className="skeleton-shape h-6 w-16 rounded-full" />
+                        </div>
+                        <div className="surface-well space-y-2 px-3 py-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="skeleton-shape h-3.5 w-28 rounded" />
+                                <div className="skeleton-shape h-3.5 w-20 rounded" />
+                            </div>
+                            <div className="skeleton-shape h-[72px] w-full rounded-lg" />
+                            <div className="flex items-center justify-between pt-1">
+                                <div className="skeleton-shape h-3 w-12 rounded" />
+                                <div className="skeleton-shape h-3 w-12 rounded" />
+                                <div className="skeleton-shape h-3 w-12 rounded" />
+                            </div>
+                        </div>
+                    </div>
+                ))}
+            </div>
+
+            {/* Skeleton Flow Strip */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((idx) => (
+                    <div
+                        key={idx}
+                        className="flex items-center justify-between gap-3 rounded-card border border-ink/[0.06] bg-surface-bright px-4 py-3.5 shadow-card"
+                    >
+                        <div className="space-y-2">
+                            <div className="skeleton-shape h-3.5 w-24 rounded" />
+                            <div className="skeleton-shape h-7 w-12 rounded-md" />
+                        </div>
+                        <div className="skeleton-shape h-4 w-4 rounded-full" />
+                    </div>
+                ))}
+            </div>
+
+            {/* Skeleton Main Table / Section Card */}
+            <div className="bento-card p-5">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="skeleton-shape h-5 w-48 rounded-md" />
+                    <div className="flex gap-2">
+                        <div className="skeleton-shape h-8 w-28 rounded-full" />
+                        <div className="skeleton-shape h-8 w-32 rounded-full" />
+                    </div>
+                </div>
+                <div className="space-y-3 rounded-xl border border-ink/[0.06] p-4">
+                    <div className="skeleton-shape h-8 w-full rounded-md" />
+                    <div className="skeleton-shape h-11 w-full rounded-md" />
+                    <div className="skeleton-shape h-11 w-full rounded-md" />
+                    <div className="skeleton-shape h-11 w-full rounded-md" />
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function SidebarGroup({
     group,
     badges,
@@ -259,6 +345,39 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
         getNavigationState,
         getNavigationState,
     );
+    const isRouteLoading = navState.isNavigating && navState.pendingUrl !== null;
+    const [showSkeleton, setShowSkeleton] = useState(false);
+    const [navStatusMessage, setNavStatusMessage] = useState('');
+    const lastNavAnnouncementRef = useRef('');
+
+    useEffect(() => {
+        if (!isRouteLoading) {
+            setShowSkeleton(false);
+            setNavStatusMessage('');
+            return;
+        }
+
+        const showTimer = window.setTimeout(() => {
+            setShowSkeleton(true);
+            const baseMsg = 'Memuat tampilan';
+            const nextMsg =
+                lastNavAnnouncementRef.current === baseMsg
+                    ? `${baseMsg}\u00A0`
+                    : baseMsg;
+            lastNavAnnouncementRef.current = nextMsg;
+            setNavStatusMessage(nextMsg);
+        }, 80);
+
+        const safetyTimer = window.setTimeout(() => {
+            setShowSkeleton(false);
+            setNavStatusMessage('');
+        }, 15_000);
+
+        return () => {
+            window.clearTimeout(showTimer);
+            window.clearTimeout(safetyTimer);
+        };
+    }, [isRouteLoading, navState.pendingUrl]);
 
     const activeNavSignature = useMemo(
         () =>
@@ -708,7 +827,13 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         tabIndex={-1}
                         className="min-w-0 flex-1 scroll-mt-20 p-4 sm:p-6"
                     >
-                        {children}
+                        <p className="sr-only" role="status">
+                            {navStatusMessage}
+                        </p>
+                        {showSkeleton && <BentoPageSkeleton />}
+                        <div className={showSkeleton ? 'hidden' : undefined}>
+                            {children}
+                        </div>
                     </main>
                 </div>
             </div>

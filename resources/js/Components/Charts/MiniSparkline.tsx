@@ -155,13 +155,41 @@ export default function MiniSparkline({
     const shownPoint = points[shownIndex];
     const shownCoord = coords[shownIndex];
 
+    const handleSvgPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+        if (points.length <= 1) {
+            setActiveIndex(0);
+            return;
+        }
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0) {
+            return;
+        }
+        const svgX = ((event.clientX - rect.left) / rect.width) * width;
+        const clamped = Math.max(0, Math.min(1, (svgX - padX) / innerW));
+        const idx = Math.round(clamped * (points.length - 1));
+        setActiveIndex(idx);
+    };
+
     return (
         <div className="surface-well space-y-1.5 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                <span className="truncate text-muted">
-                    {shownPoint
-                        ? `${xAxisLabel}: ${shownPoint.label}${shownPoint.meta ? ` · ${shownPoint.meta}` : ''}`
-                        : ''}
+            <div
+                className={`flex items-center justify-between gap-2 rounded-md text-xs tabular-nums transition-colors duration-150 ${
+                    activeIndex !== null
+                        ? 'bg-white px-2 py-1 shadow-[0_1px_2px_rgba(22,32,26,0.06)] ring-1 ring-ink/[0.08]'
+                        : 'px-0.5 py-0.5'
+                }`}
+            >
+                <span className="flex min-w-0 items-center gap-1.5 truncate text-muted">
+                    <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: color }}
+                        aria-hidden="true"
+                    />
+                    <span className="truncate">
+                        {shownPoint
+                            ? `${xAxisLabel}: ${shownPoint.label}${shownPoint.meta ? ` · ${shownPoint.meta}` : ''}`
+                            : ''}
+                    </span>
                 </span>
                 <span className="shrink-0 font-semibold text-ink">
                     {shownPoint ? formatValue(shownPoint.value) : ''}
@@ -179,9 +207,10 @@ export default function MiniSparkline({
                 <div className="min-w-0 flex-1">
                     <svg
                         viewBox={`0 0 ${width} ${height}`}
-                        className="h-[72px] w-full overflow-visible"
+                        className="h-[72px] w-full cursor-crosshair overflow-visible"
                         role="img"
                         aria-label={ariaLabel}
+                        onPointerMove={handleSvgPointerMove}
                         onMouseLeave={() => setActiveIndex(null)}
                     >
                         <defs>
@@ -244,9 +273,16 @@ export default function MiniSparkline({
                                     x2={shownCoord.x}
                                     y2={height - padBottom}
                                     stroke={color}
-                                    strokeOpacity="0.25"
+                                    strokeOpacity={activeIndex !== null ? '0.4' : '0.22'}
                                     strokeWidth="1"
                                     strokeDasharray="2 2"
+                                />
+                                <circle
+                                    cx={shownCoord.x}
+                                    cy={shownCoord.y}
+                                    r={activeIndex !== null ? '7.5' : '5'}
+                                    fill={color}
+                                    fillOpacity={activeIndex !== null ? '0.18' : '0.1'}
                                 />
                                 <circle
                                     cx={shownCoord.x}

@@ -438,6 +438,50 @@
         @apply rounded-xl border border-ink/[0.05] bg-surface-low shadow-well;
     }
 
+    @keyframes ptmas-skeleton-shimmer {
+        from {
+            background-position: 100% 0;
+        }
+        to {
+            background-position: -100% 0;
+        }
+    }
+
+    .skeleton-surface {
+        --skeleton-tone: color-mix(in oklab, var(--color-ink) 9%, var(--color-surface-low));
+        --skeleton-highlight: color-mix(in oklab, #ffffff 68%, var(--skeleton-tone));
+    }
+
+    .skeleton-shape {
+        background-color: var(--skeleton-tone);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .skeleton-shape {
+            background-image: linear-gradient(
+                110deg,
+                transparent 25%,
+                var(--skeleton-highlight) 50%,
+                transparent 75%
+            );
+            background-size: 200% 100%;
+            background-attachment: fixed;
+            animation: ptmas-skeleton-shimmer 1.6s linear infinite;
+        }
+    }
+
+    @media (forced-colors: active) {
+        .skeleton-surface {
+            --skeleton-tone: GrayText;
+            --skeleton-highlight: GrayText;
+        }
+
+        .skeleton-shape {
+            forced-color-adjust: none;
+            background-image: none;
+        }
+    }
+
     /* Chip status */
     .chip {
         @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium;

@@ -10,6 +10,7 @@ import {
 } from "react";
 import OwnerFinancialReportPanel, {
     ReportDetails,
+    type ReportDetailSection,
     TAX_STATUS_NOTICE,
     formatInvoiceAdjustment,
     getHospitalAllocations,
@@ -25,13 +26,6 @@ import AppLink from "@/Components/Navigation/AppLink";
 import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/Alert";
 import Badge, { type BadgeVariant } from "@/Components/Ui/Badge";
 import Button from "@/Components/Ui/Button";
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogTitle,
-} from "@/Components/Ui/Dialog";
 import Icon from "@/Components/Ui/Icon";
 import PageHeader from "@/Components/Ui/PageHeader";
 import ErpLayout from "@/Layouts/ErpLayout";
@@ -503,9 +497,23 @@ export default function PtMasAdminDashboard({
             ) ?? null,
         [ownerReport, selectedHospitalId],
     );
-    const selectHospital = (hospital: OwnerReportHospitalRow | null) => {
-        const nextId = hospital?.customer_id ?? null;
+    const hospitalPanelRef = useRef<HTMLElement | null>(null);
+    const [hospitalDetailTab, setHospitalDetailTab] =
+        useState<ReportDetailSection>("items");
+    const selectHospital = (
+        hospital: OwnerReportHospitalRow | null,
+        opts?: { toggle?: boolean; scroll?: boolean },
+    ) => {
+        const nextId =
+            hospital === null
+                ? null
+                : opts?.toggle && selectedHospitalId === hospital.customer_id
+                  ? null
+                  : hospital.customer_id;
         setSelectedHospitalId(nextId);
+        if (nextId !== null) {
+            setHospitalDetailTab("items");
+        }
         if (typeof window !== "undefined") {
             const nextUrl = new URL(window.location.href);
             if (nextId !== null) {
@@ -518,6 +526,14 @@ export default function PtMasAdminDashboard({
                 "",
                 nextUrl.toString(),
             );
+            if (nextId !== null && opts?.scroll) {
+                window.requestAnimationFrame(() => {
+                    hospitalPanelRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "nearest",
+                    });
+                });
+            }
         }
     };
     const tabRefs = useRef<
@@ -531,6 +547,10 @@ export default function PtMasAdminDashboard({
     const [discrepancyFilter, setDiscrepancyFilter] = useState<
         "all" | "short_return" | "over"
     >("all");
+    const [hoveredPriceIdx, setHoveredPriceIdx] = useState<number | null>(null);
+    const [hoveredTopItemKey, setHoveredTopItemKey] = useState<string | null>(
+        null,
+    );
 
     const priceForm = useForm({
         ingredient_id: safeVolatileOptions[0]
@@ -595,6 +615,17 @@ export default function PtMasAdminDashboard({
         [safeMarketTrend, selectedCommodityId],
     );
 
+    const chartTooltipStyle = {
+        backgroundColor: "rgba(22, 32, 26, 0.94)",
+        titleColor: "#FFFFFF",
+        bodyColor: "#EEF3F0",
+        borderColor: "rgba(220, 229, 223, 0.25)",
+        borderWidth: 1,
+        padding: 10,
+        cornerRadius: 10,
+        boxPadding: 5,
+    } as const;
+
     // BI Chart #1: Line Chart Time-Series Tren Harga Beli (Nota Pembelian) vs Harga Kontrak
     const trendLineConfig = useMemo<ChartConfiguration<"line">>(() => {
         const points = Array.isArray(activeTrend?.points)
@@ -644,6 +675,14 @@ export default function PtMasAdminDashboard({
                 responsive: true,
                 maintainAspectRatio: false,
                 interaction: { mode: "index", intersect: false },
+                onHover: (event, elements) => {
+                    const target = event?.native?.target as HTMLElement | null;
+                    if (target) {
+                        target.style.cursor = elements.length
+                            ? "pointer"
+                            : "default";
+                    }
+                },
                 plugins: {
                     legend: {
                         position: "bottom",
@@ -657,6 +696,7 @@ export default function PtMasAdminDashboard({
                         },
                     },
                     tooltip: {
+                        ...chartTooltipStyle,
                         callbacks: {
                             label: (ctx) => {
                                 if (ctx.raw === null || ctx.raw === undefined) {
@@ -759,6 +799,15 @@ export default function PtMasAdminDashboard({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                interaction: { mode: "index", intersect: false },
+                onHover: (event, elements) => {
+                    const target = event?.native?.target as HTMLElement | null;
+                    if (target) {
+                        target.style.cursor = elements.length
+                            ? "pointer"
+                            : "default";
+                    }
+                },
                 plugins: {
                     legend: {
                         position: "bottom",
@@ -773,6 +822,7 @@ export default function PtMasAdminDashboard({
                         },
                     },
                     tooltip: {
+                        ...chartTooltipStyle,
                         callbacks: {
                             label: (ctx) =>
                                 `${ctx.dataset.label}: ${formatRupiah(Number(ctx.parsed.y ?? 0))}`,
@@ -1910,80 +1960,322 @@ export default function PtMasAdminDashboard({
                                     </p>
                                 ) : (
                                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                                        {hospitalRows.map((rs) => (
-                                            <button
-                                                key={rs.customer_id}
-                                                type="button"
-                                                onClick={() =>
-                                                    selectHospital(rs)
-                                                }
-                                                className="surface-well bento-interactive flex w-full min-w-0 flex-col justify-between p-4 text-left hover:border-primary/40 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                            >
-                                                <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-2">
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="break-words text-sm font-bold text-ink">
-                                                            {rs.customer_name}
-                                                        </p>
-                                                        <p className="mt-0.5 break-words text-xs text-muted">
-                                                            {`${rs.city || "-"} · ${rs.orders_count} pengiriman`}
-                                                        </p>
+                                        {hospitalRows.map((rs) => {
+                                            const isSelected =
+                                                selectedHospitalId ===
+                                                rs.customer_id;
+                                            return (
+                                                <button
+                                                    key={rs.customer_id}
+                                                    type="button"
+                                                    aria-expanded={isSelected}
+                                                    onClick={() =>
+                                                        selectHospital(rs, {
+                                                            toggle: true,
+                                                            scroll: true,
+                                                        })
+                                                    }
+                                                    className={`bento-interactive flex w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                        isSelected
+                                                            ? "border-primary bg-white shadow-card ring-2 ring-primary/15"
+                                                            : "border-ink/[0.06] bg-surface-low shadow-well hover:border-primary/40 hover:bg-white"
+                                                    }`}
+                                                >
+                                                    <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-2">
+                                                        <div className="min-w-0 flex-1">
+                                                            <p className="break-words text-sm font-bold text-ink">
+                                                                {
+                                                                    rs.customer_name
+                                                                }
+                                                            </p>
+                                                            <p className="mt-0.5 break-words text-xs text-muted">
+                                                                {`${rs.city || "-"} · ${rs.orders_count} pengiriman`}
+                                                            </p>
+                                                        </div>
+                                                        <HospitalMarginBadge
+                                                            complete={
+                                                                rs.is_cost_complete
+                                                            }
+                                                            pct={
+                                                                rs.estimated_gross_margin_pct
+                                                            }
+                                                        />
                                                     </div>
+
+                                                    <div className="mt-3 flex w-full min-w-0 flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
+                                                        <div className="min-w-0">
+                                                            <span className="block text-xs text-muted">
+                                                                {formatInvoiceAdjustment(
+                                                                    rs.invoice_adjustment,
+                                                                )
+                                                                    ? "Omzet Terkoreksi"
+                                                                    : "Omzet"}
+                                                            </span>
+                                                            <span className="break-words text-sm font-bold text-primary">
+                                                                {formatRupiah(
+                                                                    rs.revenue,
+                                                                )}
+                                                            </span>
+                                                            {formatInvoiceAdjustment(
+                                                                rs.invoice_adjustment,
+                                                            ) && (
+                                                                <span className="block break-words text-xs text-muted">
+                                                                    {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${formatInvoiceAdjustment(rs.invoice_adjustment)}`}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="min-w-0 text-left sm:text-right">
+                                                            <span className="block text-xs text-muted">
+                                                                Est. Laba Kotor
+                                                            </span>
+                                                            <span className="break-words font-semibold text-ink">
+                                                                {!rs.is_cost_complete
+                                                                    ? "Belum lengkap"
+                                                                    : rs.estimated_gross_profit ===
+                                                                        null
+                                                                      ? "Tidak tersedia"
+                                                                      : formatRupiah(
+                                                                            rs.estimated_gross_profit,
+                                                                        )}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="mt-2.5 flex w-full items-center justify-between border-t border-ink/[0.05] pt-2 text-xs font-semibold">
+                                                        <span
+                                                            className={
+                                                                isSelected
+                                                                    ? "text-primary"
+                                                                    : "text-muted"
+                                                            }
+                                                        >
+                                                            {isSelected
+                                                                ? "Detail sedang dibuka"
+                                                                : "Lihat detail di bawah"}
+                                                        </span>
+                                                        <Icon
+                                                            name={
+                                                                isSelected
+                                                                    ? "chevron-down"
+                                                                    : "chevron-right"
+                                                            }
+                                                            className={`h-3.5 w-3.5 ${
+                                                                isSelected
+                                                                    ? "text-primary"
+                                                                    : "text-muted"
+                                                            }`}
+                                                        />
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                {selectedHospital && (
+                                    <section
+                                        ref={hospitalPanelRef}
+                                        data-hospital-inline-panel="true"
+                                        aria-label={`Rincian ${selectedHospital.customer_name}`}
+                                        className="mt-5 rounded-card border border-primary/25 bg-white p-4 shadow-bento sm:p-5"
+                                    >
+                                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <h4 className="text-base font-bold text-ink">
+                                                        {`${selectedHospital.customer_name} · ${periodLabel}`}
+                                                    </h4>
                                                     <HospitalMarginBadge
                                                         complete={
-                                                            rs.is_cost_complete
+                                                            selectedHospital.is_cost_complete
                                                         }
                                                         pct={
-                                                            rs.estimated_gross_margin_pct
+                                                            selectedHospital.estimated_gross_margin_pct
                                                         }
                                                     />
                                                 </div>
+                                                <p className="mt-1 text-xs text-muted">
+                                                    {`${selectedHospital.orders_count} pengiriman pada ${periodLabel} dengan `}
+                                                    {selectedHospitalCorrection
+                                                        ? `omzet terkoreksi ${formatRupiah(selectedHospital.revenue)} (bruto ${formatRupiah(selectedHospital.gross_revenue ?? selectedHospital.revenue - (selectedHospital.invoice_adjustment ?? 0))}, koreksi ${selectedHospitalCorrection}).`
+                                                        : `omzet ${formatRupiah(selectedHospital.revenue)}.`}
+                                                    {!selectedHospital.is_cost_complete &&
+                                                        ` Biaya belum lengkap untuk ${selectedHospital.incomplete_lines_count} baris.`}
+                                                    {` ${TAX_STATUS_NOTICE}`}
+                                                </p>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    href={`/monthly-invoices?customer_id=${selectedHospital.customer_id}&billing_period=${period}`}
+                                                    routeName="monthly-invoices.index"
+                                                >
+                                                    Buka Invoice RS
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() =>
+                                                        selectHospital(null)
+                                                    }
+                                                >
+                                                    Tutup Detail
+                                                </Button>
+                                            </div>
+                                        </div>
 
-                                                <div className="mt-3 flex w-full min-w-0 flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2.5 text-xs tabular-nums">
-                                                    <div className="min-w-0">
-                                                        <span className="block text-xs text-muted">
-                                                            {formatInvoiceAdjustment(
-                                                                rs.invoice_adjustment,
+                                        <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                            <div className="surface-well min-w-0 p-3.5">
+                                                <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                                    {selectedHospitalCorrection
+                                                        ? "Omzet Terkoreksi"
+                                                        : "Omzet RS"}
+                                                </dt>
+                                                <dd className="mt-1.5 text-lg font-bold text-primary tabular-nums">
+                                                    {formatRupiah(
+                                                        selectedHospital.revenue,
+                                                    )}
+                                                </dd>
+                                                <dd className="mt-0.5 text-xs text-muted tabular-nums">
+                                                    {selectedHospitalCorrection
+                                                        ? `Bruto ${formatRupiah(selectedHospital.gross_revenue ?? selectedHospital.revenue - (selectedHospital.invoice_adjustment ?? 0))} · ${selectedHospitalCorrection}`
+                                                        : `${selectedHospital.orders_count} pengiriman selesai`}
+                                                </dd>
+                                            </div>
+                                            <div className="surface-well min-w-0 p-3.5">
+                                                <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                                    Estimasi HPP RS
+                                                </dt>
+                                                <dd className="mt-1.5 text-lg font-bold text-ink tabular-nums">
+                                                    {selectedHospital.is_cost_complete &&
+                                                    selectedHospital.estimated_cogs !==
+                                                        null
+                                                        ? formatRupiah(
+                                                              selectedHospital.estimated_cogs,
+                                                          )
+                                                        : "Belum lengkap"}
+                                                </dd>
+                                                <dd className="mt-0.5 text-xs text-muted">
+                                                    {selectedHospital.is_cost_complete
+                                                        ? "Alokasi fisik & nota beli"
+                                                        : `${selectedHospital.incomplete_lines_count} baris tanpa harga beli`}
+                                                </dd>
+                                            </div>
+                                            <div className="surface-well min-w-0 p-3.5">
+                                                <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                                    Est. Laba Kotor RS
+                                                </dt>
+                                                <dd
+                                                    className={`mt-1.5 text-lg font-bold tabular-nums ${
+                                                        selectedHospital.estimated_gross_profit !==
+                                                            null &&
+                                                        selectedHospital.estimated_gross_profit <
+                                                            0
+                                                            ? "text-danger-text"
+                                                            : "text-mas-green-dark"
+                                                    }`}
+                                                >
+                                                    {selectedHospital.is_cost_complete &&
+                                                    selectedHospital.estimated_gross_profit !==
+                                                        null
+                                                        ? formatRupiah(
+                                                              selectedHospital.estimated_gross_profit,
+                                                          )
+                                                        : "Belum lengkap"}
+                                                </dd>
+                                                <dd className="mt-0.5 text-xs text-muted tabular-nums">
+                                                    {selectedHospital.is_cost_complete &&
+                                                    selectedHospital.estimated_gross_margin_pct !==
+                                                        null
+                                                        ? `Margin kotor ${formatPercent(selectedHospital.estimated_gross_margin_pct)}`
+                                                        : "Menunggu kelengkapan HPP"}
+                                                </dd>
+                                            </div>
+                                            <div className="surface-well min-w-0 p-3.5">
+                                                <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                                                    Cakupan Dokumen
+                                                </dt>
+                                                <dd className="mt-1.5 text-lg font-bold text-ink tabular-nums">
+                                                    {`${selectedHospital.items.length} barang`}
+                                                </dd>
+                                                <dd className="mt-0.5 text-xs text-muted tabular-nums">
+                                                    {`${selectedHospital.notas.length} nota · ${selectedAllocations.length} sumber beli`}
+                                                </dd>
+                                            </div>
+                                        </dl>
+
+                                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                                            <div
+                                                role="tablist"
+                                                aria-label="Bagian rincian rumah sakit"
+                                                className="inline-flex max-w-full flex-wrap rounded-2xl border border-line bg-surface-low p-1 text-xs sm:rounded-full"
+                                            >
+                                                {(
+                                                    [
+                                                        [
+                                                            "items",
+                                                            `Rincian Barang (${selectedHospital.items.length})`,
+                                                        ],
+                                                        [
+                                                            "notas",
+                                                            `Jejak Nota (${selectedHospital.notas.length})`,
+                                                        ],
+                                                        [
+                                                            "sources",
+                                                            `Sumber Beli & Koreksi (${selectedAllocations.length + (selectedHospital.purchase_sources?.length ?? 0) + (selectedHospital.invoice_corrections?.length ?? 0)})`,
+                                                        ],
+                                                    ] as Array<[ReportDetailSection, string]>
+                                                ).map(([tabKey, tabLabel]) => (
+                                                    <button
+                                                        key={tabKey}
+                                                        role="tab"
+                                                        type="button"
+                                                        aria-selected={
+                                                            hospitalDetailTab ===
+                                                            tabKey
+                                                        }
+                                                        onClick={() =>
+                                                            setHospitalDetailTab(
+                                                                tabKey,
                                                             )
-                                                                ? "Omzet Terkoreksi"
-                                                                : "Omzet"}
-                                                        </span>
-                                                        <span className="break-words text-sm font-bold text-primary">
-                                                            {formatRupiah(
-                                                                rs.revenue,
-                                                            )}
-                                                        </span>
-                                                        {formatInvoiceAdjustment(
-                                                            rs.invoice_adjustment,
-                                                        ) && (
-                                                            <span className="block break-words text-xs text-muted">
-                                                                {`Bruto ${formatRupiah(rs.gross_revenue ?? rs.revenue - (rs.invoice_adjustment ?? 0))} · Koreksi ${formatInvoiceAdjustment(rs.invoice_adjustment)}`}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="min-w-0 text-left sm:text-right">
-                                                        <span className="block text-xs text-muted">
-                                                            Est. Laba Kotor
-                                                        </span>
-                                                        <span className="break-words font-semibold text-ink">
-                                                            {!rs.is_cost_complete
-                                                                ? "Belum lengkap"
-                                                                : rs.estimated_gross_profit ===
-                                                                    null
-                                                                  ? "Tidak tersedia"
-                                                                  : formatRupiah(
-                                                                        rs.estimated_gross_profit,
-                                                                    )}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </button>
-                                        ))}
-                                    </div>
+                                                        }
+                                                        className={`min-h-8 rounded-full px-3 py-1 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                            hospitalDetailTab ===
+                                                            tabKey
+                                                                ? "bg-primary text-white shadow-sm"
+                                                                : "text-muted hover:text-ink"
+                                                        }`}
+                                                    >
+                                                        {tabLabel}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <ReportDetails
+                                            row={selectedHospital}
+                                            hospitalAllocations={
+                                                selectedAllocations
+                                            }
+                                            sections={[hospitalDetailTab]}
+                                            showSpacingTop={false}
+                                        />
+                                    </section>
                                 )}
                             </div>
 
                             {/* Kartu Metrik Laporan Terkonsolidasi (Tanpa Duplikasi Omzet) */}
-                            <dl className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                            <div className="space-y-2.5">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <h3 className="text-sm font-bold text-ink">
+                                        {`Rekap Konsolidasi Seluruh RS · ${periodLabel}`}
+                                    </h3>
+                                    <span className="text-xs text-muted">
+                                        Total agregat usaha bulan laporan
+                                    </span>
+                                </div>
+                                <dl className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                                 <div className="bento-card min-w-0 p-4">
                                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
                                         Mitra Rumah Sakit
@@ -2073,65 +2365,13 @@ export default function PtMasAdminDashboard({
                                         {`Margin operasional: ${!complete ? "Belum lengkap" : operatingMargin != null ? formatPercent(operatingMargin) : "Tidak tersedia"}`}
                                     </dd>
                                 </div>
-                            </dl>
+                                </dl>
+                            </div>
 
                             <p className="text-xs font-medium text-muted">
                                 {TAX_STATUS_NOTICE}
                             </p>
                         </section>
-
-                        <Dialog
-                            open={selectedHospital !== null}
-                            onOpenChange={(open) => {
-                                if (!open) selectHospital(null);
-                            }}
-                        >
-                            <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto text-left">
-                                {selectedHospital && (
-                                    <>
-                                        <div className="flex flex-wrap items-start justify-between gap-3">
-                                            <div>
-                                                <DialogTitle>{`${selectedHospital.customer_name} · ${periodLabel}`}</DialogTitle>
-                                            </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    href={`/monthly-invoices?customer_id=${selectedHospital.customer_id}&billing_period=${period}`}
-                                                    routeName="monthly-invoices.index"
-                                                >
-                                                    Buka Invoice RS
-                                                </Button>
-                                                <DialogClose asChild>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                    >
-                                                        Tutup
-                                                    </Button>
-                                                </DialogClose>
-                                            </div>
-                                        </div>
-                                        <DialogDescription>
-                                            {`${selectedHospital.orders_count} pengiriman pada ${periodLabel} dengan `}
-                                            {selectedHospitalCorrection
-                                                ? `omzet terkoreksi ${formatRupiah(selectedHospital.revenue)} (bruto ${formatRupiah(selectedHospital.gross_revenue ?? selectedHospital.revenue - (selectedHospital.invoice_adjustment ?? 0))}, koreksi ${selectedHospitalCorrection}).`
-                                                : `omzet ${formatRupiah(selectedHospital.revenue)}.`}
-                                            {!selectedHospital.is_cost_complete &&
-                                                ` Biaya belum lengkap untuk ${selectedHospital.incomplete_lines_count} baris.`}
-                                            {` ${TAX_STATUS_NOTICE}`}
-                                        </DialogDescription>
-                                        <ReportDetails
-                                            row={selectedHospital}
-                                            hospitalAllocations={
-                                                selectedAllocations
-                                            }
-                                        />
-                                    </>
-                                )}
-                            </DialogContent>
-                        </Dialog>
 
             <div className="mb-6 flex min-w-0 max-w-full flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                 <div
@@ -2365,13 +2605,87 @@ export default function PtMasAdminDashboard({
                                             (v) => v ?? 0,
                                         ),
                                     );
+                                    const visibleLabels =
+                                        safePriceComparisonChart.labels.slice(
+                                            0,
+                                            6,
+                                        );
+                                    const activeIdx =
+                                        hoveredPriceIdx !== null &&
+                                        hoveredPriceIdx < visibleLabels.length
+                                            ? hoveredPriceIdx
+                                            : null;
+                                    const activeLabel =
+                                        activeIdx !== null
+                                            ? visibleLabels[activeIdx]
+                                            : null;
+                                    const activeSell =
+                                        activeIdx !== null
+                                            ? safePriceComparisonChart
+                                                  .sellPrices[activeIdx]
+                                            : null;
+                                    const activeBuy =
+                                        activeIdx !== null
+                                            ? safePriceComparisonChart
+                                                  .buyPrices[activeIdx]
+                                            : null;
+                                    const activeDiff =
+                                        activeSell !== null &&
+                                        activeBuy !== null
+                                            ? activeSell - activeBuy
+                                            : null;
 
                                     return (
-                                        <div className="flex flex-col justify-between gap-4">
-                                            <div className="space-y-3.5">
-                                                {safePriceComparisonChart.labels
-                                                    .slice(0, 6)
-                                                    .map((label, idx) => {
+                                        <div className="flex flex-col justify-between gap-3">
+                                            <div
+                                                aria-live="polite"
+                                                className={`surface-well flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs tabular-nums transition-colors ${
+                                                    activeLabel
+                                                        ? "border-ink/[0.1] bg-surface-low text-ink"
+                                                        : "text-muted"
+                                                }`}
+                                            >
+                                                {activeLabel ? (
+                                                    <>
+                                                        <span className="min-w-0 truncate font-semibold text-ink">
+                                                            {activeLabel}
+                                                        </span>
+                                                        <span className="flex flex-wrap items-center gap-2">
+                                                            <span>{`Kontrak ${activeSell === null ? "—" : formatRupiah(activeSell)}`}</span>
+                                                            <span>·</span>
+                                                            <span>{`Beli ${activeBuy === null ? "—" : formatRupiah(activeBuy)}`}</span>
+                                                            {activeDiff !==
+                                                                null && (
+                                                                <span
+                                                                    className={`font-semibold ${
+                                                                        activeDiff <
+                                                                        0
+                                                                            ? "text-danger-text"
+                                                                            : "text-mas-green-dark"
+                                                                    }`}
+                                                                >
+                                                                    {`(${formatRupiah(activeDiff, { signed: true })})`}
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <span>
+                                                        Arahkan pointer ke barang
+                                                        untuk lihat selisih
+                                                        kontrak vs beli
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div
+                                                className="space-y-2.5"
+                                                onMouseLeave={() =>
+                                                    setHoveredPriceIdx(null)
+                                                }
+                                            >
+                                                {visibleLabels.map(
+                                                    (label, idx) => {
                                                         const sell =
                                                             safePriceComparisonChart
                                                                 .sellPrices[
@@ -2416,12 +2730,27 @@ export default function PtMasAdminDashboard({
                                                                 : formatCompactRp(
                                                                       buy,
                                                                   );
+                                                        const isHovered =
+                                                            activeIdx === idx;
 
                                                         return (
                                                             <div
                                                                 key={label}
-                                                                title={`${label} — Kontrak: ${sell === null ? "Belum tersedia" : formatRupiah(sell)} | Beli Nota: ${buy === null ? "Belum ada data" : formatRupiah(buy)}`}
-                                                                className="group space-y-1.5 rounded-lg p-1 transition-colors hover:bg-[#F7FAF8]"
+                                                                onMouseEnter={() =>
+                                                                    setHoveredPriceIdx(
+                                                                        idx,
+                                                                    )
+                                                                }
+                                                                onClick={() =>
+                                                                    setHoveredPriceIdx(
+                                                                        idx,
+                                                                    )
+                                                                }
+                                                                className={`cursor-pointer space-y-1.5 rounded-lg p-1.5 transition-colors ${
+                                                                    isHovered
+                                                                        ? "bg-surface-low ring-1 ring-ink/[0.08]"
+                                                                        : "hover:bg-surface-low/65"
+                                                                }`}
                                                             >
                                                                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
                                                                     <span className="min-w-0 truncate font-medium text-ink">
@@ -2434,9 +2763,9 @@ export default function PtMasAdminDashboard({
                                                                 <div className="space-y-1">
                                                                     {sell !==
                                                                         null && (
-                                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
+                                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-low/60">
                                                                             <div
-                                                                                className="h-full rounded-full bg-[#B91C1C] transition-all"
+                                                                                className="h-full rounded-full bg-primary transition-all"
                                                                                 style={{
                                                                                     width: `${sellWidth}%`,
                                                                                 }}
@@ -2445,9 +2774,9 @@ export default function PtMasAdminDashboard({
                                                                     )}
                                                                     {buy !==
                                                                         null && (
-                                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-transparent">
+                                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-low/60">
                                                                             <div
-                                                                                className="h-full rounded-full bg-[#F0F5F2] transition-all"
+                                                                                className="h-full rounded-full bg-[#46574D] transition-all"
                                                                                 style={{
                                                                                     width: `${buyWidth}%`,
                                                                                 }}
@@ -2457,16 +2786,17 @@ export default function PtMasAdminDashboard({
                                                                 </div>
                                                             </div>
                                                         );
-                                                    })}
+                                                    },
+                                                )}
                                             </div>
 
                                             <div className="flex flex-wrap items-center justify-start gap-x-5 gap-y-2 border-t border-line pt-3 text-xs text-muted">
                                                 <span className="inline-flex items-center gap-2">
-                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#B91C1C]" />
+                                                    <span className="h-2.5 w-2.5 rounded-full bg-primary" />
                                                     Harga Kontrak RS
                                                 </span>
                                                 <span className="inline-flex items-center gap-2">
-                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#F0F5F2]" />
+                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#46574D]" />
                                                     Harga Beli Nota
                                                 </span>
                                             </div>
@@ -2666,57 +2996,127 @@ export default function PtMasAdminDashboard({
                                             1,
                                             ...items.map(getVal),
                                         );
+                                        const hoveredItem =
+                                            items.find(
+                                                (it) =>
+                                                    `${it.name}-${it.unit}` ===
+                                                    hoveredTopItemKey,
+                                            ) ?? null;
 
                                         return (
-                                            <div className="flex flex-col gap-3 py-1">
-                                                {items.map((item) => {
-                                                    const val = getVal(item);
-                                                    const widthPct =
-                                                        val > 0
-                                                            ? Math.max(
-                                                                  4,
-                                                                  Math.round(
-                                                                      (val /
-                                                                          maxVal) *
-                                                                          100,
-                                                                  ),
-                                                              )
-                                                            : 0;
-                                                    const formattedVal =
-                                                        topItemMetric === "qty"
-                                                            ? `${formatDecimal(val, 1)} ${item.unit}`
-                                                            : formatCompactRp(
-                                                                  val,
-                                                              );
+                                            <div className="space-y-3">
+                                                <div
+                                                    aria-live="polite"
+                                                    className={`surface-well flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs tabular-nums transition-colors ${
+                                                        hoveredItem
+                                                            ? "border-ink/[0.1] bg-surface-low text-ink"
+                                                            : "text-muted"
+                                                    }`}
+                                                >
+                                                    {hoveredItem ? (
+                                                        <>
+                                                            <span className="min-w-0 truncate font-semibold text-ink">
+                                                                {`${hoveredItem.name} (${hoveredItem.unit})`}
+                                                            </span>
+                                                            <span className="flex flex-wrap items-center gap-2">
+                                                                <span>{`${formatDecimal(hoveredItem.total_qty, 1)} ${hoveredItem.unit}`}</span>
+                                                                <span>·</span>
+                                                                <span>{`Omzet ${formatRupiah(hoveredItem.total_revenue)}`}</span>
+                                                                <span>·</span>
+                                                                <span className="font-semibold text-mas-green-dark">
+                                                                    {`Est. Laba ${hoveredItem.total_margin != null ? formatRupiah(hoveredItem.total_margin) : "Belum lengkap"}`}
+                                                                </span>
+                                                            </span>
+                                                        </>
+                                                    ) : (
+                                                        <span>
+                                                            Arahkan pointer ke
+                                                            komoditas untuk
+                                                            melihat volume,
+                                                            omzet, &amp; estimasi
+                                                            laba
+                                                        </span>
+                                                    )}
+                                                </div>
 
-                                                    return (
-                                                        <div
-                                                            key={`${item.name}-${item.unit}`}
-                                                            title={`${item.name} (${item.unit}): ${formattedVal}`}
-                                                            className="flex flex-col gap-1 text-xs sm:grid sm:grid-cols-12 sm:items-center sm:gap-3"
-                                                        >
-                                                            <div className="flex min-w-0 items-center justify-between gap-2 sm:col-span-5 sm:block sm:text-right">
-                                                                <span className="min-w-0 truncate font-medium text-ink sm:font-normal">{`${item.name} (${item.unit})`}</span>
-                                                                <span className="shrink-0 font-medium text-muted tabular-nums sm:hidden">
+                                                <div
+                                                    className="flex flex-col gap-1.5 py-1"
+                                                    onMouseLeave={() =>
+                                                        setHoveredTopItemKey(
+                                                            null,
+                                                        )
+                                                    }
+                                                >
+                                                    {items.map((item) => {
+                                                        const itemKey = `${item.name}-${item.unit}`;
+                                                        const val =
+                                                            getVal(item);
+                                                        const widthPct =
+                                                            val > 0
+                                                                ? Math.max(
+                                                                      4,
+                                                                      Math.round(
+                                                                          (val /
+                                                                              maxVal) *
+                                                                              100,
+                                                                      ),
+                                                                  )
+                                                                : 0;
+                                                        const formattedVal =
+                                                            topItemMetric ===
+                                                            "qty"
+                                                                ? `${formatDecimal(val, 1)} ${item.unit}`
+                                                                : formatCompactRp(
+                                                                      val,
+                                                                  );
+                                                        const isHovered =
+                                                            hoveredTopItemKey ===
+                                                            itemKey;
+
+                                                        return (
+                                                            <div
+                                                                key={itemKey}
+                                                                onMouseEnter={() =>
+                                                                    setHoveredTopItemKey(
+                                                                        itemKey,
+                                                                    )
+                                                                }
+                                                                onClick={() =>
+                                                                    setHoveredTopItemKey(
+                                                                        itemKey,
+                                                                    )
+                                                                }
+                                                                className={`flex cursor-pointer flex-col gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors sm:grid sm:grid-cols-12 sm:items-center sm:gap-3 ${
+                                                                    isHovered
+                                                                        ? "bg-surface-low ring-1 ring-ink/[0.08]"
+                                                                        : "hover:bg-surface-low/65"
+                                                                }`}
+                                                            >
+                                                                <div className="flex min-w-0 items-center justify-between gap-2 sm:col-span-5 sm:block sm:text-right">
+                                                                    <span className="min-w-0 truncate font-medium text-ink sm:font-normal">{`${item.name} (${item.unit})`}</span>
+                                                                    <span className="shrink-0 font-medium text-muted tabular-nums sm:hidden">
+                                                                        {
+                                                                            formattedVal
+                                                                        }
+                                                                    </span>
+                                                                </div>
+                                                                <div className="h-2.5 overflow-hidden rounded-full bg-surface-low sm:col-span-4">
+                                                                    <div
+                                                                        className="h-full rounded-full bg-primary transition-all"
+                                                                        style={{
+                                                                            width: `${widthPct}%`,
+                                                                        }}
+                                                                    />
+                                                                </div>
+                                                                <span className="hidden text-right font-medium text-muted tabular-nums sm:col-span-3 sm:block">
                                                                     {
                                                                         formattedVal
                                                                     }
                                                                 </span>
                                                             </div>
-                                                            <div className="h-2.5 overflow-hidden rounded-full bg-surface-low sm:col-span-4">
-                                                                <div
-                                                                    className="h-full rounded-full bg-primary transition-all"
-                                                                    style={{
-                                                                        width: `${widthPct}%`,
-                                                                    }}
-                                                                />
-                                                            </div>
-                                                            <span className="hidden text-right font-medium text-muted tabular-nums sm:col-span-3 sm:block">
-                                                                {formattedVal}
-                                                            </span>
-                                                        </div>
-                                                    );
-                                                })}
+                                                        );
+                                                    })}
+                                                </div>
                                             </div>
                                         );
                                     })()}
