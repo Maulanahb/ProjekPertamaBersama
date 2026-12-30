@@ -28,7 +28,7 @@
     </style>
 </head>
 <body class="min-h-screen bg-canvas p-4 font-sans text-ink sm:p-6"
-      x-data="digitalSignatureApp(@js('Pak Iwan'), @js($hospitalName), @js($ownerSignatureDataUri ?? null), @js((bool) ($canPersistOwnerSig ?? false)), @js(!empty($canPersistOwnerSig) ? route('admin.owner-signature.store') : ''))"
+      x-data="digitalSignatureApp(@js('Pak Iwan'), @js(''), @js($ownerSignatureDataUri ?? null), @js((bool) ($canPersistOwnerSig ?? false)), @js(!empty($canPersistOwnerSig) ? route('admin.owner-signature.store') : ''))"
       x-init="initSignatures()">
 
     <main class="print-container mx-auto max-w-4xl rounded-card bg-white p-6 shadow-card sm:p-8 print:rounded-none print:p-0 print:shadow-none">
@@ -70,11 +70,17 @@
             </div>
         @endif
 
-        <div class="border-b-2 border-primary pb-3">
-            <div class="font-display text-lg font-bold text-primary">PT MAS Supply</div>
-            <p class="mt-0.5 text-xs text-muted">Dokumen Penagihan Bulanan Rumah Sakit &mdash; Hanya Nota Final (Terkirim) dan Koreksi Tagihan</p>
-            <h1 class="mt-1 font-display text-base font-bold text-ink">INVOICE BULANAN PERIODE {{ strtoupper($dataset['period_label']) }}</h1>
-        </div>
+        <header class="border-b-2 border-primary pb-3">
+            <div class="flex flex-wrap items-center gap-3 sm:flex-nowrap print:flex-nowrap">
+                <img src="{{ asset('images/logo-ptmas.png') }}" alt="Logo PT. Manggala Areta Solusindo" width="480" height="185" class="h-10 w-auto shrink-0 object-contain">
+                <div class="min-w-0">
+                    <div class="font-display text-lg font-bold leading-tight text-primary">{{ config('mitra.name', 'PT. Manggala Areta Solusindo') }}</div>
+                    <p class="mt-0.5 text-xs font-semibold text-ink">PT MAS Supply &mdash; Dokumen Penagihan Bulanan Rumah Sakit &mdash; Hanya Nota Final (Terkirim) dan Koreksi Tagihan</p>
+                    <p class="mt-0.5 text-xs text-muted">{{ config('mitra.address') }} &middot; HP: {{ config('mitra.phone_display') }}</p>
+                </div>
+            </div>
+            <h1 class="mt-2 font-display text-base font-bold text-ink">INVOICE BULANAN PERIODE {{ strtoupper($dataset['period_label']) }}</h1>
+        </header>
 
         <div class="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2 print:grid-cols-2">
             <div>

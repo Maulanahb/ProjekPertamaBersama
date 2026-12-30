@@ -6,10 +6,6 @@
     <style>
         @page { margin: 20px 24px; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.45; }
-        .top { border-bottom: 2px solid #1d4ed8; padding-bottom: 10px; margin-bottom: 14px; }
-        .brand { font-size: 14px; font-weight: bold; color: #1d4ed8; letter-spacing: 0.4px; }
-        .sub { font-size: 9px; color: #475569; margin-top: 2px; }
-        .doc-title { font-size: 15px; font-weight: bold; margin-top: 8px; }
         .meta-table { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
         .meta-table td { padding: 3px 4px; vertical-align: top; }
         .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -32,16 +28,11 @@
             DRAF – BELUM MENJADI TAGIHAN
         </div>
     @endif
-    <div class="top">
-        <div class="brand">PT MAS &mdash; SUPPLIER BAHAN MAKANAN RUMAH SAKIT</div>
-        <div class="sub">Pasokan Harian Bahan Segar, Hewani, Frozen &amp; Groceries &middot; Malang &middot; Kepanjen &middot; Pasuruan &middot; Bali</div>
-        <div class="doc-title">
-            {{ !$showPrices ? 'SURAT JALAN / PACKING LIST GUDANG' : ($draft ? 'BUKTI PESANAN DISETUJUI' : 'NOTA PENGIRIMAN & PENAGIHAN HARIAN') }}
-            @if ($draft)
-                <div style="color: #92400e; font-size: 11px;">DRAF – BELUM MENJADI TAGIHAN · Versi {{ $version }}</div>
-            @endif
-        </div>
-    </div>
+    @include('pdf.partials.ptmas-kop', [
+        'subtitle' => 'PT MAS Supply — Supplier Bahan Makanan Rumah Sakit · Pasokan Harian Bahan Segar, Hewani, Frozen & Groceries',
+        'docTitle' => !$showPrices ? 'SURAT JALAN / PACKING LIST GUDANG' : ($draft ? 'BUKTI PESANAN DISETUJUI' : 'NOTA PENGIRIMAN & PENAGIHAN HARIAN'),
+        'docMetaNote' => $draft ? 'DRAF – BELUM MENJADI TAGIHAN · Versi '.$version : null,
+    ])
 
     <table class="meta-table">
         <tr>
@@ -126,7 +117,7 @@
                 <td style="width: 50%;">
                     <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
                     <div class="sign-space"></div>
-                    <div class="sign-line">{{ $order->customer?->name ?? 'Pihak Rumah Sakit' }}</div>
+                    <div class="sign-line">( ............................................ )</div>
                     <div class="sign-role">Instalasi Gizi / Penerima RS</div>
                 </td>
             </tr>
@@ -149,7 +140,7 @@
                 <td style="width: 33.34%;">
                     <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
                     <div class="sign-space"></div>
-                    <div class="sign-line">{{ $order->customer?->name ?? 'Pihak Rumah Sakit' }}</div>
+                    <div class="sign-line">( ............................................ )</div>
                     <div class="sign-role">Instalasi Gizi / Penerima RS</div>
                 </td>
             </tr>
