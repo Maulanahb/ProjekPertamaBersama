@@ -644,7 +644,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             )}
 
             {intake.warnings.length > 0 && (
-                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-border-subtle bg-mas-green-soft/60 p-3.5 text-xs text-blue-950">
+                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/45 p-3.5 text-xs text-mas-green-dark">
                     <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-mas-green" />
                     <div className="space-y-1">
                         {intake.warnings.map((w, idx) => (

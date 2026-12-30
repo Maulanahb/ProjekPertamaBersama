@@ -57,14 +57,12 @@ export default function FulfillmentRatioChart({
     const activeSegment = segments.find((s) => s.key === displayedKey);
 
     const toggleSegment = (key: string) => {
-        setHiddenKeys((prev) => {
-            const nextHidden = !prev[key];
-            if (nextHidden) {
-                setPinnedKey((curr) => (curr === key ? null : curr));
-                setHoveredKey((curr) => (curr === key ? null : curr));
-            }
-            return { ...prev, [key]: nextHidden };
-        });
+        const nextHidden = !hiddenKeys[key];
+        setHiddenKeys((prev) => ({ ...prev, [key]: nextHidden }));
+        if (nextHidden) {
+            setPinnedKey((curr) => (curr === key ? null : curr));
+            setHoveredKey((curr) => (curr === key ? null : curr));
+        }
     };
 
     return (

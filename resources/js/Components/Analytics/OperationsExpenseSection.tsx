@@ -67,7 +67,23 @@ export default function OperationsExpenseSection({
 
     const [clientPriceErrors, setClientPriceErrors] = useState<Record<string, string>>({});
     const [clientExpenseErrors, setClientExpenseErrors] = useState<Record<string, string>>({});
+    const [dismissedServerErrors, setDismissedServerErrors] = useState<Set<string>>(() => new Set());
     const [confirmTarget, setConfirmTarget] = useState<'price' | 'expense' | null>(null);
+
+    useEffect(() => {
+        setDismissedServerErrors(new Set());
+    }, [serverErrors]);
+
+    const dismissServerError = (key: string) => {
+        setDismissedServerErrors((prev) => {
+            if (prev.has(key)) {
+                return prev;
+            }
+            const next = new Set(prev);
+            next.add(key);
+            return next;
+        });
+    };
 
     useEffect(() => {
         if (volatileOptions.length === 0) {
@@ -87,10 +103,12 @@ export default function OperationsExpenseSection({
         }
     }, [volatileOptions]);
 
+    const readServerError = (key: string) =>
+        dismissedServerErrors.has(key) ? undefined : serverErrors[key];
     const priceErr = (key: 'ingredient_id' | 'new_buy_price' | 'reason') =>
-        clientPriceErrors[key] ?? priceForm.errors[key] ?? serverErrors[key];
+        clientPriceErrors[key] ?? priceForm.errors[key] ?? readServerError(key);
     const expenseErr = (key: 'expense_date' | 'category' | 'description' | 'amount') =>
-        clientExpenseErrors[key] ?? expenseForm.errors[key] ?? serverErrors[key];
+        clientExpenseErrors[key] ?? expenseForm.errors[key] ?? readServerError(key);
 
     const selectedVolatile = volatileOptions.find(
         (v) => String(v.id) === priceForm.data.ingredient_id,
@@ -158,6 +176,7 @@ export default function OperationsExpenseSection({
                     priceForm.setData('reason', '');
                     setClientPriceErrors({});
                 },
+                onError: () => setDismissedServerErrors(new Set()),
                 onFinish: () => setConfirmTarget(null),
             });
         } else if (confirmTarget === 'expense') {
@@ -168,6 +187,7 @@ export default function OperationsExpenseSection({
                     expenseForm.setData((prev) => ({ ...prev, description: '', amount: '' }));
                     setClientExpenseErrors({});
                 },
+                onError: () => setDismissedServerErrors(new Set()),
                 onFinish: () => setConfirmTarget(null),
             });
         }
@@ -222,6 +242,7 @@ export default function OperationsExpenseSection({
                                         }));
                                         priceForm.clearErrors('ingredient_id');
                                         setClientPriceErrors((prev) => omitErrorKey(prev, 'ingredient_id'));
+                                        dismissServerError('ingredient_id');
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
                                         priceErr('ingredient_id')
@@ -264,6 +285,7 @@ export default function OperationsExpenseSection({
                                         priceForm.setData('new_buy_price', e.target.value);
                                         priceForm.clearErrors('new_buy_price');
                                         setClientPriceErrors((prev) => omitErrorKey(prev, 'new_buy_price'));
+                                        dismissServerError('new_buy_price');
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs tabular-nums text-ink focus:outline-none focus:ring-2 ${
                                         priceErr('new_buy_price')
@@ -293,6 +315,7 @@ export default function OperationsExpenseSection({
                                     priceForm.setData('reason', e.target.value);
                                     priceForm.clearErrors('reason');
                                     setClientPriceErrors((prev) => omitErrorKey(prev, 'reason'));
+                                    dismissServerError('reason');
                                 }}
                                 placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
                                 className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
@@ -349,6 +372,7 @@ export default function OperationsExpenseSection({
                                         expenseForm.setData('expense_date', iso);
                                         expenseForm.clearErrors('expense_date');
                                         setClientExpenseErrors((prev) => omitErrorKey(prev, 'expense_date'));
+                                        dismissServerError('expense_date');
                                     }}
                                     className="px-3 py-2 text-xs"
                                     required
@@ -373,6 +397,7 @@ export default function OperationsExpenseSection({
                                         expenseForm.setData('category', e.target.value);
                                         expenseForm.clearErrors('category');
                                         setClientExpenseErrors((prev) => omitErrorKey(prev, 'category'));
+                                        dismissServerError('category');
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
                                         expenseErr('category')
@@ -412,6 +437,7 @@ export default function OperationsExpenseSection({
                                         expenseForm.setData('description', e.target.value);
                                         expenseForm.clearErrors('description');
                                         setClientExpenseErrors((prev) => omitErrorKey(prev, 'description'));
+                                        dismissServerError('description');
                                     }}
                                     placeholder="Mis. Upah packing harian / BBM kirim Bali"
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
@@ -443,6 +469,7 @@ export default function OperationsExpenseSection({
                                         expenseForm.setData('amount', e.target.value);
                                         expenseForm.clearErrors('amount');
                                         setClientExpenseErrors((prev) => omitErrorKey(prev, 'amount'));
+                                        dismissServerError('amount');
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs tabular-nums text-ink focus:outline-none focus:ring-2 ${
                                         expenseErr('amount')

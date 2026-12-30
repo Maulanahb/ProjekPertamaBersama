@@ -329,7 +329,17 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                                 }
                                 className={FORM_INPUT_CLASS}
                             >
-                                {CHANNEL_OPTIONS.map((opt) => (
+                                {(customer?.preferred_intake_channel === 'api' ||
+                                data.preferred_intake_channel === 'api'
+                                    ? [
+                                          ...CHANNEL_OPTIONS,
+                                          {
+                                              value: 'api',
+                                              label: 'API Eksternal (Lama)',
+                                          },
+                                      ]
+                                    : CHANNEL_OPTIONS
+                                ).map((opt) => (
                                     <option key={opt.value} value={opt.value}>
                                         {opt.label}
                                     </option>

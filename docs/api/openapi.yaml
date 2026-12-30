@@ -198,7 +198,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Message'}
     Invalid:
-      description: Validasi gagal, identitas RS tidak tersedia, atau kunci dipakai untuk permintaan berbeda.
+      description: Validasi permintaan gagal.
       content:
         application/json:
           schema:

@@ -13,7 +13,7 @@ PT MAS Supply menghubungkan pengadaan bahan dari vendor, persediaan gudang, peme
 | Laravel 13 dan PHP 8.4 | Rute, autentikasi, otorisasi, validasi, transaksi Eloquent, dan layanan bisnis. |
 | Inertia.js v3, React 19, TypeScript, Tailwind CSS v3 | Halaman ERP dan Portal RS di `resources/js/Pages`. Pengendali menentukan data yang boleh diterima setiap peran. Vite membangun aset. |
 | Blade, Alpine.js, DomPDF | Blade menyediakan halaman induk Inertia dan templat dokumen. Alpine.js menangani interaksi cetak di peramban. DomPDF merender PDF di server. |
-| API JSON dan Sanctum | Integrasi katalog dan pesanan melalui [kontrak OpenAPI](../api/openapi.yaml). |
+| API JSON dan Sanctum | Integrasi katalog melalui [kontrak OpenAPI](../api/openapi.yaml). |
 | Basis data dan penyimpanan privat | Eloquent menyimpan relasi dan transaksi bisnis. Berkas asli PO serta hasil ekspor memiliki siklus hidup tersendiri. Lihat [kamus data](database.md). |
 
 `routes/web.php` memisahkan ERP dan portal. `/dashboard` mengarahkan pengguna ke `/admin/dashboard`, `/gudang/dashboard`, atau `/portal/dashboard`. `routes/auth.php` menangani sesi web, sedangkan `routes/api.php` menetapkan kemampuan token. [Kontrol keamanan](security.md) berlaku sampai ke data yang diekspor dan dicetak.

@@ -124,6 +124,17 @@ class ApiTest extends TestCase
         }
     }
 
+    public function test_customer_cannot_access_ingredients_api_even_with_wildcard_token(): void
+    {
+        $ingredient = Ingredient::factory()->create(['is_active' => true]);
+        $customer = User::factory()->customer()->create();
+        Sanctum::actingAs($customer, ['*']);
+
+        $this->getJson('/api/v1/ingredients')->assertForbidden();
+        $this->getJson("/api/v1/ingredients/{$ingredient->id}")->assertForbidden();
+        $this->getJson('/api/ingredients')->assertForbidden();
+    }
+
     public function test_logout_revokes_token(): void
     {
         $token = $this->admin->createToken('test-token')->plainTextToken;

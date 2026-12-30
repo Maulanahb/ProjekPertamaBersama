@@ -182,7 +182,8 @@ export default function CustomerPortalOrdersIndex({
                                                     href={`/supply-orders/${order.id}/nota-pdf`}
                                                     target="_blank"
                                                     rel="noreferrer"
-                                                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low"
+                                                    aria-label={`Unduh Nota PDF ${order.nota_number}`}
+                                                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                                 >
                                                     <Icon name="printer" className="h-3.5 w-3.5" />
                                                     PDF
