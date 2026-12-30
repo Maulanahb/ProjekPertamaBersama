@@ -8,7 +8,7 @@ Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Iner
 
 Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan rumah sakit yang tenang, presisi, mudah dipindai, dan bebas elemen dekoratif berlebihan:
 
-- **Permukaan terang dan kontras tinggi**: latar kanvas hijau lembut (`#F7FAF8`), kartu putih bersih (`#FFFFFF`), teks utama gelap (`#16201A`), dan garis pemisah tipis (`#DCE5DF`).
+- **Permukaan terang berlapis (Crisp Layered + Soft Bento)**: latar kanvas hijau lembut (`#EEF3F0`), kartu putih bersih (`#FFFFFF`, `.bento-card`) dengan hairline tipis dan bayangan multi-lapis lembut, serta ceruk dalam (`.surface-well`, `#F4F7F5`), teks utama gelap (`#16201A`), dan garis pemisah halus (`#DCE5DF`).
 - **Dua warna identitas resmi PT. Manggala Areta Solusindo**: **Merah Kirmizi** (`#B91C1C` / `#93000B`) untuk CTA utama, tombol masuk, dan penekanan prioritas, serta **Hijau Hutan** (`#15803D` / `#006D30`) untuk aksen fokus input, tautan sekunder, status selesai, dan panel visual berlapis gradasi.
 - **Kepadatan data operasional**: tabel menjadi elemen utama halaman daftar/review; angka kuantitas, stok, harga, dan margin wajib rata kanan dengan `tabular-nums`.
 - **Bebas emoji default**: seluruh ikon menggunakan `<Icon name="..." />` (Lucide React) pada halaman SPA atau `<x-icon name="..." />` pada template cetak Blade. Dilarang memakai emoji Unicode di tombol, label, modal, flash message, atau PDF.
@@ -25,7 +25,7 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 | Primary Dark | `primary-dark` | `#881317` | Hover & aksen merah gelap |
 | Primary Soft | `primary-soft` | `#FEF2F2` | Sorotan lembut & latar badge peringatan ringan |
 | Secondary / Accent | `secondary` / `mas-green` | `#006D30` / `#15803D` | Fokus input, tautan sekunder, status positif, seri grafik |
-| Canvas | `canvas` | `#F7FAF8` | Latar halaman utama |
+| Canvas | `canvas` | `#EEF3F0` | Latar halaman utama (menciptakan pemisahan lapis dengan kartu putih) |
 | Ink | `ink` | `#16201A` | Teks utama & judul |
 | Muted | `muted` | `#46574D` | Label sekunder & metadata |
 | Batas kontrol | `outline` / `--control-border` | `#CBD5D0` | Border halus input, select, tombol sekunder (UI/UX Pro Max Minimalism & Swiss Style; hover `#9EB0A6`, fokus `secondary`) |
@@ -53,8 +53,8 @@ Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan 
 
 ### Radius & Elevasi
 
-- `rounded-card`: `14px`, `rounded-input` / `rounded-btn`: `8px`, `rounded-full`: `9999px` (khusus badge/pill status)
-- `shadow-card`, `shadow-popover`, `shadow-modal`, `shadow-glow` (elevasi lembut netral `#16201A` dan border halus `border-line`, hindari border gelap keras atau bayangan berat bertumpuk).
+- `rounded-card`: `16px`, `rounded-input` / `rounded-btn`: `8px`, `rounded-full`: `9999px` (khusus badge/pill status)
+- `shadow-card`, `shadow-bento`, `shadow-card-hover`, `shadow-well`, `shadow-popover`, `shadow-modal`, `shadow-glow` (elevasi berlapis netral `#16201A` dengan sorotan atas tipis `inset 0 1px 0`, dipasangkan hairline `border-ink/[0.06]`; utilitas `.bento-card`, `.bento-interactive`, dan `.surface-well`).
 
 ---
 

@@ -535,7 +535,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     inert={isMobileViewport && sidebarOpen}
                     className="flex min-w-0 flex-1 flex-col"
                 >
-                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:px-6">
+                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-ink/[0.06] bg-white/85 px-4 py-3 shadow-[0_1px_2px_rgba(22,32,26,0.04)] backdrop-blur-md sm:gap-4 sm:px-6">
                         <div className="flex min-w-0 items-center gap-3">
                             <button
                                 ref={mobileMenuButtonRef}
@@ -577,7 +577,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         paletteTriggerRef.current = searchButtonRef.current;
                                         setPaletteOpen(true);
                                     }}
-                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-outline bg-[#F0F4F9] px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-[#E5EAF1] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3.5"
+                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-outline bg-surface-low px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-surface-dim hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3.5"
                                 >
                                     <Icon
                                         name="search"
@@ -600,7 +600,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                     ? `Notifikasi (${notificationState.unreadCount} belum dibaca)`
                                                     : 'Notifikasi'
                                             }
-                                            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-ink transition-colors hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                         >
                                             <Icon name="bell" className="h-4 w-4" />
                                             {notificationState.unreadCount > 0 && (
@@ -657,8 +657,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                                         { preserveScroll: false },
                                                                     );
                                                                 }}
-                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                                    item.read ? 'bg-white' : 'bg-[#EEF4FC]'
+                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                                    item.read ? 'bg-white' : 'bg-[#EDF7F0]'
                                                                 }`}
                                                             >
                                                                 <div className="flex items-start justify-between gap-2">

@@ -87,22 +87,22 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
             />
 
             <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="bento-card p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan Aktif</p>
                     <p className="mt-1 text-2xl font-bold text-mas-green tabular-nums">{stats.active_orders}</p>
                     <p className="mt-0.5 text-xs text-muted">Sedang diproses / disiapkan</p>
                 </div>
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="bento-card p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="PO: Pesanan Pembelian">PO Menunggu Ditinjau</p>
                     <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_intakes}</p>
                     <p className="mt-0.5 text-xs text-muted">Unggahan PDF/foto/WA/Excel</p>
                 </div>
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="bento-card p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pengiriman Selesai</p>
-                    <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered_orders}</p>
+                    <p className="mt-1 text-2xl font-bold text-mas-green-dark tabular-nums">{stats.delivered_orders}</p>
                     <p className="mt-0.5 text-xs text-muted">Nota pengiriman tersedia</p>
                 </div>
-                <div className="rounded-xl border border-line bg-white p-4">
+                <div className="bento-card p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Tagihan Berjalan</p>
                     <p className="mt-1 text-xl font-bold text-ink tabular-nums">{formatRupiah(stats.unpaid_invoices_total)}</p>
                     <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
@@ -110,7 +110,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                         <AppLink
                             href="/portal/invoices"
                             routeName="portal.invoices.index"
-                            className="inline-flex min-h-7 items-center gap-1 text-xs font-semibold text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex min-h-7 items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <span>Lihat Invoice</span>
                             <Icon name="arrow-right" className="h-3 w-3" />
@@ -120,8 +120,8 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
             </div>
 
             {draftIntakes.length > 0 && (
-                <div className="mb-6 rounded-xl border border-primary bg-blue-50/70 p-4">
-                    <div className="mb-2 flex items-center gap-2 text-sm font-bold text-blue-950">
+                <div className="mb-6 rounded-card border border-mas-green/35 bg-[#ECF7F0] p-4 shadow-card">
+                    <div className="mb-2 flex items-center gap-2 text-sm font-bold text-mas-green-dark">
                         <Icon name="pencil" className="h-4 w-4 text-mas-green" />
                         <span>{`Periksa Ulang Draf PO (${draftIntakes.length})`}</span>
                     </div>
@@ -134,7 +134,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
                                 routeName="portal.intakes.review"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-primary bg-white px-3.5 py-2.5 text-xs transition hover:border-primary-dark"
+                                className="bento-interactive min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-xl border border-mas-green/30 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-mas-green"
                             >
                                 <div>
                                     <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
@@ -142,7 +142,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                         {`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}
                                     </span>
                                 </div>
-                                <span className="inline-flex items-center gap-1 rounded-md border border-outline bg-white px-2.5 py-1 text-[11px] font-semibold text-ink">
+                                <span className="inline-flex items-center gap-1 rounded-md border border-outline bg-white px-2.5 py-1 text-xs font-semibold text-ink">
                                     Periksa PO
                                 </span>
                             </AppLink>
@@ -152,7 +152,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
             )}
 
             {pendingIntakes.length > 0 && (
-                <div className="mb-6 rounded-xl border border-amber-700 bg-amber-50/70 p-4">
+                <div className="mb-6 rounded-card border border-amber-700/60 bg-amber-50/75 p-4 shadow-card">
                     <div className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-900">
                         <Icon name="clock" className="h-4 w-4 text-amber-600" />
                         <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
@@ -163,7 +163,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
                                 routeName="portal.intakes.review"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-amber-700 bg-white px-3 py-2 text-xs transition hover:border-amber-900"
+                                className="bento-interactive min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-xl border border-amber-700/50 bg-white px-3 py-2 text-xs shadow-card hover:border-amber-900"
                             >
                                 <div>
                                     <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
@@ -176,7 +176,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 </div>
             )}
 
-            <div className="rounded-xl border border-line bg-white">
+            <div className="bento-card overflow-hidden">
                 <div className="flex items-center justify-between border-b border-line px-5 py-4">
                     <h2 className="text-base font-bold text-ink">Pesanan &amp; Nota Terbaru</h2>
                     <AppLink
@@ -189,7 +189,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 </div>
                 <div role="region" aria-label="Pesanan dan nota terbaru" tabIndex={0} className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                     <table className="w-full min-w-[700px] text-left text-sm">
-                        <thead className="border-b border-line bg-slate-50 text-xs font-semibold uppercase tracking-wider text-muted">
+                        <thead className="border-b border-line bg-surface-low text-xs font-semibold uppercase tracking-wider text-muted">
                             <tr>
                                 <th scope="col" className="px-4 py-3">Pesanan / Nota</th>
                                 <th scope="col" className="px-4 py-3">No. PO RS</th>
@@ -210,11 +210,11 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                 recentOrders.map((order) => {
                                     const meta = getSupplyOrderStatus(order.status);
                                     return (
-                                        <tr key={order.id} className="hover:bg-slate-50/70">
+                                        <tr key={order.id} className="hover:bg-surface-low/65">
                                             <td className="px-4 py-3">
                                                 <div className="font-mono text-xs font-bold text-ink">{order.order_number}</div>
                                                 {order.nota_number && (
-                                                    <div className="font-mono text-[11px] text-mas-green">{`Nota: ${order.nota_number}`}</div>
+                                                    <div className="font-mono text-xs text-mas-green">{`Nota: ${order.nota_number}`}</div>
                                                 )}
                                                 {order.nota_category && (
                                                     <div className="mt-1">
@@ -234,7 +234,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                                 <AppLink
                                                     href={`/portal/orders/${order.id}`}
                                                     routeName="portal.orders.show"
-                                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low"
                                                 >
                                                     Lihat Detail
                                                 </AppLink>

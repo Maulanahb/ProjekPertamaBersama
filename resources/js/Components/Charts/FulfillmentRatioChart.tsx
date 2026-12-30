@@ -31,7 +31,7 @@ export default function FulfillmentRatioChart({
             key: 'exact',
             label: 'Sesuai PO (Tepat)',
             count: exactCount,
-            color: '#2F7D63',
+            color: '#15803D',
             radius: 72,
             rotate: -90,
         },
@@ -39,7 +39,7 @@ export default function FulfillmentRatioChart({
             key: 'short',
             label: 'Kurang / Retur',
             count: shortCount,
-            color: '#A64446',
+            color: '#B91C1C',
             radius: 54,
             rotate: -45,
         },
@@ -47,7 +47,7 @@ export default function FulfillmentRatioChart({
             key: 'over',
             label: 'Lebih Timbang (Segar)',
             count: overCount,
-            color: '#4A77B8',
+            color: '#D97706',
             radius: 36,
             rotate: 0,
         },
@@ -88,7 +88,7 @@ export default function FulfillmentRatioChart({
                                     cy="90"
                                     r={ring.radius}
                                     fill="none"
-                                    stroke="#F0F4F9"
+                                    stroke="#EBF1ED"
                                     strokeWidth="11"
                                 />
                                 {!isHidden && ring.count > 0 && (
@@ -111,7 +111,7 @@ export default function FulfillmentRatioChart({
                 </svg>
 
                 {hoveredRing && (
-                    <div className="pointer-events-none absolute -bottom-1 rounded-[10px] border border-line bg-white px-2.5 py-1 text-[11px] font-medium text-ink shadow-popover">
+                    <div className="pointer-events-none absolute -bottom-1 rounded-[10px] border border-ink/[0.08] bg-white px-2.5 py-1 text-xs font-medium text-ink shadow-popover">
                         {hoveredRing.label}: <span className="font-bold tabular-nums">{hoveredRing.count}</span> baris item
                     </div>
                 )}

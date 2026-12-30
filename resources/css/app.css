@@ -46,19 +46,19 @@
     /* Permukaan & Netral (UI/UX Pro Max Minimalism & Swiss Style) */
     --color-ink: #16201A;
     --color-muted: #46574D;
-    --color-canvas: #F7FAF8;
+    --color-canvas: #EEF3F0;
     --color-line: #DCE5DF;
     --color-outline: #CBD5D0;
     --color-border-subtle: #DCE5DF;
     --color-border-muted: #EBF1ED;
 
     --color-surface-bright: #FFFFFF;
-    --color-surface-low: #F0F5F2;
+    --color-surface-low: #F4F7F5;
     --color-surface-dim: #E4ECE7;
 
-    --color-wash-from: #F7FAF8;
-    --color-wash-via: #F0F5F2;
-    --color-wash-to: #E4ECE7;
+    --color-wash-from: #EEF3F0;
+    --color-wash-via: #E9EFEA;
+    --color-wash-to: #E0E8E3;
 
     /* Sidebar hijau hutan gelap */
     --color-sidebar-start: #14532D;
@@ -171,12 +171,15 @@
     --text-label--font-weight: 600;
 
     /* Radius */
-    --radius-card: 14px;
+    --radius-card: 16px;
     --radius-input: 8px;
     --radius-btn: 8px;
 
-    /* Elevasi */
-    --shadow-card: 0px 1px 2px 0px rgba(22, 32, 26, 0.04), 0px 1px 3px 0px rgba(22, 32, 26, 0.03);
+    /* Elevasi (Crisp Layered + Soft Bento) */
+    --shadow-card: 0 1px 2px rgba(22, 32, 26, 0.05), 0 4px 12px -2px rgba(22, 32, 26, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-bento: 0 1px 2px rgba(22, 32, 26, 0.04), 0 8px 24px -6px rgba(22, 32, 26, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    --shadow-card-hover: 0 2px 4px rgba(22, 32, 26, 0.06), 0 14px 28px -8px rgba(22, 32, 26, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --shadow-well: inset 0 1px 2px rgba(22, 32, 26, 0.05);
     --shadow-popover: 0px 10px 25px -5px rgba(22, 32, 26, 0.08), 0px 4px 10px -4px rgba(22, 32, 26, 0.04);
     --shadow-modal: 0px 20px 40px -10px rgba(22, 32, 26, 0.16);
     --shadow-glow: 0px 4px 12px rgba(147, 0, 11, 0.14);
@@ -187,7 +190,7 @@
     --brand-color-dark: #93000b;
     --mas-green: #15803d;
     --mas-green-dark: #14532d;
-    --background: #f7faf8;
+    --background: #eef3f0;
     --foreground: #16201a;
     --popover: #ffffff;
     --popover-foreground: #16201a;
@@ -420,7 +423,19 @@
     }
 
     .card {
-        @apply rounded-card border border-line bg-white shadow-card;
+        @apply rounded-card border border-ink/[0.06] bg-surface-bright shadow-card;
+    }
+
+    .bento-card {
+        @apply rounded-card border border-ink/[0.06] bg-surface-bright shadow-bento;
+    }
+
+    .bento-interactive {
+        @apply transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-ink/[0.11] hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+    }
+
+    .surface-well {
+        @apply rounded-xl border border-ink/[0.05] bg-surface-low shadow-well;
     }
 
     /* Chip status */
