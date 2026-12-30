@@ -23,6 +23,58 @@ function formatBadgeCount(count: number): string {
     return count > 99 ? '99+' : String(count);
 }
 
+function BentoPageSkeleton() {
+    return (
+        <div
+            data-page-skeleton="true"
+            className="skeleton-surface space-y-5"
+            aria-busy="true"
+            aria-hidden="true"
+            inert
+        >
+            {/* Role-neutral Skeleton Header */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-2">
+                    <div className="skeleton-shape h-7 w-52 rounded-lg" />
+                    <div className="skeleton-shape h-4 w-72 max-w-full rounded-md" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="skeleton-shape h-10 w-40 rounded-full" />
+                    <div className="skeleton-shape h-10 w-28 rounded-full" />
+                </div>
+            </div>
+
+            {/* Role-neutral 4-tile KPI Strip */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="bento-card space-y-2.5 p-4">
+                        <div className="skeleton-shape h-3.5 w-24 rounded" />
+                        <div className="skeleton-shape h-7 w-28 rounded-md" />
+                        <div className="skeleton-shape h-3 w-36 max-w-full rounded" />
+                    </div>
+                ))}
+            </div>
+
+            {/* Role-neutral Main Content Card */}
+            <div className="bento-card p-5">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="skeleton-shape h-5 w-44 rounded-md" />
+                    <div className="flex gap-2">
+                        <div className="skeleton-shape h-8 w-24 rounded-full" />
+                        <div className="skeleton-shape h-8 w-28 rounded-full" />
+                    </div>
+                </div>
+                <div className="space-y-3 rounded-xl border border-line p-4">
+                    <div className="skeleton-shape h-8 w-full rounded-md" />
+                    <div className="skeleton-shape h-11 w-full rounded-md" />
+                    <div className="skeleton-shape h-11 w-full rounded-md" />
+                    <div className="skeleton-shape h-11 w-full rounded-md" />
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function SidebarGroup({
     group,
     badges,
@@ -67,7 +119,7 @@ function SidebarGroup({
 
                 return (
                     <li key={`${group.title}-${item.label}`}>
-                        {item.routeName === 'admin.price-periods.index' && (
+                        {item.dividerBefore && (
                             <hr className="mx-3 my-2 border-white/15" />
                         )}
                         {item.available && item.href ? (
@@ -77,12 +129,12 @@ function SidebarGroup({
                                 onClick={onNavigate}
                                 aria-current={item.active ? 'page' : undefined}
                                 aria-busy={isItemLoading ? 'true' : undefined}
-                                className={`flex min-h-[44px] items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#141D2B] lg:min-h-0 ${
+                                className={`flex min-h-[44px] items-center gap-3 rounded-btn px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar-surface lg:min-h-0 ${
                                     item.active
-                                        ? 'bg-[#B91C1C] font-semibold text-white'
+                                        ? 'bg-sidebar-active font-semibold text-white shadow-sm'
                                         : isItemLoading
-                                          ? 'bg-[#1F2B3D] text-white'
-                                          : 'text-[#EEF2F7]/85 hover:bg-[#1F2B3D] hover:text-white'
+                                          ? 'bg-sidebar-hover text-white'
+                                          : 'text-sidebar-text/90 hover:bg-sidebar-hover hover:text-white'
                                 }`}
                             >
                                 <Icon
@@ -91,7 +143,7 @@ function SidebarGroup({
                                     className={`h-4 w-4 shrink-0 ${
                                         item.active || isItemLoading
                                             ? 'text-white'
-                                            : 'text-slate-400'
+                                            : 'text-sidebar-muted'
                                     }`}
                                 />
                                 <span className="min-w-0 flex-1 whitespace-normal leading-snug">
@@ -100,7 +152,7 @@ function SidebarGroup({
                                 {isItemLoading ? (
                                     <span
                                         aria-hidden="true"
-                                        className="ml-auto inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-slate-500 border-t-sky-300"
+                                        className="ml-auto inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
                                     />
                                 ) : (
                                     badgeCount > 0 && (
@@ -108,10 +160,10 @@ function SidebarGroup({
                                             {' '}
                                             <span
                                                 data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
-                                                className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
+                                                className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold leading-none tabular-nums ${
                                                     item.active
-                                                        ? 'bg-white text-[#141D2B]'
-                                                        : 'bg-[#1F2B3D] text-[#EEF2F7]'
+                                                        ? 'bg-white text-primary-dark'
+                                                        : 'bg-sidebar-hover text-sidebar-text'
                                                 }`}
                                             >
                                                 {badgeCount > 99 ? (
@@ -132,18 +184,18 @@ function SidebarGroup({
                             </AppLink>
                         ) : (
                             <div
-                                className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-slate-800/60 bg-slate-900/60 px-3 py-2 text-sm text-slate-500"
+                                className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-white/10 bg-black/15 px-3 py-2 text-sm text-sidebar-muted/70"
                                 title="Fitur ini belum tersedia"
                             >
                                 <Icon
                                     name={item.icon}
                                     aria-hidden="true"
-                                    className="h-4 w-4 shrink-0 text-slate-600"
+                                    className="h-4 w-4 shrink-0 text-sidebar-muted/60"
                                 />
                                 <span className="min-w-0 flex-1 whitespace-normal leading-snug">
                                     {item.label}
                                 </span>
-                                <span className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                                <span className="ml-auto shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-xs font-medium text-[#C5DFCE]">
                                     Segera
                                 </span>
                             </div>
@@ -164,12 +216,12 @@ function SidebarGroup({
                     aria-controls={listId}
                     data-sidebar-toggle="true"
                     data-sidebar-group={group.title}
-                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider transition hover:bg-slate-800/60 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#141D2B] ${
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-btn px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider transition-colors hover:bg-sidebar-hover/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar-surface ${
                         group.active && !open
-                            ? 'bg-white/5 text-white'
+                            ? 'bg-white/10 text-white'
                             : group.active
-                              ? 'text-slate-200'
-                              : 'text-slate-400'
+                              ? 'text-sidebar-text'
+                              : 'text-[#C5DFCE]'
                     }`}
                 >
                     <span className="min-w-0 flex-1 whitespace-normal leading-snug">
@@ -181,7 +233,7 @@ function SidebarGroup({
                                 {' '}
                                 <span
                                     data-sidebar-group-badge={group.title}
-                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1F2B3D] px-1.5 text-[11px] font-bold leading-none text-[#EEF2F7] tabular-nums"
+                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sidebar-hover px-1.5 text-xs font-semibold leading-none text-sidebar-text tabular-nums"
                                 >
                                     {groupBadgeTotal > 99 ? (
                                         <>
@@ -200,7 +252,7 @@ function SidebarGroup({
                         <span
                             aria-hidden="true"
                             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded motion-safe:transition-transform ${
-                                open ? 'rotate-180 text-blue-400' : 'text-slate-400'
+                                open ? 'rotate-180 text-emerald-200' : 'text-[#C5DFCE]'
                             }`}
                         >
                             <Icon name="chevron" className="h-3.5 w-3.5" />
@@ -215,7 +267,7 @@ function SidebarGroup({
     return (
         <div className="pt-3 first:pt-0.5">
             {group.title && (
-                <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-[#C5DFCE]">
                     {group.title}
                 </div>
             )}
@@ -259,6 +311,39 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
         getNavigationState,
         getNavigationState,
     );
+    const isRouteLoading = navState.isNavigating && navState.pendingUrl !== null;
+    const [showSkeleton, setShowSkeleton] = useState(false);
+    const [navStatusMessage, setNavStatusMessage] = useState('');
+    const lastNavAnnouncementRef = useRef('');
+
+    useEffect(() => {
+        if (!isRouteLoading) {
+            setShowSkeleton(false);
+            setNavStatusMessage('');
+            return;
+        }
+
+        const showTimer = window.setTimeout(() => {
+            setShowSkeleton(true);
+            const baseMsg = 'Memuat tampilan';
+            const nextMsg =
+                lastNavAnnouncementRef.current === baseMsg
+                    ? `${baseMsg}\u00A0`
+                    : baseMsg;
+            lastNavAnnouncementRef.current = nextMsg;
+            setNavStatusMessage(nextMsg);
+        }, 80);
+
+        const safetyTimer = window.setTimeout(() => {
+            setShowSkeleton(false);
+            setNavStatusMessage('');
+        }, 15_000);
+
+        return () => {
+            window.clearTimeout(showTimer);
+            window.clearTimeout(safetyTimer);
+        };
+    }, [isRouteLoading, navState.pendingUrl]);
 
     const activeNavSignature = useMemo(
         () =>
@@ -396,19 +481,19 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     role={isMobileViewport && sidebarOpen ? 'dialog' : undefined}
                     aria-modal={isMobileViewport && sidebarOpen ? true : undefined}
                     inert={isMobileViewport && !sidebarOpen}
-                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
+                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-sidebar-surface text-sidebar-text shadow-xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
                     aria-label="Navigasi utama"
                 >
                     {/* 1. Logo & Branding */}
-                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#14532D] px-5 py-4">
+                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-sidebar-surface px-5 py-4">
                         <AppLink
                             href={route('dashboard')}
                             routeName="dashboard"
-                            className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mas-green"
+                            className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                         >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#B91C1C] p-1 shadow-sm transition group-hover:bg-[#B91C1C]">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mas-red p-1 shadow-sm transition group-hover:bg-mas-red-dark">
                                 {app.logoUrl ? (
                                     <img
                                         src={app.logoUrl}
@@ -425,7 +510,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                 <div className="flex items-center gap-1.5 font-display text-base font-bold tracking-tight text-white">
                                     PT MAS Supply
                                 </div>
-                                <div className="text-xs text-slate-400">
+                                <div className="text-xs text-sidebar-muted">
                                     Pemasok Pangan RS
                                 </div>
                             </div>
@@ -434,7 +519,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         <button
                             ref={closeSidebarButtonRef}
                             type="button"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:hidden"
+                            className="rounded-btn p-1.5 text-sidebar-muted hover:bg-sidebar-hover hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 lg:hidden"
                             onClick={() => closeMobileSidebar(true)}
                             aria-label="Tutup menu"
                         >
@@ -443,7 +528,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     </div>
 
                     {/* 2. Menu Navigasi */}
-                    <nav aria-label="Menu modul" className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3 pb-10 [scrollbar-color:#334155_transparent] [scrollbar-width:thin]">
+                    <nav aria-label="Menu modul" className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3 pb-10 [scrollbar-color:rgba(255,255,255,0.2)_transparent] [scrollbar-width:thin]">
                         {navigation.groups.map((group) => (
                             <SidebarGroup
                                 key={group.title}
@@ -458,20 +543,20 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                     {/* 3. Kartu Profil Bawah */}
                     {user && (
-                        <div className="shrink-0 border-t border-white/10 bg-[#14532D] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                            <div className="space-y-2.5 rounded-[16px] border border-white/10 bg-[#1F2B3D] p-2.5">
+                        <div className="shrink-0 border-t border-white/10 bg-sidebar-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/15 p-2.5">
                                 <div className="flex items-start gap-2.5">
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#B91C1C] font-sans text-xs font-bold text-white">
+                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mas-red font-sans text-xs font-bold text-white">
                                         {user.initial}
                                     </div>
                                     <div className="min-w-0 flex-1 leading-snug">
                                         <div
-                                            className="line-clamp-2 break-words text-xs font-bold text-white"
+                                            className="line-clamp-2 break-words text-xs font-semibold text-white"
                                             title={user.name}
                                         >
                                             {user.name}
                                         </div>
-                                        <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                                        <div className="mt-0.5 truncate text-xs text-[#C5DFCE]">
                                             {user.roleLabel}
                                         </div>
                                     </div>
@@ -490,7 +575,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             routeName="profile.edit"
                                             aria-label="Pengaturan Akun & Profil"
                                             title="Pengaturan Akun & Profil"
-                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-slate-400 bg-[#1F2B3D] px-2.5 py-1.5 text-xs font-medium text-[#EEF2F7] transition-colors duration-150 hover:bg-[#335A94] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-btn border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-sidebar-text transition-colors duration-150 hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                                         >
                                             <Icon
                                                 name="settings"
@@ -508,7 +593,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         }}
                                         aria-label="Keluar Sistem"
                                         title="Keluar Sistem"
-                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-[#F08C8E] bg-[#3B2229] px-2.5 py-1.5 text-xs font-medium text-[#FEE2E2] transition-colors duration-150 hover:bg-[#522A32] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-btn border border-white/15 bg-mas-red/85 px-2.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-mas-red focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                                     >
                                         <Icon
                                             name="logout"
@@ -527,7 +612,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     <div
                         aria-hidden="true"
                         onClick={() => closeMobileSidebar(true)}
-                        className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-sm lg:hidden"
+                        className="fixed inset-0 z-30 bg-[#16201A]/65 backdrop-blur-sm lg:hidden"
                     />
                 )}
 
@@ -536,7 +621,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     inert={isMobileViewport && sidebarOpen}
                     className="flex min-w-0 flex-1 flex-col"
                 >
-                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:px-6">
+                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/90 px-4 py-3 backdrop-blur-md sm:gap-4 sm:px-6">
                         <div className="flex min-w-0 items-center gap-3">
                             <button
                                 ref={mobileMenuButtonRef}
@@ -578,7 +663,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         paletteTriggerRef.current = searchButtonRef.current;
                                         setPaletteOpen(true);
                                     }}
-                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-outline bg-[#F0F4F9] px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-[#E5EAF1] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3.5"
+                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-outline bg-surface-low px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-surface-dim hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3.5"
                                 >
                                     <Icon
                                         name="search"
@@ -587,7 +672,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     <span className="sr-only md:not-sr-only">
                                         Cari cepat...
                                     </span>{' '}
-                                    <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-[11px] font-medium text-muted sm:inline-block">
+                                    <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-xs font-medium text-muted sm:inline-block">
                                         Ctrl K
                                     </kbd>
                                 </button>
@@ -601,13 +686,13 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                     ? `Notifikasi (${notificationState.unreadCount} belum dibaca)`
                                                     : 'Notifikasi'
                                             }
-                                            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-ink transition-colors hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                         >
                                             <Icon name="bell" className="h-4 w-4" />
                                             {notificationState.unreadCount > 0 && (
                                                 <span
                                                     data-notification-badge="true"
-                                                    className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-text px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+                                                    className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-text px-1 text-xs font-semibold leading-none text-white tabular-nums"
                                                 >
                                                     {formatBadgeCount(notificationState.unreadCount)}
                                                 </span>
@@ -634,7 +719,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                                 { preserveScroll: true, preserveState: true },
                                                             )
                                                         }
-                                                        className="text-[11px] font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         Tandai semua dibaca
                                                     </button>
@@ -658,15 +743,15 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                                         { preserveScroll: false },
                                                                     );
                                                                 }}
-                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                                    item.read ? 'bg-white' : 'bg-[#EEF4FC]'
+                                                                className={`w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                                    item.read ? 'bg-white' : 'bg-[#EDF7F0]'
                                                                 }`}
                                                             >
                                                                 <div className="flex items-start justify-between gap-2">
                                                                     <span className="text-xs font-semibold text-ink">
                                                                         {item.title}
                                                                     </span>
-                                                                    <span className="shrink-0 text-[10px] text-muted tabular-nums">
+                                                                    <span className="shrink-0 text-xs text-muted tabular-nums">
                                                                         {item.createdAt}
                                                                     </span>
                                                                 </div>
@@ -709,7 +794,13 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                         tabIndex={-1}
                         className="min-w-0 flex-1 scroll-mt-20 p-4 sm:p-6"
                     >
-                        {children}
+                        <p className="sr-only" role="status">
+                            {navStatusMessage}
+                        </p>
+                        {showSkeleton && <BentoPageSkeleton />}
+                        <div className={showSkeleton ? 'hidden' : undefined}>
+                            {children}
+                        </div>
                     </main>
                 </div>
             </div>

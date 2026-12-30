@@ -36,7 +36,8 @@ class NavigationMenuService
      *             href: string|null,
      *             active: bool,
      *             available: bool,
-     *             isInertia: bool
+     *             isInertia: bool,
+     *             dividerBefore: bool
      *         }>
      *     }>
      * }
@@ -99,6 +100,7 @@ class NavigationMenuService
                     'active' => $active,
                     'available' => $resolvedRoute !== null,
                     'isInertia' => $resolvedRoute !== null && in_array($resolvedRoute, $migratedRoutes, true),
+                    'dividerBefore' => (bool) ($rawItem['dividerBefore'] ?? false),
                 ];
             }
 

@@ -23,14 +23,14 @@ export interface RowActionButtonProps {
 
 const TONE_CLASSES: Record<RowActionTone, string> = {
     neutral:
-        'border-outline bg-white text-slate-600 hover:border-primary hover:bg-primary/5 hover:text-primary',
+        'border-line bg-white text-muted hover:border-outline hover:bg-surface-low hover:text-ink',
     primary:
-        'border-primary bg-primary/5 text-primary hover:border-primary-dark hover:bg-primary/15',
+        'border-primary/25 bg-primary-soft/60 text-primary hover:border-primary/40 hover:bg-primary-soft',
     success:
-        'border-success-text bg-success-bg/60 text-success-text hover:bg-success-bg',
-    danger: 'border-danger-text bg-danger-bg/60 text-danger-text hover:bg-danger-bg',
+        'border-success-border bg-success-bg/70 text-success-text hover:bg-success-bg',
+    danger: 'border-danger-border bg-white text-danger-text hover:bg-danger-bg',
     warning:
-        'border-amber-700 bg-amber-50 text-amber-800 hover:bg-amber-100',
+        'border-warning-border bg-warning-bg/70 text-warning-text hover:bg-warning-bg',
 };
 
 export default function RowActionButton({
@@ -44,7 +44,7 @@ export default function RowActionButton({
     className,
 }: RowActionButtonProps) {
     const classes = cn(
-        'relative inline-flex items-center justify-center rounded-lg border shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+        'relative inline-flex items-center justify-center rounded-btn border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/40 focus-visible:ring-offset-1',
         text
             ? 'min-h-8 gap-1 px-2.5 py-1 text-xs font-semibold [@media(pointer:coarse)]:min-h-11'
             : 'h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',

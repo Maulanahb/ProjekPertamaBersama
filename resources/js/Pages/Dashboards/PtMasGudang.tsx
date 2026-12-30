@@ -154,33 +154,45 @@ export default function PtMasGudangDashboard({
             )}
 
             {/* 3 Kartu Ringkas Operasional Gudang */}
-            <dl className="mb-6 grid gap-3 sm:grid-cols-3">
-                <div className="min-w-0 rounded-[20px] border border-line bg-white p-5">
+            <dl className="mb-6 grid gap-4 sm:grid-cols-3">
+                <div className="bento-card min-w-0 p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Siap Belanja &amp; Packing</dt>
                     <dd className="mt-1.5 text-3xl font-bold text-primary tabular-nums">{stats.ready_to_fulfill}</dd>
                     <dd className="mt-1 text-xs text-muted tabular-nums">
                         {`${shoppingToday} jadwal kirim ${dateLabel}`}
                     </dd>
                 </div>
-                <div className="min-w-0 rounded-[20px] border border-line bg-white p-5">
+                <div className="bento-card min-w-0 p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{`Surat Jalan · ${dateLabel}`}</dt>
-                    <dd className="mt-1.5 text-3xl font-bold text-emerald-600 tabular-nums">{stats.delivered_today}</dd>
+                    <dd className="mt-1.5 text-3xl font-bold text-mas-green tabular-nums">{stats.delivered_today}</dd>
                     <dd className="mt-1 text-xs text-muted">Pengiriman selesai hari ini</dd>
                 </div>
-                <div className="min-w-0 rounded-[20px] border border-line bg-white p-5">
+                <div className="bento-card min-w-0 p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Penerimaan &amp; Stok Kritis</dt>
-                    <dd className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
-                        <span className="text-3xl font-bold text-amber-600">{stats.pending_receipts}</span>
-                        <span className="text-xs text-muted">cek fisik</span>
-                        <span className="text-3xl font-bold text-red-600">{stats.low_stock_count}</span>
-                        <span className="text-xs text-muted">stok kritis</span>
+                    <dd className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2 tabular-nums">
+                        <AppLink
+                            href="/material-receipts"
+                            routeName="material-receipts.index"
+                            className="group inline-flex min-h-9 items-baseline gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                        >
+                            <span className="text-3xl font-bold text-amber-600 group-hover:text-amber-700">{stats.pending_receipts}</span>
+                            <span className="text-xs font-medium text-muted group-hover:text-ink">cek fisik</span>
+                        </AppLink>
+                        <AppLink
+                            href="/stock-cards"
+                            routeName="stock-cards.index"
+                            className="group inline-flex min-h-9 items-baseline gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                        >
+                            <span className="text-3xl font-bold text-red-600 group-hover:text-red-700">{stats.low_stock_count}</span>
+                            <span className="text-xs font-medium text-muted group-hover:text-ink">stok kritis</span>
+                        </AppLink>
                     </dd>
-                    <dd className="mt-1 text-xs text-muted">Konfirmasi penerimaan vendor &amp; pantau stok</dd>
+                    <dd className="mt-1 text-xs text-muted">Klik angka untuk buka penerimaan vendor atau kartu stok</dd>
                 </div>
             </dl>
 
             {/* Antrean Belanja & Packing per Rumah Sakit */}
-            <div className="mb-6 overflow-hidden rounded-[20px] border border-line bg-white">
+            <div className="bento-card mb-6 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
                     <div>
                         <h2 id="gudang-queue-heading" className="text-sm font-bold text-ink">
@@ -221,7 +233,7 @@ export default function PtMasGudangDashboard({
                                                 <p className="font-semibold text-ink">{row.customer_name}</p>
                                                 <p className="font-mono text-ink">{row.external_po_number || row.order_number}</p>
                                                 {row.nota_category && (
-                                                    <p className="text-[11px] text-muted">
+                                                    <p className="text-xs text-muted">
                                                         {purposeCode ? `${row.nota_category} (${purposeCode})` : row.nota_category}
                                                     </p>
                                                 )}
@@ -234,7 +246,7 @@ export default function PtMasGudangDashboard({
                                                 Belanja &amp; Packing
                                             </AppLink>
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                             <Badge variant={meta.variant}>{meta.label}</Badge>
                                             {overdue > 0 && <Badge variant="danger">{`Lewat ${overdue} hari`}</Badge>}
                                             <span className="text-muted tabular-nums">{`Kirim ${formatCompactDate(row.delivery_date)} · ${row.items_count} bahan`}</span>
@@ -252,7 +264,7 @@ export default function PtMasGudangDashboard({
                             className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:block"
                         >
                             <table className="w-full min-w-[720px] text-left text-sm">
-                                <thead className="border-b border-line bg-[#F1F3F8] text-xs font-semibold uppercase tracking-wider text-muted">
+                                <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th scope="col" className="px-4 py-3">Rumah Sakit</th>
                                         <th scope="col" className="px-4 py-3">PO / Surat Jalan</th>
@@ -272,7 +284,7 @@ export default function PtMasGudangDashboard({
                                             row.shopping_url ??
                                             `/shopping-list?${row.customer_id ? `customer_id=${row.customer_id}&` : ''}order_id=${row.id}`;
                                         return (
-                                            <tr key={row.id} className="hover:bg-[#F8FAFC]">
+                                            <tr key={row.id} className="hover:bg-surface-low/65">
                                                 <td className="px-4 py-3">
                                                     <div className="font-semibold text-ink">{row.customer_name}</div>
                                                     {row.customer_city && <div className="text-xs text-muted">{row.customer_city}</div>}
@@ -280,7 +292,7 @@ export default function PtMasGudangDashboard({
                                                 <td className="px-4 py-3">
                                                     <div className="font-mono text-xs font-bold text-ink">{row.external_po_number || row.order_number}</div>
                                                     {row.nota_number && (
-                                                        <div className="font-mono text-[11px] text-primary">{row.nota_number}</div>
+                                                        <div className="font-mono text-xs text-primary">{row.nota_number}</div>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3 text-xs text-ink">
@@ -321,10 +333,10 @@ export default function PtMasGudangDashboard({
 
             {/* Penerimaan Vendor & Stok Kritis */}
             <div className="grid gap-6 lg:grid-cols-2">
-                <div className="min-w-0 rounded-xl border border-line bg-white p-5">
+                <div className="bento-card min-w-0 p-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <h2 className="text-sm font-bold text-ink">Penerimaan Barang Vendor Menunggu Konfirmasi</h2>
-                        <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-blue-700 hover:underline">
+                        <AppLink href="/material-receipts" routeName="material-receipts.index" className="min-h-8 min-w-8 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-primary hover:underline">
                             Buka Semua
                         </AppLink>
                     </div>
@@ -337,11 +349,11 @@ export default function PtMasGudangDashboard({
                                     key={rc.id}
                                     href={`/material-receipts/${rc.id}?from=gudang-dashboard`}
                                     routeName="material-receipts.show"
-                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between gap-2 rounded-lg border border-outline bg-slate-50/70 px-3.5 py-2.5 text-xs hover:border-primary"
+                                    className="bento-interactive flex min-h-10 items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                                 >
                                     <div className="min-w-0">
                                         <p className="break-words font-semibold text-ink">{rc.supplier_name}</p>
-                                        <p className="font-mono text-[11px] text-muted">{rc.receipt_number} · {formatCompactDate(rc.receipt_date)}</p>
+                                        <p className="font-mono text-xs text-muted">{rc.receipt_number} · {formatCompactDate(rc.receipt_date)}</p>
                                     </div>
                                     <Badge variant="warning">Cek Fisik</Badge>
                                 </AppLink>
@@ -350,7 +362,7 @@ export default function PtMasGudangDashboard({
                     )}
                 </div>
 
-                <div className="min-w-0 rounded-xl border border-line bg-white p-5">
+                <div className="bento-card min-w-0 p-5">
                     <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-sm font-bold text-ink">Peringatan Stok Minimum Bahan</h2>
                         <AppLink href="/ingredients" routeName="ingredients.index" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center text-xs font-semibold text-mas-green hover:underline">
@@ -362,12 +374,17 @@ export default function PtMasGudangDashboard({
                     ) : (
                         <div className="space-y-2">
                             {lowStockItems.map((it) => (
-                                <div key={it.id} className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/50 px-3.5 py-2 text-xs">
+                                <AppLink
+                                    key={it.id}
+                                    href={`/stock-cards?ingredient_id=${encodeURIComponent(String(it.id))}`}
+                                    routeName="stock-cards.index"
+                                    className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-red-200/70 bg-red-50/40 px-3.5 py-2 text-xs transition-colors hover:border-red-300 hover:bg-red-50/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                >
                                     <span className="min-w-0 truncate font-semibold text-ink">{it.name}</span>
-                                    <span className="shrink-0 font-mono font-bold text-red-700 tabular-nums">
-                                        {formatDecimal(it.current_stock, 3)} / min {formatDecimal(it.minimum_stock, 3)} {it.unit}
+                                    <span className="shrink-0 font-semibold text-red-700 tabular-nums">
+                                        {`${formatDecimal(it.current_stock, 3)} / min ${formatDecimal(it.minimum_stock, 3)} ${it.unit}`}
                                     </span>
-                                </div>
+                                </AppLink>
                             ))}
                         </div>
                     )}

@@ -49,7 +49,7 @@ interface Props {
 }
 
 const SOURCE_LABELS: Record<string, string> = {
-    pdf: "PDF SIMRS",
+    pdf: "PDF / Surat PO",
     image: "Foto / Gambar",
     text: "Teks WA",
     excel: "Excel (.xlsx)",
@@ -73,7 +73,7 @@ const DEMO_PRESETS = [
         key: "pdf_pasuruan",
         title: "RSUD Bangil Pasuruan",
         badge: "PDF",
-        desc: "PO SIMRS dengan selisih harga lama sawi & gurami",
+        desc: "PO PDF dengan selisih harga lama sawi & gurami",
     },
     {
         key: "image_malang",
@@ -527,7 +527,7 @@ export default function OrderIntakesIndex({
                                 type="button"
                                 size="sm"
                                 onClick={() => setCreateOpen(true)}
-                                className="!h-10 !rounded-full !px-5 !text-[13px] cursor-pointer"
+                                className="h-10! rounded-full! px-5! text-[13px]! cursor-pointer"
                             >
                                 <Icon name="plus" className="h-4 w-4" />
                                 <span>Unggah / Input PO</span>
@@ -692,7 +692,7 @@ export default function OrderIntakesIndex({
                                     type="submit"
                                     variant="secondary"
                                     size="sm"
-                                    className="!h-11 !rounded-full !bg-[#F0F5F2] !px-6 !text-[13px] !text-[#93000B]"
+                                    className="h-11! rounded-full! bg-[#F0F5F2]! px-6! text-[13px]! text-[#93000B]!"
                                 >
                                     Cari
                                 </Button>
@@ -701,7 +701,7 @@ export default function OrderIntakesIndex({
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        className="!h-11 !rounded-full !px-5 !text-[13px]"
+                                        className="h-11! rounded-full! px-5! text-[13px]!"
                                         onClick={() => {
                                             setSearchInput("");
                                             router.get(
@@ -1277,7 +1277,7 @@ export default function OrderIntakesIndex({
                                     <option value="excel">Excel (.xlsx)</option>
                                     <option value="csv">CSV (.csv)</option>
                                     <option value="pdf">
-                                        Dokumen PDF (SIMRS / Scan)
+                                        Dokumen PDF (Surat PO / Scan)
                                     </option>
                                     <option value="image">
                                         Foto Nota / Gambar (JPG/PNG)

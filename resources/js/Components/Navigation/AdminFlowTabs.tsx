@@ -159,11 +159,7 @@ export function isAdminFlowRoute(url: string): boolean {
     );
 }
 
-export interface AdminFlowTabsProps {
-    autoPlaced?: 'after-header' | 'main-top';
-}
-
-export default function AdminFlowTabs({ autoPlaced }: AdminFlowTabsProps = {}) {
+export default function AdminFlowTabs() {
     const { url, props } = usePage();
     const { auth, app, adminFlowCounts } = props;
     const scrollerRef = useRef<HTMLOListElement | null>(null);
@@ -186,7 +182,7 @@ export default function AdminFlowTabs({ autoPlaced }: AdminFlowTabsProps = {}) {
 
     const isAdminRole =
         auth.user?.role === 'super_admin' || auth.user?.role === 'admin';
-    const isVisible = !autoPlaced && isAdminRole && isAdminFlowRoute(url);
+    const isVisible = isAdminRole && isAdminFlowRoute(url);
     const orderStatus = (props as { order?: { status?: string } }).order?.status;
     const activeKey = isVisible ? resolveActiveTab(url, orderStatus) : null;
 
@@ -287,7 +283,7 @@ export default function AdminFlowTabs({ autoPlaced }: AdminFlowTabsProps = {}) {
                                 }`}
                             >
                                 <span
-                                    className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ${
+                                    className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
                                         active
                                             ? 'bg-primary-dark text-white'
                                             : 'bg-surface-low text-muted'
@@ -298,7 +294,7 @@ export default function AdminFlowTabs({ autoPlaced }: AdminFlowTabsProps = {}) {
                                 <span>{tab.label}</span>{' '}
                                 <span
                                     data-flow-count={tab.key}
-                                    className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                                    className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums ${
                                         active
                                             ? 'bg-white text-primary'
                                             : count > 0

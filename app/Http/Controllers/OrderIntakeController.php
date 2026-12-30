@@ -348,8 +348,8 @@ class OrderIntakeController extends Controller
                 'city' => 'Pasuruan',
                 'source_type' => 'pdf',
                 'po' => "PO/RSB/{$ym}/".random_int(100, 999),
-                'filename' => 'SIMRS-PO-RSUD-Bangil-Pasuruan.pdf',
-                'raw_text' => "SURAT PESANAN BAHAN MAKANAN (SIMRS PDF)\nRSUD Bangil Pasuruan\nTanggal Kirim: ".now()->addDay()->toDateString()."\n1. Ayam Dada/Paha — 30 kg @ Rp 42.500\n2. Ikan Gurami Fillet — 15 kg @ Rp 44.000 (harga lama)\n3. Sawi Hijau — 10 kg @ Rp 16.500 (harga lama)\n4. Bawang Merah — 7,5 kg\n5. Brokoli — 12 kg",
+                'filename' => 'PO-PDF-RSUD-Bangil-Pasuruan.pdf',
+                'raw_text' => "SURAT PESANAN BAHAN MAKANAN (PO PDF RS)\nRSUD Bangil Pasuruan\nTanggal Kirim: ".now()->addDay()->toDateString()."\n1. Ayam Dada/Paha — 30 kg @ Rp 42.500\n2. Ikan Gurami Fillet — 15 kg @ Rp 44.000 (harga lama)\n3. Sawi Hijau — 10 kg @ Rp 16.500 (harga lama)\n4. Bawang Merah — 7,5 kg\n5. Brokoli — 12 kg",
                 'items' => [
                     ['raw_name' => 'Ayam Dada/Paha', 'quantity' => 30.0, 'unit' => 'kg', 'po_unit_price' => 42500.0, 'notes' => 'potong 8'],
                     ['raw_name' => 'Ikan Gurami Fillet', 'quantity' => 15.0, 'unit' => 'kg', 'po_unit_price' => 44000.0, 'notes' => 'PO masih harga lama'],

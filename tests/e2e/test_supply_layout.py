@@ -99,7 +99,7 @@ def test_supply_pages_fit_desktop_and_phone(page: Page, login_as, role: str, pat
     assert response and response.status == 200 and page.url.endswith(path)
     check_layout(page)
     if role == "admin":
-        page.get_by_text("Laporan Keuangan", exact=True).first.click()
+        page.get_by_role("tab", name="Rekonsiliasi & Laporan", exact=True).click()
         page.get_by_text("Per Barang", exact=True).first.click()
         page.get_by_role("button", name=re.compile("Rincian", re.I)).first.click()
         dialog = page.get_by_role("dialog")
@@ -191,17 +191,22 @@ def test_review_draft_conflict_keeps_local_edits_until_reload(page: Page, login_
         stale.close()
 
 
-@pytest.mark.parametrize("path", ["/admin/dashboard", "/admin/margin?period=2026-12"])
-def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_as, path: str):
+def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_as):
     login_as("admin")
     page.set_viewport_size({"width": 1245, "height": 930})
-    page.goto(path)
+    page.goto("/admin/dashboard")
     page.evaluate("document.fonts.ready")
 
     heading = page.get_by_role("heading", level=1, name="Beranda Pemilik", exact=True)
     expect(heading).to_be_visible()
     expect(page.get_by_role("navigation", name="Alur kerja utama Admin")).to_have_count(0)
     expect(page.get_by_role("link", name=re.compile(r"^Lanjutkan:"))).to_have_count(0)
+
+    # 4-KPI strip & unified RS performance visible without buried accordion
+    expect(page.locator('section[aria-label^="Ringkasan eksekutif"]')).to_be_visible()
+    expect(page.get_by_role("heading", name="Performa per Rumah Sakit")).to_be_visible()
+    expect(page.get_by_text("Analitik Lengkap, Perbandingan Harga & Biaya Lain")).to_have_count(0)
+    expect(page.get_by_role("link", name="Buka Analitik Margin & Biaya Lain")).to_be_visible()
 
     cards_nav = page.get_by_role("navigation", name="Tahap operasional hari ini")
     expect(cards_nav).to_be_visible()
@@ -233,12 +238,11 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
         if idx > 0:
             assert box["x"] > boxes[idx - 1]["x"]
 
-    # Active queue sits below the 4 cards and detailed analytics remains accessible inside <details>
+    # Active queue sits below the 4 cards
     queue_heading = page.locator("#review-queue-heading")
     expect(queue_heading).to_be_visible()
     queue_box = queue_heading.bounding_box()
     assert queue_box is not None and queue_box["y"] > boxes[0]["y"] + boxes[0]["height"]
-    expect(page.get_by_text("Analitik Lengkap, Perbandingan Harga & Biaya Lain")).to_be_visible()
 
     check_layout(page)
 
@@ -246,6 +250,82 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
     page.set_viewport_size({"width": 1245, "height": 930})
     cards.nth(1).click()
     page.wait_for_url(re.compile(r"/shopping-list(?:\?|$)"))
+
+
+def test_admin_margin_three_tabs_inline_rs_and_form_errors(page: Page, login_as):
+    login_as("admin")
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.goto("/admin/margin?period=2026-12")
+    page.evaluate("document.fonts.ready")
+
+    expect(page.get_by_role("heading", level=1, name="Analitik Margin & BI", exact=True)).to_be_visible()
+    for tab_label in ("Grafik & Margin", "Rekonsiliasi & Laporan", "Risiko Harga & Biaya Lain"):
+        expect(page.get_by_role("tab", name=tab_label, exact=True)).to_be_visible()
+    expect(page.get_by_text("Analitik Lengkap, Perbandingan Harga & Biaya Lain")).to_have_count(0)
+
+    # Filter RS chip & 1-click Reset Filter
+    rs_select = page.locator("#dashboard-rs-filter")
+    first_rs_value = rs_select.locator('option:not([value=""])').first.get_attribute("value")
+    if first_rs_value:
+        rs_select.select_option(first_rs_value)
+        page.wait_for_url(re.compile(rf"[?&]customer_id={re.escape(first_rs_value)}(?:&|$)"))
+        expect(page.get_by_role("button", name="Reset Filter", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Reset Filter", exact=True).click()
+        page.wait_for_function("() => !window.location.search.includes('customer_id=')", timeout=5000)
+
+    # Inline RS drilldown + keyboard arrow tabs + aria-controls match panel id
+    rs_card = page.locator('section[aria-label^="Performa per Rumah Sakit"] button[aria-expanded]').first
+    if rs_card.count() > 0:
+        rs_card.click()
+        inline_panel = page.locator('[data-hospital-inline-panel="true"]')
+        expect(inline_panel).to_be_visible()
+        items_tab = inline_panel.get_by_role("tab").first
+        items_tab.focus()
+        page.keyboard.press("ArrowRight")
+        second_tab = inline_panel.get_by_role("tab").nth(1)
+        expect(second_tab).to_have_attribute("aria-selected", "true")
+        panel_id = second_tab.get_attribute("aria-controls")
+        assert panel_id and inline_panel.locator(f"#{panel_id}").is_visible()
+
+    # Verify marginTab aria-controls links to visible panel id & discrepancy option uses over_weight
+    overview_tab = page.get_by_role("tab", name="Grafik & Margin", exact=True)
+    overview_panel_id = overview_tab.get_attribute("aria-controls")
+    assert overview_panel_id and page.locator(f"#{overview_panel_id}").is_visible()
+    discrepancy_select = page.locator('select[aria-label="Filter status selisih"]')
+    if discrepancy_select.count() > 0:
+        assert discrepancy_select.locator('option[value="over_weight"]').count() == 1
+
+    # Inline validation error on empty expense submission AND invalid DateInput text blocks ConfirmDialog
+    page.get_by_role("tab", name="Risiko Harga & Biaya Lain", exact=True).click()
+    page.locator("#admin-expense_date").fill("31/02/2026")
+    page.locator("#admin-description").fill("Uji tanggal tidak valid")
+    page.locator("#admin-amount").fill("50000")
+    page.get_by_role("button", name="Simpan Biaya Lain", exact=True).click()
+    expect(page.locator("#err-expense_date")).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.locator("#admin-description").fill("")
+    page.locator("#admin-amount").fill("")
+    page.get_by_role("button", name="Simpan Biaya Lain", exact=True).click()
+    expect(page.locator("#err-description")).to_be_visible()
+    expect(page.locator("#err-amount")).to_be_visible()
+    check_layout(page)
+
+
+def test_portal_dashboard_mobile_cards_at_390(page: Page, login_as):
+    login_as("customer")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/portal/dashboard")
+    page.evaluate("document.fonts.ready")
+    expect(page.locator("dl")).to_be_visible()
+    expect(page.get_by_text("Menunggu Verifikasi")).to_be_visible()
+    expect(page.locator("table:visible")).to_have_count(0)
+    page.wait_for_function("document.documentElement.scrollWidth <= 390", timeout=3000)
+
+    # Pastikan tab Integrasi SIMRS sudah dihapus di halaman Kirim Pesanan
+    page.goto("/portal/orders/create")
+    expect(page.locator("button[aria-pressed]", has_text="Unggah Berkas PO")).to_be_visible()
+    expect(page.locator("button[aria-pressed]", has_text="Tempel Teks WA")).to_be_visible()
+    expect(page.get_by_text("SIMRS")).to_have_count(0)
 
 
 def test_admin_operational_compact_stepper_below_title_and_mobile_reachable(page: Page, login_as):
@@ -380,6 +460,9 @@ def test_operasional_dashboard_and_supply_orders_hide_margin(page: Page, login_a
     for forbidden in (
         "Estimasi Laba Bersih",
         "Estimasi Laba Kotor",
+        "Est. Laba Bersih",
+        "Est. Laba & Margin",
+        "Lengkapi harga beli",
         "Analitik Lengkap, Perbandingan Harga & Biaya Lain",
         "Catat Biaya Lain",
     ):

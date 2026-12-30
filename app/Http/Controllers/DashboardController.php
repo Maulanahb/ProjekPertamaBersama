@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\DailySnapshotService;
@@ -36,7 +37,6 @@ class DashboardController extends Controller
     ): InertiaResponse {
         /** @var User $user */
         $user = $request->user();
-        $canViewProfit = $user->canViewProfitAndMargin();
 
         $validated = $request->validate([
             'period' => ['nullable', 'string'],
@@ -47,6 +47,27 @@ class DashboardController extends Controller
         $selectedCustomerId = isset($validated['customer_id'])
             ? (int) $validated['customer_id']
             : (isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null);
+
+        return Inertia::render(
+            'Dashboards/PtMasAdmin',
+            $this->buildAdminPayload($user, $period, $selectedCustomerId, $analytics, $snapshots),
+        );
+    }
+
+    /**
+     * Susun payload terpadu untuk /admin/dashboard dan /admin/margin agar metrik hero,
+     * tren harian, antrean aktif, dan pembatasan peran tetap satu sumber kebenaran.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildAdminPayload(
+        User $user,
+        ?string $period,
+        ?int $selectedCustomerId,
+        MarginAnalyticsService $analytics,
+        DailySnapshotService $snapshots,
+    ): array {
+        $canViewProfit = $user->canViewProfitAndMargin();
 
         $data = $analytics->summary($period, $selectedCustomerId);
         $resolvedPeriod = (string) ($data['period'] ?? now((string) config('app.timezone', 'Asia/Jakarta'))->format('Y-m'));
@@ -111,23 +132,73 @@ class DashboardController extends Controller
             ->values()
             ->all();
 
-        $selectedRevenue = $selectedCustomerId !== null
-            ? round((float) collect($dailyTrend['points'])->sum('revenue'), 2)
-            : round((float) ($data['summary']['total_revenue'] ?? 0), 2);
-        $selectedProfit = $selectedCustomerId !== null
-            ? round((float) collect($dailyTrend['points'])->sum('gross_profit'), 2)
-            : ($data['summary']['net_profit'] ?? null);
+        $selectedHospitalRow = $selectedCustomerId !== null
+            ? collect($data['ownerReport']['by_hospital'] ?? [])->firstWhere('customer_id', $selectedCustomerId)
+            : null;
+
+        if ($selectedCustomerId !== null) {
+            $periodStart = (string) ($data['timeReconciliation']['period_start'] ?? Carbon::createFromFormat('!Y-m', $resolvedPeriod)->startOfMonth()->toDateString());
+            $periodEnd = (string) ($data['timeReconciliation']['period_end'] ?? Carbon::createFromFormat('!Y-m', $resolvedPeriod)->endOfMonth()->toDateString());
+            $selectedRevenue = round((float) ($selectedHospitalRow['revenue'] ?? 0), 2);
+            $selectedOrdersCount = (int) ($selectedHospitalRow['orders_count'] ?? 0);
+            $selectedIsCostComplete = (bool) ($selectedHospitalRow['is_cost_complete'] ?? true);
+            $selectedCogs = $selectedIsCostComplete ? round((float) ($selectedHospitalRow['estimated_cogs'] ?? 0), 2) : null;
+            $selectedProfit = $selectedIsCostComplete
+                ? ($selectedHospitalRow !== null ? round((float) ($selectedHospitalRow['estimated_gross_profit'] ?? 0), 2) : 0.0)
+                : null;
+            $selectedMarginPct = ($selectedIsCostComplete && $selectedHospitalRow !== null && $selectedHospitalRow['estimated_gross_margin_pct'] !== null)
+                ? round((float) $selectedHospitalRow['estimated_gross_margin_pct'], 2)
+                : null;
+            $scopedPendingIntakes = OrderIntake::query()
+                ->where('customer_id', $selectedCustomerId)
+                ->where('status', 'needs_review')
+                ->count();
+            $scopedUnbilledNotas = SupplyOrder::query()
+                ->where('customer_id', $selectedCustomerId)
+                ->readyForBilling($periodStart, $periodEnd)
+                ->count();
+        } else {
+            $selectedRevenue = round((float) ($data['summary']['total_revenue'] ?? 0), 2);
+            $selectedOrdersCount = (int) ($data['summary']['order_count'] ?? 0);
+            $selectedIsCostComplete = (bool) ($data['summary']['is_cost_complete'] ?? true);
+            $selectedCogs = $selectedIsCostComplete && $data['summary']['total_cogs'] !== null
+                ? round((float) $data['summary']['total_cogs'], 2)
+                : null;
+            $selectedProfit = $data['summary']['net_profit'] ?? null;
+            $selectedMarginPct = $data['summary']['operating_margin_pct'] ?? $data['summary']['net_margin_pct'] ?? null;
+            $scopedPendingIntakes = (int) ($data['summary']['pending_intakes'] ?? 0);
+            $scopedUnbilledNotas = (int) ($data['summary']['unbilled_notas'] ?? 0);
+        }
+
+        $heroCashMetrics = $selectedCustomerId !== null
+            ? $analytics->scopedCashMetricsForPeriod($resolvedPeriod, $selectedCustomerId)
+            : [
+                'receivables_total' => (float) ($data['summary']['period_end_receivables_total'] ?? 0),
+                'receivables_count' => (int) ($data['summary']['period_end_receivables_count'] ?? 0),
+                'cash_in_total' => (float) ($data['summary']['cash_in_total'] ?? 0),
+                'cash_in_count' => (int) ($data['summary']['cash_in_count'] ?? 0),
+            ];
 
         $data['canViewProfit'] = $canViewProfit;
         $data['selectedCustomerId'] = $selectedCustomerId;
         $data['activeOrders'] = $activeOrders;
-        $data['heroMetrics'] = [
+        $heroMetrics = [
             'revenue' => $selectedRevenue,
+            'orders_count' => $selectedOrdersCount,
             'profit' => $canViewProfit ? $selectedProfit : null,
-            'receivables_total' => (float) ($data['summary']['period_end_receivables_total'] ?? 0),
-            'receivables_count' => (int) ($data['summary']['period_end_receivables_count'] ?? 0),
-            'cash_in_total' => (float) ($data['summary']['cash_in_total'] ?? 0),
+            'receivables_total' => $heroCashMetrics['receivables_total'],
+            'receivables_count' => $heroCashMetrics['receivables_count'],
+            'cash_in_total' => $heroCashMetrics['cash_in_total'],
+            'cash_in_count' => $heroCashMetrics['cash_in_count'],
+            'pending_intakes_count' => $scopedPendingIntakes,
+            'unbilled_notas_count' => $scopedUnbilledNotas,
         ];
+        if ($canViewProfit) {
+            $heroMetrics['cogs'] = $selectedCogs;
+            $heroMetrics['margin_pct'] = $selectedMarginPct;
+            $heroMetrics['is_cost_complete'] = $selectedIsCostComplete;
+        }
+        $data['heroMetrics'] = $heroMetrics;
 
         if (! $canViewProfit) {
             // Admin Operasional tidak boleh menerima data laba, HPP, margin, biaya lain, atau antrean/laporan gudang di props Inertia
@@ -160,7 +231,7 @@ class DashboardController extends Controller
                     'customer_id' => $row['customer_id'] ?? null,
                     'customer_name' => $row['customer_name'] ?? '-',
                     'orders_count' => $row['orders_count'] ?? 0,
-                    'total_revenue' => $row['total_revenue'] ?? 0,
+                    'total_revenue' => $row['revenue'] ?? 0,
                 ],
                 (array) ($data['revenueByHospital'] ?? []),
             );
@@ -178,7 +249,7 @@ class DashboardController extends Controller
 
         $data['dailyTrend'] = $dailyTrend;
 
-        return Inertia::render('Dashboards/PtMasAdmin', $data);
+        return $data;
     }
 
     public function gudang(Request $request): InertiaResponse
@@ -256,7 +327,7 @@ class DashboardController extends Controller
         $lowStockItems = Ingredient::query()
             ->active()
             ->lowStock()
-            ->orderByRaw('CASE WHEN minimum_stock > 0 THEN (current_stock / minimum_stock) ELSE 0 END ASC')
+            ->orderByRaw('CASE WHEN minimum_stock > 0 THEN (current_stock * 1.0) / minimum_stock ELSE 0 END ASC')
             ->orderBy('name')
             ->limit(15)
             ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock'])

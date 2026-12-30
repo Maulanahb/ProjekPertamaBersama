@@ -1558,25 +1558,83 @@ class MarginAnalyticsService
     }
 
     /**
-     * Rekonsiliasi waktu: omzet (realisasi kirim + koreksi invoice final), pembelian (tanggal beli efektif),
-     * kas masuk (tanggal bayar), piutang akhir periode (invoice final historis belum lunas), dan beban operasional.
+     * Hitung kas masuk dan piutang akhir periode khusus satu rumah sakit tanpa mengubah
+     * rekonsiliasi tingkat usaha.
      *
-     * @param  Collection<int, MaterialReceiptDetail>  $purchaseReceiptDetails
-     * @param  Collection<int, MonthlyInvoice>  $invoices
-     * @return array<string, mixed>
+     * @return array{cash_in_total: float, cash_in_count: int, receivables_total: float, receivables_count: int}
      */
-    private function buildTimeReconciliation(
-        string $period,
-        string $start,
-        string $end,
-        string $endExclusive,
-        float $realizedRevenue,
-        int $realizedOrdersCount,
-        float $expensesTotal,
-        int $expensesCount,
-        Collection $purchaseReceiptDetails,
-        Collection $invoices,
-    ): array {
+    public function scopedCashMetricsForPeriod(string $period, int $customerId): array
+    {
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $resolvedPeriod = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period)
+            ? $period
+            : now($tz)->format('Y-m');
+        $periodDate = Carbon::createFromFormat('!Y-m', $resolvedPeriod);
+        $start = $periodDate->copy()->startOfMonth()->toDateString();
+        $end = $periodDate->copy()->endOfMonth()->toDateString();
+        $endExclusive = $periodDate->copy()->addMonth()->startOfMonth()->toDateString();
+
+        $invoices = MonthlyInvoice::query()
+            ->select([
+                'id',
+                'status',
+                'customer_id',
+                'billing_period',
+                'issue_date',
+                'issued_at',
+                'paid_date',
+                'paid_at',
+                'paid_amount',
+                'total_amount',
+                'adjustment_amount',
+                'audit_trail',
+            ])
+            ->where('customer_id', $customerId)
+            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
+            ->where(static function (Builder $query) use ($start, $endExclusive): void {
+                $query->where(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
+                    $paidInPeriod->where('status', MonthlyInvoice::STATUS_PAID)
+                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
+                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
+                                $byPaidDate->whereNotNull('paid_date')
+                                    ->where('paid_date', '>=', $start)
+                                    ->where('paid_date', '<', $endExclusive);
+                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
+                                $fallback->whereNull('paid_date')
+                                    ->where('paid_at', '>=', $start)
+                                    ->where('paid_at', '<', $endExclusive);
+                            });
+                        });
+                })->orWhere(static function (Builder $receivable) use ($endExclusive): void {
+                    $receivable->where('issue_date', '<', $endExclusive)
+                        ->where(static function (Builder $unpaidAtEnd) use ($endExclusive): void {
+                            $unpaidAtEnd->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
+                                ->orWhere(static function (Builder $paidAfter) use ($endExclusive): void {
+                                    $paidAfter->where('status', MonthlyInvoice::STATUS_PAID)
+                                        ->where(static function (Builder $date) use ($endExclusive): void {
+                                            $date->where(static function (Builder $byPaidDate) use ($endExclusive): void {
+                                                $byPaidDate->whereNotNull('paid_date')
+                                                    ->where('paid_date', '>=', $endExclusive);
+                                            })->orWhere(static function (Builder $fallback) use ($endExclusive): void {
+                                                $fallback->whereNull('paid_date')
+                                                    ->where('paid_at', '>=', $endExclusive);
+                                            });
+                                        });
+                                });
+                        });
+                });
+            })
+            ->get();
+
+        return $this->aggregateInvoiceCashMetrics($invoices, $start, $end);
+    }
+
+    /**
+     * @param  Collection<int, MonthlyInvoice>  $invoices
+     * @return array{cash_in_total: float, cash_in_count: int, receivables_total: float, receivables_count: int}
+     */
+    private function aggregateInvoiceCashMetrics(Collection $invoices, string $start, string $end): array
+    {
         $cashInTotal = 0.0;
         $cashInCount = 0;
         $receivablesTotal = 0.0;
@@ -1598,6 +1656,40 @@ class MarginAnalyticsService
                 $receivablesCount++;
             }
         }
+
+        return [
+            'cash_in_total' => round($cashInTotal, 2),
+            'cash_in_count' => $cashInCount,
+            'receivables_total' => round($receivablesTotal, 2),
+            'receivables_count' => $receivablesCount,
+        ];
+    }
+
+    /**
+     * Rekonsiliasi waktu: omzet (realisasi kirim + koreksi invoice final), pembelian (tanggal beli efektif),
+     * kas masuk (tanggal bayar), piutang akhir periode (invoice final historis belum lunas), dan beban operasional.
+     *
+     * @param  Collection<int, MaterialReceiptDetail>  $purchaseReceiptDetails
+     * @param  Collection<int, MonthlyInvoice>  $invoices
+     * @return array<string, mixed>
+     */
+    private function buildTimeReconciliation(
+        string $period,
+        string $start,
+        string $end,
+        string $endExclusive,
+        float $realizedRevenue,
+        int $realizedOrdersCount,
+        float $expensesTotal,
+        int $expensesCount,
+        Collection $purchaseReceiptDetails,
+        Collection $invoices,
+    ): array {
+        $invoiceMetrics = $this->aggregateInvoiceCashMetrics($invoices, $start, $end);
+        $cashInTotal = $invoiceMetrics['cash_in_total'];
+        $cashInCount = $invoiceMetrics['cash_in_count'];
+        $receivablesTotal = $invoiceMetrics['receivables_total'];
+        $receivablesCount = $invoiceMetrics['receivables_count'];
 
         $receivedTotal = 0.0;
         $receivedByReceipt = [];

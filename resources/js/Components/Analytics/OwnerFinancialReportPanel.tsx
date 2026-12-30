@@ -243,68 +243,81 @@ function HospitalPurchaseSourcesTable({ sources }: { sources: OwnerReportPurchas
     );
 }
 
+export type ReportDetailSection = 'items' | 'notas' | 'sources';
+
 export function ReportDetails({
     row,
     hospitalAllocations,
+    sections = ['items', 'notas', 'sources'],
+    showSpacingTop = true,
 }: {
     row: ReportRow;
     hospitalAllocations?: OwnerReportPhysicalAllocation[];
+    sections?: ReportDetailSection[];
+    showSpacingTop?: boolean;
 }) {
     const byItem = 'item_key' in row;
     const breakdown = byItem ? row.hospitals : row.items;
     const allocations = hospitalAllocations ?? [];
     const hospitalPurchaseSources = !byItem ? (row.purchase_sources ?? []) : [];
     const hospitalInvoiceCorrections = !byItem ? (row.invoice_corrections ?? []) : [];
+    const showItems = sections.includes('items');
+    const showNotas = sections.includes('notas');
+    const showSources = sections.includes('sources');
 
     return (
-        <div className="mt-5 space-y-5">
-            {breakdown.length > 0 ? (
-                <ReportTable
-                    title={byItem ? 'Kontribusi per Rumah Sakit' : 'Rincian Barang'}
-                    columns={[byItem ? 'Rumah Sakit' : 'Barang', 'Jumlah', ...financialColumns]}
-                >
-                    {breakdown.map((entry) => (
-                        <tr key={'item_key' in entry ? entry.item_key : entry.customer_id}>
-                            <th scope="row">
-                                {'name' in entry ? entry.name : entry.customer_name}
-                                {!entry.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
-                            </th>
-                            <td>{formatDecimal(entry.qty, 3)} {'unit' in entry ? entry.unit : byItem && row.unit}</td>
-                            <FinancialCells row={entry} />
-                        </tr>
-                    ))}
-                </ReportTable>
-            ) : <p className="text-sm text-muted">Belum ada rincian penjualan.</p>}
+        <div className={`${showSpacingTop ? 'mt-5' : 'mt-3'} space-y-5`}>
+            {showItems && (
+                breakdown.length > 0 ? (
+                    <ReportTable
+                        title={byItem ? 'Kontribusi per Rumah Sakit' : 'Rincian Barang'}
+                        columns={[byItem ? 'Rumah Sakit' : 'Barang', 'Jumlah', ...financialColumns]}
+                    >
+                        {breakdown.map((entry) => (
+                            <tr key={'item_key' in entry ? entry.item_key : entry.customer_id}>
+                                <th scope="row">
+                                    {'name' in entry ? entry.name : entry.customer_name}
+                                    {!entry.is_cost_complete && <div><Badge variant="warning">Biaya belum lengkap</Badge></div>}
+                                </th>
+                                <td>{formatDecimal(entry.qty, 3)} {'unit' in entry ? entry.unit : byItem && row.unit}</td>
+                                <FinancialCells row={entry} />
+                            </tr>
+                        ))}
+                    </ReportTable>
+                ) : <p className="text-sm text-muted">Belum ada rincian penjualan.</p>
+            )}
 
-            {row.notas.length > 0 ? (
-                <ReportTable title="Jejak Nota" columns={['Nota dan pesanan', 'Tanggal kirim', 'Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor']} actions="Dokumen">
-                    {row.notas.map((nota, index) => (
-                        <tr key={`${nota.order_id}-${index}`}>
-                            <th scope="row">
-                                {nota.nota_number}
-                                <div className="text-xs font-normal text-muted">
-                                    {nota.customer_name && <p>{nota.customer_name}</p>}
-                                    <p>{nota.order_number} · {formatCompactDate(nota.order_date)}</p>
-                                    {nota.external_po_number && <p>PO {nota.external_po_number}</p>}
-                                    {nota.qty != null && <p>{formatDecimal(nota.qty, 3)} {nota.unit}</p>}
-                                </div>
-                                {!nota.is_cost_complete && <Badge variant="warning">Biaya belum lengkap</Badge>}
-                            </th>
-                            <td>{formatCompactDate(nota.realization_date)}</td>
-                            <FinancialCells row={nota} />
-                            <td className="text-left">
-                                <div className="flex flex-col items-start gap-2 text-xs">
-                                    <AppLink href={nota.order_url} className={linkStyle}>Lihat Pesanan</AppLink>
-                                    {nota.nota_pdf_url && <a href={nota.nota_pdf_url} className={linkStyle}>Nota PDF</a>}
-                                    {nota.intake_url && <AppLink href={nota.intake_url} className={linkStyle}>Sumber PO</AppLink>}
-                                </div>
-                            </td>
-                        </tr>
-                    ))}
-                </ReportTable>
-            ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>}
+            {showNotas && (
+                row.notas.length > 0 ? (
+                    <ReportTable title="Jejak Nota" columns={['Nota dan pesanan', 'Tanggal kirim', 'Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor']} actions="Dokumen">
+                        {row.notas.map((nota, index) => (
+                            <tr key={`${nota.order_id}-${index}`}>
+                                <th scope="row">
+                                    {nota.nota_number}
+                                    <div className="text-xs font-normal text-muted">
+                                        {nota.customer_name && <p>{nota.customer_name}</p>}
+                                        <p>{nota.order_number} · {formatCompactDate(nota.order_date)}</p>
+                                        {nota.external_po_number && <p>PO {nota.external_po_number}</p>}
+                                        {nota.qty != null && <p>{formatDecimal(nota.qty, 3)} {nota.unit}</p>}
+                                    </div>
+                                    {!nota.is_cost_complete && <Badge variant="warning">Biaya belum lengkap</Badge>}
+                                </th>
+                                <td>{formatCompactDate(nota.realization_date)}</td>
+                                <FinancialCells row={nota} />
+                                <td className="text-left">
+                                    <div className="flex flex-col items-start gap-2 text-xs">
+                                        <AppLink href={nota.order_url} className={linkStyle}>Lihat Pesanan</AppLink>
+                                        {nota.nota_pdf_url && <a href={nota.nota_pdf_url} className={linkStyle}>Nota PDF</a>}
+                                        {nota.intake_url && <AppLink href={nota.intake_url} className={linkStyle}>Sumber PO</AppLink>}
+                                    </div>
+                                </td>
+                            </tr>
+                        ))}
+                    </ReportTable>
+                ) : <p className="text-sm text-muted">Belum ada nota untuk rincian ini.</p>
+            )}
 
-            {!byItem && hospitalInvoiceCorrections.length > 0 && (
+            {showSources && !byItem && hospitalInvoiceCorrections.length > 0 && (
                 <ReportTable
                     title="Koreksi Tagihan Invoice Final"
                     columns={['No. Invoice', 'Periode & status', 'Koreksi neto', 'Rincian alasan koreksi']}
@@ -338,7 +351,7 @@ export function ReportDetails({
                                                         {entry.delta_amount !== null ? `${formatRupiah(entry.delta_amount, { signed: true })} · ` : ''}
                                                     </span>
                                                     <span>{entry.reason}</span>
-                                                    <span className="block text-[11px] text-muted">
+                                                    <span className="block text-xs text-muted">
                                                         {entry.actor_name}
                                                         {entry.at ? ` · ${formatCompactDateTime(entry.at)}` : ''}
                                                     </span>
@@ -358,8 +371,8 @@ export function ReportDetails({
                 </ReportTable>
             )}
 
-            {byItem && <ItemReceipts row={row} />}
-            {!byItem && (
+            {showSources && byItem && <ItemReceipts row={row} />}
+            {showSources && !byItem && (
                 allocations.length > 0 ? (
                     <div className="flex flex-col gap-4">
                         <ReportTable
@@ -398,7 +411,7 @@ export function ReportDetails({
                             })}
                         </ReportTable>
                         {hospitalPurchaseSources.length > 0 && (
-                            <details className="rounded-lg border border-line bg-slate-50/50 p-3">
+                            <details className="rounded-lg border border-line bg-surface-low/60 p-3">
                                 <summary className="cursor-pointer select-none text-sm font-semibold text-primary hover:underline">
                                     Lihat riwayat penerimaan umum (referensi barang RS ini)
                                 </summary>
@@ -509,7 +522,7 @@ function ItemReceipts({ row }: { row: OwnerReportItemRow }) {
             )}
 
             {hasAllocations && isCompleteAllocation ? (
-                <details className="rounded-lg border border-line bg-slate-50/50 p-3">
+                <details className="rounded-lg border border-line bg-surface-low/60 p-3">
                     <summary className="cursor-pointer select-none text-sm font-semibold text-primary hover:underline">
                         Lihat riwayat penerimaan umum
                     </summary>

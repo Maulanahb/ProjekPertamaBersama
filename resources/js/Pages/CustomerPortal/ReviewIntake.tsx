@@ -546,12 +546,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 <section
                     aria-label="Status pesanan dan langkah berikutnya"
                     data-portal-intake-status={intake.status}
-                    className={`mb-5 rounded-xl border p-4 ${
+                    className={`mb-5 rounded-card border p-4 shadow-card ${
                         intake.status === 'approved'
-                            ? 'border-emerald-200 bg-emerald-50/70'
+                            ? 'border-emerald-200/90 bg-emerald-50/45'
                             : intake.status === 'rejected'
-                              ? 'border-red-200 bg-red-50/70'
-                              : 'border-blue-200 bg-blue-50/60'
+                              ? 'border-red-200/90 bg-red-50/45'
+                              : 'border-amber-200/90 bg-amber-50/40'
                     }`}
                 >
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -642,7 +642,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             )}
 
             {intake.warnings.length > 0 && (
-                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-border-subtle bg-mas-green-soft/60 p-3.5 text-xs text-blue-950">
+                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/45 p-3.5 text-xs text-mas-green-dark">
                     <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-mas-green" />
                     <div className="space-y-1">
                         {intake.warnings.map((w, idx) => (
@@ -666,7 +666,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 <button
                                     type="button"
                                     onClick={() => setSourceOpen(false)}
-                                    className="inline-flex min-h-7 items-center rounded-md border border-line px-2 py-0.5 text-[11px] font-medium text-muted hover:bg-slate-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="inline-flex min-h-8 items-center rounded-full border border-line px-2.5 py-0.5 text-xs font-medium text-muted hover:bg-surface-low hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                 >
                                     Ciutkan
                                 </button>
@@ -674,7 +674,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         </div>
 
                         {intake.original_filename && (
-                            <p className="mb-3 truncate rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-muted">
+                            <p className="mb-3 truncate rounded-lg bg-surface-low px-2.5 py-1.5 text-xs text-muted">
                                 {intake.original_filename}
                             </p>
                         )}
@@ -702,7 +702,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 href={intake.file_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-primary bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-outline bg-white px-4 py-2.5 text-xs font-semibold text-ink shadow-card hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                             >
                                 <Icon name="file" className="h-4 w-4" />
                                 <span>{`Unduh / Buka Berkas ${intake.original_filename || intake.source_type.toUpperCase()}`}</span>
@@ -711,7 +711,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
                         {intake.raw_text && (
                             <div className="mt-3">
-                                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
                                     Teks Asli yang Ditempel
                                 </p>
                                 <pre className="max-h-[380px] overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-slate-50 p-3 font-mono text-xs text-ink">
@@ -854,7 +854,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 <button
                                     type="button"
                                     onClick={addEmptyRow}
-                                    className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-primary bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink shadow-card hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                                 >
                                     <Icon name="plus" className="h-3.5 w-3.5" />
                                     Tambah Baris
@@ -866,7 +866,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             {quote?.date === orderDate && quote.notice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{quote.notice}</p>}
                             {priceNotice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{priceNotice}</p>}
                             <table className="w-full min-w-[840px] text-left text-xs">
-                                <thead className="border-b border-line bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th className="px-3 py-2.5">
                                             Nama di PO
@@ -932,7 +932,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         className="w-full min-w-[130px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
                                                     <div className="mt-1">
-                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'} className="!px-1.5 !py-0 text-[10px]">
+                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'}>
                                                             {row.ingredient_id ? 'Terpetakan' : 'Belum terpetakan'}
                                                         </Badge>
                                                     </div>
@@ -1007,7 +1007,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 <td colSpan={isEditable ? 7 : 6} className="px-3 pb-3">
                                                     <div className="flex flex-wrap items-center gap-3">
                                                         <div className="flex items-center gap-2">
-                                                            <label htmlFor={`portal-row-category-${idx}`} className="text-[11px] font-medium text-muted">
+                                                            <label htmlFor={`portal-row-category-${idx}`} className="text-xs font-medium text-muted">
                                                                 Peruntukan baris:
                                                             </label>
                                                             <input
@@ -1040,7 +1040,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         </div>
 
                         {isEditable && distinctSplitCategories.length > 1 && (
-                            <div className="border-t border-border-subtle bg-mas-green-soft/60/70 px-5 py-3 text-xs text-blue-950">
+                            <div className="border-t border-emerald-200/80 bg-emerald-50/45 px-5 py-3 text-xs text-mas-green-dark">
                                 <p className="font-semibold">
                                     {`PO campuran terdeteksi (${distinctSplitCategories.length} peruntukan): `}
                                     {distinctSplitCategories.map((g) => `${g.label} (${g.count} barang)`).join(', ')}.
