@@ -43,7 +43,7 @@ def browser_type_launch_args(browser_type_launch_args: dict, browser_type: Brows
 def submit_login(page: Page):
     def submit(email: str, password: str) -> None:
         page.goto("/login")
-        page.get_by_label("Alamat Email", exact=True).fill(email)
+        page.get_by_label("Email atau ID Pengguna", exact=True).fill(email)
         page.get_by_label("Kata Sandi", exact=True).fill(password)
         page.get_by_role("button", name="Masuk ke Sistem", exact=True).click()
 
@@ -62,7 +62,7 @@ def _role_session_cookies(browser, base_url: str, browser_context_args: dict):
             try:
                 page = context.new_page()
                 page.goto("/login")
-                page.get_by_label("Alamat Email", exact=True).fill(email)
+                page.get_by_label("Email atau ID Pengguna", exact=True).fill(email)
                 page.get_by_label("Kata Sandi", exact=True).fill(os.getenv("E2E_PASSWORD", "password123"))
                 page.get_by_role("button", name="Masuk ke Sistem", exact=True).click()
                 expect(page).to_have_url(base_url.rstrip("/") + path, timeout=45000)

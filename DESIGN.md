@@ -21,19 +21,18 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 
 | Peran | Token Tailwind | Nilai Hex | Penggunaan |
 |---|---|---|---|
-| Primary | `primary` | `#1D4ED8` | Tombol primer, fokus, link aktif |
-| Primary Dark | `primary-dark` | `#1E40AF` | Fokus aksesibel & aksen gelap |
-| Primary Container | `primary-container` | `#2563EB` | Hover tombol primer, ring input |
-| Primary Soft | `primary-soft` | `#DBEAFE` | Sorotan lembut & latar badge info |
-| Secondary / Accent | `secondary` / `accent` | `#0284C7` / `#06B6D4` | Aksen sekunder & seri grafik BI |
-| Canvas | `canvas` | `#F8FAFC` | Latar halaman utama |
-| Ink | `ink` | `#0F172A` | Teks utama & judul |
-| Muted | `muted` | `#475569` | Label sekunder & metadata (kontras >=7:1 pada `#F8FAFC`/`#FFFFFF`) |
-| Batas kontrol | `outline` / `--control-border` | `#6B7B8F` | Input, tombol sekunder, dan batas langkah nonaktif di permukaan terang (kontras >=3:1). Garis pemisah tabel dan kartu tetap halus. |
-| Petunjuk isian | `--placeholder-color` | `#526074` | Contoh format pada kolom kosong (kontras >=4,5:1). Label tetap terlihat saat kolom terisi. |
-| Line | `line` | `#E2E8F0` | Border panel, tabel, & pemisah |
-| Sidebar Dark | `sidebar-start` -> `sidebar-end` | `#0F172A` -> `#1E3A8A` | Gradasi sidebar navigasi utama |
-| Success | `success-bg` / `success-border` / `success-text` | `#ECFDF5` / `#A7F3D0` / `#047857` | Status aktif, lunas, terkirim, aman |
+| Primary | `primary` / `mas-red` | `#93000B` / `#B91C1C` | Tombol primer, penekanan prioritas, menu aktif |
+| Primary Dark | `primary-dark` | `#881317` | Hover & aksen merah gelap |
+| Primary Soft | `primary-soft` | `#FEF2F2` | Sorotan lembut & latar badge peringatan ringan |
+| Secondary / Accent | `secondary` / `mas-green` | `#006D30` / `#15803D` | Fokus input, tautan sekunder, status positif, seri grafik |
+| Canvas | `canvas` | `#F7FAF8` | Latar halaman utama |
+| Ink | `ink` | `#16201A` | Teks utama & judul |
+| Muted | `muted` | `#46574D` | Label sekunder & metadata |
+| Batas kontrol | `outline` / `--control-border` | `#CBD5D0` | Border halus input, select, tombol sekunder (UI/UX Pro Max Minimalism & Swiss Style; hover `#9EB0A6`, fokus `secondary`) |
+| Petunjuk isian | `--placeholder-color` | `#7A8B82` | Placeholder input jelas lebih ringan daripada nilai teks terisi |
+| Line | `line` | `#DCE5DF` | Border kartu, tabel, & pemisah |
+| Sidebar Dark | `sidebar-surface` | `#14532D` | Sidebar hijau hutan dengan hover `#166534` dan item aktif `#B91C1C` |
+| Success | `success-bg` / `success-border` / `success-text` | `#DCFCE7` / `#A7C9B4` / `#14532D` | Status aktif, lunas, terkirim, aman |
 | Warning | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#FDE68A` / `#B45309` | Menunggu verifikasi, stok menipis, draft |
 | Danger | `danger-bg` / `danger-border` / `danger-text` | `#FEF2F2` / `#FFDAD6` / `#93000A` | Ditolak, dibatalkan, stok habis, error |
 | Info | `info-bg` / `info-border` / `info-text` | `#F0F5F2` / `#DCE5DF` / `#14532D` | Diproses, informasi sistem, status AI |
@@ -44,18 +43,18 @@ Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan 
 
 - **Body / Heading / Tabel (`font-sans`, `font-display`, `font-mono`)**: `Inter` (fallback `Inter Fallback`, sans-serif) secara menyeluruh untuk seluruh antarmuka.
 - **Skala Tipografi**:
-  - `text-h1`: `32px / 40px` (`-0.02em`, `600`) — judul halaman utama
-  - `text-h2`: `22px / 28px` (`-0.01em`, `600`) — judul seksi
-  - `text-h3`: `18px / 24px` (`-0.005em`, `600`) — sub-seksi / kartu
-  - `text-body`: `14px / 20px` — isi teks & sel tabel standar
-  - `text-small`: `13px / 18px` — metadata, filter, & catatan
-  - `text-label`: `12px / 16px` (`0.06em`, `700`) — chip status & header tabel ringkas
+  - `text-h1`: `24px / 32px` (`-0.3px`, `700`) — judul halaman utama
+  - `text-h2`: `20px / 28px` (`-0.2px`, `600`) — judul seksi
+  - `text-h3`: `16px / 24px` (`-0.1px`, `600`) — sub-seksi / kartu
+  - `text-body`: `14px / 22px` — isi teks & sel tabel standar
+  - `text-small`: `12px / 18px` — metadata, filter, & catatan
+  - `text-label`: `13px / 18px` (`600`) — label form & header tabel ringkas
 - **Angka**: semua tabel & nominal (`kg`, `pcs`, `Rp`, `%`) memakai `font-variant-numeric: tabular-nums` (`.tabular`).
 
 ### Radius & Elevasi
 
-- `rounded-card`: `20px`, `rounded-input` / `rounded-btn`: `10px`, `rounded-full`: `9999px`
-- `shadow-card`, `shadow-popover`, `shadow-modal`, `shadow-glow` (gunakan elevasi lembut dan border `border-line`, hindari bayangan berat bertumpuk).
+- `rounded-card`: `14px`, `rounded-input` / `rounded-btn`: `8px`, `rounded-full`: `9999px` (khusus badge/pill status)
+- `shadow-card`, `shadow-popover`, `shadow-modal`, `shadow-glow` (elevasi lembut netral `#16201A` dan border halus `border-line`, hindari border gelap keras atau bayangan berat bertumpuk).
 
 ---
 

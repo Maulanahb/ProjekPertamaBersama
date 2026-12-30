@@ -3,11 +3,11 @@ import type { HTMLAttributes, ReactNode } from 'react';
 export type BadgeVariant = 'success' | 'warning' | 'info' | 'danger' | 'neutral';
 
 const VARIANT_STYLES: Record<BadgeVariant, string> = {
-    success: 'bg-success-bg text-success-text',
-    warning: 'bg-warning-bg text-warning-text',
-    info: 'bg-info-bg text-info-text',
-    danger: 'bg-danger-bg text-danger-text',
-    neutral: 'bg-surface-low text-muted',
+    success: 'border border-success-border/70 bg-success-bg text-success-text',
+    warning: 'border border-warning-border/80 bg-warning-bg text-warning-text',
+    info: 'border border-line bg-surface-low text-mas-green-dark',
+    danger: 'border border-danger-border/80 bg-danger-bg text-danger-text',
+    neutral: 'border border-line/80 bg-surface-low/80 text-muted',
 };
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -25,8 +25,8 @@ export default function Badge({
         typeof children === 'string' || typeof children === 'number';
     const classes = [
         isPlainText
-            ? 'inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide'
-            : 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide',
+            ? 'inline-block rounded-full px-2.5 py-0.5 text-xs font-medium'
+            : 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
         VARIANT_STYLES[variant],
         className,
     ]

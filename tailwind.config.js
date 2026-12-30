@@ -56,7 +56,7 @@ export default {
                 muted: "#46574D",
                 canvas: "#F7FAF8",
                 line: "#DCE5DF",
-                outline: "#667A6E",
+                outline: "#CBD5D0",
                 "border-subtle": "#DCE5DF",
                 "border-muted": "#EBF1ED",
                 surface: {
@@ -112,16 +112,16 @@ export default {
             },
 
             borderRadius: {
-                card: "20px",
-                input: "10px",
-                btn: "10px",
+                card: "14px",
+                input: "8px",
+                btn: "8px",
             },
 
             boxShadow: {
-                card: "0px 1px 3px 0px rgba(20, 29, 43, 0.04), 0px 1px 2px -1px rgba(20, 29, 43, 0.03)",
-                popover: "0px 8px 24px -4px rgba(20, 29, 43, 0.08), 0px 2px 6px -1px rgba(20, 29, 43, 0.04)",
-                modal: "0px 20px 40px -8px rgba(20, 29, 43, 0.20)",
-                glow: "0px 4px 12px rgba(62, 104, 168, 0.20)",
+                card: "0px 1px 2px 0px rgba(22, 32, 26, 0.04), 0px 1px 3px 0px rgba(22, 32, 26, 0.03)",
+                popover: "0px 10px 25px -5px rgba(22, 32, 26, 0.08), 0px 4px 10px -4px rgba(22, 32, 26, 0.04)",
+                modal: "0px 20px 40px -10px rgba(22, 32, 26, 0.16)",
+                glow: "0px 4px 12px rgba(147, 0, 11, 0.14)",
             },
         },
     },

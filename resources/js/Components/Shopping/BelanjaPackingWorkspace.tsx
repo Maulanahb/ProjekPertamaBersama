@@ -1512,7 +1512,7 @@ export default function BelanjaPackingWorkspace({
                                         key={price}
                                         type="button"
                                         onClick={() => updateRow(conflict.lineId, { buyPrice: String(price) })}
-                                        className="rounded-full border border-amber-700 bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        className="rounded-btn border border-warning-border bg-white px-3 py-1 text-xs font-medium text-warning-text transition-colors hover:bg-warning-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/40"
                                     >
                                         {`${formatRupiah(price)}/${conflict.unit}`}
                                     </button>

@@ -8,10 +8,10 @@ import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-[20px] border border-outline bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+    'block w-full rounded-input border border-outline bg-white px-3 py-2 text-sm text-ink shadow-card transition-colors hover:border-[#9EB0A6] placeholder:text-[#7A8B82] focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20';
 
 export const FORM_LABEL_CLASS =
-    'mb-1.5 block text-label uppercase text-muted';
+    'mb-1.5 block text-xs font-medium text-ink';
 
 export interface FormFieldProps {
     htmlFor: string;
@@ -193,7 +193,7 @@ export function DateInput({
                 aria-required={required || undefined}
                 disabled={disabled}
                 readOnly={readOnly}
-                className={cn(FORM_INPUT_CLASS, 'rounded-[20px] py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text', className)}
+                className={cn(FORM_INPUT_CLASS, 'rounded-input py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text', className)}
                 onChange={(event) => {
                     const raw = event.target.value;
                     update(raw.replace(/^(\d{2})\/?(\d{2})\/?(\d{1,4})$/, '$1/$2/$3')
@@ -206,7 +206,7 @@ export function DateInput({
             <button
                 type="button"
                 aria-label="Pilih tanggal dari kalender"
-                className="absolute right-1 top-1/2 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-primary focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                className="absolute right-1 top-1/2 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 disabled:opacity-50"
                 disabled={disabled || readOnly}
                 onClick={openCalendar}
             >

@@ -83,7 +83,7 @@ export default function Combobox({
                     aria-describedby={describedBy}
                     disabled={disabled}
                     className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-input border border-outline bg-white px-3 py-2 text-left text-body text-ink shadow-sm transition hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted',
+                        'flex w-full items-center justify-between gap-2 rounded-input border border-outline bg-white px-3 py-2 text-left text-sm text-ink shadow-card transition-colors hover:border-[#9EB0A6] focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20 disabled:cursor-not-allowed disabled:bg-surface-low disabled:text-muted',
                         className,
                     )}
                 >
