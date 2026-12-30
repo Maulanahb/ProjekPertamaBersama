@@ -6,6 +6,7 @@ use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
 use App\Models\OperationalExpense;
 use App\Models\User;
+use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,16 +20,27 @@ class MarginDashboardController extends Controller
         private readonly MarginAnalyticsService $analytics,
     ) {}
 
-    public function index(Request $request): InertiaResponse
-    {
+    public function index(
+        Request $request,
+        DashboardController $dashboard,
+        DailySnapshotService $snapshots,
+    ): InertiaResponse {
+        /** @var User $user */
+        $user = $request->user();
         $validated = $request->validate([
             'period' => ['nullable', 'string'],
             'comparison_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
         ]);
         $period = is_string($validated['period'] ?? null) ? $validated['period'] : null;
-        $comparisonCustomerId = isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null;
+        $selectedCustomerId = isset($validated['customer_id'])
+            ? (int) $validated['customer_id']
+            : (isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null);
 
-        return Inertia::render('Dashboards/PtMasAdmin', $this->analytics->summary($period, $comparisonCustomerId));
+        return Inertia::render(
+            'Dashboards/PtMasAdmin',
+            $dashboard->buildAdminPayload($user, $period, $selectedCustomerId, $this->analytics, $snapshots),
+        );
     }
 
     public function updateMarketPrice(Request $request): RedirectResponse

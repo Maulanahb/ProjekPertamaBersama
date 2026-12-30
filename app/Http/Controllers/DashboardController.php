@@ -36,7 +36,6 @@ class DashboardController extends Controller
     ): InertiaResponse {
         /** @var User $user */
         $user = $request->user();
-        $canViewProfit = $user->canViewProfitAndMargin();
 
         $validated = $request->validate([
             'period' => ['nullable', 'string'],
@@ -47,6 +46,27 @@ class DashboardController extends Controller
         $selectedCustomerId = isset($validated['customer_id'])
             ? (int) $validated['customer_id']
             : (isset($validated['comparison_customer_id']) ? (int) $validated['comparison_customer_id'] : null);
+
+        return Inertia::render(
+            'Dashboards/PtMasAdmin',
+            $this->buildAdminPayload($user, $period, $selectedCustomerId, $analytics, $snapshots),
+        );
+    }
+
+    /**
+     * Susun payload terpadu untuk /admin/dashboard dan /admin/margin agar metrik hero,
+     * tren harian, antrean aktif, dan pembatasan peran tetap satu sumber kebenaran.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildAdminPayload(
+        User $user,
+        ?string $period,
+        ?int $selectedCustomerId,
+        MarginAnalyticsService $analytics,
+        DailySnapshotService $snapshots,
+    ): array {
+        $canViewProfit = $user->canViewProfitAndMargin();
 
         $data = $analytics->summary($period, $selectedCustomerId);
         $resolvedPeriod = (string) ($data['period'] ?? now((string) config('app.timezone', 'Asia/Jakarta'))->format('Y-m'));
@@ -118,15 +138,25 @@ class DashboardController extends Controller
             ? round((float) collect($dailyTrend['points'])->sum('gross_profit'), 2)
             : ($data['summary']['net_profit'] ?? null);
 
+        $heroCashMetrics = $selectedCustomerId !== null
+            ? $analytics->scopedCashMetricsForPeriod($resolvedPeriod, $selectedCustomerId)
+            : [
+                'receivables_total' => (float) ($data['summary']['period_end_receivables_total'] ?? 0),
+                'receivables_count' => (int) ($data['summary']['period_end_receivables_count'] ?? 0),
+                'cash_in_total' => (float) ($data['summary']['cash_in_total'] ?? 0),
+                'cash_in_count' => (int) ($data['summary']['cash_in_count'] ?? 0),
+            ];
+
         $data['canViewProfit'] = $canViewProfit;
         $data['selectedCustomerId'] = $selectedCustomerId;
         $data['activeOrders'] = $activeOrders;
         $data['heroMetrics'] = [
             'revenue' => $selectedRevenue,
             'profit' => $canViewProfit ? $selectedProfit : null,
-            'receivables_total' => (float) ($data['summary']['period_end_receivables_total'] ?? 0),
-            'receivables_count' => (int) ($data['summary']['period_end_receivables_count'] ?? 0),
-            'cash_in_total' => (float) ($data['summary']['cash_in_total'] ?? 0),
+            'receivables_total' => $heroCashMetrics['receivables_total'],
+            'receivables_count' => $heroCashMetrics['receivables_count'],
+            'cash_in_total' => $heroCashMetrics['cash_in_total'],
+            'cash_in_count' => $heroCashMetrics['cash_in_count'],
         ];
 
         if (! $canViewProfit) {
@@ -178,7 +208,7 @@ class DashboardController extends Controller
 
         $data['dailyTrend'] = $dailyTrend;
 
-        return Inertia::render('Dashboards/PtMasAdmin', $data);
+        return $data;
     }
 
     public function gudang(Request $request): InertiaResponse
