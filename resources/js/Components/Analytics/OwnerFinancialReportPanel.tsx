@@ -351,7 +351,7 @@ export function ReportDetails({
                                                         {entry.delta_amount !== null ? `${formatRupiah(entry.delta_amount, { signed: true })} · ` : ''}
                                                     </span>
                                                     <span>{entry.reason}</span>
-                                                    <span className="block text-[11px] text-muted">
+                                                    <span className="block text-xs text-muted">
                                                         {entry.actor_name}
                                                         {entry.at ? ` · ${formatCompactDateTime(entry.at)}` : ''}
                                                     </span>
@@ -411,7 +411,7 @@ export function ReportDetails({
                             })}
                         </ReportTable>
                         {hospitalPurchaseSources.length > 0 && (
-                            <details className="rounded-lg border border-line bg-slate-50/50 p-3">
+                            <details className="rounded-lg border border-line bg-surface-low/60 p-3">
                                 <summary className="cursor-pointer select-none text-sm font-semibold text-primary hover:underline">
                                     Lihat riwayat penerimaan umum (referensi barang RS ini)
                                 </summary>
@@ -522,7 +522,7 @@ function ItemReceipts({ row }: { row: OwnerReportItemRow }) {
             )}
 
             {hasAllocations && isCompleteAllocation ? (
-                <details className="rounded-lg border border-line bg-slate-50/50 p-3">
+                <details className="rounded-lg border border-line bg-surface-low/60 p-3">
                     <summary className="cursor-pointer select-none text-sm font-semibold text-primary hover:underline">
                         Lihat riwayat penerimaan umum
                     </summary>

@@ -80,7 +80,7 @@ export default function ConfirmDialog({
                     <div className="min-w-0">
                         {eyebrow && (
                             <div
-                                className={`text-[11px] font-bold uppercase tracking-wider ${
+                                className={`text-xs font-semibold uppercase tracking-wider ${
                                     isDanger
                                         ? 'text-danger-text'
                                         : 'text-primary'
@@ -93,7 +93,7 @@ export default function ConfirmDialog({
                     </div>
                 </div>
 
-                <div className="relative mt-4 rounded-lg border border-line/70 bg-slate-50 p-4">
+                <div className="relative mt-4 rounded-lg border border-line bg-surface-low/70 p-4">
                     <DialogDescription className="text-ink">
                         {message}
                     </DialogDescription>
@@ -101,7 +101,7 @@ export default function ConfirmDialog({
                     {subject && (
                         <div className="mt-3 rounded-md border border-line bg-white px-3.5 py-2.5">
                             {subjectLabel && (
-                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                                <div className="text-xs font-semibold uppercase tracking-wider text-muted">
                                     {subjectLabel}
                                 </div>
                             )}
