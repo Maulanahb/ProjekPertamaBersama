@@ -8,7 +8,10 @@ use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\PtMas\MonthlyInvoiceExportService;
+use App\Services\PtMas\OwnerSignatureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class DocumentWebSignaturePrintTest extends TestCase
@@ -212,5 +215,376 @@ class DocumentWebSignaturePrintTest extends TestCase
             'customer_id' => $rsA->id,
             'billing_period' => '2026-12',
         ]))->assertForbidden();
+    }
+
+    public function test_owner_signature_endpoints_enforce_super_admin_guard_and_png_validation(): void
+    {
+        Storage::fake('local');
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['is_active' => true]);
+        $customer = User::factory()->customer($rs->id)->create();
+
+        $validPng = $this->makeValidSignatureDataUrl(120, 40);
+
+        // Guest redirected
+        $this->postJson(route('admin.owner-signature.store'), ['signature_data_url' => $validPng])
+            ->assertUnauthorized();
+        $this->deleteJson(route('admin.owner-signature.destroy'))
+            ->assertUnauthorized();
+
+        // Non super_admin blocked 403
+        foreach ([$admin, $gudang, $customer] as $actor) {
+            $this->actingAs($actor)
+                ->postJson(route('admin.owner-signature.store'), ['signature_data_url' => $validPng])
+                ->assertForbidden();
+            $this->actingAs($actor)
+                ->deleteJson(route('admin.owner-signature.destroy'))
+                ->assertForbidden();
+        }
+
+        // Invalid payloads return 422
+        $this->actingAs($superAdmin)
+            ->postJson(route('admin.owner-signature.store'), ['signature_data_url' => 'data:image/jpeg;base64,'.base64_encode('fake')])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('signature_data_url');
+
+        $this->actingAs($superAdmin)
+            ->postJson(route('admin.owner-signature.store'), ['signature_data_url' => 'data:image/png;base64,'.base64_encode('not-a-png')])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('signature_data_url');
+
+        // Too small PNG (10x10) rejected
+        $tinyPng = $this->makeValidSignatureDataUrl(10, 10);
+        $this->actingAs($superAdmin)
+            ->postJson(route('admin.owner-signature.store'), ['signature_data_url' => $tinyPng])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('signature_data_url');
+
+        // Kondisi bawaan: kosong (siap tinta basah) hingga super_admin menyimpan PNG permanen
+        $service = app(OwnerSignatureService::class);
+        $this->assertNull($service->resolveDataUri());
+        $this->assertFalse($service->hasCustomSignature());
+
+        $this->actingAs($superAdmin)
+            ->postJson(route('admin.owner-signature.store'), ['signature_data_url' => $validPng])
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+
+        $this->assertTrue($service->hasCustomSignature());
+        Storage::disk('local')->assertExists(OwnerSignatureService::STORAGE_PATH);
+        $this->assertSame($validPng, $service->resolveDataUri());
+
+        $this->actingAs($superAdmin)
+            ->deleteJson(route('admin.owner-signature.destroy'))
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+
+        $this->assertFalse($service->hasCustomSignature());
+        $this->assertNull($service->resolveDataUri());
+    }
+
+    public function test_pdf_and_web_print_embed_owner_signature_once_on_final_docs_and_keep_hospital_column_empty(): void
+    {
+        Storage::fake('local');
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $admin = User::factory()->admin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Signature Test', 'nota_code' => 'RSTT', 'is_active' => true]);
+        $cust = User::factory()->customer($rs->id)->create();
+        $ingredient = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'is_active' => true]);
+
+        $customSigUri = $this->makeValidSignatureDataUrl(140, 48);
+        $jsEscapedSigUri = str_replace('/', '\\/', $customSigUri);
+        $jsEscapedSaveUrl = str_replace('/', '\\/', route('admin.owner-signature.store'));
+        $service = app(OwnerSignatureService::class);
+
+        $finalInvoice = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202612-0777',
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-12',
+            'issue_date' => '2026-12-28',
+            'due_date' => '2027-01-27',
+            'payment_term_days' => 30,
+            'nota_count' => 1,
+            'total_amount' => 22770,
+            'adjustment_amount' => 0,
+            'status' => 'issued',
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $draftInvoice = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202612-0778',
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-12',
+            'issue_date' => '2026-12-29',
+            'due_date' => '2027-01-28',
+            'payment_term_days' => 30,
+            'nota_count' => 0,
+            'total_amount' => 0,
+            'adjustment_amount' => 0,
+            'status' => 'draft',
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $finalOrder = SupplyOrder::query()->create([
+            'order_number' => 'PO-071226-RSTT',
+            'nota_number' => '071226-RSTT',
+            'customer_id' => $rs->id,
+            'monthly_invoice_id' => $finalInvoice->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-12-20',
+            'delivery_date' => '2026-12-21',
+            'delivered_at' => '2026-12-21 08:00:00',
+            'status' => 'delivered',
+            'total_sell_amount' => 22770,
+            'total_cost_amount' => 18000,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $finalOrder->id,
+            'ingredient_id' => $ingredient->id,
+            'raw_item_name' => 'Wortel',
+            'unit' => 'kg',
+            'quantity' => 1.035,
+            'delivered_quantity' => 1.035,
+            'unit_sell_price' => 22000,
+            'subtotal_sell' => 22770,
+            'unit_cost_snapshot' => 18000,
+            'subtotal_cost' => 18630,
+        ]);
+
+        $draftOrder = SupplyOrder::query()->create([
+            'order_number' => 'PO-081226-RSTT',
+            'nota_number' => '081226-RSTT',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-12-22',
+            'delivery_date' => '2026-12-23',
+            'status' => 'confirmed',
+            'total_sell_amount' => 22000,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        // 0. Kondisi bawaan (belum ada TTD tersimpan): PDF final & web print kosong (0 <img>) di kolom Pak Iwan maupun RS
+        $this->assertNull($service->resolveDataUri());
+        $defaultNotaHtml = view('pdf.ptmas-nota', [
+            'draft' => false,
+            'version' => null,
+            'internal' => true,
+            'order' => $finalOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => true,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $service->resolveDataUri(),
+        ])->render();
+        $this->assertSame(0, substr_count($defaultNotaHtml, '<img '));
+
+        $finalInvoice->load(['customer', 'supplyOrders.items.ingredient', 'supplyOrders.intake']);
+        $defaultInvoiceHtml = view('pdf.ptmas-invoice', [
+            'invoice' => $finalInvoice,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $service->resolveDataUri(),
+        ])->render();
+        $this->assertSame(0, substr_count($defaultInvoiceHtml, '<img '));
+
+        $this->actingAs($admin)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertDontSee('data:image/png;base64,', false);
+        $this->actingAs($cust)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertDontSee('data:image/png;base64,', false);
+        $this->actingAs($superAdmin)->get(route('monthly-invoices.print', $finalInvoice))
+            ->assertOk()
+            ->assertDontSee('data:image/png;base64,', false)
+            ->assertSee('Hapus TTD Permanen');
+
+        // Simpan TTD pemilik via endpoint super_admin
+        $this->actingAs($superAdmin)
+            ->postJson(route('admin.owner-signature.store'), ['signature_data_url' => $customSigUri])
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+        $resolvedAfterSave = $service->resolveDataUri();
+        $this->assertSame($customSigUri, $resolvedAfterSave);
+
+        // 1. TC-R5-NOTA-001: Final Nota PDF template renders owner sig ONCE & leaves RS empty
+        $notaFinalHtml = view('pdf.ptmas-nota', [
+            'draft' => false,
+            'version' => null,
+            'internal' => true,
+            'order' => $finalOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => true,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $resolvedAfterSave,
+        ])->render();
+        $this->assertSame(1, substr_count($notaFinalHtml, '<img '));
+        $this->assertStringContainsString('src="'.$customSigUri.'"', $notaFinalHtml);
+        $this->assertStringContainsString('alt="Tanda tangan Pak Iwan"', $notaFinalHtml);
+
+        // Actual PDF stream succeeds for admin & customer
+        $this->actingAs($admin)->get(route('supply-orders.nota-pdf', $finalOrder))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($cust)->get(route('supply-orders.nota-pdf', $finalOrder))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        // 2. TC-R5-NOTA-002: Draft Nota has NO owner signature
+        $notaDraftHtml = view('pdf.ptmas-nota', [
+            'draft' => true,
+            'version' => 1,
+            'internal' => true,
+            'order' => $draftOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => true,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertSame(0, substr_count($notaDraftHtml, '<img '));
+
+        // 3. TC-R5-NOTA-003: Gudang Surat Jalan has NO prices & NO financial owner signature image
+        $suratJalanHtml = view('pdf.ptmas-nota', [
+            'draft' => false,
+            'version' => null,
+            'internal' => true,
+            'order' => $finalOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => false,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertSame(0, substr_count($suratJalanHtml, '<img '));
+        $this->assertStringNotContainsString('Harga Kontrak', $suratJalanHtml);
+        $this->assertStringNotContainsString('22.000', $suratJalanHtml);
+        $this->actingAs($gudang)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertDontSee($customSigUri, false);
+
+        // 4. TC-R5-NOTA-004: Final Invoice PDF & Draft Invoice PDF
+        $finalInvoice->load(['customer', 'supplyOrders.items.ingredient', 'supplyOrders.intake']);
+        $invoiceFinalHtml = view('pdf.ptmas-invoice', [
+            'invoice' => $finalInvoice,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $resolvedAfterSave,
+        ])->render();
+        $this->assertSame(1, substr_count($invoiceFinalHtml, '<img '));
+        $this->assertStringContainsString('src="'.$customSigUri.'"', $invoiceFinalHtml);
+        $this->assertStringContainsString('alt="Tanda tangan Pak Iwan"', $invoiceFinalHtml);
+
+        $this->actingAs($admin)->get(route('monthly-invoices.pdf', $finalInvoice))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($cust)->get(route('monthly-invoices.pdf', $finalInvoice))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $draftInvoice->load(['customer', 'supplyOrders.items.ingredient', 'supplyOrders.intake']);
+        $invoiceDraftHtml = view('pdf.ptmas-invoice', [
+            'invoice' => $draftInvoice,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertSame(0, substr_count($invoiceDraftHtml, '<img '));
+
+        // 5. TC-R5-NOTA-005: Period Invoice (draft banner hides sig; pure final period embeds sig ONCE)
+        $mixedDataset = app(MonthlyInvoiceExportService::class)
+            ->buildPeriodInvoiceDataset($rs->id, '2026-12');
+        $this->assertTrue($mixedDataset['summary']['is_draft_banner']);
+        $mixedPeriodHtml = view('pdf.ptmas-period-invoice', [
+            'dataset' => $mixedDataset,
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertSame(0, substr_count($mixedPeriodHtml, '<img '));
+
+        $draftInvoice->delete();
+        $finalDataset = app(MonthlyInvoiceExportService::class)
+            ->buildPeriodInvoiceDataset($rs->id, '2026-12');
+        $this->assertFalse($finalDataset['summary']['is_draft_banner']);
+        $periodHtml = view('pdf.ptmas-period-invoice', [
+            'dataset' => $finalDataset,
+            'ownerSignatureDataUri' => $resolvedAfterSave,
+        ])->render();
+        $this->assertSame(1, substr_count($periodHtml, '<img '));
+        $this->assertStringContainsString('src="'.$customSigUri.'"', $periodHtml);
+
+        // Web print tetap persisten setelah reload bagi super_admin, admin, dan customer
+        $this->actingAs($superAdmin)->get(route('monthly-invoices.export.invoice-print', [
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-12',
+        ]))
+            ->assertOk()
+            ->assertSee($jsEscapedSigUri, false)
+            ->assertSee('Simpan Permanen (TTD Pemilik)')
+            ->assertSee('Hapus TTD Permanen');
+
+        $this->actingAs($superAdmin)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertSee($jsEscapedSigUri, false)
+            ->assertSee('Simpan Permanen (TTD Pemilik)')
+            ->assertSee('Hapus TTD Permanen')
+            ->assertSee($jsEscapedSaveUrl, false);
+        $this->actingAs($admin)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertSee($jsEscapedSigUri, false)
+            ->assertDontSee($jsEscapedSaveUrl, false);
+        $this->actingAs($cust)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertSee($jsEscapedSigUri, false)
+            ->assertDontSee($jsEscapedSaveUrl, false);
+
+        // 6. Setelah DELETE /admin/owner-signature -> kembali 0 <img> (kosong bersih)
+        $this->actingAs($superAdmin)
+            ->deleteJson(route('admin.owner-signature.destroy'))
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+        $this->assertNull($service->resolveDataUri());
+
+        $notaAfterDeleteHtml = view('pdf.ptmas-nota', [
+            'draft' => false,
+            'version' => null,
+            'internal' => true,
+            'order' => $finalOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => true,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $service->resolveDataUri(),
+        ])->render();
+        $this->assertSame(0, substr_count($notaAfterDeleteHtml, '<img '));
+
+        $invoiceAfterDeleteHtml = view('pdf.ptmas-invoice', [
+            'invoice' => $finalInvoice,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $service->resolveDataUri(),
+        ])->render();
+        $this->assertSame(0, substr_count($invoiceAfterDeleteHtml, '<img '));
+
+        $periodAfterDeleteHtml = view('pdf.ptmas-period-invoice', [
+            'dataset' => $finalDataset,
+            'ownerSignatureDataUri' => $service->resolveDataUri(),
+        ])->render();
+        $this->assertSame(0, substr_count($periodAfterDeleteHtml, '<img '));
+
+        $this->actingAs($superAdmin)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertDontSee($jsEscapedSigUri, false);
+        $this->actingAs($superAdmin)->get(route('monthly-invoices.print', $finalInvoice))
+            ->assertOk()
+            ->assertDontSee($jsEscapedSigUri, false);
+    }
+
+    private function makeValidSignatureDataUrl(int $width, int $height): string
+    {
+        $im = imagecreatetruecolor($width, $height);
+        imagesavealpha($im, true);
+        $bg = imagecolorallocatealpha($im, 0, 0, 0, 127);
+        imagefill($im, 0, 0, $bg);
+        $ink = imagecolorallocate($im, 30, 27, 75);
+        imageline($im, 4, (int) ($height / 2), $width - 4, (int) ($height / 2), $ink);
+        ob_start();
+        imagepng($im);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        return 'data:image/png;base64,'.base64_encode($bytes);
     }
 }

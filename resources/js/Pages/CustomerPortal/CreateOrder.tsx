@@ -194,26 +194,34 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
     };
 
     const intakeSubmit = (
-        <div className="flex flex-wrap items-center justify-end gap-3">
-            {!isIntakeValid && (
-                <p id="intake-requirements" className="text-sm text-muted">
-                    {!hasIntakeContent
-                        ? tab === 'file'
-                            ? 'Pilih berkas PO untuk melanjutkan.'
-                            : 'Tempel teks pesanan untuk melanjutkan.'
-                        : !intakeForm.data.delivery_date
-                          ? 'Pilih tanggal kirim untuk melanjutkan.'
-                          : `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
-                </p>
-            )}
-            <Button
-                type="submit"
-                disabled={!isIntakeValid || intakeForm.processing}
-                aria-describedby={!isIntakeValid ? 'intake-requirements' : undefined}
-            >
-                <Icon name="search" className="h-4 w-4" />
-                {intakeForm.processing ? 'Membaca PO...' : 'Baca dan Periksa PO'}
-            </Button>
+        <div className="space-y-2 border-t border-line pt-4">
+            <p className="text-xs font-semibold text-ink">3. Lanjut Periksa Ulang Tabel</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                {!isIntakeValid ? (
+                    <p id="intake-requirements" role="status" className="text-xs font-medium text-amber-800">
+                        {!hasIntakeContent
+                            ? tab === 'file'
+                                ? 'Pilih berkas PO (.xlsx, .pdf, .jpg, .png, atau .csv) terlebih dahulu.'
+                                : 'Tempel daftar pesanan WhatsApp pada kolom teks terlebih dahulu.'
+                            : !intakeForm.data.delivery_date
+                              ? 'Isi Tanggal Kirim terlebih dahulu.'
+                              : `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
+                    </p>
+                ) : (
+                    <p className="text-xs text-muted">
+                        Setelah dibaca, Anda dapat memeriksa dan memperbaiki tabel item sebelum dikirim ke Admin PT MAS.
+                    </p>
+                )}
+                <Button
+                    type="submit"
+                    disabled={!isIntakeValid || intakeForm.processing}
+                    aria-describedby={!isIntakeValid ? 'intake-requirements' : undefined}
+                    className="cursor-pointer"
+                >
+                    <Icon name="search" className="h-4 w-4" />
+                    {intakeForm.processing ? 'Membaca PO...' : 'Baca dan Periksa PO'}
+                </Button>
+            </div>
         </div>
     );
 
@@ -275,12 +283,32 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
                 {draftNotice}
             </div>
 
+            {/* Ringkasan 3 Langkah Kirim Pesanan RS */}
+            <nav aria-label="Tahapan kirim pesanan" className="mb-4 rounded-xl border border-line bg-white px-4 py-3">
+                <ol className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                    <li aria-current="step" className="inline-flex items-center gap-1.5 font-bold text-primary">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white">1</span>
+                        <span>Pilih Cara Kirim PO</span>
+                    </li>
+                    <li className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-outline bg-slate-50 text-[11px] font-bold text-muted">2</span>
+                        <span>Isi Jadwal Kirim &amp; Sumber Pesanan</span>
+                    </li>
+                    <li className="inline-flex items-center gap-1.5 text-muted">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-outline bg-slate-50 text-[11px] font-bold text-muted">3</span>
+                        <span>Lanjut Periksa Ulang Tabel</span>
+                    </li>
+                </ol>
+            </nav>
+
             {/* 3 Mode Tabs */}
-            <p className="mb-3 text-sm font-semibold">Tanggal input sistem · {formatCompactDate(todayIso)}</p>
+            <p className="mb-2 text-sm font-semibold text-ink">
+                1. Pilih Cara Kirim PO <span className="font-normal text-muted">&middot; Tanggal input sistem {formatCompactDate(todayIso)}</span>
+            </p>
             <div className="mb-5 grid gap-2 sm:grid-cols-3">
                 {[
-                    { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'PDF · Foto · Excel · CSV', icon: 'inbox' },
-                    { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Tempel teks catatan belanja', icon: 'file' },
+                    { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'Excel · PDF · Foto · CSV', icon: 'inbox' },
+                    { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Salin & tempel daftar pesanan WhatsApp', icon: 'file' },
                     { key: 'api' as OrderTab, label: 'Integrasi SIMRS', sub: 'REST API + Bearer Token', icon: 'key' },
                 ].map((item) => (
                     <button
@@ -303,7 +331,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
                                 });
                             }
                         }}
-                        className={`min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-xl border p-3.5 text-left transition ${
+                        className={`min-h-8 min-w-8 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-xl border p-3.5 text-left transition ${
                             tab === item.key
                                 ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
                                 : 'border-outline bg-white hover:bg-slate-50'
@@ -319,7 +347,8 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
             </div>
 
             {tab !== 'api' && (
-                <div className="mb-2">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-ink">2. Isi Jadwal Kirim &amp; Sumber Pesanan</p>
                     <RequiredFieldsLegend />
                 </div>
             )}

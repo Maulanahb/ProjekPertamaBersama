@@ -21,6 +21,7 @@
         .sign-table td { text-align: center; vertical-align: top; padding: 0 12px; }
         .sign-label { font-size: 9px; color: #334155; }
         .sign-space { height: 54px; }
+        .sign-img { height: 50px; width: auto; max-width: 170px; display: block; margin: 2px auto; }
         .sign-line { border-top: 1px solid #64748b; width: 78%; margin: 0 auto; padding-top: 4px; font-size: 9.5px; font-weight: bold; color: #0f172a; }
         .sign-role { font-size: 8.5px; color: #475569; margin-top: 2px; }
     </style>
@@ -114,7 +115,11 @@
             <tr>
                 <td style="width: 50%;">
                     <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
-                    <div class="sign-space"></div>
+                    <div class="sign-space">
+                        @if (!empty($ownerSignatureDataUri))
+                            <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Pak Iwan" class="sign-img">
+                        @endif
+                    </div>
                     <div class="sign-line">Pak Iwan</div>
                     <div class="sign-role">Pemilik PT MAS Supply</div>
                 </td>

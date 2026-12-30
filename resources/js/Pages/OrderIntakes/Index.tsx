@@ -531,10 +531,10 @@ export default function OrderIntakesIndex({
                                 type="button"
                                 size="sm"
                                 onClick={() => setCreateOpen(true)}
-                                className="!h-10 !rounded-full !px-5 !text-[13px]"
+                                className="!h-10 !rounded-full !px-5 !text-[13px] cursor-pointer"
                             >
                                 <Icon name="plus" className="h-4 w-4" />
-                                <span>Tambah Pesanan</span>
+                                <span>Unggah / Input PO</span>
                             </Button>
                             {canAccessWarehouse ? (
                                 <AppLink
@@ -1057,114 +1057,139 @@ export default function OrderIntakesIndex({
                 }}
             >
                 <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-                    <DialogTitle>Tambah Pesanan Baru</DialogTitle>
+                    <DialogTitle>Unggah / Input PO</DialogTitle>
                     <DialogDescription className="mt-1">
-                        Unggah berkas pesanan dari rumah sakit atau tempel
-                        langsung isi pesan WhatsApp.
+                        Pilih rumah sakit pengirim terlebih dahulu, lalu unggah berkas PO, tempel pesan WhatsApp, atau lanjutkan input manual.
                     </DialogDescription>
 
                     <div className="mt-4">{manualDraftNotice}</div>
 
-                    <div className="mt-4 inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
-                        <button
-                            type="button"
-                            aria-pressed={mode === "file"}
-                            onClick={() => {
-                                if (form.data.source_type === "text")
-                                    form.setData("source_type", "excel");
-                            }}
-                            className={`min-h-8 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary ${
-                                mode === "file"
-                                    ? "bg-[#F0F5F2] text-[#93000B]"
-                                    : "text-muted hover:text-ink"
-                            }`}
-                        >
-                            Unggah PDF / Foto / Excel
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={mode === "text"}
-                            onClick={() => {
-                                form.setData({
-                                    ...form.data,
-                                    source_type: "text",
-                                    file: null,
-                                });
-                            }}
-                            className={`min-h-8 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary ${
-                                mode === "text"
-                                    ? "bg-[#F0F5F2] text-[#93000B]"
-                                    : "text-muted hover:text-ink"
-                            }`}
-                        >
-                            Tempel Teks WA
-                        </button>
-                    </div>
-
-                    <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+                    <form onSubmit={handleSubmit} className="mt-4 space-y-5">
                         <RequiredFieldsLegend />
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <label
-                                    htmlFor="po-customer"
-                                    className="mb-1.5 block text-xs font-semibold text-ink"
-                                >
-                                    Rumah Sakit Pengirim{" "}
-                                    <span
-                                        aria-hidden="true"
-                                        className="text-danger-text"
+
+                        <fieldset className="space-y-3 rounded-xl border border-line bg-slate-50/50 p-4">
+                            <legend className="px-1 text-xs font-bold uppercase tracking-wide text-primary">
+                                Langkah 1: Pilih Rumah Sakit (Wajib)
+                            </legend>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div>
+                                    <label
+                                        htmlFor="po-customer"
+                                        className="mb-1.5 block text-xs font-semibold text-ink"
                                     >
-                                        *
-                                    </span>
-                                    <span className="sr-only">
-                                        {" "}
-                                        (wajib diisi)
-                                    </span>
-                                </label>
-                                <select
-                                    id="po-customer"
-                                    value={form.data.customer_id}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            "customer_id",
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="w-full rounded-[20px] border border-outline bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                    required
-                                    aria-required="true"
-                                >
-                                    <option value="">Pilih rumah sakit</option>
-                                    {customers.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.name}{" "}
-                                            {c.city ? `(${c.city})` : ""}
-                                        </option>
-                                    ))}
-                                </select>
-                                {form.errors.customer_id && (
-                                    <p className="mt-1 text-xs text-red-600">
-                                        {form.errors.customer_id}
-                                    </p>
-                                )}
+                                        Rumah Sakit Pengirim{" "}
+                                        <span
+                                            aria-hidden="true"
+                                            className="text-danger-text"
+                                        >
+                                            *
+                                        </span>
+                                        <span className="sr-only">
+                                            {" "}
+                                            (wajib diisi)
+                                        </span>
+                                    </label>
+                                    <select
+                                        id="po-customer"
+                                        value={form.data.customer_id}
+                                        data-error="po-customer-error"
+                                        aria-invalid={Boolean(form.errors.customer_id)}
+                                        aria-describedby={form.errors.customer_id ? "po-customer-error" : !form.data.customer_id ? "po-customer-hint" : undefined}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                "customer_id",
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="w-full cursor-pointer rounded-[20px] border border-outline bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
+                                        required
+                                        aria-required="true"
+                                    >
+                                        <option value="">Pilih rumah sakit</option>
+                                        {customers.map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}{" "}
+                                                {c.city ? `(${c.city})` : ""}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {!form.data.customer_id && !form.errors.customer_id && (
+                                        <p id="po-customer-hint" className="mt-1 text-xs text-amber-800">
+                                            Pilih rumah sakit sebelum memilih sumber PO atau memproses pesanan.
+                                        </p>
+                                    )}
+                                    {form.errors.customer_id && (
+                                        <p id="po-customer-error" role="alert" className="mt-1 text-xs font-medium text-red-600">
+                                            {form.errors.customer_id}
+                                        </p>
+                                    )}
+                                </div>
+                                <div>
+                                    <label
+                                        htmlFor="po-delivery"
+                                        className="mb-1.5 block text-xs font-semibold text-ink"
+                                    >
+                                        Tanggal Pengiriman
+                                    </label>
+                                    <DateInput
+                                        id="po-delivery"
+                                        value={form.data.delivery_date}
+                                        onChange={(iso) =>
+                                            form.setData("delivery_date", iso)
+                                        }
+                                        className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    />
+                                </div>
                             </div>
-                            <div>
-                                <label
-                                    htmlFor="po-delivery"
-                                    className="mb-1 block text-xs font-semibold text-ink"
+                        </fieldset>
+
+                        <fieldset className="space-y-4 rounded-xl border border-line bg-white p-4">
+                            <legend className="px-1 text-xs font-bold uppercase tracking-wide text-primary">
+                                Langkah 2: Pilih Sumber PO
+                            </legend>
+                            <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Pilih cara input sumber PO">
+                                <button
+                                    type="button"
+                                    aria-pressed={mode === "file"}
+                                    onClick={() => {
+                                        if (form.data.source_type === "text")
+                                            form.setData("source_type", "excel");
+                                    }}
+                                    className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                        mode === "file"
+                                            ? "border-primary bg-blue-50/70 ring-1 ring-primary"
+                                            : "border-outline bg-white hover:bg-slate-50"
+                                    }`}
                                 >
-                                    Tanggal Pengiriman
-                                </label>
-                                <DateInput
-                                    id="po-delivery"
-                                    value={form.data.delivery_date}
-                                    onChange={(iso) =>
-                                        form.setData("delivery_date", iso)
-                                    }
-                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                />
+                                    <Icon name="inbox" className={`mt-0.5 h-4 w-4 shrink-0 ${mode === "file" ? "text-primary" : "text-muted"}`} />
+                                    <span>
+                                        <span className="block text-xs font-bold text-ink">Upload File PO</span>
+                                        <span className="block text-[11px] text-muted">PDF, Foto, Excel, atau CSV</span>
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={mode === "text"}
+                                    onClick={() => {
+                                        form.setData({
+                                            ...form.data,
+                                            source_type: "text",
+                                            file: null,
+                                        });
+                                    }}
+                                    className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                        mode === "text"
+                                            ? "border-primary bg-blue-50/70 ring-1 ring-primary"
+                                            : "border-outline bg-white hover:bg-slate-50"
+                                    }`}
+                                >
+                                    <Icon name="file" className={`mt-0.5 h-4 w-4 shrink-0 ${mode === "text" ? "text-primary" : "text-muted"}`} />
+                                    <span>
+                                        <span className="block text-xs font-bold text-ink">Tempel Teks WA</span>
+                                        <span className="block text-[11px] text-muted">Daftar belanja pesan WhatsApp</span>
+                                    </span>
+                                </button>
                             </div>
-                        </div>
 
                         <div className="grid gap-4">
                             <div>
@@ -1336,6 +1361,7 @@ export default function OrderIntakesIndex({
                                 )}
                             </div>
                         )}
+                        </fieldset>
 
                         <div className="flex flex-wrap justify-end gap-3 pt-2">
                             <Button

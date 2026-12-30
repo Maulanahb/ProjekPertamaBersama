@@ -10,6 +10,7 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\PtMas\OrderRevisionService;
+use App\Services\PtMas\OwnerSignatureService;
 use App\Services\PtMas\SupplyOrderFulfillmentService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
@@ -665,7 +666,7 @@ class SupplyOrderController extends Controller
     }
 
     /**
-     * @return array{draft: bool, version: ?int, internal: bool, order: SupplyOrder, showPrices: bool, printedAt: Carbon}
+     * @return array{draft: bool, version: ?int, internal: bool, order: SupplyOrder, showPrices: bool, printedAt: Carbon, ownerSignatureDataUri: ?string}
      */
     private function prepareNotaDocument(Request $request, SupplyOrder $supplyOrder): array
     {
@@ -695,14 +696,19 @@ class SupplyOrderController extends Controller
 
         $supplyOrder->load(['customer', 'items.ingredient']);
         $version = $draft ? app(OrderRevisionService::class)->version($supplyOrder) : null;
+        $showPrices = ! $user->isGudang();
+        $ownerSignatureDataUri = (! $draft && $showPrices)
+            ? app(OwnerSignatureService::class)->resolveDataUri()
+            : null;
 
         return [
             'draft' => $draft,
             'version' => $version,
             'internal' => ! $user->isCustomer(),
             'order' => $supplyOrder,
-            'showPrices' => ! $user->isGudang(),
+            'showPrices' => $showPrices,
             'printedAt' => now(),
+            'ownerSignatureDataUri' => $ownerSignatureDataUri,
         ];
     }
 
@@ -727,6 +733,7 @@ class SupplyOrderController extends Controller
         /** @var User $user */
         $user = $request->user();
         $data = $this->prepareNotaDocument($request, $supplyOrder);
+        $data['canPersistOwnerSig'] = ! $data['draft'] && $data['showPrices'] && $user->isSuperAdmin();
         $data['backUrl'] = $user->isCustomer()
             ? route('portal.orders.show', $supplyOrder)
             : route('supply-orders.show', $supplyOrder);

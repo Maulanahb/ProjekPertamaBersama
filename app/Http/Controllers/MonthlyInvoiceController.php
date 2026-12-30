@@ -8,6 +8,7 @@ use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\MonthlyInvoiceExportService;
 use App\Services\PtMas\MonthlyInvoiceService;
+use App\Services\PtMas\OwnerSignatureService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -545,10 +546,14 @@ class MonthlyInvoiceController extends Controller
     public function pdf(Request $request, MonthlyInvoice $monthlyInvoice): Response
     {
         $this->prepareInvoiceDocument($request, $monthlyInvoice);
+        $ownerSignatureDataUri = ! $monthlyInvoice->isDraft()
+            ? app(OwnerSignatureService::class)->resolveDataUri()
+            : null;
 
         $pdf = Pdf::loadView('pdf.ptmas-invoice', [
             'invoice' => $monthlyInvoice,
             'printedAt' => now(),
+            'ownerSignatureDataUri' => $ownerSignatureDataUri,
         ])->setPaper('a4', 'portrait');
 
         return $pdf->stream($monthlyInvoice->invoice_number.'.pdf');
@@ -559,10 +564,16 @@ class MonthlyInvoiceController extends Controller
         /** @var User $user */
         $user = $request->user();
         $this->prepareInvoiceDocument($request, $monthlyInvoice);
+        $isDraft = $monthlyInvoice->isDraft();
+        $ownerSignatureDataUri = ! $isDraft
+            ? app(OwnerSignatureService::class)->resolveDataUri()
+            : null;
 
         return view('reports.invoice-print', [
             'invoice' => $monthlyInvoice,
             'printedAt' => now(),
+            'ownerSignatureDataUri' => $ownerSignatureDataUri,
+            'canPersistOwnerSig' => ! $isDraft && $user->isSuperAdmin(),
             'backUrl' => $user->isCustomer()
                 ? route('portal.invoices.index')
                 : route('monthly-invoices.show', $monthlyInvoice),
@@ -586,9 +597,14 @@ class MonthlyInvoiceController extends Controller
         $customer = Customer::query()->findOrFail($customerId);
         $dataset = $this->exportService->buildPeriodInvoiceDataset($customer->id, $billingPeriod);
         $basename = $this->exportService->buildFileBasename('Invoice-PT-MAS', $customer, $billingPeriod);
+        $isDraft = (bool) ($dataset['summary']['is_draft_banner'] ?? true);
+        $ownerSignatureDataUri = ! $isDraft
+            ? app(OwnerSignatureService::class)->resolveDataUri()
+            : null;
 
         $pdf = Pdf::loadView('pdf.ptmas-period-invoice', [
             'dataset' => $dataset,
+            'ownerSignatureDataUri' => $ownerSignatureDataUri,
         ])->setPaper('a4', 'portrait');
 
         return $pdf->download("{$basename}.pdf")
@@ -601,9 +617,15 @@ class MonthlyInvoiceController extends Controller
         ['customer_id' => $customerId, 'billing_period' => $billingPeriod] = $this->validatePeriodExportParams($request);
         $customer = Customer::query()->findOrFail($customerId);
         $dataset = $this->exportService->buildPeriodInvoiceDataset($customer->id, $billingPeriod);
+        $isDraft = (bool) ($dataset['summary']['is_draft_banner'] ?? true);
+        $ownerSignatureDataUri = ! $isDraft
+            ? app(OwnerSignatureService::class)->resolveDataUri()
+            : null;
 
         return view('reports.period-invoice-print', [
             'dataset' => $dataset,
+            'ownerSignatureDataUri' => $ownerSignatureDataUri,
+            'canPersistOwnerSig' => ! $isDraft && ($request->user()?->isSuperAdmin() ?? false),
             'backUrl' => route('monthly-invoices.index', [
                 'customer_id' => $customer->id,
                 'billing_period' => $billingPeriod,
