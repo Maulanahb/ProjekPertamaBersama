@@ -180,11 +180,10 @@ class SupplierController extends Controller
      */
     public function destroy(Supplier $supplier): RedirectResponse
     {
-        // Periksa apakah supplier sudah terikat dengan pesanan pengadaan (purchase_orders)
         $hasOrders = Schema::hasTable('purchase_orders')
             && DB::table('purchase_orders')->where('vendor_id', $supplier->id)->exists();
 
-        if ($hasOrders) {
+        if ($hasOrders || MaterialReceipt::where('supplier_id', $supplier->id)->exists()) {
             // Sesuai BR-02: jangan hapus fisik jika sudah ada transaksi, cukup nonaktifkan
             $supplier->update(['is_active' => false]);
 

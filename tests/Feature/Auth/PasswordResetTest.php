@@ -145,6 +145,34 @@ class PasswordResetTest extends TestCase
         $this->actingAs($gudang)->get(route('admin.password-resets.index'))->assertStatus(403);
     }
 
+    public function test_inactive_account_receives_generic_response_without_a_reset_request(): void
+    {
+        $user = User::factory()->inactive()->create();
+        $this->post(route('password.email'), ['email' => $user->email])->assertSessionHas('status');
+        $this->assertDatabaseMissing('password_reset_requests', ['user_id' => $user->id]);
+    }
+
+    public function test_reset_submission_is_rate_limited(): void
+    {
+        $data = ['email' => 'reset@example.test'];
+        for ($i = 0; $i < 5; $i++) {
+            $this->post(route('password.store'), $data)->assertSessionHasErrors('token');
+        }
+        $this->post(route('password.store'), $data)->assertTooManyRequests();
+    }
+
+    public function test_invalid_reset_link_shows_the_same_localized_message_for_any_email(): void
+    {
+        foreach ([User::factory()->create()->email, 'unknown@example.test'] as $email) {
+            $this->post(route('password.store'), [
+                'email' => $email,
+                'token' => 'invalid-token',
+                'password' => 'ReplacedPassword123',
+                'password_confirmation' => 'ReplacedPassword123',
+            ])->assertSessionHasErrors(['email' => 'Tautan atur ulang kata sandi tidak valid atau sudah kedaluwarsa. Ajukan permintaan baru.']);
+        }
+    }
+
     public function test_password_broker_reset_revokes_existing_access(): void
     {
         $user = User::factory()->create();

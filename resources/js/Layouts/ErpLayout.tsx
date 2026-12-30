@@ -307,7 +307,8 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
     }, [sidebarOpen, isMobileViewport]);
 
     useEffect(() => {
-        const successMessage = flash.success ?? flash.status;
+        const inlineStatus = ['profile-updated', 'password-updated', 'verification-link-sent'].includes(flash.status ?? '');
+        const successMessage = flash.success ?? (inlineStatus ? null : flash.status);
         if (successMessage) {
             toast.success(successMessage, {
                 id: `flash-success-${successMessage}`,

@@ -1,7 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FormField, RequiredFieldsLegend, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
@@ -79,7 +78,6 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                 }
             />
             <div className="mx-auto max-w-4xl space-y-5">
-                <FlashAlert />
                 <ErrorSummary errors={errors} />
                 {notice}
                 <Card>

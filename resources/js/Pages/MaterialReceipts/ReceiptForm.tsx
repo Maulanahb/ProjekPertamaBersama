@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { getCsrfToken } from '@/lib/navigation';
 import { useFormDraft } from '@/lib/useFormDraft';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import {
     DateInput,
     FORM_INPUT_CLASS,
@@ -734,7 +733,6 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                 </form>
             </dialog>
             <form ref={formRef} onSubmit={submit} noValidate className="space-y-5">
-                {!embedded && <FlashAlert />}
                 <ErrorSummary errors={combinedErrors} />
                 {draftNotice}
                 <RequiredFieldsLegend />

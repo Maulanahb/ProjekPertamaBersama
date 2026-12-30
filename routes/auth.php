@@ -38,6 +38,7 @@ Route::middleware('guest')->group(function () {
         ->name('password.reset');
 
     Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->middleware('throttle:password-reset')
         ->name('password.store');
 
     // Formulir pengajuan akun staf operasional oleh calon pengguna internal

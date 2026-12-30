@@ -1987,7 +1987,7 @@ export default function OrderIntakeReview({
                                                         ))}
                                                     </div>
                                                 )}
-                                                {!isLocked && !row.ingredient_id && (
+                                                {!isLocked && !row.ingredient_id && canPublishPricePeriod && (
                                                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                                         <Button
                                                             type="button"

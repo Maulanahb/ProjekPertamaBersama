@@ -2,7 +2,6 @@ import { useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -362,7 +361,6 @@ export default function Show({
                 }
             />
             <div className="space-y-5">
-                <FlashAlert />
                 <ErrorSummary errors={errors} />
                 {(evidenceId || purchaseReview) && (
                     <Card className="space-y-2 text-sm">

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\UserStatus;
+use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -25,6 +26,22 @@ class ProfileTest extends TestCase
             ->component('Profile/Edit')
             ->where('profileUser.email', $user->email)
         );
+    }
+
+    public function test_profile_permissions_and_labels_follow_each_role(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $this->actingAs($owner)->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page
+            ->where('profileUser.canViewUsers', true)
+            ->where('profileUser.canDeleteAccount', false));
+
+        User::factory()->superAdmin()->create();
+        foreach ([$owner, User::factory()->admin()->create(), User::factory()->gudang()->create(), User::factory()->customer(Customer::factory()->create()->id)->create()] as $user) {
+            $this->actingAs($user)->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page
+                ->where('profileUser.roleLabel', $user->role->label())
+                ->where('profileUser.canViewUsers', $user->is($owner))
+                ->where('profileUser.canDeleteAccount', $user->is($owner)));
+        }
     }
 
     public function test_profile_information_can_be_updated(): void

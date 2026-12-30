@@ -79,6 +79,17 @@ class MaterialReceiptTest extends TestCase
             );
     }
 
+    public function test_deleting_a_vendor_with_direct_purchase_history_only_deactivates_it(): void
+    {
+        $this->actingAs($this->admin)->post(route('material-receipts.store'), [
+            'supplier_id' => $this->vendor->id, 'receipt_date' => today()->toDateString(),
+            'items' => [['ingredient_id' => $this->ingredient->id, 'unit_price' => 12000, 'quantity' => 2, 'unit' => 'kg', 'condition' => 'baik']],
+        ])->assertSessionHasNoErrors();
+        $this->delete(route('suppliers.destroy', $this->vendor))->assertRedirect(route('suppliers.index'));
+        $this->assertNotSoftDeleted($this->vendor);
+        $this->assertFalse($this->vendor->refresh()->is_active);
+    }
+
     public function test_vendor_prices_use_confirmed_snapshots_and_stay_private(): void
     {
         $other = Supplier::factory()->create(['is_active' => true]);

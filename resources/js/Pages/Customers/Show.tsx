@@ -1,6 +1,5 @@
 import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -109,7 +108,6 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
             </div>
 
             <div className="space-y-6">
-                <FlashAlert />
 
                 <Card className="w-full">
                     <p className="text-small text-muted">

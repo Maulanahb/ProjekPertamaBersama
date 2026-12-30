@@ -82,6 +82,7 @@ class CustomerController extends Controller
     {
         $data = $request->validated();
         $data['is_active'] = $request->boolean('is_active', true);
+        $data['payment_term_days'] ??= 30;
 
         $customer = Customer::create($data);
 
@@ -144,7 +145,8 @@ class CustomerController extends Controller
     {
         $originalName = $customer->name;
         $data = $request->validated();
-        $data['is_active'] = $request->boolean('is_active');
+        $data['is_active'] ??= $customer->is_active;
+        $data['payment_term_days'] ??= $customer->payment_term_days;
 
         $customer->update($data);
 
