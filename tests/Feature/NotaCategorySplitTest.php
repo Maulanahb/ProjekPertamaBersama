@@ -273,6 +273,9 @@ class NotaCategorySplitTest extends TestCase
         $this->assertStringContainsString('Pasien', $notaHtml0);
         $this->assertStringContainsString('Ayam Fillet', $notaHtml0);
         $this->assertStringNotContainsString('Ikan Gurami', $notaHtml0);
+        $this->assertStringContainsString('Pak Iwan', $notaHtml0);
+        $this->assertStringContainsString('Pihak Rumah Sakit', $notaHtml0);
+        $this->assertStringContainsString($rs->name, $notaHtml0);
 
         // Gabung ke 1 Invoice Bulanan + generate/refresh berulang tidak menggandakan nilai
         $this->actingAs($admin)
@@ -306,6 +309,9 @@ class NotaCategorySplitTest extends TestCase
         $this->assertStringContainsString('Peruntukan: Pasien', $invoiceHtml);
         $this->assertStringContainsString('Peruntukan: Dokter', $invoiceHtml);
         $this->assertStringContainsString('Peruntukan: Karyawan', $invoiceHtml);
+        $this->assertStringContainsString('Pak Iwan', $invoiceHtml);
+        $this->assertStringContainsString('Pihak Rumah Sakit', $invoiceHtml);
+        $this->assertStringContainsString($rs->name, $invoiceHtml);
         $this->assertStringNotContainsString($cancelledOrder->nota_number, $invoiceHtml);
     }
 

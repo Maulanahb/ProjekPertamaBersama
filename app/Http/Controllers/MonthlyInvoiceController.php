@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\PtMas\MonthlyInvoiceExportService;
 use App\Services\PtMas\MonthlyInvoiceService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -513,7 +514,7 @@ class MonthlyInvoiceController extends Controller
         };
     }
 
-    public function pdf(Request $request, MonthlyInvoice $monthlyInvoice): Response
+    private function prepareInvoiceDocument(Request $request, MonthlyInvoice $monthlyInvoice): void
     {
         /** @var User $user */
         $user = $request->user();
@@ -539,6 +540,11 @@ class MonthlyInvoiceController extends Controller
             'supplyOrders.items.ingredient:id,name,unit',
             'supplyOrders.intake:id,parsed_payload,created_at',
         ]);
+    }
+
+    public function pdf(Request $request, MonthlyInvoice $monthlyInvoice): Response
+    {
+        $this->prepareInvoiceDocument($request, $monthlyInvoice);
 
         $pdf = Pdf::loadView('pdf.ptmas-invoice', [
             'invoice' => $monthlyInvoice,
@@ -546,6 +552,21 @@ class MonthlyInvoiceController extends Controller
         ])->setPaper('a4', 'portrait');
 
         return $pdf->stream($monthlyInvoice->invoice_number.'.pdf');
+    }
+
+    public function printView(Request $request, MonthlyInvoice $monthlyInvoice): View
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->prepareInvoiceDocument($request, $monthlyInvoice);
+
+        return view('reports.invoice-print', [
+            'invoice' => $monthlyInvoice,
+            'printedAt' => now(),
+            'backUrl' => $user->isCustomer()
+                ? route('portal.invoices.index')
+                : route('monthly-invoices.show', $monthlyInvoice),
+        ]);
     }
 
     public function xlsx(MonthlyInvoice $monthlyInvoice): BinaryFileResponse
@@ -573,6 +594,21 @@ class MonthlyInvoiceController extends Controller
         return $pdf->download("{$basename}.pdf")
             ->header('Cache-Control', 'private, no-store')
             ->header('X-Content-Type-Options', 'nosniff');
+    }
+
+    public function exportPeriodInvoicePrint(Request $request): View
+    {
+        ['customer_id' => $customerId, 'billing_period' => $billingPeriod] = $this->validatePeriodExportParams($request);
+        $customer = Customer::query()->findOrFail($customerId);
+        $dataset = $this->exportService->buildPeriodInvoiceDataset($customer->id, $billingPeriod);
+
+        return view('reports.period-invoice-print', [
+            'dataset' => $dataset,
+            'backUrl' => route('monthly-invoices.index', [
+                'customer_id' => $customer->id,
+                'billing_period' => $billingPeriod,
+            ]),
+        ]);
     }
 
     public function exportPeriodInvoiceXlsx(Request $request): BinaryFileResponse

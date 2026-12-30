@@ -323,11 +323,16 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang,customer'])
     ->get('/supply-orders/{supplyOrder}/nota-pdf', [SupplyOrderController::class, 'notaPdf'])
     ->name('supply-orders.nota-pdf');
 
+Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang,customer'])
+    ->get('/supply-orders/{supplyOrder}/nota-print', [SupplyOrderController::class, 'notaPrint'])
+    ->name('supply-orders.nota-print');
+
 // 3. Monthly Invoices (Rekap Bulanan Anti-Duplikat — Super Admin & Admin kelola; verifikasi lunas khusus Super Admin; Customer pemilik unduh PDF final)
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
     Route::get('/', [MonthlyInvoiceController::class, 'index'])->name('index');
     Route::post('/generate', [MonthlyInvoiceController::class, 'generate'])->name('generate');
     Route::get('/export/invoice/pdf', [MonthlyInvoiceController::class, 'exportPeriodInvoicePdf'])->name('export.invoice-pdf');
+    Route::get('/export/invoice/print', [MonthlyInvoiceController::class, 'exportPeriodInvoicePrint'])->name('export.invoice-print');
     Route::get('/export/invoice/xlsx', [MonthlyInvoiceController::class, 'exportPeriodInvoiceXlsx'])->name('export.invoice-xlsx');
     Route::get('/export/po-recap/pdf', [MonthlyInvoiceController::class, 'exportPeriodPoRecapPdf'])->name('export.po-recap-pdf');
     Route::get('/export/po-recap/xlsx', [MonthlyInvoiceController::class, 'exportPeriodPoRecapXlsx'])->name('export.po-recap-xlsx');
@@ -349,6 +354,10 @@ Route::middleware(['auth', 'active', 'role:super_admin'])
 Route::middleware(['auth', 'active', 'role:super_admin,admin,customer'])
     ->get('/monthly-invoices/{monthlyInvoice}/pdf', [MonthlyInvoiceController::class, 'pdf'])
     ->name('monthly-invoices.pdf');
+
+Route::middleware(['auth', 'active', 'role:super_admin,admin,customer'])
+    ->get('/monthly-invoices/{monthlyInvoice}/print', [MonthlyInvoiceController::class, 'printView'])
+    ->name('monthly-invoices.print');
 
 // 4. Portal Web Customer Rumah Sakit (Isolasi ketat berbasis user.customer_id)
 Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('portal.')->group(function () {

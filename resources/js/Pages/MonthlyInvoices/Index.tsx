@@ -303,6 +303,10 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                             {exportDisabled ? (
                                 <>
                                     <Button type="button" size="sm" variant="outline" disabled>
+                                        <Icon name="pencil" className="h-3.5 w-3.5" />
+                                        <span>Tanda Tangan &amp; Cetak</span>
+                                    </Button>
+                                    <Button type="button" size="sm" variant="outline" disabled>
                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                         <span>Unduh Invoice PDF</span>
                                     </Button>
@@ -313,6 +317,15 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                 </>
                             ) : (
                                 <>
+                                    <a
+                                        href={`/monthly-invoices/export/invoice/print?${exportQs}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="pencil" className="h-3.5 w-3.5" />
+                                        <span>Tanda Tangan &amp; Cetak</span>
+                                    </a>
                                     <a
                                         href={`/monthly-invoices/export/invoice/pdf?${exportQs}`}
                                         target="_blank"
@@ -681,6 +694,14 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                                 {guidance.actionLabel}
                                             </Button>
                                             <a
+                                                href={`/monthly-invoices/${inv.id}/print`}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex min-h-8 items-center rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                                Ttd &amp; Cetak
+                                            </a>
+                                            <a
                                                 href={`/monthly-invoices/${inv.id}/pdf`}
                                                 target="_blank"
                                                 rel="noreferrer"
@@ -752,6 +773,10 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                                     <Button variant={inv.status === 'paid' ? 'outline' : 'primary'} size="sm" href={invoiceShowHref(inv.id)} routeName="monthly-invoices.show">
                                                         {guidance.actionLabel}
                                                     </Button>
+                                                    <a href={`/monthly-invoices/${inv.id}/print`} target="_blank" rel="noreferrer"
+                                                        className="inline-flex min-h-8 items-center rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary">
+                                                        Ttd &amp; Cetak
+                                                    </a>
                                                     <a href={`/monthly-invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"
                                                         className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                                                         Unduh PDF

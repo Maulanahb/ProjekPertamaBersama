@@ -694,6 +694,17 @@ export default function SupplyOrdersIndex({
                                                         WA
                                                     </a>
                                                 )}
+                                                {canPrintPdf && order.status === 'delivered' && (
+                                                    <a
+                                                        href={`/supply-orders/${order.id}/nota-print`}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="inline-flex min-h-8 min-w-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                    >
+                                                        <Icon name="pencil" className="h-3.5 w-3.5" />
+                                                        Ttd &amp; Cetak
+                                                    </a>
+                                                )}
                                                 {canPrintPdf && (
                                                     <a
                                                         href={`/supply-orders/${order.id}/nota-pdf`}

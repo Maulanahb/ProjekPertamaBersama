@@ -1,5 +1,9 @@
 {{-- MODAL TANDA TANGAN CANVAS INTERAKTIF (NO-PRINT) --}}
 <div x-show="signModalOpen"
+     @keydown.escape.window="if (signModalOpen) signModalOpen = false"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="sign-modal-title"
      x-transition:enter="transition ease-out duration-200"
      x-transition:enter-start="opacity-0"
      x-transition:enter-end="opacity-100"
@@ -8,13 +12,13 @@
      x-transition:leave-end="opacity-0"
      class="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
      style="display: none;">
-    
-    <div @click.away="signModalOpen = false" 
+
+    <div @click.away="signModalOpen = false"
          class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-line">
-        
+
         <div class="flex items-start justify-between border-b border-line pb-4">
             <div>
-                <p class="font-display text-lg font-bold text-ink">Bubuhkan Tanda Tangan Digital</p>
+                <p id="sign-modal-title" class="font-display text-lg font-bold text-ink">Bubuhkan Tanda Tangan Digital</p>
                 <p class="text-xs text-muted mt-1">
                     Atas nama: <strong class="text-ink" x-text="activeName"></strong> (<span x-text="activeRole"></span>)
                 </p>

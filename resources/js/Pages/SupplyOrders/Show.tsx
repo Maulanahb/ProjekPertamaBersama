@@ -914,6 +914,15 @@ function SupplyOrderDetail({
                                     <span>Kirim WhatsApp</span>
                                 </Button>
                                 <a
+                                    href={`/supply-orders/${order.id}/nota-print`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 py-1.5 font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <Icon name="pencil" className="h-3.5 w-3.5" />
+                                    <span>Tanda Tangan &amp; Cetak</span>
+                                </a>
+                                <a
                                     href={order.nota_pdf_url}
                                     target="_blank"
                                     rel="noreferrer"
@@ -1888,6 +1897,18 @@ function SupplyOrderDetail({
                                 >
                                     <Icon name="file" className="h-4 w-4 text-primary" />
                                     <span>{canViewFinancials ? 'Unduh Nota Final PDF' : 'Unduh Surat Jalan PDF'}</span>
+                                </a>
+                            )}
+
+                            {order.nota_pdf_url && (
+                                <a
+                                    href={`/supply-orders/${order.id}/nota-print`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-primary bg-primary/5 px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                >
+                                    <Icon name="pencil" className="h-4 w-4 text-primary" />
+                                    <span>Tanda Tangan &amp; Cetak</span>
                                 </a>
                             )}
 

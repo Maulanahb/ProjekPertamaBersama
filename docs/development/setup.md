@@ -140,6 +140,8 @@ Deploy cabang `develop` menjalankan `HerminaPilotSeeder` sekali setelah tahap pe
 
 Jalankan `php artisan ptmas:seed-dummy-admin` untuk membuat Admin Operasional lokal (`admin.ops@ptmas.test`). Atur `PTMAS_DUMMY_ADMIN_PASSWORD` atau gunakan sandi acak yang ditampilkan sekali saat akun dibuat.
 
+Untuk menyiapkan atau menyinkronkan akun login Portal RS bagi 4 RS Hermina aktif (`customer@htkp.test`, `customer@hkpn.test`, `customer@hpsn.test`, `customer@hbbd.test`) tanpa menyentuh transaksi atau RS non-Hermina, jalankan `php artisan db:seed --class=HerminaCustomerLoginSeeder` (opsional set `PTMAS_DUMMY_CUSTOMER_PASSWORD` minimal 12 karakter, atau gunakan sandi acak 20 karakter yang ditampilkan sekali di terminal; ditolak otomatis di luar `local`/`testing`/`staging`).
+
 Untuk menyiapkan akun dummy Super Admin (`Pak Iwan`, default `pakiwan@ptmas.test`) secara idempoten di lingkungan lokal/dev/staging tanpa menjalankan seeder demo penuh, jalankan `php artisan ptmas:seed-dummy-super-admin` (opsional set `PTMAS_DUMMY_OWNER_PASSWORD` atau `--password=...`, atau biarkan sistem membuat sandi acak 20 karakter sekali tampil; ditolak otomatis saat `APP_ENV=production`). Nama, email, dan sandi akun ini dapat diganti kapan saja melalui `/profile`.
 
 ---
