@@ -107,10 +107,12 @@ Admin membuka Harga Jual dan Katalog Bahan (SKU) dari Pesanan & Penagihan RS, se
 - Menyimpan nama bahan, kategori, satuan baku, `current_stock`, `minimum_stock`, `selling_price` (referensi lama untuk draf awal), `standard_price` (harga beli pasar — khusus Admin), catatan, dan status aktif.
 - Status stok dihitung konsisten: **Habis** (`<= 0`), **Kritis/Menipis** (`<= minimum_stock`), dan **Aman** (`> minimum_stock`).
 - Perubahan saldo stok tidak dilakukan lewat edit bebas angka stok, melainkan melalui mutasi teraudit (`IN` penerimaan, `OUT` pengiriman suplai, `ADJUSTMENT` opname).
-- Perubahan harga beli pasar oleh Admin dicatat ke `ingredient_price_logs` untuk analitik tren harga BI.
+- Perubahan harga master dicatat di `ingredient_price_logs`. Catatan pasar bertanggal di Harga Jual terpisah dari perubahan harga master.
 - Impor massal CSV (`POST /ingredients/import`) khusus Admin, dibaca streaming (`fgetcsv`) dengan batas maksimal 1.000 baris per unggahan, serta mendukung eksekusi sinkron atau background queue (`ProcessIngredientImport`).
 
 ### B. Master Rumah Sakit, Harga Kontrak & Alias (`customers`, `price_periods`, `customer_item_aliases`)
+- Pemilik membuka menu **Harga Beli** (di atas Harga Jual) atau tautan **Cek harga hari ini** dari Belanja & Packing. Tab **Per bahan** menampilkan pencarian bahan, grafik harga harian bersama rata-rata bergerak 7 hari kalender, dan tabel tanggal/jumlah/harga per satuan/sumber nota; tab **Belanja harian** menampilkan seluruh bahan per tanggal untuk memeriksa nota atau mencatat harga pasar. Koreksi catatan memerlukan alasan dan menyimpan versi sebelumnya. Nota terkonfirmasi tetap terkunci.
+- Pada draf di **Harga Jual**, bedakan tanggal berlaku kontrak dan tanggal pembelian. Pilih rentang acuan (atau bawa langsung dari Harga Beli), periksa rata-rata tertimbang dan tren per bahan, lalu masukkan target margin untuk simulasi. Pilih saran per bahan atau ketik harga sendiri. Simpan draf sebelum menerbitkan.
 - Setiap RS klien memiliki profil kontak, kota, kanal PO utama (`image`, `pdf`, `excel`, `text`, `manual`), termin pembayaran (`payment_term_days`), dan status aktif.
 - Isi kode pelanggan yang unik sebelum membuat PO pertama. Dari detail pelanggan, buka harga kontrak dan pastikan pelanggan yang dipilih sudah benar.
 - Pilih tanggal awal dan akhir, lalu unggah XLSX atau CSV. Simpan ulang berkas XLS lama sebagai XLSX terlebih dahulu. Periksa lembar dan jumlah baris. Cocokkan barang yang ambigu, periksa satuan, perbaiki harga, dan hapus baris ganda. Terapkan hasil ke formulir, tinjau kembali lalu simpan draf. Penerbitan tetap memerlukan tindakan Admin.

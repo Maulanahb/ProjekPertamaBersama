@@ -14,6 +14,8 @@ Instalasi PostgreSQL baru menjalankan migrasi dari awal. Relasi `catering_orders
 
 `price_periods` menyimpan `customer_id` opsional (FK ke `customers.id`, `nullOnDelete`, indeks `['customer_id', 'starts_on']`), batas inklusif `starts_on` dan `ends_on`, pembuat, waktu publikasi (kosong untuk draf), serta `prices` berupa JSON dengan kunci ID bahan dan nilai nama, satuan serta harga jual.
 
+Pasangan opsional `reference_start` dan `reference_end` menyimpan rentang pembelian acuan pemilik. Batas ini tidak menentukan masa berlaku harga jual.
+
 - Jika `customer_id` kosong, periode berlaku umum. Jika terisi, periode khusus untuk RS itu.
 - Publikasi mengunci baris periode dan memeriksa bentrok tanggal inklusif dalam cakupan yang sama. Dua RS berbeda dapat menerbitkan periode dengan rentang identik.
 - `PricePeriodService::quote()` memilih periode terbit RS terbaru yang sudah dimulai pada tanggal PO. Jika tidak ada, pencarian berlanjut ke daftar umum. Bila periode terpilih sudah berakhir, persetujuan intake memerlukan konfirmasi `period-{id}`. Untuk penambahan bahan, `forDate()` hanya mencari periode yang masih mencakup tanggal PO, juga dengan prioritas RS lalu umum.
@@ -63,6 +65,7 @@ erDiagram
     customers ||--o{ customer_item_aliases : menggunakan
     ingredients ||--o{ customer_item_aliases : dipetakan
     ingredients ||--o{ ingredient_price_logs : dicatat
+    ingredients ||--o{ market_price_notes : diamati
     customers ||--o{ order_intakes : mengirim
     order_intakes |o--o{ supply_orders : sumber
     customers ||--o{ supply_orders : memesan
@@ -98,6 +101,7 @@ erDiagram
 | `customer_item_prices` | `contract_price` desimal (14,2), `is_active`. Kombinasi `customer_id`, `ingredient_id` dan `effective_period` unik. Periode menggunakan `YYYY-MM`. |
 | `customer_item_aliases` | `alias_name`, `normalized_alias`, `unit_hint`, `ingredient_id` dan `created_by`. Indeks `customer_id` bersama `normalized_alias` mendukung pencarian per RS. |
 | `ingredient_price_logs` | `ingredient_id`, `price_type`, `old_price`, `new_price`, `changed_by`, `reason` dan `recorded_at`. Analisis pasar memfilter `buy_market`. |
+| `market_price_notes` | Catatan manual per bahan, satuan dan tanggal. Koreksi menyimpan harga, alasan, pelaku, waktu serta `previous_id` yang merujuk versi sebelumnya. |
 
 ### PO rumah sakit, pengiriman, dan keuangan
 
