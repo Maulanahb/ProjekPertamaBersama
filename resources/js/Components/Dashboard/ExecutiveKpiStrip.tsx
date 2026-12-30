@@ -31,10 +31,18 @@ export default function ExecutiveKpiStrip({
 }: ExecutiveKpiStripProps) {
     const customerQuery = selectedCustomerId ? `&customer_id=${selectedCustomerId}` : '';
     const revenue = heroMetrics?.revenue ?? summary.total_revenue;
+    const ordersCount = heroMetrics?.orders_count ?? filteredOrderCount;
     const receivablesTotal = heroMetrics?.receivables_total ?? summary.period_end_receivables_total ?? 0;
     const receivablesCount = heroMetrics?.receivables_count ?? summary.period_end_receivables_count ?? 0;
     const cashInTotal = heroMetrics?.cash_in_total ?? summary.cash_in_total ?? 0;
     const cashInCount = heroMetrics?.cash_in_count ?? summary.cash_in_count ?? 0;
+    const pendingIntakesCount = heroMetrics?.pending_intakes_count ?? poPerluTinjauCount;
+    const unbilledNotasCount = heroMetrics?.unbilled_notas_count ?? summary.unbilled_notas;
+
+    const isComplete =
+        heroMetrics?.is_cost_complete !== undefined ? heroMetrics.is_cost_complete : complete;
+    const scopedCogs =
+        heroMetrics?.cogs !== undefined ? heroMetrics.cogs : (summary.total_cogs ?? null);
 
     const operatingProfit =
         summary.operating_profit === undefined ? summary.net_profit : summary.operating_profit;
@@ -44,11 +52,14 @@ export default function ExecutiveKpiStrip({
             : summary.operating_margin_pct;
     const heroProfit: number | null =
         heroMetrics?.profit !== undefined ? heroMetrics.profit : (operatingProfit ?? null);
-    const displayedMarginPct = selectedCustomerId
-        ? heroProfit !== null && revenue > 0
-            ? (heroProfit / revenue) * 100
-            : null
-        : (operatingMargin ?? null);
+    const displayedMarginPct =
+        heroMetrics?.margin_pct !== undefined
+            ? heroMetrics.margin_pct
+            : selectedCustomerId
+              ? heroProfit !== null && revenue > 0
+                  ? (heroProfit / revenue) * 100
+                  : null
+              : (operatingMargin ?? null);
 
     const invoiceHref = `/monthly-invoices?billing_period=${encodeURIComponent(period)}${customerQuery}`;
     const notaHref = `/supply-orders?tab=nota${customerQuery}`;
@@ -77,7 +88,7 @@ export default function ExecutiveKpiStrip({
                         {formatRupiah(revenue)}
                     </p>
                     <p className="mt-1.5 text-xs text-muted tabular-nums">
-                        {`${filteredOrderCount} nota selesai · ${scopeLabel}`}
+                        {`${ordersCount} nota selesai · ${scopeLabel}`}
                     </p>
                 </AppLink>
 
@@ -140,18 +151,18 @@ export default function ExecutiveKpiStrip({
                         />
                     </div>
                     <p className="mt-2 break-words text-2xl font-bold tracking-tight text-ink tabular-nums">
-                        {poPerluTinjauCount}
+                        {pendingIntakesCount}
                         <span className="ml-1.5 text-sm font-medium text-muted">PO perlu tinjau</span>
                     </p>
                     <p className="mt-1.5 text-xs text-muted tabular-nums">
-                        {`${summary.unbilled_notas} nota siap ditagih · ${periodLabel}`}
+                        {`${unbilledNotasCount} nota siap ditagih · ${scopeLabel}`}
                     </p>
                 </AppLink>
             </section>
         );
     }
 
-    const profitIsNegative = complete && heroProfit !== null && heroProfit < 0;
+    const profitIsNegative = isComplete && heroProfit !== null && heroProfit < 0;
 
     return (
         <section
@@ -176,7 +187,7 @@ export default function ExecutiveKpiStrip({
                     {formatRupiah(revenue)}
                 </p>
                 <p className="mt-1.5 text-xs text-muted tabular-nums">
-                    {`${filteredOrderCount} nota terkirim · ${scopeLabel}`}
+                    {`${ordersCount} nota terkirim · ${scopeLabel}`}
                 </p>
             </AppLink>
 
@@ -185,12 +196,14 @@ export default function ExecutiveKpiStrip({
                     <span className="truncate text-xs font-semibold uppercase tracking-wider text-muted">
                         {selectedCustomerId ? 'Est. Laba Kotor RS' : 'Est. Laba Bersih'}
                     </span>
-                    {complete && displayedMarginPct !== null ? (
+                    {!isComplete ? (
+                        <Badge variant="warning" className="shrink-0">Belum lengkap</Badge>
+                    ) : displayedMarginPct !== null ? (
                         <Badge variant={profitIsNegative ? 'danger' : 'success'} className="shrink-0">
                             {formatPercent(displayedMarginPct)}
                         </Badge>
                     ) : (
-                        <Badge variant="warning" className="shrink-0">Belum lengkap</Badge>
+                        <Badge variant="neutral" className="shrink-0">Tidak tersedia</Badge>
                     )}
                 </div>
                 <p
@@ -198,16 +211,14 @@ export default function ExecutiveKpiStrip({
                         profitIsNegative ? 'text-danger-text' : 'text-mas-green-dark'
                     }`}
                 >
-                    {complete && heroProfit !== null ? formatRupiah(heroProfit) : 'Belum lengkap'}
+                    {!isComplete
+                        ? 'Belum lengkap'
+                        : heroProfit !== null
+                          ? formatRupiah(heroProfit)
+                          : 'Tidak tersedia'}
                 </p>
                 <div className="mt-1.5 text-xs text-muted tabular-nums">
-                    {complete && heroProfit !== null ? (
-                        <span>
-                            {selectedCustomerId
-                                ? `${scopeLabel} · tanpa beban global`
-                                : `Biaya lain ${formatRupiah(summary.total_expenses ?? 0)}`}
-                        </span>
-                    ) : (
+                    {!isComplete ? (
                         <AppLink
                             href={`/admin/margin?period=${encodeURIComponent(period)}&tab=operations`}
                             routeName="admin.margin.index"
@@ -216,6 +227,12 @@ export default function ExecutiveKpiStrip({
                             <span>Lengkapi harga beli</span>
                             <Icon name="arrow-right" className="h-3 w-3" />
                         </AppLink>
+                    ) : (
+                        <span>
+                            {selectedCustomerId
+                                ? `${scopeLabel} · tanpa beban global`
+                                : `Biaya lain ${formatRupiah(summary.total_expenses ?? 0)}`}
+                        </span>
                     )}
                 </div>
             </div>
@@ -261,9 +278,11 @@ export default function ExecutiveKpiStrip({
                 </p>
                 <p className="mt-1.5 text-xs text-muted tabular-nums">
                     {`${cashInCount} lunas · Est. HPP ${
-                        complete && summary.total_cogs != null
-                            ? formatRupiah(summary.total_cogs)
-                            : 'belum lengkap'
+                        !isComplete
+                            ? 'belum lengkap'
+                            : scopedCogs !== null
+                              ? formatRupiah(scopedCogs)
+                              : 'Rp0'
                     }`}
                 </p>
             </AppLink>

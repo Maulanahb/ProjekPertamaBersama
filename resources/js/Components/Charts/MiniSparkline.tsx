@@ -134,9 +134,9 @@ export default function MiniSparkline({
 
     const values = points.map((p) => p.value);
     const minVal = Math.min(...values, 0);
-    const maxVal = Math.max(...values);
+    const maxVal = Math.max(...values, 0);
     const span = maxVal - minVal || 1;
-    const zeroY = minVal < 0 && maxVal > 0 ? padTop + innerH - ((0 - minVal) / span) * innerH : null;
+    const zeroY = minVal < 0 ? padTop + innerH - ((0 - minVal) / span) * innerH : null;
 
     const coords = points.map((pt, idx) => {
         const x =

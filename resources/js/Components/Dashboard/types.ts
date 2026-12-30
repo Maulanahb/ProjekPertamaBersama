@@ -207,10 +207,16 @@ export interface VolatileOption {
 export interface DashboardHeroMetrics {
     revenue: number;
     profit: number | null;
+    cogs?: number | null;
+    margin_pct?: number | null;
+    is_cost_complete?: boolean;
+    orders_count?: number;
     receivables_total: number;
     receivables_count: number;
     cash_in_total: number;
     cash_in_count?: number;
+    pending_intakes_count?: number;
+    unbilled_notas_count?: number;
 }
 
 export interface DashboardSummary {

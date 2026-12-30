@@ -1581,6 +1581,7 @@ class MarginAnalyticsService
                 'customer_id',
                 'billing_period',
                 'issue_date',
+                'issued_at',
                 'paid_date',
                 'paid_at',
                 'paid_amount',

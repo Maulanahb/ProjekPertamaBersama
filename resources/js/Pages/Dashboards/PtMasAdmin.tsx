@@ -884,6 +884,7 @@ export default function PtMasAdminDashboard({
                                         role="tab"
                                         type="button"
                                         aria-selected={selected}
+                                        aria-controls={`margin-panel-${tab.id}`}
                                         tabIndex={selected ? 0 : -1}
                                         onClick={() => updateMarginTab(tab.id)}
                                         onKeyDown={(event) => handleMarginTabKeyDown(event, idx)}
@@ -896,7 +897,7 @@ export default function PtMasAdminDashboard({
                         </div>
                     </div>
 
-                    <div role="tabpanel" aria-labelledby="margin-tab-overview" hidden={marginTab !== 'overview'}>
+                    <div id="margin-panel-overview" role="tabpanel" aria-labelledby="margin-tab-overview" hidden={marginTab !== 'overview'}>
                         {marginTab === 'overview' && (
                             <div className="space-y-6">
                                 <HospitalPerformanceSection
@@ -923,7 +924,7 @@ export default function PtMasAdminDashboard({
                         )}
                     </div>
 
-                    <div role="tabpanel" aria-labelledby="margin-tab-reports" hidden={marginTab !== 'reports'}>
+                    <div id="margin-panel-reports" role="tabpanel" aria-labelledby="margin-tab-reports" hidden={marginTab !== 'reports'}>
                         {marginTab === 'reports' && ownerReport && timeReconciliation && (
                             <OwnerFinancialReportPanel
                                 period={period}
@@ -933,7 +934,7 @@ export default function PtMasAdminDashboard({
                         )}
                     </div>
 
-                    <div role="tabpanel" aria-labelledby="margin-tab-operations" hidden={marginTab !== 'operations'}>
+                    <div id="margin-panel-operations" role="tabpanel" aria-labelledby="margin-tab-operations" hidden={marginTab !== 'operations'}>
                         {marginTab === 'operations' && (
                             <div className="space-y-6">
                                 {purchasePriceAnalytics && (

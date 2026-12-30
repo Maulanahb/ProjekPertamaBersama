@@ -1,7 +1,7 @@
 import { useForm } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, parseDate } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
@@ -35,6 +35,15 @@ interface OperationsExpenseSectionProps {
     serverErrors: Record<string, string | undefined>;
 }
 
+function omitErrorKey(prev: Record<string, string>, key: string): Record<string, string> {
+    if (!(key in prev)) {
+        return prev;
+    }
+    const next = { ...prev };
+    delete next[key];
+    return next;
+}
+
 export default function OperationsExpenseSection({
     period,
     today,
@@ -60,6 +69,24 @@ export default function OperationsExpenseSection({
     const [clientExpenseErrors, setClientExpenseErrors] = useState<Record<string, string>>({});
     const [confirmTarget, setConfirmTarget] = useState<'price' | 'expense' | null>(null);
 
+    useEffect(() => {
+        if (volatileOptions.length === 0) {
+            if (priceForm.data.ingredient_id !== '') {
+                priceForm.setData({ ingredient_id: '', new_buy_price: '', reason: priceForm.data.reason });
+            }
+            return;
+        }
+        const exists = volatileOptions.some((v) => String(v.id) === priceForm.data.ingredient_id);
+        if (!exists) {
+            const first = volatileOptions[0];
+            priceForm.setData({
+                ingredient_id: String(first.id),
+                new_buy_price: String(first.standard_price),
+                reason: priceForm.data.reason,
+            });
+        }
+    }, [volatileOptions]);
+
     const priceErr = (key: 'ingredient_id' | 'new_buy_price' | 'reason') =>
         clientPriceErrors[key] ?? priceForm.errors[key] ?? serverErrors[key];
     const expenseErr = (key: 'expense_date' | 'category' | 'description' | 'amount') =>
@@ -76,7 +103,11 @@ export default function OperationsExpenseSection({
             nextErrors.ingredient_id = 'Pilih komoditas terlebih dahulu.';
         }
         const parsedPrice = Number(priceForm.data.new_buy_price);
-        if (priceForm.data.new_buy_price === '' || Number.isNaN(parsedPrice) || parsedPrice < 0) {
+        if (
+            priceForm.data.new_buy_price === '' ||
+            !Number.isFinite(parsedPrice) ||
+            parsedPrice < 0
+        ) {
             nextErrors.new_buy_price = 'Masukkan harga beli valid (0 atau lebih).';
         }
         setClientPriceErrors(nextErrors);
@@ -86,17 +117,29 @@ export default function OperationsExpenseSection({
         setConfirmTarget('price');
     };
 
-    const handleExpenseSubmit = (e: FormEvent) => {
+    const handleExpenseSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         const nextErrors: Record<string, string> = {};
-        if (!expenseForm.data.expense_date) {
+        const dateInputEl = e.currentTarget.querySelector<HTMLInputElement>('#admin-expense_date');
+        const rawDateText = dateInputEl?.value.trim() ?? '';
+        const parsedDate = parseDate(rawDateText);
+        if (!rawDateText) {
             nextErrors.expense_date = 'Tanggal pengeluaran wajib diisi.';
+        } else if (parsedDate.error || !parsedDate.iso) {
+            nextErrors.expense_date = parsedDate.error || 'Lengkapi tanggal dengan format hh/bb/tttt.';
+        } else if (parsedDate.iso !== expenseForm.data.expense_date) {
+            expenseForm.setData('expense_date', parsedDate.iso);
         }
+
         if (!expenseForm.data.description.trim()) {
             nextErrors.description = 'Keterangan pengeluaran wajib diisi.';
         }
         const parsedAmount = Number(expenseForm.data.amount);
-        if (expenseForm.data.amount === '' || Number.isNaN(parsedAmount) || parsedAmount <= 0) {
+        if (
+            expenseForm.data.amount === '' ||
+            !Number.isFinite(parsedAmount) ||
+            parsedAmount <= 0
+        ) {
             nextErrors.amount = 'Masukkan nominal lebih besar dari Rp 0.';
         }
         setClientExpenseErrors(nextErrors);
@@ -114,9 +157,8 @@ export default function OperationsExpenseSection({
                 onSuccess: () => {
                     priceForm.setData('reason', '');
                     setClientPriceErrors({});
-                    setConfirmTarget(null);
                 },
-                onError: () => setConfirmTarget(null),
+                onFinish: () => setConfirmTarget(null),
             });
         } else if (confirmTarget === 'expense') {
             expenseForm.post('/admin/expenses', {
@@ -125,9 +167,8 @@ export default function OperationsExpenseSection({
                 onSuccess: () => {
                     expenseForm.setData((prev) => ({ ...prev, description: '', amount: '' }));
                     setClientExpenseErrors({});
-                    setConfirmTarget(null);
                 },
-                onError: () => setConfirmTarget(null),
+                onFinish: () => setConfirmTarget(null),
             });
         }
     };
@@ -179,7 +220,8 @@ export default function OperationsExpenseSection({
                                             ingredient_id: id,
                                             new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
                                         }));
-                                        setClientPriceErrors((prev) => ({ ...prev, ingredient_id: '' }));
+                                        priceForm.clearErrors('ingredient_id');
+                                        setClientPriceErrors((prev) => omitErrorKey(prev, 'ingredient_id'));
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
                                         priceErr('ingredient_id')
@@ -187,6 +229,9 @@ export default function OperationsExpenseSection({
                                             : 'border-outline focus:border-secondary focus:ring-secondary/20'
                                     }`}
                                 >
+                                    {volatileOptions.length === 0 && (
+                                        <option value="">Belum ada komoditas aktif</option>
+                                    )}
                                     {volatileOptions.map((item) => (
                                         <option key={item.id} value={item.id}>
                                             {`${item.name} (${item.unit}) — Beli: ${formatRupiah(item.standard_price)}`}
@@ -217,7 +262,8 @@ export default function OperationsExpenseSection({
                                     aria-describedby={priceErr('new_buy_price') ? 'err-new_buy_price' : undefined}
                                     onChange={(e) => {
                                         priceForm.setData('new_buy_price', e.target.value);
-                                        setClientPriceErrors((prev) => ({ ...prev, new_buy_price: '' }));
+                                        priceForm.clearErrors('new_buy_price');
+                                        setClientPriceErrors((prev) => omitErrorKey(prev, 'new_buy_price'));
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs tabular-nums text-ink focus:outline-none focus:ring-2 ${
                                         priceErr('new_buy_price')
@@ -243,7 +289,11 @@ export default function OperationsExpenseSection({
                                 value={priceForm.data.reason}
                                 aria-invalid={Boolean(priceErr('reason')) || undefined}
                                 aria-describedby={priceErr('reason') ? 'err-reason' : undefined}
-                                onChange={(e) => priceForm.setData('reason', e.target.value)}
+                                onChange={(e) => {
+                                    priceForm.setData('reason', e.target.value);
+                                    priceForm.clearErrors('reason');
+                                    setClientPriceErrors((prev) => omitErrorKey(prev, 'reason'));
+                                }}
                                 placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
                                 className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
                                     priceErr('reason')
@@ -297,7 +347,8 @@ export default function OperationsExpenseSection({
                                     aria-describedby={expenseErr('expense_date') ? 'err-expense_date' : undefined}
                                     onChange={(iso) => {
                                         expenseForm.setData('expense_date', iso);
-                                        setClientExpenseErrors((prev) => ({ ...prev, expense_date: '' }));
+                                        expenseForm.clearErrors('expense_date');
+                                        setClientExpenseErrors((prev) => omitErrorKey(prev, 'expense_date'));
                                     }}
                                     className="px-3 py-2 text-xs"
                                     required
@@ -316,8 +367,18 @@ export default function OperationsExpenseSection({
                                     id="admin-category"
                                     name="category"
                                     value={expenseForm.data.category}
-                                    onChange={(e) => expenseForm.setData('category', e.target.value)}
-                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-xs text-ink focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                                    aria-invalid={Boolean(expenseErr('category')) || undefined}
+                                    aria-describedby={expenseErr('category') ? 'err-category' : undefined}
+                                    onChange={(e) => {
+                                        expenseForm.setData('category', e.target.value);
+                                        expenseForm.clearErrors('category');
+                                        setClientExpenseErrors((prev) => omitErrorKey(prev, 'category'));
+                                    }}
+                                    className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
+                                        expenseErr('category')
+                                            ? 'border-danger-text focus:ring-danger-text/20'
+                                            : 'border-outline focus:border-secondary focus:ring-secondary/20'
+                                    }`}
                                 >
                                     {Object.entries(EXPENSE_LABELS).map(([key, label]) => (
                                         <option key={key} value={key}>
@@ -325,6 +386,11 @@ export default function OperationsExpenseSection({
                                         </option>
                                     ))}
                                 </select>
+                                {expenseErr('category') && (
+                                    <p id="err-category" role="alert" className="mt-1 text-xs text-danger-text">
+                                        {expenseErr('category')}
+                                    </p>
+                                )}
                             </div>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-3">
@@ -344,7 +410,8 @@ export default function OperationsExpenseSection({
                                     aria-describedby={expenseErr('description') ? 'err-description' : undefined}
                                     onChange={(e) => {
                                         expenseForm.setData('description', e.target.value);
-                                        setClientExpenseErrors((prev) => ({ ...prev, description: '' }));
+                                        expenseForm.clearErrors('description');
+                                        setClientExpenseErrors((prev) => omitErrorKey(prev, 'description'));
                                     }}
                                     placeholder="Mis. Upah packing harian / BBM kirim Bali"
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
@@ -374,7 +441,8 @@ export default function OperationsExpenseSection({
                                     aria-describedby={expenseErr('amount') ? 'err-amount' : undefined}
                                     onChange={(e) => {
                                         expenseForm.setData('amount', e.target.value);
-                                        setClientExpenseErrors((prev) => ({ ...prev, amount: '' }));
+                                        expenseForm.clearErrors('amount');
+                                        setClientExpenseErrors((prev) => omitErrorKey(prev, 'amount'));
                                     }}
                                     className={`w-full rounded-lg border bg-white px-3 py-2 text-xs tabular-nums text-ink focus:outline-none focus:ring-2 ${
                                         expenseErr('amount')
@@ -530,11 +598,11 @@ export default function OperationsExpenseSection({
                         ? 'Simpan perubahan harga beli pasar?'
                         : 'Catat biaya operasional baru?'
                 }
-                subjectLabel={confirmTarget === 'price' ? 'Komoditas & harga baru' : 'Keterangan & nominal'}
+                subjectLabel={confirmTarget === 'price' ? 'Komoditas & harga baru' : 'Tanggal, keterangan & nominal'}
                 subject={
                     confirmTarget === 'price'
                         ? `${selectedVolatile?.name ?? 'Bahan'} · ${formatRupiah(Number(priceForm.data.new_buy_price || 0))}`
-                        : `${expenseForm.data.description.trim()} · ${formatRupiah(Number(expenseForm.data.amount || 0))}`
+                        : `${formatCompactDate(expenseForm.data.expense_date)} · ${expenseForm.data.description.trim()} · ${formatRupiah(Number(expenseForm.data.amount || 0))}`
                 }
                 message={
                     confirmTarget === 'price'

@@ -476,6 +476,7 @@ export default function HospitalPerformanceSection({
                                         role="tab"
                                         type="button"
                                         aria-selected={selected}
+                                        aria-controls={`hospital-detail-panel-${tab.key}`}
                                         tabIndex={selected ? 0 : -1}
                                         onClick={() => onChangeDetailTab(tab.key)}
                                         onKeyDown={(event) => handleDetailTabKeyDown(event, idx)}
@@ -488,7 +489,11 @@ export default function HospitalPerformanceSection({
                         </div>
                     </div>
 
-                    <div role="tabpanel" aria-labelledby={`hospital-detail-tab-${hospitalDetailTab}`}>
+                    <div
+                        id={`hospital-detail-panel-${hospitalDetailTab}`}
+                        role="tabpanel"
+                        aria-labelledby={`hospital-detail-tab-${hospitalDetailTab}`}
+                    >
                         <ReportDetails
                             row={selectedHospital}
                             hospitalAllocations={selectedAllocations}

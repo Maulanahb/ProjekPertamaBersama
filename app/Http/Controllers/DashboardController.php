@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
+use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\DailySnapshotService;
@@ -131,12 +132,43 @@ class DashboardController extends Controller
             ->values()
             ->all();
 
-        $selectedRevenue = $selectedCustomerId !== null
-            ? round((float) collect($dailyTrend['points'])->sum('revenue'), 2)
-            : round((float) ($data['summary']['total_revenue'] ?? 0), 2);
-        $selectedProfit = $selectedCustomerId !== null
-            ? round((float) collect($dailyTrend['points'])->sum('gross_profit'), 2)
-            : ($data['summary']['net_profit'] ?? null);
+        $selectedHospitalRow = $selectedCustomerId !== null
+            ? collect($data['ownerReport']['by_hospital'] ?? [])->firstWhere('customer_id', $selectedCustomerId)
+            : null;
+
+        if ($selectedCustomerId !== null) {
+            $periodStart = (string) ($data['timeReconciliation']['period_start'] ?? Carbon::createFromFormat('!Y-m', $resolvedPeriod)->startOfMonth()->toDateString());
+            $periodEnd = (string) ($data['timeReconciliation']['period_end'] ?? Carbon::createFromFormat('!Y-m', $resolvedPeriod)->endOfMonth()->toDateString());
+            $selectedRevenue = round((float) ($selectedHospitalRow['revenue'] ?? 0), 2);
+            $selectedOrdersCount = (int) ($selectedHospitalRow['orders_count'] ?? 0);
+            $selectedIsCostComplete = (bool) ($selectedHospitalRow['is_cost_complete'] ?? true);
+            $selectedCogs = $selectedIsCostComplete ? round((float) ($selectedHospitalRow['estimated_cogs'] ?? 0), 2) : null;
+            $selectedProfit = $selectedIsCostComplete
+                ? ($selectedHospitalRow !== null ? round((float) ($selectedHospitalRow['estimated_gross_profit'] ?? 0), 2) : 0.0)
+                : null;
+            $selectedMarginPct = ($selectedIsCostComplete && $selectedHospitalRow !== null && $selectedHospitalRow['estimated_gross_margin_pct'] !== null)
+                ? round((float) $selectedHospitalRow['estimated_gross_margin_pct'], 2)
+                : null;
+            $scopedPendingIntakes = OrderIntake::query()
+                ->where('customer_id', $selectedCustomerId)
+                ->where('status', 'needs_review')
+                ->count();
+            $scopedUnbilledNotas = SupplyOrder::query()
+                ->where('customer_id', $selectedCustomerId)
+                ->readyForBilling($periodStart, $periodEnd)
+                ->count();
+        } else {
+            $selectedRevenue = round((float) ($data['summary']['total_revenue'] ?? 0), 2);
+            $selectedOrdersCount = (int) ($data['summary']['order_count'] ?? 0);
+            $selectedIsCostComplete = (bool) ($data['summary']['is_cost_complete'] ?? true);
+            $selectedCogs = $selectedIsCostComplete && $data['summary']['total_cogs'] !== null
+                ? round((float) $data['summary']['total_cogs'], 2)
+                : null;
+            $selectedProfit = $data['summary']['net_profit'] ?? null;
+            $selectedMarginPct = $data['summary']['operating_margin_pct'] ?? $data['summary']['net_margin_pct'] ?? null;
+            $scopedPendingIntakes = (int) ($data['summary']['pending_intakes'] ?? 0);
+            $scopedUnbilledNotas = (int) ($data['summary']['unbilled_notas'] ?? 0);
+        }
 
         $heroCashMetrics = $selectedCustomerId !== null
             ? $analytics->scopedCashMetricsForPeriod($resolvedPeriod, $selectedCustomerId)
@@ -150,14 +182,23 @@ class DashboardController extends Controller
         $data['canViewProfit'] = $canViewProfit;
         $data['selectedCustomerId'] = $selectedCustomerId;
         $data['activeOrders'] = $activeOrders;
-        $data['heroMetrics'] = [
+        $heroMetrics = [
             'revenue' => $selectedRevenue,
+            'orders_count' => $selectedOrdersCount,
             'profit' => $canViewProfit ? $selectedProfit : null,
             'receivables_total' => $heroCashMetrics['receivables_total'],
             'receivables_count' => $heroCashMetrics['receivables_count'],
             'cash_in_total' => $heroCashMetrics['cash_in_total'],
             'cash_in_count' => $heroCashMetrics['cash_in_count'],
+            'pending_intakes_count' => $scopedPendingIntakes,
+            'unbilled_notas_count' => $scopedUnbilledNotas,
         ];
+        if ($canViewProfit) {
+            $heroMetrics['cogs'] = $selectedCogs;
+            $heroMetrics['margin_pct'] = $selectedMarginPct;
+            $heroMetrics['is_cost_complete'] = $selectedIsCostComplete;
+        }
+        $data['heroMetrics'] = $heroMetrics;
 
         if (! $canViewProfit) {
             // Admin Operasional tidak boleh menerima data laba, HPP, margin, biaya lain, atau antrean/laporan gudang di props Inertia
@@ -190,7 +231,7 @@ class DashboardController extends Controller
                     'customer_id' => $row['customer_id'] ?? null,
                     'customer_name' => $row['customer_name'] ?? '-',
                     'orders_count' => $row['orders_count'] ?? 0,
-                    'total_revenue' => $row['total_revenue'] ?? 0,
+                    'total_revenue' => $row['revenue'] ?? 0,
                 ],
                 (array) ($data['revenueByHospital'] ?? []),
             );
@@ -286,7 +327,7 @@ class DashboardController extends Controller
         $lowStockItems = Ingredient::query()
             ->active()
             ->lowStock()
-            ->orderByRaw('CASE WHEN minimum_stock > 0 THEN (current_stock / minimum_stock) ELSE 0 END ASC')
+            ->orderByRaw('CASE WHEN minimum_stock > 0 THEN (current_stock * 1.0) / minimum_stock ELSE 0 END ASC')
             ->orderBy('name')
             ->limit(15)
             ->get(['id', 'name', 'unit', 'current_stock', 'minimum_stock'])

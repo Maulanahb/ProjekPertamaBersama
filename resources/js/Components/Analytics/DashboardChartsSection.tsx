@@ -66,9 +66,11 @@ export default function DashboardChartsSection({
     const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
     const [showAllPrices, setShowAllPrices] = useState(false);
     const [showAllTopItems, setShowAllTopItems] = useState(false);
-    const [activePriceIdx, setActivePriceIdx] = useState<number | null>(null);
-    const [activeTopItemKey, setActiveTopItemKey] = useState<string | null>(null);
-    const [discrepancyFilter, setDiscrepancyFilter] = useState<'all' | 'short_return' | 'over'>('all');
+    const [pinnedPriceIdx, setPinnedPriceIdx] = useState<number | null>(null);
+    const [hoveredPriceIdx, setHoveredPriceIdx] = useState<number | null>(null);
+    const [pinnedTopItemKey, setPinnedTopItemKey] = useState<string | null>(null);
+    const [hoveredTopItemKey, setHoveredTopItemKey] = useState<string | null>(null);
+    const [discrepancyFilter, setDiscrepancyFilter] = useState<'all' | 'short_return' | 'over_weight'>('all');
 
     const activeTrend = useMemo(
         () =>
@@ -238,8 +240,9 @@ export default function DashboardChartsSection({
         ...priceComparisonChart.sellPrices.map((v) => v ?? 0),
         ...priceComparisonChart.buyPrices.map((v) => v ?? 0),
     );
+    const displayedPriceIdx = hoveredPriceIdx ?? pinnedPriceIdx;
     const shownPriceIdx =
-        activePriceIdx !== null && activePriceIdx < visiblePriceLabels.length ? activePriceIdx : null;
+        displayedPriceIdx !== null && displayedPriceIdx < visiblePriceLabels.length ? displayedPriceIdx : null;
     const activeSell = shownPriceIdx !== null ? priceComparisonChart.sellPrices[shownPriceIdx] : null;
     const activeBuy = shownPriceIdx !== null ? priceComparisonChart.buyPrices[shownPriceIdx] : null;
     const activeDiff = activeSell !== null && activeBuy !== null ? activeSell - activeBuy : null;
@@ -252,8 +255,9 @@ export default function DashboardChartsSection({
               ? item.total_qty
               : item.total_revenue;
     const maxTopVal = Math.max(1, ...visibleTopItems.map(getTopVal));
+    const displayedTopItemKey = hoveredTopItemKey ?? pinnedTopItemKey;
     const hoveredTopItem =
-        visibleTopItems.find((it) => `${it.name}-${it.unit}` === activeTopItemKey) ?? null;
+        visibleTopItems.find((it) => `${it.name}-${it.unit}` === displayedTopItemKey) ?? null;
 
     const discrepancies = Array.isArray(fulfillmentAnalytics?.discrepancies)
         ? fulfillmentAnalytics.discrepancies
@@ -415,7 +419,7 @@ export default function DashboardChartsSection({
                                 )}
                             </div>
 
-                            <div className="relative space-y-2" onMouseLeave={() => setActivePriceIdx(null)}>
+                            <div className="relative space-y-2" onMouseLeave={() => setHoveredPriceIdx(null)}>
                                 <div
                                     aria-hidden="true"
                                     className="pointer-events-none absolute inset-0 grid grid-cols-4 border-l border-dashed border-line"
@@ -438,18 +442,19 @@ export default function DashboardChartsSection({
                                             : 0;
                                     const sellText = sell === null ? 'Belum tersedia' : formatCompactRp(sell);
                                     const buyText = buy === null ? 'Belum ada data' : formatCompactRp(buy);
+                                    const isPinned = pinnedPriceIdx === idx;
                                     const isActive = shownPriceIdx === idx;
 
                                     return (
                                         <button
                                             key={label}
                                             type="button"
-                                            aria-pressed={isActive}
+                                            aria-pressed={isPinned}
                                             aria-label={`${label}: Kontrak ${sellText}, Beli ${buyText}`}
-                                            onMouseEnter={() => setActivePriceIdx(idx)}
-                                            onFocus={() => setActivePriceIdx(idx)}
-                                            onBlur={() => setActivePriceIdx((prev) => (prev === idx ? null : prev))}
-                                            onClick={() => setActivePriceIdx((prev) => (prev === idx ? null : idx))}
+                                            onMouseEnter={() => setHoveredPriceIdx(idx)}
+                                            onFocus={() => setHoveredPriceIdx(idx)}
+                                            onBlur={() => setHoveredPriceIdx((prev) => (prev === idx ? null : prev))}
+                                            onClick={() => setPinnedPriceIdx((prev) => (prev === idx ? null : idx))}
                                             className={`relative z-10 flex w-full flex-col gap-1.5 rounded-lg p-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 ${
                                                 isActive ? 'bg-surface-low' : 'hover:bg-surface-low/65'
                                             }`}
@@ -576,7 +581,7 @@ export default function DashboardChartsSection({
                                 )}
                             </div>
 
-                            <div className="relative space-y-1.5" onMouseLeave={() => setActiveTopItemKey(null)}>
+                            <div className="relative space-y-1.5" onMouseLeave={() => setHoveredTopItemKey(null)}>
                                 <div
                                     aria-hidden="true"
                                     className="pointer-events-none absolute inset-y-0 left-[42%] right-[20%] hidden grid-cols-4 border-l border-dashed border-line sm:grid"
@@ -595,21 +600,22 @@ export default function DashboardChartsSection({
                                         topItemMetric === 'qty'
                                             ? `${formatDecimal(val, 1)} ${item.unit}`
                                             : formatCompactRp(val);
-                                    const isActive = activeTopItemKey === itemKey;
+                                    const isPinned = pinnedTopItemKey === itemKey;
+                                    const isActive = displayedTopItemKey === itemKey;
 
                                     return (
                                         <button
                                             key={itemKey}
                                             type="button"
-                                            aria-pressed={isActive}
+                                            aria-pressed={isPinned}
                                             aria-label={`${item.name} (${item.unit}): ${formattedVal}`}
-                                            onMouseEnter={() => setActiveTopItemKey(itemKey)}
-                                            onFocus={() => setActiveTopItemKey(itemKey)}
+                                            onMouseEnter={() => setHoveredTopItemKey(itemKey)}
+                                            onFocus={() => setHoveredTopItemKey(itemKey)}
                                             onBlur={() =>
-                                                setActiveTopItemKey((prev) => (prev === itemKey ? null : prev))
+                                                setHoveredTopItemKey((prev) => (prev === itemKey ? null : prev))
                                             }
                                             onClick={() =>
-                                                setActiveTopItemKey((prev) => (prev === itemKey ? null : itemKey))
+                                                setPinnedTopItemKey((prev) => (prev === itemKey ? null : itemKey))
                                             }
                                             className={`relative z-10 flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 sm:grid sm:grid-cols-12 sm:items-center sm:gap-3 ${
                                                 isActive ? 'bg-surface-low' : 'hover:bg-surface-low/65'
@@ -669,13 +675,13 @@ export default function DashboardChartsSection({
                                 aria-label="Filter status selisih"
                                 value={discrepancyFilter}
                                 onChange={(e) =>
-                                    setDiscrepancyFilter(e.target.value as 'all' | 'short_return' | 'over')
+                                    setDiscrepancyFilter(e.target.value as 'all' | 'short_return' | 'over_weight')
                                 }
                                 className="h-8 max-w-full rounded-full border border-outline bg-white px-3 py-1 text-xs font-medium text-ink focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
                             >
                                 <option value="all">Semua Status</option>
                                 <option value="short_return">Retur / Kurang</option>
-                                <option value="over">Lebih Timbang</option>
+                                <option value="over_weight">Lebih Timbang</option>
                             </select>
                         )}
                     </div>

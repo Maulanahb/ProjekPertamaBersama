@@ -193,7 +193,7 @@ export function DateInput({
                 aria-required={required || undefined}
                 disabled={disabled}
                 readOnly={readOnly}
-                className={cn(FORM_INPUT_CLASS, 'rounded-input py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text', className)}
+                className={cn(FORM_INPUT_CLASS, 'rounded-input py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text aria-[invalid=true]:border-danger-text aria-[invalid=true]:focus:ring-danger-text/20', className)}
                 onChange={(event) => {
                     const raw = event.target.value;
                     update(raw.replace(/^(\d{2})\/?(\d{2})\/?(\d{1,4})$/, '$1/$2/$3')

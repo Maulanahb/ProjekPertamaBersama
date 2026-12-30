@@ -20,7 +20,8 @@ export default function FulfillmentRatioChart({
     overCount,
 }: FulfillmentRatioChartProps) {
     const [hiddenKeys, setHiddenKeys] = useState<Record<string, boolean>>({});
-    const [activeKey, setActiveKey] = useState<string | null>(null);
+    const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+    const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
     const total = exactCount + shortCount + overCount;
     const safeTotal = total > 0 ? total : 1;
@@ -51,10 +52,19 @@ export default function FulfillmentRatioChart({
 
     const visibleSegments = segments.filter((s) => !hiddenKeys[s.key] && s.count > 0);
     const visibleTotal = visibleSegments.reduce((sum, s) => sum + s.count, 0);
-    const activeSegment = segments.find((s) => s.key === activeKey);
+    const hasHiddenCategory = segments.some((s) => hiddenKeys[s.key]);
+    const displayedKey = hoveredKey ?? pinnedKey;
+    const activeSegment = segments.find((s) => s.key === displayedKey);
 
     const toggleSegment = (key: string) => {
-        setHiddenKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+        setHiddenKeys((prev) => {
+            const nextHidden = !prev[key];
+            if (nextHidden) {
+                setPinnedKey((curr) => (curr === key ? null : curr));
+                setHoveredKey((curr) => (curr === key ? null : curr));
+            }
+            return { ...prev, [key]: nextHidden };
+        });
     };
 
     return (
@@ -74,21 +84,22 @@ export default function FulfillmentRatioChart({
                         visibleSegments.map((seg) => {
                             const pctOfAll = Math.round((seg.count / safeTotal) * 100);
                             const widthPct = (seg.count / visibleTotal) * 100;
-                            const isDimmed = activeKey !== null && activeKey !== seg.key;
+                            const isPinned = pinnedKey === seg.key;
+                            const isDimmed = displayedKey !== null && displayedKey !== seg.key;
 
                             return (
                                 <button
                                     key={seg.key}
                                     type="button"
                                     aria-label={`${seg.label}: ${seg.count} baris (${pctOfAll}%)`}
-                                    aria-pressed={activeKey === seg.key}
+                                    aria-pressed={isPinned}
                                     onClick={() =>
-                                        setActiveKey((prev) => (prev === seg.key ? null : seg.key))
+                                        setPinnedKey((prev) => (prev === seg.key ? null : seg.key))
                                     }
-                                    onMouseEnter={() => setActiveKey(seg.key)}
-                                    onMouseLeave={() => setActiveKey(null)}
-                                    onFocus={() => setActiveKey(seg.key)}
-                                    onBlur={() => setActiveKey((prev) => (prev === seg.key ? null : prev))}
+                                    onMouseEnter={() => setHoveredKey(seg.key)}
+                                    onMouseLeave={() => setHoveredKey(null)}
+                                    onFocus={() => setHoveredKey(seg.key)}
+                                    onBlur={() => setHoveredKey((prev) => (prev === seg.key ? null : prev))}
                                     style={{ width: `${widthPct}%` }}
                                     className={`h-full min-w-[6px] rounded-md transition-[width,opacity,filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${seg.barClass} ${
                                         isDimmed ? 'opacity-35' : 'opacity-100'
@@ -105,7 +116,7 @@ export default function FulfillmentRatioChart({
                     className="flex items-center justify-between text-xs text-muted tabular-nums"
                 >
                     <span>0%</span>
-                    <span>50%</span>
+                    <span>{hasHiddenCategory ? '50% (kategori tampil)' : '50%'}</span>
                     <span>100%</span>
                 </div>
             </div>
@@ -147,10 +158,18 @@ export default function FulfillmentRatioChart({
                             key={seg.key}
                             type="button"
                             onClick={() => toggleSegment(seg.key)}
-                            onMouseEnter={() => setActiveKey(seg.key)}
-                            onMouseLeave={() => setActiveKey(null)}
-                            onFocus={() => setActiveKey(seg.key)}
-                            onBlur={() => setActiveKey((prev) => (prev === seg.key ? null : prev))}
+                            onMouseEnter={() => {
+                                if (!isHidden) {
+                                    setHoveredKey(seg.key);
+                                }
+                            }}
+                            onMouseLeave={() => setHoveredKey(null)}
+                            onFocus={() => {
+                                if (!isHidden) {
+                                    setHoveredKey(seg.key);
+                                }
+                            }}
+                            onBlur={() => setHoveredKey((prev) => (prev === seg.key ? null : prev))}
                             aria-pressed={!isHidden}
                             className={`flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/40 ${
                                 isHidden ? 'opacity-45 line-through' : ''
