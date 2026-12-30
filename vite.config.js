@@ -22,29 +22,30 @@ export default defineConfig({
         },
     },
     build: {
-        rollupOptions: {
+        rolldownOptions: {
+            // Tailwind CSS v3 runs via PostCSS in vite:css transform; silence Rolldown's JS-plugin timing advisory.
+            checks: {
+                bundlerTimings: false,
+            },
             output: {
-                manualChunks(id) {
-                    if (!id.includes('node_modules')) {
-                        return undefined;
-                    }
-                    if (id.includes('chart.js') || id.includes('@kurkle/color')) {
-                        return 'vendor-charts';
-                    }
-                    if (id.includes('@inertiajs')) {
-                        return 'vendor-inertia';
-                    }
-                    if (
-                        id.includes('/react/') ||
-                        id.includes('\\react\\') ||
-                        id.includes('/react-dom/') ||
-                        id.includes('\\react-dom\\') ||
-                        id.includes('/scheduler/') ||
-                        id.includes('\\scheduler\\')
-                    ) {
-                        return 'vendor-react';
-                    }
-                    return undefined;
+                codeSplitting: {
+                    groups: [
+                        {
+                            name: 'vendor-react',
+                            priority: 20,
+                            test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+                        },
+                        {
+                            name: 'vendor-charts',
+                            priority: 15,
+                            test: /node_modules[\\/](?:chart\.js|@kurkle[\\/]color)/,
+                        },
+                        {
+                            name: 'vendor-inertia',
+                            priority: 10,
+                            test: /node_modules[\\/]@inertiajs/,
+                        },
+                    ],
                 },
             },
         },
