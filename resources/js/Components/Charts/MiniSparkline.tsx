@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { formatRupiah } from '@/lib/units';
 
 export interface SparklinePoint {
@@ -78,6 +78,8 @@ export default function MiniSparkline({
 }: MiniSparklineProps) {
     const gradientId = useId().replace(/:/g, '');
     const [activeIndex, setActiveIndex] = useState<number | null>(null);
+    const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+    const hitRefs = useRef<Array<SVGRectElement | null>>([]);
 
     const hasActivity = points.some((pt) => pt.value !== 0);
     const width = 300;
@@ -91,7 +93,7 @@ export default function MiniSparkline({
 
     if (points.length === 0 || !hasActivity) {
         return (
-            <div className="surface-well space-y-2 px-3 py-2.5">
+            <div className="space-y-2 border-t border-line/70 pt-3">
                 <div className="flex items-stretch gap-2">
                     <div
                         className="flex shrink-0 flex-col justify-end py-0.5 text-right text-xs leading-none text-muted tabular-nums"
@@ -111,7 +113,7 @@ export default function MiniSparkline({
                                 y1={34}
                                 x2={width - padX}
                                 y2={34}
-                                stroke="#CBD5D0"
+                                stroke="#D7DBE0"
                                 strokeWidth="1.25"
                                 strokeDasharray="4 4"
                             />
@@ -119,7 +121,7 @@ export default function MiniSparkline({
                     </div>
                 </div>
                 {xTicks.length > 0 && (
-                    <div className="flex items-center justify-between gap-2 border-t border-ink/[0.06] pt-1.5 text-xs text-muted tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted tabular-nums">
                         {xTicks.map((tick) => (
                             <span key={tick.key}>{tick.label}</span>
                         ))}
@@ -154,6 +156,33 @@ export default function MiniSparkline({
     const shownIndex = activeIndex !== null && activeIndex < points.length ? activeIndex : points.length - 1;
     const shownPoint = points[shownIndex];
     const shownCoord = coords[shownIndex];
+    const isInspecting = activeIndex !== null || focusedIndex !== null;
+
+    const moveFocusTo = (nextIdx: number) => {
+        const clamped = Math.max(0, Math.min(points.length - 1, nextIdx));
+        setActiveIndex(clamped);
+        setFocusedIndex(clamped);
+        hitRefs.current[clamped]?.focus();
+    };
+
+    const handlePointKeyDown = (event: KeyboardEvent<SVGRectElement>, idx: number) => {
+        if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            moveFocusTo(idx + 1);
+        } else if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            moveFocusTo(idx - 1);
+        } else if (event.key === 'Home') {
+            event.preventDefault();
+            moveFocusTo(0);
+        } else if (event.key === 'End') {
+            event.preventDefault();
+            moveFocusTo(points.length - 1);
+        } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setActiveIndex(idx);
+        }
+    };
 
     const handleSvgPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
         if (points.length <= 1) {
@@ -171,15 +200,16 @@ export default function MiniSparkline({
     };
 
     return (
-        <div className="surface-well space-y-1.5 px-3 py-2.5">
+        <div className="space-y-1.5 border-t border-line/70 pt-2.5">
             <div
-                className={`flex items-center justify-between gap-2 rounded-md text-xs tabular-nums transition-colors duration-150 ${
-                    activeIndex !== null
-                        ? 'bg-white px-2 py-1 shadow-[0_1px_2px_rgba(22,32,26,0.06)] ring-1 ring-ink/[0.08]'
-                        : 'px-0.5 py-0.5'
+                aria-live="polite"
+                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs tabular-nums transition-[background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isInspecting
+                        ? 'bg-surface-low text-ink'
+                        : 'bg-transparent text-muted'
                 }`}
             >
-                <span className="flex min-w-0 items-center gap-1.5 truncate text-muted">
+                <span className="flex min-w-0 items-center gap-1.5 truncate">
                     <span
                         className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: color }}
@@ -208,15 +238,19 @@ export default function MiniSparkline({
                     <svg
                         viewBox={`0 0 ${width} ${height}`}
                         className="h-[72px] w-full cursor-crosshair overflow-visible"
-                        role="img"
-                        aria-label={ariaLabel}
+                        role="group"
+                        aria-label={`${ariaLabel}. Gunakan tombol panah kiri atau kanan untuk memeriksa nilai harian.`}
                         onPointerMove={handleSvgPointerMove}
-                        onMouseLeave={() => setActiveIndex(null)}
+                        onMouseLeave={() => {
+                            if (focusedIndex === null) {
+                                setActiveIndex(null);
+                            }
+                        }}
                     >
                         <defs>
                             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor={color} stopOpacity="0.22" />
-                                <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+                                <stop offset="0%" stopColor={color} stopOpacity="0.16" />
+                                <stop offset="100%" stopColor={color} stopOpacity="0.01" />
                             </linearGradient>
                         </defs>
                         <line
@@ -224,7 +258,7 @@ export default function MiniSparkline({
                             y1={padTop}
                             x2={width - padX}
                             y2={padTop}
-                            stroke="#DCE5DF"
+                            stroke="#E6E8EB"
                             strokeWidth="1"
                             strokeDasharray="2 3"
                         />
@@ -233,7 +267,7 @@ export default function MiniSparkline({
                             y1={padTop + innerH / 2}
                             x2={width - padX}
                             y2={padTop + innerH / 2}
-                            stroke="#DCE5DF"
+                            stroke="#E6E8EB"
                             strokeWidth="1"
                             strokeDasharray="2 3"
                         />
@@ -242,7 +276,7 @@ export default function MiniSparkline({
                             y1={height - padBottom}
                             x2={width - padX}
                             y2={height - padBottom}
-                            stroke="#CBD5D0"
+                            stroke="#D7DBE0"
                             strokeWidth="1"
                         />
                         {zeroY !== null && (
@@ -261,7 +295,7 @@ export default function MiniSparkline({
                             d={linePath}
                             fill="none"
                             stroke={color}
-                            strokeWidth="2.2"
+                            strokeWidth="2"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         />
@@ -273,41 +307,69 @@ export default function MiniSparkline({
                                     x2={shownCoord.x}
                                     y2={height - padBottom}
                                     stroke={color}
-                                    strokeOpacity={activeIndex !== null ? '0.4' : '0.22'}
+                                    strokeOpacity={isInspecting ? '0.45' : '0.2'}
                                     strokeWidth="1"
                                     strokeDasharray="2 2"
                                 />
+                                {focusedIndex === shownIndex && (
+                                    <circle
+                                        cx={shownCoord.x}
+                                        cy={shownCoord.y}
+                                        r="10"
+                                        fill="none"
+                                        stroke={color}
+                                        strokeWidth="1.75"
+                                        strokeOpacity="0.65"
+                                    />
+                                )}
                                 <circle
                                     cx={shownCoord.x}
                                     cy={shownCoord.y}
-                                    r={activeIndex !== null ? '7.5' : '5'}
+                                    r={isInspecting ? '6.5' : '4.5'}
                                     fill={color}
-                                    fillOpacity={activeIndex !== null ? '0.18' : '0.1'}
+                                    fillOpacity={isInspecting ? '0.16' : '0.1'}
                                 />
                                 <circle
                                     cx={shownCoord.x}
                                     cy={shownCoord.y}
-                                    r="3.5"
+                                    r="3.2"
                                     fill="#FFFFFF"
                                     stroke={color}
-                                    strokeWidth="2.2"
+                                    strokeWidth="2"
                                 />
                             </>
                         )}
                         {coords.map((coord, idx) => {
+                            const pt = points[idx];
                             const slotW = innerW / Math.max(points.length, 1);
+                            const pointLabel = `${xAxisLabel} ${pt.label}: ${formatValue(pt.value)}${pt.meta ? ` (${pt.meta})` : ''}`;
+
                             return (
                                 <rect
-                                    key={points[idx].date ?? `${points[idx].label}-${idx}`}
+                                    key={pt.date ?? `${pt.label}-${idx}`}
+                                    ref={(el) => {
+                                        hitRefs.current[idx] = el;
+                                    }}
+                                    role="button"
+                                    tabIndex={idx === shownIndex ? 0 : -1}
+                                    aria-label={pointLabel}
                                     x={Math.max(0, coord.x - slotW / 2)}
                                     y={0}
                                     width={Math.max(slotW, 8)}
                                     height={height}
                                     fill="transparent"
-                                    className="cursor-pointer"
+                                    className="cursor-pointer focus:outline-none"
                                     onMouseEnter={() => setActiveIndex(idx)}
                                     onClick={() => setActiveIndex(idx)}
-                                    onFocus={() => setActiveIndex(idx)}
+                                    onFocus={() => {
+                                        setFocusedIndex(idx);
+                                        setActiveIndex(idx);
+                                    }}
+                                    onBlur={() => {
+                                        setFocusedIndex((prev) => (prev === idx ? null : prev));
+                                        setActiveIndex((prev) => (prev === idx ? null : prev));
+                                    }}
+                                    onKeyDown={(event) => handlePointKeyDown(event, idx)}
                                 />
                             );
                         })}
@@ -317,7 +379,7 @@ export default function MiniSparkline({
 
             {xTicks.length > 0 && (
                 <div
-                    className="flex items-center justify-between gap-2 border-t border-ink/[0.06] pt-1 text-xs leading-tight text-muted tabular-nums"
+                    className="flex items-center justify-between gap-2 text-xs leading-tight text-muted tabular-nums"
                     aria-hidden="true"
                 >
                     {xTicks.map((tick) => (
