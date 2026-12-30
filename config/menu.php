@@ -14,7 +14,7 @@ return [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
             ['label' => 'Riwayat Transaksi', 'route' => ['transaction-history.index'], 'badgeKey' => null, 'icon' => 'clipboard'],
-            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
+            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'file', 'dividerBefore' => true],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
             ['label' => 'Persediaan', 'route' => ['stock-cards.index'], 'badgeKey' => 'persediaan.index', 'icon' => 'bar'],
         ]],
@@ -32,7 +32,7 @@ return [
         ['title' => 'Operasional', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Nota & Invoice', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'monthly-invoices.index', 'icon' => 'file'],
-            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'clipboard'],
+            ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'clipboard', 'dividerBefore' => true],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
         ]],
         ['title' => 'Master Data', 'items' => [

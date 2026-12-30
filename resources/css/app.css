@@ -43,22 +43,22 @@
     --color-tertiary-container: #EFECE7;
     --color-tertiary-soft: #F4F1EC;
 
-    /* Permukaan & Netral (UI/UX Pro Max Minimalism & Swiss Style) */
-    --color-ink: #16201A;
-    --color-muted: #46574D;
-    --color-canvas: #EEF3F0;
-    --color-line: #DCE5DF;
-    --color-outline: #CBD5D0;
-    --color-border-subtle: #DCE5DF;
-    --color-border-muted: #EBF1ED;
+    /* Permukaan & Netral (Shadcn Crisp Light + Hairline) */
+    --color-ink: #11181C;
+    --color-muted: #5B666E;
+    --color-canvas: #FCFCFD;
+    --color-line: #E6E8EB;
+    --color-outline: #D7DBE0;
+    --color-border-subtle: #EAECEF;
+    --color-border-muted: #F2F4F7;
 
     --color-surface-bright: #FFFFFF;
-    --color-surface-low: #F4F7F5;
-    --color-surface-dim: #E4ECE7;
+    --color-surface-low: #F6F7F8;
+    --color-surface-dim: #ECEEF1;
 
-    --color-wash-from: #EEF3F0;
-    --color-wash-via: #E9EFEA;
-    --color-wash-to: #E0E8E3;
+    --color-wash-from: #FCFCFD;
+    --color-wash-via: #F8F9FA;
+    --color-wash-to: #F2F4F6;
 
     /* Sidebar hijau hutan gelap */
     --color-sidebar-start: #14532D;
@@ -175,14 +175,14 @@
     --radius-input: 8px;
     --radius-btn: 8px;
 
-    /* Elevasi (Crisp Layered + Soft Bento) */
-    --shadow-card: 0 1px 2px rgba(22, 32, 26, 0.05), 0 4px 12px -2px rgba(22, 32, 26, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-    --shadow-bento: 0 1px 2px rgba(22, 32, 26, 0.04), 0 8px 24px -6px rgba(22, 32, 26, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-    --shadow-card-hover: 0 2px 4px rgba(22, 32, 26, 0.06), 0 14px 28px -8px rgba(22, 32, 26, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-    --shadow-well: inset 0 1px 2px rgba(22, 32, 26, 0.05);
-    --shadow-popover: 0px 10px 25px -5px rgba(22, 32, 26, 0.08), 0px 4px 10px -4px rgba(22, 32, 26, 0.04);
-    --shadow-modal: 0px 20px 40px -10px rgba(22, 32, 26, 0.16);
-    --shadow-glow: 0px 4px 12px rgba(147, 0, 11, 0.14);
+    /* Elevasi (Shadcn Clean Hairline & Whisper Depth) */
+    --shadow-card: 0 1px 2px 0 rgba(16, 24, 40, 0.03), 0 1px 3px 0 rgba(16, 24, 40, 0.02);
+    --shadow-bento: 0 1px 2px 0 rgba(16, 24, 40, 0.03), 0 6px 16px -8px rgba(16, 24, 40, 0.06);
+    --shadow-card-hover: 0 2px 6px 0 rgba(16, 24, 40, 0.04), 0 12px 24px -10px rgba(16, 24, 40, 0.08);
+    --shadow-well: none;
+    --shadow-popover: 0px 10px 25px -5px rgba(16, 24, 40, 0.08), 0px 4px 10px -4px rgba(16, 24, 40, 0.04);
+    --shadow-modal: 0px 20px 40px -10px rgba(16, 24, 40, 0.14);
+    --shadow-glow: 0px 4px 12px rgba(147, 0, 11, 0.12);
 }
 
 :root {
@@ -190,15 +190,15 @@
     --brand-color-dark: #93000b;
     --mas-green: #15803d;
     --mas-green-dark: #14532d;
-    --background: #eef3f0;
-    --foreground: #16201a;
+    --background: #fcfcfd;
+    --foreground: #11181c;
     --popover: #ffffff;
-    --popover-foreground: #16201a;
-    --border: #dce5df;
-    --control-border: #cbd5d0;
-    --placeholder-color: #7a8b82;
+    --popover-foreground: #11181c;
+    --border: #e6e8eb;
+    --control-border: #d7dbe0;
+    --placeholder-color: #7c8791;
     --ring: #15803d;
-    --radius: 0.5rem;
+    --radius: 0.75rem;
     --icon-check: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='20 6 9 17 4 12'/%3e%3c/svg%3e");
     --icon-chevron-down: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
     color-scheme: light;
@@ -210,7 +210,7 @@
     ::before,
     ::backdrop,
     ::file-selector-button {
-        border-color: var(--color-line, #dce5df);
+        border-color: var(--color-line, #e6e8eb);
     }
 
     html {
@@ -410,32 +410,32 @@
     }
 
     .btn {
-        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98];
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98];
     }
     .btn-primary {
-        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98] bg-primary text-white shadow-card hover:bg-primary-dark hover:shadow-glow;
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] bg-primary text-white shadow-card hover:bg-primary-dark hover:shadow-glow;
     }
     .btn-secondary {
-        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98] border border-outline bg-white text-ink shadow-card hover:border-[#9EB0A6] hover:bg-surface-low;
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] border border-outline bg-white text-ink shadow-card hover:border-slate-300 hover:bg-surface-low;
     }
     .btn-accent {
-        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98] bg-secondary text-white shadow-card hover:bg-mas-green-dark;
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] bg-secondary text-white shadow-card hover:bg-mas-green-dark;
     }
 
     .card {
-        @apply rounded-card border border-ink/[0.06] bg-surface-bright shadow-card;
+        @apply rounded-card border border-line bg-surface-bright shadow-card;
     }
 
     .bento-card {
-        @apply rounded-card border border-ink/[0.06] bg-surface-bright shadow-bento;
+        @apply rounded-card border border-line bg-surface-bright shadow-bento;
     }
 
     .bento-interactive {
-        @apply transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-ink/[0.11] hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+        @apply transition-[transform,box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-outline hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0;
     }
 
     .surface-well {
-        @apply rounded-xl border border-ink/[0.05] bg-surface-low shadow-well;
+        @apply rounded-xl border border-border-subtle bg-surface-low/70;
     }
 
     @keyframes ptmas-skeleton-shimmer {
@@ -484,12 +484,12 @@
 
     /* Chip status */
     .chip {
-        @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium;
+        @apply inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium leading-tight;
     }
-    .chip-success { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-success-border bg-success-bg text-success-text; }
-    .chip-warning { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-warning-border bg-warning-bg text-warning-text; }
-    .chip-danger  { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-danger-border bg-danger-bg text-danger-text; }
-    .chip-info    { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-info-border bg-info-bg text-info-text; }
+    .chip-success { @apply inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium leading-tight border-success-border bg-success-bg text-success-text; }
+    .chip-warning { @apply inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium leading-tight border-warning-border bg-warning-bg text-warning-text; }
+    .chip-danger  { @apply inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium leading-tight border-danger-border bg-danger-bg text-danger-text; }
+    .chip-info    { @apply inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium leading-tight border-info-border bg-info-bg text-info-text; }
 }
 
 /* Angka rata untuk kg, porsi, Rp, dst. */

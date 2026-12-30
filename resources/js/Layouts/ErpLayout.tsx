@@ -32,73 +32,39 @@ function BentoPageSkeleton() {
             aria-hidden="true"
             inert
         >
-            {/* Skeleton PageHeader */}
+            {/* Role-neutral Skeleton Header */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-2">
                     <div className="skeleton-shape h-7 w-52 rounded-lg" />
-                    <div className="skeleton-shape h-4 w-80 max-w-full rounded-md" />
+                    <div className="skeleton-shape h-4 w-72 max-w-full rounded-md" />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    <div className="skeleton-shape h-10 w-44 rounded-full" />
-                    <div className="skeleton-shape h-10 w-36 rounded-full" />
-                    <div className="skeleton-shape h-10 w-24 rounded-full" />
+                    <div className="skeleton-shape h-10 w-40 rounded-full" />
+                    <div className="skeleton-shape h-10 w-28 rounded-full" />
                 </div>
             </div>
 
-            {/* Skeleton Zona 1 Hero Bento Cards */}
-            <div className="grid gap-4 lg:grid-cols-2">
-                {[0, 1].map((idx) => (
-                    <div key={idx} className="bento-card flex flex-col gap-4 p-5">
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="flex-1 space-y-2.5">
-                                <div className="skeleton-shape h-3.5 w-32 rounded" />
-                                <div className="skeleton-shape h-8 w-48 rounded-lg" />
-                                <div className="skeleton-shape h-3.5 w-56 rounded" />
-                            </div>
-                            <div className="skeleton-shape h-6 w-16 rounded-full" />
-                        </div>
-                        <div className="surface-well space-y-2 px-3 py-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="skeleton-shape h-3.5 w-28 rounded" />
-                                <div className="skeleton-shape h-3.5 w-20 rounded" />
-                            </div>
-                            <div className="skeleton-shape h-[72px] w-full rounded-lg" />
-                            <div className="flex items-center justify-between pt-1">
-                                <div className="skeleton-shape h-3 w-12 rounded" />
-                                <div className="skeleton-shape h-3 w-12 rounded" />
-                                <div className="skeleton-shape h-3 w-12 rounded" />
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            {/* Skeleton Flow Strip */}
+            {/* Role-neutral 4-tile KPI Strip */}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[0, 1, 2, 3].map((idx) => (
-                    <div
-                        key={idx}
-                        className="flex items-center justify-between gap-3 rounded-card border border-ink/[0.06] bg-surface-bright px-4 py-3.5 shadow-card"
-                    >
-                        <div className="space-y-2">
-                            <div className="skeleton-shape h-3.5 w-24 rounded" />
-                            <div className="skeleton-shape h-7 w-12 rounded-md" />
-                        </div>
-                        <div className="skeleton-shape h-4 w-4 rounded-full" />
+                    <div key={idx} className="bento-card space-y-2.5 p-4">
+                        <div className="skeleton-shape h-3.5 w-24 rounded" />
+                        <div className="skeleton-shape h-7 w-28 rounded-md" />
+                        <div className="skeleton-shape h-3 w-36 max-w-full rounded" />
                     </div>
                 ))}
             </div>
 
-            {/* Skeleton Main Table / Section Card */}
+            {/* Role-neutral Main Content Card */}
             <div className="bento-card p-5">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="skeleton-shape h-5 w-48 rounded-md" />
+                    <div className="skeleton-shape h-5 w-44 rounded-md" />
                     <div className="flex gap-2">
+                        <div className="skeleton-shape h-8 w-24 rounded-full" />
                         <div className="skeleton-shape h-8 w-28 rounded-full" />
-                        <div className="skeleton-shape h-8 w-32 rounded-full" />
                     </div>
                 </div>
-                <div className="space-y-3 rounded-xl border border-ink/[0.06] p-4">
+                <div className="space-y-3 rounded-xl border border-line p-4">
                     <div className="skeleton-shape h-8 w-full rounded-md" />
                     <div className="skeleton-shape h-11 w-full rounded-md" />
                     <div className="skeleton-shape h-11 w-full rounded-md" />
@@ -153,7 +119,7 @@ function SidebarGroup({
 
                 return (
                     <li key={`${group.title}-${item.label}`}>
-                        {item.routeName === 'admin.price-periods.index' && (
+                        {item.dividerBefore && (
                             <hr className="mx-3 my-2 border-white/15" />
                         )}
                         {item.available && item.href ? (
@@ -194,7 +160,7 @@ function SidebarGroup({
                                             {' '}
                                             <span
                                                 data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
-                                                className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
+                                                className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold leading-none tabular-nums ${
                                                     item.active
                                                         ? 'bg-white text-primary-dark'
                                                         : 'bg-sidebar-hover text-sidebar-text'
@@ -218,18 +184,18 @@ function SidebarGroup({
                             </AppLink>
                         ) : (
                             <div
-                                className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-slate-800/60 bg-slate-900/60 px-3 py-2 text-sm text-slate-500"
+                                className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-white/10 bg-black/15 px-3 py-2 text-sm text-sidebar-muted/70"
                                 title="Fitur ini belum tersedia"
                             >
                                 <Icon
                                     name={item.icon}
                                     aria-hidden="true"
-                                    className="h-4 w-4 shrink-0 text-slate-600"
+                                    className="h-4 w-4 shrink-0 text-sidebar-muted/60"
                                 />
                                 <span className="min-w-0 flex-1 whitespace-normal leading-snug">
                                     {item.label}
                                 </span>
-                                <span className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                                <span className="ml-auto shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-xs font-medium text-[#C5DFCE]">
                                     Segera
                                 </span>
                             </div>
@@ -250,12 +216,12 @@ function SidebarGroup({
                     aria-controls={listId}
                     data-sidebar-toggle="true"
                     data-sidebar-group={group.title}
-                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-btn px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider transition-colors hover:bg-sidebar-hover/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar-surface ${
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-btn px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider transition-colors hover:bg-sidebar-hover/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar-surface ${
                         group.active && !open
                             ? 'bg-white/10 text-white'
                             : group.active
                               ? 'text-sidebar-text'
-                              : 'text-sidebar-muted'
+                              : 'text-[#C5DFCE]'
                     }`}
                 >
                     <span className="min-w-0 flex-1 whitespace-normal leading-snug">
@@ -267,7 +233,7 @@ function SidebarGroup({
                                 {' '}
                                 <span
                                     data-sidebar-group-badge={group.title}
-                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sidebar-hover px-1.5 text-[11px] font-bold leading-none text-sidebar-text tabular-nums"
+                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sidebar-hover px-1.5 text-xs font-semibold leading-none text-sidebar-text tabular-nums"
                                 >
                                     {groupBadgeTotal > 99 ? (
                                         <>
@@ -286,7 +252,7 @@ function SidebarGroup({
                         <span
                             aria-hidden="true"
                             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded motion-safe:transition-transform ${
-                                open ? 'rotate-180 text-blue-400' : 'text-slate-400'
+                                open ? 'rotate-180 text-emerald-200' : 'text-[#C5DFCE]'
                             }`}
                         >
                             <Icon name="chevron" className="h-3.5 w-3.5" />
@@ -301,7 +267,7 @@ function SidebarGroup({
     return (
         <div className="pt-3 first:pt-0.5">
             {group.title && (
-                <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-[#C5DFCE]">
                     {group.title}
                 </div>
             )}
@@ -589,7 +555,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         >
                                             {user.name}
                                         </div>
-                                        <div className="mt-0.5 truncate text-[11px] text-sidebar-muted">
+                                        <div className="mt-0.5 truncate text-xs text-[#C5DFCE]">
                                             {user.roleLabel}
                                         </div>
                                     </div>
@@ -645,7 +611,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     <div
                         aria-hidden="true"
                         onClick={() => closeMobileSidebar(true)}
-                        className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-sm lg:hidden"
+                        className="fixed inset-0 z-30 bg-[#16201A]/65 backdrop-blur-sm lg:hidden"
                     />
                 )}
 
@@ -654,7 +620,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     inert={isMobileViewport && sidebarOpen}
                     className="flex min-w-0 flex-1 flex-col"
                 >
-                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-ink/[0.06] bg-white/85 px-4 py-3 shadow-[0_1px_2px_rgba(22,32,26,0.04)] backdrop-blur-md sm:gap-4 sm:px-6">
+                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/90 px-4 py-3 backdrop-blur-md sm:gap-4 sm:px-6">
                         <div className="flex min-w-0 items-center gap-3">
                             <button
                                 ref={mobileMenuButtonRef}
@@ -705,7 +671,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     <span className="sr-only md:not-sr-only">
                                         Cari cepat...
                                     </span>{' '}
-                                    <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-[11px] font-medium text-muted sm:inline-block">
+                                    <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-xs font-medium text-muted sm:inline-block">
                                         Ctrl K
                                     </kbd>
                                 </button>
@@ -725,7 +691,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                             {notificationState.unreadCount > 0 && (
                                                 <span
                                                     data-notification-badge="true"
-                                                    className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-text px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+                                                    className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-text px-1 text-xs font-semibold leading-none text-white tabular-nums"
                                                 >
                                                     {formatBadgeCount(notificationState.unreadCount)}
                                                 </span>
@@ -752,7 +718,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                                 { preserveScroll: true, preserveState: true },
                                                             )
                                                         }
-                                                        className="text-[11px] font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                     >
                                                         Tandai semua dibaca
                                                     </button>
@@ -784,7 +750,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                                     <span className="text-xs font-semibold text-ink">
                                                                         {item.title}
                                                                     </span>
-                                                                    <span className="shrink-0 text-[10px] text-muted tabular-nums">
+                                                                    <span className="shrink-0 text-xs text-muted tabular-nums">
                                                                         {item.createdAt}
                                                                     </span>
                                                                 </div>

@@ -8,7 +8,7 @@ import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-input border border-outline bg-white px-3 py-2 text-sm text-ink shadow-card transition-colors hover:border-[#9EB0A6] placeholder:text-[#7A8B82] focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20';
+    'block w-full rounded-input border border-outline bg-white px-3 py-2 text-sm text-ink shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-slate-300 placeholder:text-[#7C8791] focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/15';
 
 export const FORM_LABEL_CLASS =
     'mb-1.5 block text-xs font-medium text-ink';

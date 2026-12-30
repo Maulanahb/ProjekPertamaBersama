@@ -39,6 +39,7 @@ export interface NavigationItem {
     active: boolean;
     available: boolean;
     isInertia: boolean;
+    dividerBefore?: boolean;
 }
 
 export interface NavigationGroup {
