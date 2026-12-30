@@ -1,6 +1,6 @@
 # DESIGN.md — Sistem Desain UI PT MAS Supply
 
-Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Inertia, serta tampilan cetak/PDF untuk aplikasi **PT MAS Supply (FoodFlow Vol 2)**. Seluruh token di bawah disinkronkan langsung dengan [tailwind.config.js](tailwind.config.js), [resources/css/app.css](resources/css/app.css), dan [resources/js/Layouts/ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx).
+Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Inertia, serta tampilan cetak/PDF untuk aplikasi **PT MAS Supply (FoodFlow Vol 2)**. Seluruh token di bawah disinkronkan langsung dengan `@theme` di [resources/css/app.css](resources/css/app.css) (Tailwind CSS v4 via `@tailwindcss/vite`) dan [resources/js/Layouts/ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx).
 
 ---
 
@@ -15,7 +15,7 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 
 ---
 
-## 2. Token Desain (`tailwind.config.js` & `resources/css/app.css`)
+## 2. Token Desain (`@theme` di `resources/css/app.css`)
 
 ### Palet Warna
 

@@ -31,6 +31,6 @@ def test_spa_navigation_and_logout(page: Page, login_as):
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
     page.get_by_title("Keluar Sistem", exact=True).click()
     page.get_by_role("button", name="Ya, Keluar").click()
-    expect(page.get_by_label("Alamat Email", exact=True)).to_be_visible()
+    expect(page.get_by_label("Email atau ID Pengguna", exact=True)).to_be_visible()
     page.goto("/dashboard")
-    expect(page.get_by_label("Alamat Email", exact=True)).to_be_visible()
+    expect(page.get_by_label("Email atau ID Pengguna", exact=True)).to_be_visible()

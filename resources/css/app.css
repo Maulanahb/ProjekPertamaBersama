@@ -1,6 +1,7 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss" source(none);
+@plugin "@tailwindcss/forms";
+@source "../views";
+@source "../js";
 
 @font-face {
     font-family: "Inter Fallback";
@@ -9,6 +10,176 @@
     descent-override: 22.56%;
     line-gap-override: 0%;
     size-adjust: 107.06%;
+}
+
+@theme {
+    /* Tipografi */
+    --font-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-display: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+    /* Brand PT. Manggala Areta Solusindo (Merah Kirmizi & Hijau Hutan) */
+    --color-mas-red: #B91C1C;
+    --color-mas-red-dark: #881317;
+    --color-mas-red-soft: #FEF2F2;
+    --color-mas-green: #15803D;
+    --color-mas-green-dark: #14532D;
+    --color-mas-green-soft: #DCFCE7;
+
+    --color-primary: #93000B;
+    --color-primary-dark: #881317;
+    --color-primary-container: #B91C1C;
+    --color-primary-soft: #FEF2F2;
+
+    --color-secondary: #006D30;
+    --color-secondary-dark: #14532D;
+    --color-secondary-container: #DCFCE7;
+    --color-secondary-soft: #DCFCE7;
+
+    --color-accent: #B91C1C;
+    --color-accent-dark: #881317;
+
+    --color-tertiary: #5D5248;
+    --color-tertiary-container: #EFECE7;
+    --color-tertiary-soft: #F4F1EC;
+
+    /* Permukaan & Netral (UI/UX Pro Max Minimalism & Swiss Style) */
+    --color-ink: #16201A;
+    --color-muted: #46574D;
+    --color-canvas: #F7FAF8;
+    --color-line: #DCE5DF;
+    --color-outline: #CBD5D0;
+    --color-border-subtle: #DCE5DF;
+    --color-border-muted: #EBF1ED;
+
+    --color-surface-bright: #FFFFFF;
+    --color-surface-low: #F0F5F2;
+    --color-surface-dim: #E4ECE7;
+
+    --color-wash-from: #F7FAF8;
+    --color-wash-via: #F0F5F2;
+    --color-wash-to: #E4ECE7;
+
+    /* Sidebar hijau hutan gelap */
+    --color-sidebar-start: #14532D;
+    --color-sidebar-end: #14532D;
+    --color-sidebar-surface: #14532D;
+    --color-sidebar-hover: #166534;
+    --color-sidebar-active: #B91C1C;
+    --color-sidebar-text: #F2FBF5;
+    --color-sidebar-muted: #A7C9B4;
+
+    /* Status semantik */
+    --color-success-bg: #DCFCE7;
+    --color-success-border: #A7C9B4;
+    --color-success-text: #14532D;
+    --color-warning-bg: #FFFBEB;
+    --color-warning-border: #FDE68A;
+    --color-warning-text: #B45309;
+    --color-danger-bg: #FEF2F2;
+    --color-danger-border: #FFDAD6;
+    --color-danger-text: #93000A;
+    --color-info-bg: #F0F5F2;
+    --color-info-border: #DCE5DF;
+    --color-info-text: #14532D;
+
+    /* Skala tipografi */
+    --text-display-md: 36px;
+    --text-display-md--line-height: 44px;
+    --text-display-md--letter-spacing: -0.5px;
+    --text-display-md--font-weight: 700;
+
+    --text-display-md-mobile: 28px;
+    --text-display-md-mobile--line-height: 36px;
+    --text-display-md-mobile--letter-spacing: -0.25px;
+    --text-display-md-mobile--font-weight: 700;
+
+    --text-headline-lg: 24px;
+    --text-headline-lg--line-height: 32px;
+    --text-headline-lg--letter-spacing: -0.3px;
+    --text-headline-lg--font-weight: 700;
+
+    --text-headline-md: 20px;
+    --text-headline-md--line-height: 28px;
+    --text-headline-md--letter-spacing: -0.2px;
+    --text-headline-md--font-weight: 600;
+
+    --text-title-md: 16px;
+    --text-title-md--line-height: 24px;
+    --text-title-md--letter-spacing: -0.1px;
+    --text-title-md--font-weight: 600;
+
+    --text-title-sm: 14px;
+    --text-title-sm--line-height: 20px;
+    --text-title-sm--letter-spacing: 0px;
+    --text-title-sm--font-weight: 600;
+
+    --text-body-md: 14px;
+    --text-body-md--line-height: 22px;
+    --text-body-md--letter-spacing: 0px;
+    --text-body-md--font-weight: 400;
+
+    --text-body-sm: 12px;
+    --text-body-sm--line-height: 18px;
+    --text-body-sm--letter-spacing: 0px;
+    --text-body-sm--font-weight: 400;
+
+    --text-label-lg: 13px;
+    --text-label-lg--line-height: 18px;
+    --text-label-lg--letter-spacing: 0.1px;
+    --text-label-lg--font-weight: 600;
+
+    --text-label-md: 12px;
+    --text-label-md--line-height: 16px;
+    --text-label-md--letter-spacing: 0.2px;
+    --text-label-md--font-weight: 500;
+
+    --text-label-sm: 12px;
+    --text-label-sm--line-height: 14px;
+    --text-label-sm--letter-spacing: 0.4px;
+    --text-label-sm--font-weight: 600;
+
+    --text-mono-sm: 12px;
+    --text-mono-sm--line-height: 14px;
+    --text-mono-sm--letter-spacing: 0px;
+    --text-mono-sm--font-weight: 500;
+
+    --text-h1: 24px;
+    --text-h1--line-height: 32px;
+    --text-h1--letter-spacing: -0.3px;
+    --text-h1--font-weight: 700;
+
+    --text-h2: 20px;
+    --text-h2--line-height: 28px;
+    --text-h2--letter-spacing: -0.2px;
+    --text-h2--font-weight: 600;
+
+    --text-h3: 16px;
+    --text-h3--line-height: 24px;
+    --text-h3--letter-spacing: -0.1px;
+    --text-h3--font-weight: 600;
+
+    --text-body: 14px;
+    --text-body--line-height: 22px;
+
+    --text-small: 12px;
+    --text-small--line-height: 18px;
+
+    --text-label: 13px;
+    --text-label--line-height: 18px;
+    --text-label--letter-spacing: 0.1px;
+    --text-label--font-weight: 600;
+
+    /* Radius */
+    --radius-card: 14px;
+    --radius-input: 8px;
+    --radius-btn: 8px;
+
+    /* Elevasi */
+    --shadow-card: 0px 1px 2px 0px rgba(22, 32, 26, 0.04), 0px 1px 3px 0px rgba(22, 32, 26, 0.03);
+    --shadow-popover: 0px 10px 25px -5px rgba(22, 32, 26, 0.08), 0px 4px 10px -4px rgba(22, 32, 26, 0.04);
+    --shadow-modal: 0px 20px 40px -10px rgba(22, 32, 26, 0.16);
+    --shadow-glow: 0px 4px 12px rgba(147, 0, 11, 0.14);
 }
 
 :root {
@@ -31,14 +202,28 @@
 }
 
 @layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-line, #dce5df);
+    }
+
     html {
         scrollbar-color: #94a3b8 #f1f5f9;
         scrollbar-width: auto;
+        scroll-behavior: smooth;
     }
 
     body {
         @apply bg-canvas text-ink font-sans antialiased;
         accent-color: var(--brand-color);
+    }
+
+    button:not(:disabled),
+    [role="button"]:not(:disabled) {
+        cursor: pointer;
     }
 
     ::selection {
@@ -142,46 +327,6 @@
         cursor: not-allowed;
         opacity: 0.5;
     }
-}
-
-@layer components {
-    /* Accessible scrollable data table region with container-query support */
-    .table-region {
-        overflow-x: auto;
-        max-inline-size: 100%;
-        container-type: inline-size;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    .table-region:focus-visible {
-        outline: 2px solid var(--brand-color-dark);
-        outline-offset: -2px;
-    }
-
-    .table-region thead th {
-        position: sticky;
-        inset-block-start: 0;
-        z-index: 1;
-    }
-
-    /* Kompakkan padding & tipografi tabel pada viewport laptop 1024px–1279px agar kolom Status & Aksi tidak terpotong */
-    @media (min-width: 1024px) and (max-width: 1279px) {
-        .table-region table th,
-        .table-region table td,
-        .overflow-x-auto > table th,
-        .overflow-x-auto > table td {
-            padding-inline: 0.75rem !important;
-            padding-block: 0.75rem !important;
-            font-size: 0.8125rem;
-        }
-    }
-}
-
-    /* Angka rata untuk kg, porsi, Rp, dst. */
-    table,
-    .tabular {
-        font-variant-numeric: tabular-nums;
-    }
 
     /* Input bersih selaras palet Merah-Hijau & Minimalism Swiss Style */
     [type="text"],
@@ -227,20 +372,51 @@
         color: var(--placeholder-color);
         opacity: 1;
     }
-
+}
 
 @layer components {
+    /* Accessible scrollable data table region with container-query support */
+    .table-region {
+        overflow-x: auto;
+        max-inline-size: 100%;
+        container-type: inline-size;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .table-region:focus-visible {
+        outline: 2px solid var(--brand-color-dark);
+        outline-offset: -2px;
+    }
+
+    .table-region thead th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 1;
+    }
+
+    /* Kompakkan padding & tipografi tabel pada viewport laptop 1024px–1279px agar kolom Status & Aksi tidak terpotong */
+    @media (min-width: 1024px) and (max-width: 1279px) {
+        .table-region table th,
+        .table-region table td,
+        .overflow-x-auto > table th,
+        .overflow-x-auto > table td {
+            padding-inline: 0.75rem !important;
+            padding-block: 0.75rem !important;
+            font-size: 0.8125rem;
+        }
+    }
+
     .btn {
         @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98];
     }
     .btn-primary {
-        @apply btn bg-primary text-white shadow-card hover:bg-primary-dark hover:shadow-glow;
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98] bg-primary text-white shadow-card hover:bg-primary-dark hover:shadow-glow;
     }
     .btn-secondary {
-        @apply btn border border-outline bg-white text-ink shadow-card hover:border-[#9EB0A6] hover:bg-surface-low;
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98] border border-outline bg-white text-ink shadow-card hover:border-[#9EB0A6] hover:bg-surface-low;
     }
     .btn-accent {
-        @apply btn bg-secondary text-white shadow-card hover:bg-mas-green-dark;
+        @apply inline-flex items-center justify-center gap-2 rounded-btn px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out active:scale-[0.98] bg-secondary text-white shadow-card hover:bg-mas-green-dark;
     }
 
     .card {
@@ -251,17 +427,19 @@
     .chip {
         @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium;
     }
-    .chip-success { @apply chip border-success-border bg-success-bg text-success-text; }
-    .chip-warning { @apply chip border-warning-border bg-warning-bg text-warning-text; }
-    .chip-danger  { @apply chip border-danger-border bg-danger-bg text-danger-text; }
-    .chip-info    { @apply chip border-info-border bg-info-bg text-info-text; }
+    .chip-success { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-success-border bg-success-bg text-success-text; }
+    .chip-warning { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-warning-border bg-warning-bg text-warning-text; }
+    .chip-danger  { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-danger-border bg-danger-bg text-danger-text; }
+    .chip-info    { @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium border-info-border bg-info-bg text-info-text; }
+}
+
+/* Angka rata untuk kg, porsi, Rp, dst. */
+table,
+.tabular {
+    font-variant-numeric: tabular-nums;
 }
 
 /* Scroll reveal & smooth scrolling untuk Portal Mitra publik */
-html {
-    scroll-behavior: smooth;
-}
-
 .reveal,
 .reveal-group > * {
     opacity: 0;

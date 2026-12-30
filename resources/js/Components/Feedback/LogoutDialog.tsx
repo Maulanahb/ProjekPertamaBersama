@@ -112,7 +112,7 @@ export default function LogoutDialog({
                             </span>
                             <Badge
                                 variant="info"
-                                className="!px-1.5 !py-0.5 text-[10px]"
+                                className="px-1.5! py-0.5! text-[10px]"
                             >
                                 {user.roleLabel}
                             </Badge>

@@ -934,7 +934,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         className="w-full min-w-[130px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
                                                     <div className="mt-1">
-                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'} className="!px-1.5 !py-0 text-[10px]">
+                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'} className="px-1.5! py-0! text-[10px]">
                                                             {row.ingredient_id ? 'Terpetakan' : 'Belum terpetakan'}
                                                         </Badge>
                                                     </div>

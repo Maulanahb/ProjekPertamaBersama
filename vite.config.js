@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
@@ -14,6 +15,7 @@ export default defineConfig({
             refresh: true,
         }),
         react(),
+        tailwindcss(),
     ],
     resolve: {
         alias: {
@@ -23,10 +25,6 @@ export default defineConfig({
     },
     build: {
         rolldownOptions: {
-            // Tailwind CSS v3 runs via PostCSS in vite:css transform; silence Rolldown's JS-plugin timing advisory.
-            checks: {
-                bundlerTimings: false,
-            },
             output: {
                 codeSplitting: {
                     groups: [
