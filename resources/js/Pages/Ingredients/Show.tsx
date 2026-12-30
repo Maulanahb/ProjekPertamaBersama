@@ -1,5 +1,4 @@
 import { usePage } from '@inertiajs/react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
@@ -76,7 +75,6 @@ export default function Show({ ingredient }: IngredientShowProps) {
             </div>
 
             <div className="space-y-6">
-                <FlashAlert />
 
                 {canViewStock && ingredient.is_out_of_stock ? (
                     <div

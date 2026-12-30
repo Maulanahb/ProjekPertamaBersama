@@ -267,7 +267,9 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('order-i
     Route::post('/demo-preset', [OrderIntakeController::class, 'demoPreset'])->name('demo-preset');
     Route::get('/{orderIntake}/review', [OrderIntakeController::class, 'review'])->name('review');
     Route::post('/{orderIntake}/draft', [OrderIntakeController::class, 'saveDraft'])->name('draft');
-    Route::post('/{orderIntake}/ingredient', [OrderIntakeController::class, 'addIngredient'])->name('ingredient');
+    Route::post('/{orderIntake}/ingredient', [OrderIntakeController::class, 'addIngredient'])
+        ->middleware('role:super_admin')
+        ->name('ingredient');
     Route::post('/{orderIntake}/gemini', [OrderIntakeController::class, 'fillWithGemini'])->middleware('throttle:10,1')->name('gemini');
     Route::post('/{orderIntake}/approve', [OrderIntakeController::class, 'approve'])->name('approve');
     Route::post('/{orderIntake}/reject', [OrderIntakeController::class, 'reject'])->name('reject');

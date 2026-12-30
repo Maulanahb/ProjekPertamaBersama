@@ -1,6 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
 import { useRef, useState } from 'react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import InventoryTabs from '@/Components/Navigation/InventoryTabs';
@@ -227,7 +226,6 @@ export default function Index({
             />
             <InventoryTabs current="stock-cards.index" />
             <div className="space-y-5">
-                <FlashAlert />
                 {receiptContext && (
                     <div
                         role="status"

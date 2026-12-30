@@ -80,15 +80,18 @@ class PricePeriodTest extends TestCase
         $this->assertArrayNotHasKey($missing->id, PricePeriodService::pricesOn(today()->toDateString(), $rs->id));
     }
 
-    public function test_admin_adds_new_goods_only_to_the_po_period_without_changing_existing_prices(): void
+    public function test_only_owner_adds_new_goods_to_the_po_period_without_changing_existing_prices(): void
     {
         $item = Ingredient::create(['name' => 'Ayam', 'unit' => 'kg', 'current_stock' => 0, 'minimum_stock' => 0, 'is_active' => true]);
         $draft = OrderIntake::create(['customer_id' => Customer::factory()->create()->id, 'source_type' => 'manual', 'status' => 'needs_review']);
         $url = route('order-intakes.ingredient', $draft);
         $data = ['name' => 'Selada Romaine', 'category' => 'Sayuran', 'unit' => 'kg', 'selling_price' => 25000, 'order_date' => '2027-01-05'];
-        $this->actingAs(User::factory()->superAdmin()->create());
+        $owner = User::factory()->superAdmin()->create();
+        $this->actingAs($owner);
         $this->post('/admin/price-periods', ['starts_on' => '2027-01-01', 'ends_on' => '2027-01-07', 'prices' => [$item->id => 42000]])->assertSessionHasNoErrors();
         $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
+        $this->actingAs(User::factory()->admin()->create())->post($url, $data)->assertForbidden();
+        $this->actingAs($owner);
         $this->post($url, ['order_date' => '2027-01-08'] + $data)->assertSessionHasErrors('order_date');
         $this->assertDatabaseMissing('ingredients', ['name' => $data['name']]);
         $this->post($url, $data)->assertRedirect(route('order-intakes.review', $draft));

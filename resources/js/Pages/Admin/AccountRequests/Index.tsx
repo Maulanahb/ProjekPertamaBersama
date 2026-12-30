@@ -11,7 +11,6 @@ import {
     type RefObject,
 } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import {
     FORM_INPUT_CLASS,
     FormField,
@@ -105,7 +104,6 @@ export function RequestList<T extends RequestItem>({ requests, filters, statuses
                 actions={pendingCount > 0 && <Badge variant="warning">{`${pendingCount} Menunggu ${roles ? 'Persetujuan' : 'Proses'}`}</Badge>} />
             <div className="space-y-6">
                 <AccountTabs current={routeName} />
-                <FlashAlert />
                 {banner}
                 {!roles && Object.keys(errors).length > 0 && (
                     <p className="font-semibold text-danger-text">Permintaan atur ulang kata sandi tidak dapat diproses:</p>

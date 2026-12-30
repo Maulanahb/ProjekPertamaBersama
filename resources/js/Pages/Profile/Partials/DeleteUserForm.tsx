@@ -37,11 +37,11 @@ export default function DeleteUserForm() {
         <section className="space-y-4">
             <header>
                 <h2 className="text-base font-bold text-rose-700">
-                    Hapus Akun Administrator
+                    Hapus akun saya
                 </h2>
                 <p className="mt-1 text-xs text-muted">
-                    Tindakan ini akan menghapus akun administrator Anda secara
-                    permanen. Mohon berhati-hati sebelum melanjutkan.
+                    Setelah akun dihapus, Anda akan keluar dari semua perangkat
+                    dan tidak bisa masuk lagi dengan akun ini.
                 </p>
             </header>
 

@@ -1,7 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Card from '@/Components/Ui/Card';
@@ -200,7 +199,6 @@ export default function Show({
             </div>
 
             <div className="space-y-6">
-                <FlashAlert />
 
                 <Card className="w-full sm:p-8">
                     <div className="flex flex-col gap-3 border-b border-line pb-4 md:flex-row md:items-center md:justify-between">

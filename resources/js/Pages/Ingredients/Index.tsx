@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import InventoryTabs from '@/Components/Navigation/InventoryTabs';
 import Pagination from '@/Components/Tables/Pagination';
@@ -240,7 +239,6 @@ export default function Index({
             <InventoryTabs current="ingredients.index" />
 
             <div className="space-y-6">
-                <FlashAlert />
                 <ErrorSummary errors={errors} />
 
                 {canViewStock && criticalCount > 0 && (

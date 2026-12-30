@@ -1,6 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import InventoryTabs from '@/Components/Navigation/InventoryTabs';
@@ -283,7 +282,6 @@ export default function Index({
                 <ProcurementTabs current="material-receipts.index" />
             )}
             <div className="space-y-5">
-                <FlashAlert />
 
                 {/* Paling Atas: Penerimaan Menunggu Konfirmasi */}
                 <Card padding={false} className="overflow-hidden border-amber-200">
