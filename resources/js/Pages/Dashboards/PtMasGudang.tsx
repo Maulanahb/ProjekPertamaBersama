@@ -169,13 +169,25 @@ export default function PtMasGudangDashboard({
                 </div>
                 <div className="bento-card min-w-0 p-5">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Penerimaan &amp; Stok Kritis</dt>
-                    <dd className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
-                        <span className="text-3xl font-bold text-amber-600">{stats.pending_receipts}</span>
-                        <span className="text-xs text-muted">cek fisik</span>
-                        <span className="text-3xl font-bold text-red-600">{stats.low_stock_count}</span>
-                        <span className="text-xs text-muted">stok kritis</span>
+                    <dd className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2 tabular-nums">
+                        <AppLink
+                            href="/material-receipts"
+                            routeName="material-receipts.index"
+                            className="group inline-flex min-h-9 items-baseline gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                        >
+                            <span className="text-3xl font-bold text-amber-600 group-hover:text-amber-700">{stats.pending_receipts}</span>
+                            <span className="text-xs font-medium text-muted group-hover:text-ink">cek fisik</span>
+                        </AppLink>
+                        <AppLink
+                            href="/stock-cards"
+                            routeName="stock-cards.index"
+                            className="group inline-flex min-h-9 items-baseline gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                        >
+                            <span className="text-3xl font-bold text-red-600 group-hover:text-red-700">{stats.low_stock_count}</span>
+                            <span className="text-xs font-medium text-muted group-hover:text-ink">stok kritis</span>
+                        </AppLink>
                     </dd>
-                    <dd className="mt-1 text-xs text-muted">Konfirmasi penerimaan vendor &amp; pantau stok</dd>
+                    <dd className="mt-1 text-xs text-muted">Klik angka untuk buka penerimaan vendor atau kartu stok</dd>
                 </div>
             </dl>
 
@@ -362,12 +374,17 @@ export default function PtMasGudangDashboard({
                     ) : (
                         <div className="space-y-2">
                             {lowStockItems.map((it) => (
-                                <div key={it.id} className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/50 px-3.5 py-2 text-xs">
+                                <AppLink
+                                    key={it.id}
+                                    href={`/stock-cards?search=${encodeURIComponent(it.name)}`}
+                                    routeName="stock-cards.index"
+                                    className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-red-200/70 bg-red-50/40 px-3.5 py-2 text-xs transition-colors hover:border-red-300 hover:bg-red-50/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                >
                                     <span className="min-w-0 truncate font-semibold text-ink">{it.name}</span>
-                                    <span className="shrink-0 font-mono font-bold text-red-700 tabular-nums">
-                                        {formatDecimal(it.current_stock, 3)} / min {formatDecimal(it.minimum_stock, 3)} {it.unit}
+                                    <span className="shrink-0 font-semibold text-red-700 tabular-nums">
+                                        {`${formatDecimal(it.current_stock, 3)} / min ${formatDecimal(it.minimum_stock, 3)} ${it.unit}`}
                                     </span>
-                                </div>
+                                </AppLink>
                             ))}
                         </div>
                     )}

@@ -8,7 +8,7 @@ Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Iner
 
 Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan rumah sakit yang tenang, presisi, mudah dipindai, dan bebas elemen dekoratif berlebihan:
 
-- **Permukaan terang berlapis (Crisp Layered + Soft Bento)**: latar kanvas hijau lembut (`#EEF3F0`), kartu putih bersih (`#FFFFFF`, `.bento-card`) dengan hairline tipis dan bayangan multi-lapis lembut, serta ceruk dalam (`.surface-well`, `#F4F7F5`), teks utama gelap (`#16201A`), dan garis pemisah halus (`#DCE5DF`).
+- **Permukaan terang bersih ala shadcn/ui**: latar kanvas nyaris putih (`#FCFCFD`), kartu putih bersih (`#FFFFFF`, `.bento-card`) dengan hairline netral tipis (`#E6E8EB`) dan bayangan sangat halus, teks utama gelap (`#11181C`), teks sekunder netral (`#5B666E`), serta gerak mikro halus (`cubic-bezier(0.22, 1, 0.36, 1)`).
 - **Dua warna identitas resmi PT. Manggala Areta Solusindo**: **Merah Kirmizi** (`#B91C1C` / `#93000B`) untuk CTA utama, tombol masuk, dan penekanan prioritas, serta **Hijau Hutan** (`#15803D` / `#006D30`) untuk aksen fokus input, tautan sekunder, status selesai, dan panel visual berlapis gradasi.
 - **Kepadatan data operasional**: tabel menjadi elemen utama halaman daftar/review; angka kuantitas, stok, harga, dan margin wajib rata kanan dengan `tabular-nums`.
 - **Bebas emoji default**: seluruh ikon menggunakan `<Icon name="..." />` (Lucide React) pada halaman SPA atau `<x-icon name="..." />` pada template cetak Blade. Dilarang memakai emoji Unicode di tombol, label, modal, flash message, atau PDF.
@@ -25,12 +25,12 @@ Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan
 | Primary Dark | `primary-dark` | `#881317` | Hover & aksen merah gelap |
 | Primary Soft | `primary-soft` | `#FEF2F2` | Sorotan lembut & latar badge peringatan ringan |
 | Secondary / Accent | `secondary` / `mas-green` | `#006D30` / `#15803D` | Fokus input, tautan sekunder, status positif, seri grafik |
-| Canvas | `canvas` | `#EEF3F0` | Latar halaman utama (menciptakan pemisahan lapis dengan kartu putih) |
-| Ink | `ink` | `#16201A` | Teks utama & judul |
-| Muted | `muted` | `#46574D` | Label sekunder & metadata |
-| Batas kontrol | `outline` / `--control-border` | `#CBD5D0` | Border halus input, select, tombol sekunder (UI/UX Pro Max Minimalism & Swiss Style; hover `#9EB0A6`, fokus `secondary`) |
-| Petunjuk isian | `--placeholder-color` | `#7A8B82` | Placeholder input jelas lebih ringan daripada nilai teks terisi |
-| Line | `line` | `#DCE5DF` | Border kartu, tabel, & pemisah |
+| Canvas | `canvas` | `#FCFCFD` | Latar halaman utama bersih nyaris putih (gaya shadcn) |
+| Ink | `ink` | `#11181C` | Teks utama & judul |
+| Muted | `muted` | `#5B666E` | Label sekunder & metadata |
+| Batas kontrol | `outline` / `--control-border` | `#D7DBE0` | Border halus input, select, tombol sekunder (hover `slate-300`, fokus `secondary`) |
+| Petunjuk isian | `--placeholder-color` | `#7C8791` | Placeholder input jelas lebih ringan daripada nilai teks terisi |
+| Line | `line` | `#E6E8EB` | Hairline border kartu, tabel, & pemisah |
 | Sidebar Dark | `sidebar-surface` | `#14532D` | Sidebar hijau hutan dengan hover `#166534` dan item aktif `#B91C1C` |
 | Success | `success-bg` / `success-border` / `success-text` | `#DCFCE7` / `#A7C9B4` / `#14532D` | Status aktif, lunas, terkirim, aman |
 | Warning | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#FDE68A` / `#B45309` | Menunggu verifikasi, stok menipis, draft |
@@ -83,7 +83,7 @@ Gunakan ulang komponen berikut sebelum membuat elemen baru:
 - **Tabel & Filter (`Components/Tables/`)**: `FilterBar`, `SortableHeader`, `RowActionButton` (mendukung mode ikon-saja maupun ikon+teks melalui prop `text` seperti di [Ingredients/Index.tsx](resources/js/Pages/Ingredients/Index.tsx)), `Pagination`. Selalu bungkus tabel dalam `.table-region` atau kontainer `overflow-x-auto` agar viewport `1024px–1279px` dan mobile tidak overflow horizontal. Pada layar kecil, gunakan `grid-cols-1` untuk panel grafik atau tabel. Posisikan label `sr-only` relatif terhadap tombol aksi agar label tetap berada di area gulir tabel.
 - **Form (`Components/Forms/`)**: `FormInputs` (`TextInput`, `TextareaInput`, `DateInput` format Indonesia `DD/MM/YYYY` dengan nilai kanonis ISO `YYYY-MM-DD`, serta `MonthInput` pilihan bulan Indonesia + tahun bernilai `YYYY-MM`; label selalu terlihat, border `border-line`, ring fokus 2px `primary`, validasi `:user-invalid` setelah interaksi). Pada tinjauan PO Admin, tampilkan nomor PO RS, tanggal pesanan dan tanggal pengiriman dalam satu baris di layar lebar. Letakkan peruntukan di bawahnya dan buka catatan kosong hanya saat diminta.
 - **Feedback (`Components/Feedback/`)**: `ConfirmDialog` (wajib untuk aksi destruktif/perubahan status kritis), `ErrorSummary`, `FlashAlert`, `LogoutDialog` (pemulihan penuh terhadap HTTP 419/jaringan/pembatalan).
-- **Analitik (`Components/Charts/`)**: `ChartCanvas` (wrapper Chart.js pada 3 tab beranda `Ringkasan & Grafik`, `Laporan Keuangan`, `Harga & Operasional` di [PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)) dengan tooltip hover terpadu, `MiniSparkline` & `FulfillmentRatioChart` dengan inspector slot non-tumpang-tindih, serta rincian RS inline di bawah kartu `Penelusuran per Rumah Sakit`.
+- **Analitik (`Components/Dashboard/` & `Components/Analytics/` & `Components/Charts/`)**: `/admin/dashboard` menyajikan strip 4 KPI eksekutif ([ExecutiveKpiStrip.tsx](resources/js/Components/Dashboard/ExecutiveKpiStrip.tsx)), 2 sparkline harian keyboard-accessible ([MiniSparkline.tsx](resources/js/Components/Charts/MiniSparkline.tsx)), 4 tahap operasional satu baris, antrean PO aktif, serta performa RS terpadu dengan panel rincian inline ([HospitalPerformanceSection.tsx](resources/js/Components/Dashboard/HospitalPerformanceSection.tsx)) dan CTA ke `/admin/margin`. `/admin/margin` memuat 3 tab penuh tanpa accordion tertutup (`Grafik & Margin`, `Rekonsiliasi & Laporan`, `Risiko Harga & Biaya Lain`) beserta grafik batang proporsional ([FulfillmentRatioChart.tsx](resources/js/Components/Charts/FulfillmentRatioChart.tsx)) dan konfirmasi audit/biaya ([OperationsExpenseSection.tsx](resources/js/Components/Analytics/OperationsExpenseSection.tsx)).
 - **Feedback Muat Halaman (`Layouts/ErpLayout.tsx`)**: saat navigasi GET / pergantian filter Inertia aktif (`> 80ms`), tampilkan `BentoPageSkeleton` (`.skeleton-surface` + `.skeleton-shape`, hormat `prefers-reduced-motion` dan `forced-colors`) di dalam `<main>` pengganti garis loading atas.
 
 ---
