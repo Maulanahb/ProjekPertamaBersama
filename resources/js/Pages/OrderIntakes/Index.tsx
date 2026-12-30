@@ -50,7 +50,7 @@ interface Props {
 }
 
 const SOURCE_LABELS: Record<string, string> = {
-    pdf: "PDF SIMRS",
+    pdf: "PDF / Surat PO",
     image: "Foto / Gambar",
     text: "Teks WA",
     excel: "Excel (.xlsx)",
@@ -74,7 +74,7 @@ const DEMO_PRESETS = [
         key: "pdf_pasuruan",
         title: "RSUD Bangil Pasuruan",
         badge: "PDF",
-        desc: "PO SIMRS dengan selisih harga lama sawi & gurami",
+        desc: "PO PDF dengan selisih harga lama sawi & gurami",
     },
     {
         key: "image_malang",
@@ -1281,7 +1281,7 @@ export default function OrderIntakesIndex({
                                     <option value="excel">Excel (.xlsx)</option>
                                     <option value="csv">CSV (.csv)</option>
                                     <option value="pdf">
-                                        Dokumen PDF (SIMRS / Scan)
+                                        Dokumen PDF (Surat PO / Scan)
                                     </option>
                                     <option value="image">
                                         Foto Nota / Gambar (JPG/PNG)

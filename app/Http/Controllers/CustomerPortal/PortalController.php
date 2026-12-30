@@ -321,7 +321,6 @@ class PortalController extends Controller
                 'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
             ],
             'draftIntakes' => $draftIntakes,
-            'apiEndpoint' => url('/api/v1/supply-orders'),
         ]);
     }
 

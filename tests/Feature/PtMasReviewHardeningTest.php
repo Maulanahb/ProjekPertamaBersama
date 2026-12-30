@@ -204,7 +204,7 @@ class PtMasReviewHardeningTest extends TestCase
         $this->assertEquals(90.0, (float) $ayam->fresh()->current_stock);
     }
 
-    public function test_critical_4_customer_api_login_token_works_with_idempotency_and_blocks_internal_endpoints(): void
+    public function test_critical_4_customer_api_login_token_blocks_internal_and_removed_endpoints(): void
     {
         $rs = Customer::query()->create(['name' => 'RS API', 'email' => 'api@rs.test', 'is_active' => true]);
         $customerUser = User::factory()->create([
@@ -213,17 +213,7 @@ class PtMasReviewHardeningTest extends TestCase
             'role' => UserRole::Customer,
             'customer_id' => $rs->id,
         ]);
-        $ayam = Ingredient::query()->create([
-            'name' => 'ayam dada/paha',
-            'unit' => 'kg',
-            'minimum_stock' => 5,
-            'current_stock' => 50,
-            'standard_price' => 35000,
-            'selling_price' => 42500,
-            'is_active' => true,
-        ]);
 
-        $this->publishTestPrices([$ayam->id => 42500]);
         // Login API resmi untuk role customer
         $loginRes = $this->postJson('/api/v1/login', [
             'email' => 'api-cust@rs.test',
@@ -231,29 +221,14 @@ class PtMasReviewHardeningTest extends TestCase
         ])->assertOk();
         $token = (string) $loginRes->json('token');
 
-        // Endpoint katering lama sudah dihapus (404), dan token customer tidak boleh membaca endpoint internal ingredients (403)
+        // Endpoint katering dan supply-orders lama sudah dihapus (404), dan token customer tidak boleh membaca endpoint internal ingredients (403)
         $this->withToken($token)->getJson('/api/v1/catering-orders')->assertNotFound();
-        $this->withToken($token)->getJson('/api/v1/ingredients')->assertForbidden();
-
-        // Token customer BISA membuat supply order + dilindungi Idempotency-Key
-        $payload = [
+        $this->withToken($token)->postJson('/api/v1/supply-orders', [
             'external_po_number' => 'API-IDEM-01',
             'delivery_date' => '2026-12-22',
-            'items' => [['ingredient_id' => $ayam->id, 'quantity' => 5.5]],
-        ];
-
-        $first = $this->withToken($token)
-            ->withHeader('Idempotency-Key', 'idem-rs-001')
-            ->postJson('/api/v1/supply-orders', $payload)
-            ->assertCreated();
-
-        $second = $this->withToken($token)
-            ->withHeader('Idempotency-Key', 'idem-rs-001')
-            ->postJson('/api/v1/supply-orders', $payload)
-            ->assertCreated();
-
-        $this->assertSame($first->json('data.id'), $second->json('data.id'));
-        $this->assertSame(1, SupplyOrder::query()->where('external_po_number', 'API-IDEM-01')->count());
+            'items' => [],
+        ])->assertNotFound();
+        $this->withToken($token)->getJson('/api/v1/ingredients')->assertForbidden();
     }
 
     public function test_critical_5_last_day_of_month_orders_and_expenses_are_included_in_sqlite_invoice_and_margin(): void

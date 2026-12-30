@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
-use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -114,39 +112,16 @@ class ApiTest extends TestCase
         $this->assertArrayNotHasKey('price_per_unit', $adminResponse->json('data.0'));
     }
 
-    public function test_supply_order_api_requires_idempotency_key_and_is_idempotent(): void
+    public function test_supply_order_api_endpoints_are_no_longer_registered(): void
     {
-        $rs = Customer::factory()->create(['name' => 'RSUD Malang']);
-        $sku = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'selling_price' => 12000]);
+        Sanctum::actingAs($this->admin, ['ingredients:read']);
 
-        $this->publishTestPrices([$sku->id => 12000]);
-        Sanctum::actingAs($this->admin, ['supply-orders:create']);
-
-        $payload = [
-            'customer_id' => $rs->id,
-            'external_po_number' => 'PO-API-001',
-            'delivery_date' => now()->addDay()->format('Y-m-d'),
-            'items' => [
-                ['ingredient_id' => $sku->id, 'quantity' => 5],
-            ],
-        ];
-
-        $this->postJson('/api/v1/supply-orders', $payload)
-            ->assertStatus(400)
-            ->assertJsonPath('message', 'Header Idempotency-Key wajib diisi (maksimal 64 karakter).');
-
-        $key = (string) Str::uuid();
-        $first = $this->withHeaders(['Idempotency-Key' => $key])
-            ->postJson('/api/v1/supply-orders', $payload)
-            ->assertStatus(201);
-
-        $second = $this->withHeaders(['Idempotency-Key' => $key])
-            ->postJson('/api/v1/supply-orders', $payload)
-            ->assertStatus(201)
-            ->assertHeader('Idempotent-Replayed', 'true');
-
-        $this->assertSame($first->json('data.id'), $second->json('data.id'));
-        $this->assertDatabaseCount('supply_orders', 1);
+        foreach (['/api/v1/supply-orders', '/api/supply-orders'] as $path) {
+            $this->postJson($path, [
+                'delivery_date' => now()->addDay()->format('Y-m-d'),
+                'items' => [['ingredient_id' => 1, 'quantity' => 1]],
+            ])->assertNotFound();
+        }
     }
 
     public function test_logout_revokes_token(): void

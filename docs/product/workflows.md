@@ -153,7 +153,7 @@ Ekstraksi & Pencocokan Otomatis
 [Status: approved] -> Terbit SupplyOrder baru (transaksional via OrderIntakeApprovalService)
 ```
 
-Daftar harga di Portal hanya untuk dilihat. Pesanan langsung melalui `POST /api/v1/supply-orders` memakai `Idempotency-Key`. API mengambil harga berdasarkan RS dan `order_date` atau tanggal penerimaan bila kosong. Pesanan masuk sebagai `pending` untuk dikonfirmasi Admin.
+Daftar harga di Portal hanya untuk dilihat. RS mengirim PO melalui intake; persetujuan Admin menghitung harga berdasarkan RS dan `order_date` atau tanggal penerimaan bila kosong.
 
 ---
 
@@ -161,7 +161,7 @@ Daftar harga di Portal hanya untuk dilihat. Pesanan langsung melalui `POST /api/
 
 Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpdate()`:
 
-1. Pesanan API berstatus **Pending** menunggu konfirmasi Admin. Persetujuan intake langsung menghasilkan **Confirmed**.
+1. Pesanan berstatus **Pending** menunggu konfirmasi Admin; persetujuan intake langsung menghasilkan **Confirmed**.
 2. Pada **Confirmed** atau **Preparing**, Admin atau Gudang dapat menyimpan draf timbang di **Preparing**. Sertakan `version` dari PO yang ditinjau pada setiap `POST /supply-orders/{id}/fulfill`. Setelah memeriksa berat, kirim jumlah aktual dan tanggal realisasi dengan status `delivered` dan `weight_confirmed=true`. Koreksi Admin juga memerlukan konfirmasi dan alasan.
 3. Saat realisasi pertama berhasil, sistem mencatat pengeluaran stok. Menyimpan draf tidak mengurangi stok.
    - Mutasi stok keluar (`OUT`) tercatat pada `ingredient_stock_transactions` dan mengurangi `ingredients.current_stock`.

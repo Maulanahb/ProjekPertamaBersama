@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\IngredientController;
-use App\Http\Controllers\Api\SupplyOrderApiController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -29,19 +28,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/ingredients/{ingredient}', [IngredientController::class, 'show'])
             ->middleware('abilities:ingredients:read')
             ->name('api.v1.ingredients.show');
-
-        // Endpoint Supply Order PT MAS (SIMRS / Portal Integrasi Rumah Sakit dengan Idempotency Key)
-        Route::post('/supply-orders', [SupplyOrderApiController::class, 'store'])
-            ->middleware(['abilities:supply-orders:create', 'idempotent'])
-            ->name('api.v1.supply-orders.store');
     });
 });
 
-// Alias langsung (/api/login, /api/ingredients, /api/supply-orders)
+// Alias langsung (/api/login, /api/ingredients)
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/ingredients', [IngredientController::class, 'index'])->middleware('abilities:ingredients:read');
-    Route::post('/supply-orders', [SupplyOrderApiController::class, 'store'])
-        ->middleware(['abilities:supply-orders:create', 'idempotent']);
 });

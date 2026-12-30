@@ -273,7 +273,7 @@ def test_admin_margin_three_tabs_inline_rs_and_form_errors(page: Page, login_as)
         page.get_by_role("button", name="Reset Filter", exact=True).click()
         page.wait_for_function("() => !window.location.search.includes('customer_id=')", timeout=5000)
 
-    # Inline RS drilldown + keyboard arrow tabs inside panel
+    # Inline RS drilldown + keyboard arrow tabs + aria-controls match panel id
     rs_card = page.locator('section[aria-label^="Performa per Rumah Sakit"] button[aria-expanded]').first
     if rs_card.count() > 0:
         rs_card.click()
@@ -282,10 +282,29 @@ def test_admin_margin_three_tabs_inline_rs_and_form_errors(page: Page, login_as)
         items_tab = inline_panel.get_by_role("tab").first
         items_tab.focus()
         page.keyboard.press("ArrowRight")
-        expect(inline_panel.get_by_role("tab").nth(1)).to_have_attribute("aria-selected", "true")
+        second_tab = inline_panel.get_by_role("tab").nth(1)
+        expect(second_tab).to_have_attribute("aria-selected", "true")
+        panel_id = second_tab.get_attribute("aria-controls")
+        assert panel_id and inline_panel.locator(f"#{panel_id}").is_visible()
 
-    # Inline validation error on empty expense submission
+    # Verify marginTab aria-controls links to visible panel id & discrepancy option uses over_weight
+    overview_tab = page.get_by_role("tab", name="Grafik & Margin", exact=True)
+    overview_panel_id = overview_tab.get_attribute("aria-controls")
+    assert overview_panel_id and page.locator(f"#{overview_panel_id}").is_visible()
+    discrepancy_select = page.locator('select[aria-label="Filter status selisih"]')
+    if discrepancy_select.count() > 0:
+        assert discrepancy_select.locator('option[value="over_weight"]').count() == 1
+
+    # Inline validation error on empty expense submission AND invalid DateInput text blocks ConfirmDialog
     page.get_by_role("tab", name="Risiko Harga & Biaya Lain", exact=True).click()
+    page.locator("#admin-expense_date").fill("31/02/2026")
+    page.locator("#admin-description").fill("Uji tanggal tidak valid")
+    page.locator("#admin-amount").fill("50000")
+    page.get_by_role("button", name="Simpan Biaya Lain", exact=True).click()
+    expect(page.locator("#err-expense_date")).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.locator("#admin-description").fill("")
+    page.locator("#admin-amount").fill("")
     page.get_by_role("button", name="Simpan Biaya Lain", exact=True).click()
     expect(page.locator("#err-description")).to_be_visible()
     expect(page.locator("#err-amount")).to_be_visible()
@@ -298,9 +317,15 @@ def test_portal_dashboard_mobile_cards_at_390(page: Page, login_as):
     page.goto("/portal/dashboard")
     page.evaluate("document.fonts.ready")
     expect(page.locator("dl")).to_be_visible()
-    expect(page.get_by_text("Menunggu Verifikasi PT MAS")).to_be_visible()
+    expect(page.get_by_text("Menunggu Verifikasi")).to_be_visible()
     expect(page.locator("table:visible")).to_have_count(0)
     page.wait_for_function("document.documentElement.scrollWidth <= 390", timeout=3000)
+
+    # Pastikan tab Integrasi SIMRS sudah dihapus di halaman Kirim Pesanan
+    page.goto("/portal/orders/create")
+    expect(page.locator("button[aria-pressed]", has_text="Unggah Berkas PO")).to_be_visible()
+    expect(page.locator("button[aria-pressed]", has_text="Tempel Teks WA")).to_be_visible()
+    expect(page.get_by_text("SIMRS")).to_have_count(0)
 
 
 def test_admin_operational_compact_stepper_below_title_and_mobile_reachable(page: Page, login_as):

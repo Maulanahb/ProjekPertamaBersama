@@ -33,12 +33,11 @@ interface CustomerFormData {
 }
 
 const CHANNEL_OPTIONS = [
-    { value: 'pdf', label: 'PDF (SIMRS / Surat PO)' },
+    { value: 'pdf', label: 'PDF / Surat PO' },
     { value: 'image', label: 'Foto / Gambar PO' },
     { value: 'text', label: 'Teks Pesan (WhatsApp)' },
     { value: 'excel', label: 'File Excel / CSV' },
     { value: 'portal', label: 'Portal Web RS' },
-    { value: 'api', label: 'Integrasi API SIMRS' },
     { value: 'manual', label: 'Input Manual' },
 ];
 

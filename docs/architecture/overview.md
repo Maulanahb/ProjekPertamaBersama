@@ -4,7 +4,7 @@ Admin dapat mengirim nota JPG, PNG, WebP atau PDF hingga 8 MB ke Gemini melalui 
 
 Untuk revisi WhatsApp, Admin dapat mengirim teks pesan dan baris PO (ID, nama, satuan, jumlah) ke Gemini. Server memeriksa bentuk respons, ID, satuan dan jumlah sebelum menampilkan usulan. Interpretasi tidak menulis data. Jika gagal, Admin tetap dapat mengisi perubahan manual. Persetujuan menghitung ulang perubahan dari data yang dikunci.
 
-PT MAS Supply menghubungkan pengadaan bahan dari vendor, persediaan gudang, pemenuhan pesanan rumah sakit (RS), dan penagihan. Satu aplikasi Laravel melayani ERP internal, Portal RS, serta integrasi sistem informasi rumah sakit (SIMRS).
+PT MAS Supply menghubungkan pengadaan bahan dari vendor, persediaan gudang, pemenuhan pesanan rumah sakit (RS), dan penagihan. Satu aplikasi Laravel melayani ERP internal, Portal RS, serta API katalog JSON.
 
 ## Batas komponen
 
@@ -20,7 +20,7 @@ PT MAS Supply menghubungkan pengadaan bahan dari vendor, persediaan gudang, peme
 
 ## Dari PO rumah sakit ke pesanan
 
-1. **Penerimaan dokumen.** Admin atau RS memasukkan dokumen atau teks. Sistem menyimpan sumber, hash, nomor PO eksternal jika ada, dan penanda potensi duplikasi. Pemeriksaan ini berbeda dari jaminan idempotensi API.
+1. **Penerimaan dokumen.** Admin atau RS memasukkan dokumen atau teks. Sistem menyimpan sumber, hash, nomor PO eksternal jika ada, dan penanda potensi duplikasi.
 2. **Ekstraksi.** `OrderIntakeParserService` memilih parser berdasarkan jenis sumber. Hasil seragam memuat nomor PO, tanggal kirim, daftar barang, mesin parser, dan peringatan. Setiap baris mempertahankan nama asli, kuantitas, satuan, harga pada PO, serta catatan.
 3. **Pemetaan.** `OrderItemMatcherService` mencocokkan nama, alias RS dan satuan dengan katalog aktif. Tampilkan hingga tiga kandidat untuk diperiksa. Layar pemeriksaan memakai harga periode dari `PricePeriodService::pricesOn()`.
 4. **Pemeriksaan RS.** Unggahan portal masuk sebagai `customer_draft`. RS memeriksa pemetaan dan kuantitas, lalu mengirimnya menjadi `needs_review`. Unggahan Admin langsung memasuki tahap ini.
@@ -42,9 +42,9 @@ Dengan `AI_PROVIDER=gemini`, `GeminiOrderParser` dapat mengalihkan ekstraksi ke 
 
 Dengan `AI_PROVIDER=orcarouter`, permintaan langsung dikirim ke endpoint OpenAI-compatible OrcaRouter (khusus teks dan gambar, wajib HTTPS `ORCAROUTER_BASE_URL`). Nilai `AI_PROVIDER` tidak dikenal ditolak secara fail-closed. Tanpa API key provider aktif, jalur lokal dan pemeriksaan manual tetap tersedia.
 
-**Katalog dan pesanan.** `/portal/catalog` hanya menampilkan harga RS dari `PricePeriodService::pricesOn()` untuk hari ini. RS mengirim PO melalui intake. `POST /api/v1/supply-orders` membuat pesanan langsung berstatus `pending` dengan nomor dari `OrderIntake::poNumber()`. Admin mengonfirmasi pesanan sebelum pemenuhan.
+**Katalog dan pesanan.** `/portal/catalog` hanya menampilkan harga RS dari `PricePeriodService::pricesOn()` untuk hari ini. RS mengirim PO melalui intake; persetujuan Admin membuat pesanan `confirmed` sebelum pemenuhan.
 
-**Harga dan biaya.** Persetujuan intake dan pesanan API memakai `PricePeriodService::quote()` berdasarkan `order_date` dan `customer_id`. Periode khusus RS didahulukan, disusul daftar umum bila tidak ada periode RS yang sudah dimulai. Harga dokumen (`po_unit_price`) hanya untuk pembanding. `Ingredient::resolvePilotUnitCost()` memberi estimasi biaya internal dan dapat mengembalikan `null` saat biaya belum lengkap.
+**Harga dan biaya.** Persetujuan intake memakai `PricePeriodService::quote()` berdasarkan `order_date` dan `customer_id`. Periode khusus RS didahulukan, disusul daftar umum bila tidak ada periode RS yang sudah dimulai. Harga dokumen (`po_unit_price`) hanya untuk pembanding. `Ingredient::resolvePilotUnitCost()` memberi estimasi biaya internal dan dapat mengembalikan `null` saat biaya belum lengkap.
 
 ## Pengadaan, pemenuhan, dan penagihan
 

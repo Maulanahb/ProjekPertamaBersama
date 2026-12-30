@@ -127,24 +127,20 @@ class CustomerPortalIsolationTest extends TestCase
         $this->assertSame(0, $user->tokens()->count());
     }
 
-    public function test_api_refuses_inactive_users_and_inactive_hospitals_even_with_order_ability(): void
+    public function test_api_refuses_inactive_users_even_with_valid_ability(): void
     {
-        $inactive = Customer::factory()->inactive()->create();
-        $payload = [
-            'customer_id' => $inactive->id, 'delivery_date' => today()->toDateString(),
-            'items' => [['ingredient_id' => Ingredient::factory()->create()->id, 'quantity' => 1]],
-        ];
         $users = [
             User::factory()->customer(Customer::factory()->create()->id)->inactive()->create(),
-            User::factory()->customer($inactive->id)->create(),
-            User::factory()->admin()->create(),
+            User::factory()->admin()->inactive()->create(),
         ];
         foreach ($users as $user) {
-            Sanctum::actingAs($user, ['supply-orders:create']);
-            $this->withHeader('Idempotency-Key', 'blocked-'.$user->id)
-                ->postJson(route('api.v1.supply-orders.store'), $payload)->assertForbidden();
+            Sanctum::actingAs($user, ['ingredients:read']);
+            $this->getJson('/api/v1/ingredients')->assertForbidden();
         }
-        $this->assertDatabaseCount('supply_orders', 0);
+
+        $inactiveHospital = Customer::factory()->inactive()->create();
+        $hospitalUser = User::factory()->customer($inactiveHospital->id)->create();
+        $this->postJson(route('api.v1.login'), ['email' => $hospitalUser->email, 'password' => 'password'])->assertForbidden();
     }
 
     public function test_user_updates_revoke_tokens_when_only_role_or_status_changes(): void
@@ -164,7 +160,7 @@ class CustomerPortalIsolationTest extends TestCase
     {
         $this->actingAs(User::factory()->superAdmin()->create());
         $user = User::factory()->customer(Customer::factory()->create()->id)->create();
-        $user->createToken('simrs');
+        $user->createToken('portal');
         $user->createToken('mobile');
         DB::table('sessions')->insert(['id' => 'old', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time()]);
         $data = [
@@ -394,43 +390,20 @@ class CustomerPortalIsolationTest extends TestCase
         $this->assertDatabaseMissing('order_intakes', ['id' => $secondDraft->id]);
     }
 
-    public function test_hospital_api_endpoint_creates_supply_order_scoped_to_authenticated_customer(): void
+    public function test_hospital_supply_order_api_endpoint_is_no_longer_available(): void
     {
         $rs = Customer::query()->create(['name' => 'RS API Bali', 'email' => 'api@rsbali.test', 'city' => 'Denpasar', 'is_active' => true]);
         $apiUser = User::factory()->create(['role' => UserRole::Customer, 'customer_id' => $rs->id]);
 
-        $ayam = Ingredient::query()->create([
-            'name' => 'ayam dada/paha',
-            'category' => 'Hewani & Frozen',
-            'unit' => 'kg',
-            'minimum_stock' => 5,
-            'current_stock' => 50,
-            'standard_price' => 35000,
-            'selling_price' => 42500,
-            'is_active' => true,
-        ]);
+        Sanctum::actingAs($apiUser);
 
-        $this->publishTestPrices([$ayam->id => 42500]);
-        Sanctum::actingAs($apiUser, ['supply-orders:create']);
+        $this->postJson('/api/v1/supply-orders', [
+            'external_po_number' => 'RS-BALI-901',
+            'delivery_date' => now()->addDay()->toDateString(),
+            'items' => [],
+        ])->assertNotFound();
 
-        $response = $this->withHeader('Idempotency-Key', 'simrs-bali-901')
-            ->postJson('/api/v1/supply-orders', [
-                'external_po_number' => 'SIMRS-BALI-901',
-                'delivery_date' => now()->addDay()->toDateString(),
-                'items' => [
-                    ['ingredient_id' => $ayam->id, 'quantity' => 10.5, 'notes' => 'beku'],
-                ],
-            ]);
-
-        $response->assertCreated()
-            ->assertJsonPath('data.customer_id', $rs->id)
-            ->assertJsonPath('data.external_po_number', 'SIMRS-BALI-901');
-
-        $this->assertDatabaseHas('supply_orders', [
-            'customer_id' => $rs->id,
-            'external_po_number' => 'SIMRS-BALI-901',
-            'source_type' => 'api',
-        ]);
+        $this->assertDatabaseCount('supply_orders', 0);
     }
 
     public function test_inactive_rs_cannot_download_own_order_intake_file_and_valid_file_sets_security_headers(): void

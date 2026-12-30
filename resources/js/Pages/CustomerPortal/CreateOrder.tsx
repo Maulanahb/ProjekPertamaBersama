@@ -29,12 +29,11 @@ interface Props {
         original_filename: string | null;
         items_count: number;
     }>;
-    apiEndpoint: string;
 }
 
-type OrderTab = 'file' | 'text' | 'api';
+type OrderTab = 'file' | 'text';
 
-export default function CustomerCreateOrder({ poNumber, today, customer, draftIntakes = [], apiEndpoint }: Props) {
+export default function CustomerCreateOrder({ poNumber, today, customer, draftIntakes = [] }: Props) {
     const { errors } = usePage().props;
     const todayIso = today || new Date().toISOString().slice(0, 10);
     const defaultTab: OrderTab =
@@ -230,23 +229,23 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
             <PageHeader
                 eyebrow={`Portal ${customer.name}`}
                 title="Kirim Pesanan Bahan Makanan"
-                subtitle="Pilih cara kirim yang paling nyaman untuk tim Anda — unggah dokumen PO, tempel daftar WA, atau integrasi API SIMRS."
+                subtitle="Unggah dokumen PO atau tempel daftar pesanan WhatsApp — tanpa integrasi rumit."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <AppLink
                             href="/portal/catalog"
                             routeName="portal.catalog"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
-                            <Icon name="package" className="h-3.5 w-3.5 text-slate-500" />
+                            <Icon name="package" className="h-3.5 w-3.5 text-muted" />
                             <span>Daftar Harga Jual</span>
                         </AppLink>
                         <AppLink
                             href="/portal/orders"
                             routeName="portal.orders.index"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
-                            <Icon name="file" className="h-3.5 w-3.5 text-slate-500" />
+                            <Icon name="file" className="h-3.5 w-3.5 text-muted" />
                             <span>Riwayat &amp; Nota</span>
                         </AppLink>
                     </div>
@@ -254,24 +253,24 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
             />
 
             {draftIntakes.length > 0 && (
-                <div className="mb-4 rounded-xl border border-primary bg-blue-50/70 p-4">
-                    <div className="mb-2 flex items-center gap-2 text-xs font-bold text-blue-950">
-                        <Icon name="pencil" className="h-4 w-4 text-blue-600" />
+                <div className="mb-5 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card">
+                    <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-mas-green-dark">
+                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
                         <span>{`Draf PO Menunggu Periksa Ulang (${draftIntakes.length})`}</span>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-2.5 sm:grid-cols-2">
                         {draftIntakes.map((it) => (
                             <AppLink
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
                                 routeName="portal.intakes.review"
-                                className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary flex items-center justify-between gap-2 rounded-lg border border-primary bg-white px-3 py-2 text-xs transition hover:border-primary-dark"
+                                className="bento-interactive min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-emerald-300"
                             >
-                                <div className="min-w-0">
-                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
-                                    <span className="ml-2 text-muted">{`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}</span>
+                                <div className="min-w-0 flex-1">
+                                    <span className="font-semibold text-ink tabular-nums">{it.external_po_number || `Draf #${it.id}`}</span>
+                                    <span className="ml-2 break-words text-muted [overflow-wrap:anywhere]">{`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}</span>
                                 </div>
-                                <span className="shrink-0 font-semibold text-blue-700">Periksa PO</span>
+                                <span className="shrink-0 font-semibold text-mas-green-dark">Periksa PO</span>
                             </AppLink>
                         ))}
                     </div>
@@ -284,76 +283,78 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
             </div>
 
             {/* Ringkasan 3 Langkah Kirim Pesanan RS */}
-            <nav aria-label="Tahapan kirim pesanan" className="mb-4 rounded-xl border border-line bg-white px-4 py-3">
-                <ol className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                    <li aria-current="step" className="inline-flex items-center gap-1.5 font-bold text-primary">
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white">1</span>
+            <nav aria-label="Tahapan kirim pesanan" className="bento-card mb-5 px-4 py-3">
+                <ol className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+                    <li aria-current="step" className="inline-flex items-center gap-2 font-semibold text-primary">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">1</span>
                         <span>Pilih Cara Kirim PO</span>
                     </li>
-                    <li className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-outline bg-slate-50 text-[11px] font-bold text-muted">2</span>
+                    <li className="inline-flex items-center gap-2 font-medium text-ink">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-low text-xs font-semibold text-muted">2</span>
                         <span>Isi Jadwal Kirim &amp; Sumber Pesanan</span>
                     </li>
-                    <li className="inline-flex items-center gap-1.5 text-muted">
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-outline bg-slate-50 text-[11px] font-bold text-muted">3</span>
+                    <li className="inline-flex items-center gap-2 text-muted">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-low text-xs font-semibold text-muted">3</span>
                         <span>Lanjut Periksa Ulang Tabel</span>
                     </li>
                 </ol>
             </nav>
 
-            {/* 3 Mode Tabs */}
-            <p className="mb-2 text-sm font-semibold text-ink">
+            {/* 2 Mode Tabs (Unggah Berkas & Tempel Teks WA — Integrasi SIMRS dihapus sesuai arahan Pak Iwan) */}
+            <p className="mb-2.5 text-sm font-semibold text-ink">
                 1. Pilih Cara Kirim PO <span className="font-normal text-muted">&middot; Tanggal input sistem {formatCompactDate(todayIso)}</span>
             </p>
-            <div className="mb-5 grid gap-2 sm:grid-cols-3">
+            <div className="mb-5 grid gap-3 sm:grid-cols-2">
                 {[
                     { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'Excel · PDF · Foto · CSV', icon: 'inbox' },
                     { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Salin & tempel daftar pesanan WhatsApp', icon: 'file' },
-                    { key: 'api' as OrderTab, label: 'Integrasi SIMRS', sub: 'REST API + Bearer Token', icon: 'key' },
-                ].map((item) => (
-                    <button
-                        key={item.key}
-                        type="button"
-                        aria-pressed={tab === item.key}
-                        onClick={() => {
-                            setTab(item.key);
-                            if (tab === 'file' && item.key !== 'file' && item.key !== 'text') {
-                                intakeForm.setData('file', null);
-                            }
-                            if (item.key === 'text') {
-                                intakeForm.setData({ ...intakeForm.data, source_type: 'text', file: null });
-                            }
-                            if (item.key === 'file') {
-                                intakeForm.setData({
-                                    ...intakeForm.data,
-                                    source_type: intakeForm.data.source_type === 'text' ? 'excel' : intakeForm.data.source_type,
-                                    raw_text: '',
-                                });
-                            }
-                        }}
-                        className={`min-h-8 min-w-8 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-xl border p-3.5 text-left transition ${
-                            tab === item.key
-                                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
-                                : 'border-outline bg-white hover:bg-slate-50'
-                        }`}
-                    >
-                        <div className="flex items-center gap-2">
-                            <Icon name={item.icon} className={`h-4 w-4 ${tab === item.key ? 'text-mas-green' : 'text-slate-500'}`} />
-                            <span className="text-sm font-bold text-ink">{item.label}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted">{item.sub}</p>
-                    </button>
-                ))}
+                ].map((item) => {
+                    const isSelected = tab === item.key;
+                    return (
+                        <button
+                            key={item.key}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                                setTab(item.key);
+                                if (item.key === 'text') {
+                                    intakeForm.setData({ ...intakeForm.data, source_type: 'text', file: null });
+                                } else {
+                                    intakeForm.setData({
+                                        ...intakeForm.data,
+                                        source_type: intakeForm.data.source_type === 'text' ? 'excel' : intakeForm.data.source_type,
+                                        raw_text: '',
+                                    });
+                                }
+                            }}
+                            className={`bento-interactive min-h-14 cursor-pointer rounded-card border p-4 text-left shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2 ${
+                                isSelected
+                                    ? 'border-primary/50 bg-primary-soft/45 ring-2 ring-primary/10'
+                                    : 'border-line bg-white hover:border-outline'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <span
+                                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
+                                        isSelected ? 'bg-primary text-white' : 'bg-surface-low text-muted'
+                                    }`}
+                                >
+                                    <Icon name={item.icon} className="h-4 w-4" />
+                                </span>
+                                <span className="text-sm font-semibold text-ink">{item.label}</span>
+                            </div>
+                            <p className="mt-1.5 pl-[42px] text-xs text-muted">{item.sub}</p>
+                        </button>
+                    );
+                })}
             </div>
 
-            {tab !== 'api' && (
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ink">2. Isi Jadwal Kirim &amp; Sumber Pesanan</p>
-                    <RequiredFieldsLegend />
-                </div>
-            )}
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-ink">2. Isi Jadwal Kirim &amp; Sumber Pesanan</p>
+                <RequiredFieldsLegend />
+            </div>
             {tab === 'file' && (
-                <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
+                <form onSubmit={handleSubmitIntake} className="bento-card space-y-4 p-5 sm:p-6">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label htmlFor="file-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
@@ -425,7 +426,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
             )}
 
             {tab === 'text' && (
-                <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
+                <form onSubmit={handleSubmitIntake} className="bento-card space-y-4 p-5 sm:p-6">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label htmlFor="text-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
@@ -465,28 +466,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
                 </form>
             )}
 
-            {tab === 'api' && (
-                <div className="rounded-xl border border-line bg-white p-6 space-y-4">
-                    <h2 className="text-base font-bold text-ink">Integrasi Langsung SIMRS / ERP Rumah Sakit</h2>
-                    <p className="text-sm text-muted">
-                        Tim IT rumah sakit dapat menembakkan PO secara otomatis ke endpoint berikut menggunakan token Sanctum yang terikat ke profil rumah sakit Anda.
-                    </p>
-                    <div className="rounded-lg border border-line bg-slate-900 p-4 font-mono text-xs text-slate-100 overflow-x-auto">
-                        <pre>{`POST ${apiEndpoint}
-Authorization: Bearer <TOKEN_RS_ANDA>
-Idempotency-Key: <KODE_UNIK_PO_ANDA>
-Content-Type: application/json
-
-{
-  "external_po_number": "SIMRS-2026-12-001",
-  "delivery_date": "${deliveryDate}",
-  "items": [
-    { "ingredient_id": 10, "quantity": 15.5, "notes": "potong sedang" }
-  ]
-}`}</pre>
-                    </div>
-                </div>
-            )}
         </ErpLayout>
     );
 }

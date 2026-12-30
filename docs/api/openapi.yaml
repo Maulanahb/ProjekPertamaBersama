@@ -5,7 +5,7 @@ info:
   description: |
     Kirim Accept application/json dan gunakan token Bearer Sanctum setelah login.
     Alias tanpa versi tersedia untuk POST /api/login, POST /api/logout,
-    GET /api/ingredients dan POST /api/supply-orders. Detail bahan hanya tersedia di v1.
+    dan GET /api/ingredients. Detail bahan hanya tersedia di v1.
     Batas rute terlindungi adalah 60 permintaan per menit per pengguna, atau per IP
     jika identitas pengguna tidak tersedia.
 security:
@@ -18,7 +18,7 @@ paths:
       description: |
         Batas per menit adalah 5 permintaan per kombinasi email dan IP serta 25 per IP.
         Admin dan Gudang mendapat ingredients:read, ingredients:write dan stocks:adjust.
-        Admin juga mendapat supply-orders:create. Akun RS hanya mendapat supply-orders:create.
+        Akun RS menerima token tanpa kemampuan tambahan.
       security: []
       requestBody:
         required: true
@@ -159,90 +159,6 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Message'}
-        '429': {$ref: '#/components/responses/RateLimit'}
-  /api/v1/supply-orders:
-    post:
-      operationId: createSupplyOrder
-      summary: Buat pesanan untuk RS aktif
-      description: |
-        Memerlukan kemampuan supply-orders:create dan peran admin atau customer.
-        Admin wajib mengirim customer_id. Untuk customer, server memakai RS yang terikat
-        pada akun dan mengabaikan customer_id dari klien. Harga dihitung oleh server.
-        Untuk mengulang permintaan, gunakan pengguna, kunci, metode, jalur dan isi mentah
-        yang sama persis. Mengganti alias jalur atau spasi JSON mengubah sidik permintaan.
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: true
-          description: Gunakan 1 sampai 64 karakter ASCII unik per pengguna. Server membatasi 64 bita setelah trim.
-          schema: {type: string, minLength: 1, maxLength: 64}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [delivery_date, items]
-              properties:
-                customer_id:
-                  type: integer
-                  description: Wajib untuk Admin. RS harus aktif dan belum dihapus.
-                external_po_number: {type: string, nullable: true, maxLength: 120}
-                order_date:
-                  type: string
-                  format: date
-                  description: Tanggal PO asli. Jika kosong, gunakan tanggal penerimaan. Gunakan periode terbit yang mencakup tanggal PO atau periode sebelumnya. Tanpa harga terbit, pesanan ditolak dengan 422.
-                delivery_date: {type: string, format: date}
-                notes: {type: string, nullable: true, maxLength: 1000}
-                items:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: object
-                    required: [ingredient_id, quantity]
-                    properties:
-                      ingredient_id: {type: integer, description: ID bahan aktif yang belum dihapus.}
-                      quantity: {type: number, minimum: 0, exclusiveMinimum: true, description: Dibulatkan ke tiga desimal.}
-                      notes: {type: string, nullable: true, maxLength: 500}
-      responses:
-        '201':
-          description: Pesanan tersimpan atau respons sukses sebelumnya diputar ulang.
-          headers:
-            Idempotent-Replayed:
-              description: Hanya dikirim saat pemutaran ulang.
-              schema: {type: string, enum: ['true']}
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [message, data]
-                properties:
-                  message: {type: string}
-                  data:
-                    type: object
-                    required: [id, order_number, customer_id, external_po_number, delivery_date, status, total_sell_amount, items_count]
-                    properties:
-                      id: {type: integer}
-                      order_number: {type: string}
-                      customer_id: {type: integer}
-                      external_po_number: {type: string, nullable: true}
-                      delivery_date: {type: string, format: date}
-                      status: {type: string, enum: [pending]}
-                      total_sell_amount: {type: number}
-                      items_count: {type: integer}
-        '400':
-          description: Idempotency-Key tidak ada, kosong, atau terlalu panjang.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Message'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {$ref: '#/components/responses/Forbidden'}
-        '409':
-          description: Permintaan masih diproses atau reservasi kunci gagal diverifikasi.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Message'}
-        '422': {$ref: '#/components/responses/Invalid'}
         '429': {$ref: '#/components/responses/RateLimit'}
 components:
   securitySchemes:
