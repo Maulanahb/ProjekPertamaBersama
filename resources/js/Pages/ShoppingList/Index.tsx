@@ -73,6 +73,7 @@ type Props = {
     upcomingCount?: number;
     sources: Source[];
     admin: boolean;
+    isOwner?: boolean;
     canInputMarketPrice?: boolean;
 };
 
@@ -451,6 +452,7 @@ export default function ShoppingList({
     upcomingCount = 0,
     sources,
     admin,
+    isOwner = false,
     canInputMarketPrice,
 }: Props) {
     const isStockMode = mode === 'stock';
@@ -808,6 +810,16 @@ export default function ShoppingList({
                                     <Icon name="plus" className="h-3.5 w-3.5" />
                                     Catat Pembelian
                                 </AppLink>
+                                {isOwner && (
+                                    <AppLink
+                                        href={route('admin.purchase-prices.index', { tab: 'daily' })}
+                                        routeName="admin.purchase-prices.index"
+                                        className={pillBtn}
+                                    >
+                                        <Icon name="book" className="h-3.5 w-3.5" />
+                                        Cek harga hari ini
+                                    </AppLink>
+                                )}
                                 <AppLink
                                     href={notaNextHref}
                                     routeName="supply-orders.index"
