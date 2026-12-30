@@ -148,7 +148,7 @@ class ReceiptAllocationController extends Controller
                 continue;
             }
 
-            if (preg_match('/^(.+?)\s+(\d+(?:[.,]\d{1,3})?)\s*([a-zA-Z]+)\s*(?:@|x|\-|:)?\s*(?:rp\.?\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:\s*\/\s*[a-zA-Z]+)?$/i', $line, $m)) {
+            if (preg_match('/^(.+?)\s+(\d+(?:[.,]\d{1,3})?)\s*([a-zA-Z]+)\s*(?:@|x|\-|:)?\s*(?:rp\.?\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:\s*\/\s*[a-zA-Z]+)?(?:\s*(?:=|subtotal\s*:?)\s*(?:rp\.?\s*)?(\d{1,3}(?:\.\d{3})+|\d+))?$/i', $line, $m)) {
                 $name = trim($m[1], " -:\t");
                 $bought = (float) str_replace(',', '.', $m[2]);
                 $unit = strtolower(trim($m[3]));
@@ -160,7 +160,7 @@ class ReceiptAllocationController extends Controller
                         'unit' => $unit,
                         'bought' => round($bought, 3),
                         'price' => round($price, 2),
-                        'written' => null,
+                        'written' => isset($m[5]) ? (float) str_replace('.', '', $m[5]) : null,
                     ];
                 }
             }

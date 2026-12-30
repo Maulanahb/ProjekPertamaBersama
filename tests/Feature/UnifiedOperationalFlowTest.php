@@ -550,6 +550,12 @@ class UnifiedOperationalFlowTest extends TestCase
         $rs = Customer::factory()->create(['is_active' => true]);
         $customerUser = User::factory()->customer()->create(['customer_id' => $rs->id]);
 
+        $this->actingAs($gudang)
+            ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Daging sapi 2 kg @Rp35.000/kg = Rp80.000'])
+            ->assertOk()
+            ->assertJsonPath('items.0.price', 35000)
+            ->assertJsonPath('items.0.written', 80000);
+
         $payload = ['raw_text' => 'Daging sapi 5 kg @Rp35.000/kg'];
 
         $this->actingAs($gudang)
@@ -702,5 +708,89 @@ class UnifiedOperationalFlowTest extends TestCase
                 ->where('entries.0.id', "so-{$oldOrderId}")
                 ->where('entries.0.reference', '151026-RRLM')
             );
+    }
+
+    public function test_complete_packing_blocks_receipt_subtotal_discrepancy_until_checked_difference_confirmed(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Selisih Nota', 'nota_code' => 'SLSH', 'is_active' => true]);
+        $daging = Ingredient::factory()->create(['name' => 'Daging sapi', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'PO-011226-SLSH',
+            'nota_number' => '011226-SLSH',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $line = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $daging->id,
+            'raw_item_name' => 'Daging sapi',
+            'unit' => 'kg',
+            'quantity' => 2.0,
+            'unit_sell_price' => 45000,
+            'subtotal_sell' => 90000,
+        ]);
+
+        $basePayload = [
+            'mode' => 'finalize',
+            'version' => 1,
+            'purchase_date' => $today,
+            'realization_date' => $today,
+            'weight_confirmed' => true,
+            'items' => [
+                [
+                    'id' => $line->id,
+                    'bought_quantity' => 2.0,
+                    'delivered_quantity' => 2.0,
+                    'unit_buy_price' => 35000,
+                    'remainder_action' => 'stock',
+                ],
+            ],
+            'receipts' => [
+                [
+                    'label' => 'Nota 1',
+                    'shop' => 'Pasar Induk',
+                    'purchase_date' => $today,
+                    'checked_difference' => false,
+                    'items' => [
+                        [
+                            'ingredient_id' => $daging->id,
+                            'unit' => 'kg',
+                            'quantity' => 2.0,
+                            'unit_price' => 35000,
+                            'written' => 80000,
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        // Tanpa konfirmasi selisih -> ditolak untuk Gudang maupun Super Admin, tidak ada nota/penerimaan tersimpan
+        $this->actingAs($gudang)
+            ->post(route('shopping-list.complete-packing', $order), $basePayload)
+            ->assertSessionHasErrors('invoice_total');
+
+        $this->assertSame('confirmed', $order->refresh()->status);
+        $this->assertDatabaseCount('material_receipts', 0);
+
+        // Setelah konfirmasi selisih -> diterima dan finalisasi berhasil
+        $basePayload['receipts'][0]['checked_difference'] = true;
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $order), $basePayload)
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('delivered', $order->refresh()->status);
+        $this->assertDatabaseCount('material_receipts', 1);
     }
 }

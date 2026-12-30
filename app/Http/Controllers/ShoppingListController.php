@@ -400,11 +400,14 @@ class ShoppingListController extends Controller
             'receipts.*.label' => ['nullable', 'string', 'max:120'],
             'receipts.*.shop' => ['nullable', 'string', 'max:150'],
             'receipts.*.purchase_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'receipts.*.invoice_total' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
+            'receipts.*.checked_difference' => ['nullable', 'boolean'],
             'receipts.*.items' => ['required', 'array', 'min:1'],
             'receipts.*.items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id,is_active,1'],
             'receipts.*.items.*.unit' => ['required', 'string', 'max:50'],
             'receipts.*.items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
             'receipts.*.items.*.unit_price' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+            'receipts.*.items.*.written' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
         ], [
             'weight_confirmed.required_if' => 'Konfirmasi hasil packing seluruh barang sebelum menerbitkan Nota Final.',
             'weight_confirmed.accepted_if' => 'Konfirmasi hasil packing seluruh barang sebelum menerbitkan Nota Final.',
@@ -705,6 +708,9 @@ class ShoppingListController extends Controller
                             'damaged_quantity' => $wasteTake,
                             'damaged_condition' => MaterialCondition::Rusak->value,
                             'unit_price' => round((float) $rItem['unit_price'], 2),
+                            'written' => isset($rItem['written']) && $rItem['written'] !== null && $rItem['written'] !== ''
+                                ? round((float) $rItem['written'], 2)
+                                : null,
                             'notes' => trim((string) ($rawReceipts[$idx]['label'] ?? "Belanja PO {$lockedOrder->order_number}")),
                         ];
                     }
@@ -714,14 +720,19 @@ class ShoppingListController extends Controller
 
                 foreach ($rawReceipts as $idx => $rawReceipt) {
                     $rDate = $rawReceipt['purchase_date'] ?? $purchaseDate;
-                    $receiptPayloads[] = [
+                    $receiptPayload = [
                         'shop' => trim((string) ($rawReceipt['shop'] ?? '')) ?: null,
                         'purchase_date' => $rDate,
                         'receipt_date' => $realizationDate,
                         'source' => 'document',
+                        'checked_difference' => ! empty($rawReceipt['checked_difference']),
                         'notes' => trim((string) ($rawReceipt['label'] ?? 'Nota '.($idx + 1)))." · Belanja & Packing {$lockedOrder->order_number}",
                         'items' => $receiptDetailsByIndex[$idx],
                     ];
+                    if (isset($rawReceipt['invoice_total']) && $rawReceipt['invoice_total'] !== null && $rawReceipt['invoice_total'] !== '') {
+                        $receiptPayload['invoice_total'] = round((float) $rawReceipt['invoice_total'], 2);
+                    }
+                    $receiptPayloads[] = $receiptPayload;
                 }
             } elseif ($inlineBoughtRows !== []) {
                 $receiptPayloads[] = [

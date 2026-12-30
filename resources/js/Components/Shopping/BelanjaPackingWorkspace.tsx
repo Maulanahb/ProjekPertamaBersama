@@ -11,10 +11,17 @@ import {
     formatDecimal,
     formatPurposeCode,
     formatRupiah,
-    parseLocaleDecimal,
+    parseLocaleDecimal as parseGroupedDecimal,
     parseRupiahInput,
 } from '@/lib/units';
 import { useFormDraft } from '@/lib/useFormDraft';
+
+function parseLocaleDecimal(raw: string): number {
+    // Packing accepts a single dot or comma as the decimal separator without breaking multi-dot numbers.
+    const trimmed = raw.trim();
+    const hasSingleDot = !trimmed.includes(',') && (trimmed.match(/\./g) ?? []).length === 1;
+    return parseGroupedDecimal(hasSingleDot ? trimmed.replace('.', ',') : trimmed);
+}
 
 export interface PackingDraftItem {
     id: number;
@@ -68,6 +75,7 @@ export interface ShoppingOrder {
 }
 
 interface ParsedReceiptLine {
+    written?: number | null;
     ingredient_id: number;
     name: string;
     unit: string;
@@ -80,6 +88,7 @@ interface SessionReceipt {
     label: string;
     shop: string;
     purchase_date: string;
+    total?: number | null;
     fingerprint: string;
     items: ParsedReceiptLine[];
 }
@@ -109,6 +118,7 @@ interface Props {
     admin: boolean;
     canInputMarketPrice?: boolean;
     onClose?: () => void;
+    onStockChange?: (values: Map<number, number>) => void;
     onEstimateChange?: (estimate: {
         totalSell: number;
         totalBuy: number;
@@ -225,7 +235,15 @@ function allocateDefaultStockByLine(
     return result;
 }
 
-function computeSuggestedPurchase(need: number, selectedStock: number): number {
+export function packingStock(order: ShoppingOrder): Map<number, number> {
+    const stock = allocateDefaultStockByLine(order.lines, buildOrderPoolBySku(order.lines));
+    for (const item of order.packing_draft?.items ?? []) {
+        if (item.use_stock != null) stock.set(Number(item.id), item.use_stock ? Number(item.selected_stock_quantity ?? 0) : 0);
+    }
+    return stock;
+}
+
+export function computeSuggestedPurchase(need: number, selectedStock: number): number {
     return Math.max(0, fromMilli(toMilli(need) - toMilli(selectedStock)));
 }
 
@@ -253,6 +271,7 @@ export default function BelanjaPackingWorkspace({
     admin,
     canInputMarketPrice,
     onClose,
+    onStockChange,
     onEstimateChange,
 }: Props) {
     const allowMarketPrice = admin || Boolean(canInputMarketPrice);
@@ -260,6 +279,7 @@ export default function BelanjaPackingWorkspace({
     const [purchaseDate, setPurchaseDate] = useState(order.packing_draft?.purchase_date || today);
     const [realizationDate, setRealizationDate] = useState(order.packing_draft?.realization_date || today);
     const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
+    const [receiptDiffChecked, setReceiptDiffChecked] = useState(false);
     const [readingReceipt, setReadingReceipt] = useState(false);
     const [textInputOpen, setTextInputOpen] = useState(false);
     const [rawReceiptText, setRawReceiptText] = useState('');
@@ -269,6 +289,7 @@ export default function BelanjaPackingWorkspace({
     const [submitting, setSubmitting] = useState(false);
     const submittingRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const receiptDiffRef = useRef<HTMLInputElement>(null);
     const masterCheckboxRef = useRef<HTMLInputElement>(null);
     const deliveredInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
     const priceInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
@@ -515,6 +536,11 @@ export default function BelanjaPackingWorkspace({
         return meta;
     }, [order.lines, rowStates, orderPoolBySku]);
 
+    useEffect(() => {
+        onStockChange?.(new Map(Array.from(lineStockMeta, ([id, meta]) => [id, meta.selectedStock])));
+        return () => onStockChange?.(new Map());
+    }, [lineStockMeta, onStockChange]);
+
     const eligibleStockLines = useMemo(
         () => order.lines.filter((line) => (lineStockMeta.get(line.id)?.orderPool ?? 0) > 0.0001),
         [order.lines, lineStockMeta],
@@ -657,7 +683,7 @@ export default function BelanjaPackingWorkspace({
     };
 
     const matchParsedItemsToOrder = (
-        parsedItems: Array<{ name: string; unit?: string | null; bought?: number | null; price?: number | null }>,
+        parsedItems: Array<{ name: string; unit?: string | null; bought?: number | null; price?: number | null; written?: number | null }>,
     ): ParsedReceiptLine[] => {
         const matched: ParsedReceiptLine[] = [];
         for (const parsed of parsedItems) {
@@ -683,6 +709,7 @@ export default function BelanjaPackingWorkspace({
                     unit: targetLine.unit,
                     quantity: fromMilli(toMilli(qty)),
                     unit_price: Math.round(price * 100) / 100,
+                    written: parsed.written,
                 });
             }
         }
@@ -742,12 +769,14 @@ export default function BelanjaPackingWorkspace({
                 label: `Nota ${receipts.length + 1}`,
                 shop: typeof data.shop === 'string' ? data.shop : '',
                 purchase_date: typeof data.date === 'string' && data.date ? data.date : purchaseDate,
+                total: typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : null,
                 fingerprint,
                 items: matched,
             };
 
             const nextReceipts = [...receipts, nextReceipt];
             setReceipts(nextReceipts);
+            setReceiptDiffChecked(false);
             syncFromReceipts(nextReceipts);
             setRawReceiptText('');
             setTextInputOpen(false);
@@ -766,8 +795,30 @@ export default function BelanjaPackingWorkspace({
             .filter((r) => r.uid !== uid)
             .map((r, i) => ({ ...r, label: `Nota ${i + 1}` }));
         setReceipts(nextReceipts);
+        setReceiptDiffChecked(false);
         syncFromReceipts(nextReceipts);
     };
+
+    const hasReceiptDiscrepancy = useMemo(() => {
+        return receipts.some((receipt) => {
+            const receiptTotal = receipt.items.reduce(
+                (sum, it) => sum + Math.round(it.quantity * it.unit_price * 100) / 100,
+                0,
+            );
+            const totalMismatch =
+                receipt.total != null && Math.round(receipt.total * 100) !== Math.round(receiptTotal * 100);
+            if (totalMismatch) {
+                return true;
+            }
+            return receipt.items.some((item) => {
+                if (item.written == null) {
+                    return false;
+                }
+                const calculated = Math.round(item.quantity * item.unit_price * 100) / 100;
+                return Math.round(item.written * 100) !== Math.round(calculated * 100);
+            });
+        });
+    }, [receipts]);
 
     const clearFieldError = (keys: string[]) => {
         setFieldErrors((prev) => {
@@ -972,8 +1023,14 @@ export default function BelanjaPackingWorkspace({
                 };
             }
         }
+        if (allowMarketPrice && hasReceiptDiscrepancy && !receiptDiffChecked) {
+            return {
+                ready: false,
+                reason: 'Periksa dan konfirmasi selisih subtotal nota pembelian sebelum menyelesaikan packing.',
+            };
+        }
         return { ready: true, reason: 'Siap diselesaikan. Nota dan surat jalan akan terbit otomatis.' };
-    }, [order.lines, rowStates, lineStockMeta, allowMarketPrice, receiptAggregates]);
+    }, [order.lines, rowStates, lineStockMeta, allowMarketPrice, receiptAggregates, hasReceiptDiscrepancy, receiptDiffChecked]);
 
     const submitAction = (
         mode: 'draft' | 'finalize',
@@ -984,6 +1041,13 @@ export default function BelanjaPackingWorkspace({
         setFieldErrors({});
 
         if (mode === 'finalize') {
+            if (allowMarketPrice && hasReceiptDiscrepancy && !receiptDiffChecked) {
+                const msg = 'Periksa dan konfirmasi selisih subtotal nota pembelian sebelum menyelesaikan packing.';
+                setFieldErrors({ 'receipt-diff': msg });
+                setErrorMessage(msg);
+                window.requestAnimationFrame(() => receiptDiffRef.current?.focus());
+                return;
+            }
             for (const line of order.lines) {
                 const st = rowStates[line.id];
                 const meta = lineStockMeta.get(line.id);
@@ -1122,11 +1186,14 @@ export default function BelanjaPackingWorkspace({
                     label: r.label,
                     shop: r.shop || null,
                     purchase_date: r.purchase_date || purchaseDate,
+                    invoice_total: r.total ?? null,
+                    checked_difference: receiptDiffChecked,
                     items: r.items.map((it) => ({
                         ingredient_id: it.ingredient_id,
                         unit: it.unit,
                         quantity: it.quantity,
                         unit_price: it.unit_price,
+                        written: it.written ?? null,
                     })),
                 })),
             },
@@ -1363,8 +1430,23 @@ export default function BelanjaPackingWorkspace({
                                                 .join(', ')}
                                         </p>
                                         <p className="font-mono font-semibold text-ink tabular-nums">
-                                            {`Subtotal nota: ${formatRupiah(receiptTotal)}`}
+                                            {`Subtotal hitung: ${formatRupiah(receiptTotal)}`}
                                         </p>
+                                        {receipt.total != null &&
+                                            Math.round(receipt.total * 100) !== Math.round(receiptTotal * 100) && (
+                                                <p role="alert" className="font-semibold text-amber-900">
+                                                    {`Total nota tertulis ${formatRupiah(receipt.total)}, hasil hitung ${formatRupiah(receiptTotal)}. Selisih ${formatRupiah(Math.abs(receipt.total - receiptTotal))}. Periksa sebelum menyimpan.`}
+                                                </p>
+                                            )}
+                                        {receipt.items.map((item, index) => {
+                                            const calculated = Math.round(item.quantity * item.unit_price * 100) / 100;
+                                            if (item.written == null || Math.round(item.written * 100) === Math.round(calculated * 100)) return null;
+                                            return (
+                                                <p key={index} role="alert" className="font-semibold text-amber-900">
+                                                    {`${item.name}: nota ${formatRupiah(item.written)}, hasil hitung ${formatRupiah(calculated)}. Selisih ${formatRupiah(Math.abs(item.written - calculated))}. Periksa sebelum menyimpan.`}
+                                                </p>
+                                            );
+                                        })}
                                     </div>
                                     <button
                                         type="button"
@@ -1377,6 +1459,35 @@ export default function BelanjaPackingWorkspace({
                             );
                         })}
                     </div>
+                    {hasReceiptDiscrepancy && (
+                        <div className="rounded-xl border border-warning-border bg-warning-bg p-3 text-xs text-warning-text">
+                            <div className="flex items-start gap-2.5">
+                                <input
+                                    ref={receiptDiffRef}
+                                    id="packing-receipt-diff-confirm"
+                                    type="checkbox"
+                                    checked={receiptDiffChecked}
+                                    aria-invalid={Boolean(fieldErrors['receipt-diff'])}
+                                    aria-describedby={fieldErrors['receipt-diff'] ? 'packing-receipt-diff-error' : undefined}
+                                    onChange={(e) => {
+                                        setReceiptDiffChecked(e.target.checked);
+                                        if (e.target.checked) {
+                                            clearFieldError(['receipt-diff']);
+                                        }
+                                    }}
+                                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-500 text-primary focus:ring-2 focus:ring-primary"
+                                />
+                                <label htmlFor="packing-receipt-diff-confirm" className="cursor-pointer font-semibold text-ink">
+                                    Saya sudah memeriksa selisih subtotal nota pembelian dan menyetujui nilai hitung sebelum menyelesaikan packing.
+                                </label>
+                            </div>
+                            {fieldErrors['receipt-diff'] && (
+                                <p id="packing-receipt-diff-error" role="alert" className="mt-1.5 pl-6 font-semibold text-danger-text">
+                                    {fieldErrors['receipt-diff']}
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

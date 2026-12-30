@@ -4,6 +4,8 @@ import { DateInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import BelanjaPackingWorkspace, {
+    computeSuggestedPurchase,
+    packingStock,
     type ShoppingLine,
     type ShoppingOrder,
 } from '@/Components/Shopping/BelanjaPackingWorkspace';
@@ -485,6 +487,10 @@ export default function ShoppingList({
         }
         return rows.length > 0 ? rows[0].id : null;
     });
+    const liveStock = useRef(new Map<number, number>());
+    const handleStockChange = useCallback((stock: Map<number, number>) => {
+        liveStock.current = stock;
+    }, []);
     const [liveEstimate, setLiveEstimate] = useState<{
         totalSell: number;
         totalBuy: number;
@@ -703,7 +709,16 @@ export default function ShoppingList({
     };
 
     function downloadTxt() {
+        const suggestions = new Map<number, number>();
+        for (const order of chosen) {
+            const stock = packingStock(order);
+            for (const line of order.lines) {
+                const used = liveStock.current.get(line.id) ?? stock.get(line.id) ?? 0;
+                suggestions.set(line.id, computeSuggestedPurchase(line.quantity, used));
+            }
+        }
         const lines: string[] = [`Daftar Belanja PT MAS Supply · ${summary}`];
+        lines.push('Saran beli mengikuti stok pilihan Packing per PO. Stok bebas dapat dipakai PO lain sebelum dicadangkan.');
         if (unselectedMatches.length > 0) {
             lines.push(
                 `Catatan: ${unselectedMatches.length} PO tidak dicentang dikecualikan (${unselectedMatches.map(fullOrderLabel).join(', ')})`,
@@ -720,9 +735,9 @@ export default function ShoppingList({
                         const categoryPart = order.nota_category ? ` · Peruntukan: ${order.nota_category}` : '';
                         lines.push(`  [${formatDate(order.date)}] ${orderTitle(order)}${categoryPart}`);
                         for (const line of order.lines) {
-                            const buy = leftQty(line);
+                            const buy = suggestions.get(line.id) ?? leftQty(line);
                             lines.push(
-                                `    - ${formatItemUnit(line.name, line.unit)} | Pesan ${fmt(line.quantity)} | Cadangan ${fmt(line.reserved)} | Beli ${fmt(buy)} ${line.unit}`,
+                                `    - ${formatItemUnit(line.name, line.unit)} | Pesan ${fmt(line.quantity)} | Cadangan ${fmt(line.reserved)} | Saran beli ${fmt(buy)} ${line.unit}`,
                             );
                         }
                     }
@@ -738,13 +753,13 @@ export default function ShoppingList({
                         item.unit,
                         'Pesan ' + fmt(item.need),
                         'Cadangan ' + fmt(item.reserved),
-                        'Beli ' + fmt(item.remaining),
+                        'Kebutuhan setelah cadangan ' + fmt(item.remaining),
                     ].join(' | '),
                 );
                 for (const origin of item.origins) {
                     const categoryPart = origin.notaCategory ? ` · ${origin.notaCategory}` : '';
                     lines.push(
-                        `  - ${origin.rsName} · ${origin.po}${origin.number !== origin.po ? ` (${origin.number})` : ''}${categoryPart}: Pesan ${fmt(origin.need)} · Cadangan ${fmt(origin.reserved)} · Beli ${fmt(origin.remaining)} ${item.unit}`,
+                        `  - ${origin.rsName} · ${origin.po}${origin.number !== origin.po ? ` (${origin.number})` : ''}${categoryPart}: Pesan ${fmt(origin.need)} · Cadangan ${fmt(origin.reserved)} · Saran beli ${fmt(suggestions.get(origin.lineId) ?? origin.remaining)} ${item.unit}`,
                     );
                 }
             }
@@ -1458,6 +1473,7 @@ export default function ShoppingList({
                                         admin={admin}
                                         canInputMarketPrice={allowMarketPrice}
                                         onClose={() => setOpenPackingOrderId(null)}
+                                        onStockChange={handleStockChange}
                                         onEstimateChange={handleEstimateChange}
                                     />
                                 ) : (
