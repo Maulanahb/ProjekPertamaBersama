@@ -109,6 +109,8 @@ export default function OrderIntakesIndex({
     const canAccessWarehouse = Boolean(auth.permissions?.["warehouse.access"]);
     const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
+    const [manualSubmitting, setManualSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState<string | null>(null);
     const [searchInput, setSearchInput] = useState(filters.search ?? "");
 
     useEffect(() => {
@@ -338,8 +340,9 @@ export default function OrderIntakesIndex({
         else form.setData("source_type", "excel");
     };
 
+    const isSubmitting = form.processing || manualSubmitting;
     const mode = form.data.source_type === "text" ? "text" : "file";
-    const manualReason = form.processing
+    const manualReason = isSubmitting
         ? "PO sedang diproses."
         : !customers.length
           ? "Belum ada rumah sakit aktif."
@@ -353,9 +356,114 @@ export default function OrderIntakesIndex({
             : !form.data.raw_text.trim() &&
               "Tempel pesan WhatsApp untuk diproses.");
 
+    const formErrorEntries = Object.entries(form.errors).filter(
+        (entry): entry is [string, string] =>
+            typeof entry[1] === "string" && entry[1].trim() !== "",
+    );
+    const bannerErrors = Array.from(
+        new Set([
+            ...(submitError ? [submitError] : []),
+            ...formErrorEntries.map(([, msg]) => msg),
+        ]),
+    );
+
+    const handleHttpException = (response?: { status?: number }) => {
+        const status = response?.status ?? 0;
+        setSubmitError(
+            status === 419
+                ? "Sesi halaman kedaluwarsa. Muat ulang halaman lalu coba lagi."
+                : `Gagal memproses PO (status ${status || "server"}). Coba lagi atau muat ulang halaman.`,
+        );
+        return false;
+    };
+
+    const handleNetworkError = () => {
+        setSubmitError(
+            "Koneksi ke server terputus saat membuat PO. Periksa koneksi lalu coba lagi.",
+        );
+        return false;
+    };
+
+    const focusFirstFieldError = (errors: Record<string, string>) => {
+        const firstFieldId = errors.customer_id
+            ? "po-customer"
+            : errors.delivery_date
+              ? "po-delivery"
+              : errors.nota_category
+                ? "po-nota-category"
+                : errors.raw_text
+                  ? "po-message"
+                  : errors.file
+                    ? "po-file"
+                    : null;
+        if (firstFieldId) {
+            document.getElementById(firstFieldId)?.focus();
+        }
+    };
+
+    const handleManualSubmit = () => {
+        if (isSubmitting || !customers.length) return;
+        if (!form.data.customer_id) {
+            form.setError(
+                "customer_id",
+                "Pilih rumah sakit pengirim terlebih dahulu.",
+            );
+            document.getElementById("po-customer")?.focus();
+            return;
+        }
+        setSubmitError(null);
+        setManualSubmitting(true);
+        form.clearErrors();
+        router.post(
+            "/order-intakes",
+            {
+                customer_id: form.data.customer_id,
+                source_type: "manual",
+                delivery_date: form.data.delivery_date || null,
+                nota_category: form.data.nota_category.trim() || null,
+            },
+            {
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } })
+                        .flash;
+                    if (!flash?.error) {
+                        clearManualDraft();
+                    } else {
+                        setSubmitError(flash.error);
+                    }
+                },
+                onError: (errors) => {
+                    Object.entries(errors).forEach(([field, message]) => {
+                        form.setError(
+                            field as keyof typeof form.data,
+                            String(message),
+                        );
+                    });
+                    const firstMsg = Object.values(errors).find(
+                        (msg) => typeof msg === "string" && msg.trim() !== "",
+                    );
+                    if (firstMsg) {
+                        setSubmitError(String(firstMsg));
+                    } else {
+                        setSubmitError(
+                            "PO gagal dibuat. Periksa kembali isian formulir.",
+                        );
+                    }
+                    focusFirstFieldError(errors);
+                },
+                onHttpException: handleHttpException,
+                onNetworkError: handleNetworkError,
+                onFinish: () => {
+                    setManualSubmitting(false);
+                },
+            },
+        );
+    };
+
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (processReason) return;
+        setSubmitError(null);
         form.transform((data) => ({
             ...data,
             raw_text: mode === "text" ? data.raw_text : "",
@@ -368,8 +476,25 @@ export default function OrderIntakesIndex({
                     .flash;
                 if (!flash?.error) {
                     clearManualDraft();
+                } else {
+                    setSubmitError(flash.error);
                 }
             },
+            onError: (errors) => {
+                const firstMsg = Object.values(errors).find(
+                    (msg) => typeof msg === "string" && msg.trim() !== "",
+                );
+                if (firstMsg) {
+                    setSubmitError(String(firstMsg));
+                } else {
+                    setSubmitError(
+                        "PO gagal diproses. Periksa kembali isian formulir.",
+                    );
+                }
+                focusFirstFieldError(errors);
+            },
+            onHttpException: handleHttpException,
+            onNetworkError: handleNetworkError,
         });
     };
 
@@ -1049,7 +1174,12 @@ export default function OrderIntakesIndex({
             <Dialog
                 open={createOpen}
                 onOpenChange={(open) => {
-                    if (!form.processing) setCreateOpen(open);
+                    if (!isSubmitting) {
+                        setCreateOpen(open);
+                        if (!open) {
+                            setSubmitError(null);
+                        }
+                    }
                 }}
             >
                 <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
@@ -1091,12 +1221,14 @@ export default function OrderIntakesIndex({
                                         data-error="po-customer-error"
                                         aria-invalid={Boolean(form.errors.customer_id)}
                                         aria-describedby={form.errors.customer_id ? "po-customer-error" : !form.data.customer_id ? "po-customer-hint" : undefined}
-                                        onChange={(e) =>
+                                        onChange={(e) => {
+                                            setSubmitError(null);
+                                            form.clearErrors("customer_id");
                                             form.setData(
                                                 "customer_id",
                                                 e.target.value,
-                                            )
-                                        }
+                                            );
+                                        }}
                                         className="w-full cursor-pointer rounded-[20px] border border-outline bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
                                         required
                                         aria-required="true"
@@ -1130,11 +1262,30 @@ export default function OrderIntakesIndex({
                                     <DateInput
                                         id="po-delivery"
                                         value={form.data.delivery_date}
-                                        onChange={(iso) =>
-                                            form.setData("delivery_date", iso)
+                                        aria-invalid={Boolean(
+                                            form.errors.delivery_date,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.delivery_date
+                                                ? "po-delivery-error"
+                                                : undefined
                                         }
-                                        className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                        onChange={(iso) => {
+                                            setSubmitError(null);
+                                            form.clearErrors("delivery_date");
+                                            form.setData("delivery_date", iso);
+                                        }}
+                                        className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
                                     />
+                                    {form.errors.delivery_date && (
+                                        <p
+                                            id="po-delivery-error"
+                                            role="alert"
+                                            className="mt-1 text-xs font-medium text-red-600"
+                                        >
+                                            {form.errors.delivery_date}
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         </fieldset>
@@ -1211,15 +1362,35 @@ export default function OrderIntakesIndex({
                                     maxLength={40}
                                     list="intake-create-purposes"
                                     value={form.data.nota_category}
-                                    onChange={(e) =>
+                                    data-error="po-nota-category-error"
+                                    aria-invalid={Boolean(
+                                        form.errors.nota_category,
+                                    )}
+                                    aria-describedby={
+                                        form.errors.nota_category
+                                            ? "po-nota-category-error"
+                                            : undefined
+                                    }
+                                    onChange={(e) => {
+                                        setSubmitError(null);
+                                        form.clearErrors("nota_category");
                                         form.setData(
                                             "nota_category",
                                             e.target.value,
-                                        )
-                                    }
+                                        );
+                                    }}
                                     placeholder="Pasien, Dokter, Karyawan, dll."
-                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
                                 />
+                                {form.errors.nota_category && (
+                                    <p
+                                        id="po-nota-category-error"
+                                        role="alert"
+                                        className="mt-1 text-xs font-medium text-red-600"
+                                    >
+                                        {form.errors.nota_category}
+                                    </p>
+                                )}
                                 <datalist id="intake-create-purposes">
                                     <option value="Pasien" />
                                     <option value="Dokter" />
@@ -1298,11 +1469,13 @@ export default function OrderIntakesIndex({
                                         className="peer sr-only"
                                         aria-describedby="po-formats"
                                         accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
-                                        onChange={(event) =>
+                                        onChange={(event) => {
+                                            setSubmitError(null);
+                                            form.clearErrors("file");
                                             handleFileChange(
                                                 event.target.files?.[0] ?? null,
-                                            )
-                                        }
+                                            );
+                                        }}
                                     />
                                     <label
                                         htmlFor="po-file"
@@ -1342,9 +1515,11 @@ export default function OrderIntakesIndex({
                                     id="po-message"
                                     rows={5}
                                     value={form.data.raw_text}
-                                    onChange={(e) =>
-                                        form.setData("raw_text", e.target.value)
-                                    }
+                                    onChange={(e) => {
+                                        setSubmitError(null);
+                                        form.clearErrors("raw_text");
+                                        form.setData("raw_text", e.target.value);
+                                    }}
                                     placeholder={
                                         "PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"
                                     }
@@ -1359,53 +1534,47 @@ export default function OrderIntakesIndex({
                         )}
                         </fieldset>
 
+                        {bannerErrors.length > 0 && (
+                            <div
+                                role="alert"
+                                className="rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs font-medium text-danger-text"
+                            >
+                                {bannerErrors.length === 1 ? (
+                                    <p>{bannerErrors[0]}</p>
+                                ) : (
+                                    <ul className="list-disc space-y-1 pl-4">
+                                        {bannerErrors.map((msg) => (
+                                            <li key={msg}>{msg}</li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        )}
+
                         <div className="flex flex-wrap justify-end gap-3 pt-2">
                             <Button
                                 type="button"
                                 variant="outline"
-                                disabled={form.processing}
-                                onClick={() => setCreateOpen(false)}
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setSubmitError(null);
+                                    setCreateOpen(false);
+                                }}
                             >
                                 Batal
                             </Button>
                             <Button
                                 type="button"
                                 variant="outline"
-                                disabled={!!manualReason}
+                                disabled={isSubmitting || !customers.length}
                                 aria-describedby={
                                     manualReason ? "po-reason" : undefined
                                 }
-                                onClick={(event) =>
-                                    event.currentTarget.form?.reportValidity() &&
-                                    router.post(
-                                        "/order-intakes",
-                                        {
-                                            customer_id: form.data.customer_id,
-                                            source_type: "manual",
-                                            delivery_date:
-                                                form.data.delivery_date || null,
-                                            nota_category:
-                                                form.data.nota_category.trim() ||
-                                                null,
-                                        },
-                                        {
-                                            onSuccess: (page) => {
-                                                const flash = (
-                                                    page.props as {
-                                                        flash?: {
-                                                            error?: string;
-                                                        };
-                                                    }
-                                                ).flash;
-                                                if (!flash?.error) {
-                                                    clearManualDraft();
-                                                }
-                                            },
-                                        },
-                                    )
-                                }
+                                onClick={handleManualSubmit}
                             >
-                                Input manual atau pesan WA
+                                {manualSubmitting
+                                    ? "Memproses..."
+                                    : "Input manual atau pesan WA"}
                             </Button>
                             <Button
                                 type="submit"

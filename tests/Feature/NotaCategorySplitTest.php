@@ -148,7 +148,7 @@ class NotaCategorySplitTest extends TestCase
         $orders = SupplyOrder::query()->where('intake_id', $intake->id)->with('items')->orderBy('id')->get();
         $this->assertCount(3, $orders);
         $this->assertSame(['Pasien', 'Dokter', 'Karyawan'], $orders->pluck('nota_category')->all());
-        $this->assertSame(['011226-HPSN', '021226-HPSN', '031226-HPSN'], $orders->pluck('nota_number')->all());
+        $this->assertSame(['011226-HPSN-Pasien', '021226-HPSN-Dokter', '031226-HPSN-Karyawan'], $orders->pluck('nota_number')->all());
         $this->assertSame([$ayam->id], $orders[0]->items->pluck('ingredient_id')->all());
         $this->assertSame([$ikan->id], $orders[1]->items->pluck('ingredient_id')->all());
         $this->assertSame([$tempe->id], $orders[2]->items->pluck('ingredient_id')->all());

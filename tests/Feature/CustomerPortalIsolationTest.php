@@ -576,4 +576,18 @@ class CustomerPortalIsolationTest extends TestCase
 
         $this->actingAs($userB)->get(route('portal.intakes.review', $draftA))->assertForbidden();
     }
+
+    public function test_portal_invoices_page_exposes_official_payment_guide_contact(): void
+    {
+        $customer = Customer::factory()->create(['name' => 'RS Kontak Resmi', 'is_active' => true]);
+        $user = User::factory()->customer($customer->id)->create();
+
+        $this->actingAs($user)
+            ->get('/portal/invoices')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('paymentGuide.phone_display', '+62 81 25 25 5334')
+                ->where('paymentGuide.hours_label', fn ($value): bool => $value !== null && trim((string) $value) !== '')
+            );
+    }
 }

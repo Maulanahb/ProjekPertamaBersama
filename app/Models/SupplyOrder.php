@@ -83,6 +83,9 @@ class SupplyOrder extends Model
             $mmyy = ($date ?? now())->format('my');
             $baseSuffix = "{$mmyy}-{$notaCode}";
 
+            $sanitizedCategory = self::sanitizeNotaCategory($notaCategory);
+            $fullSuffix = $sanitizedCategory !== '' ? "{$baseSuffix}-{$sanitizedCategory}" : $baseSuffix;
+
             $existing = self::withTrashed()
                 ->where('nota_number', 'like', "%{$baseSuffix}%")
                 ->pluck('nota_number');
@@ -96,10 +99,10 @@ class SupplyOrder extends Model
             }
 
             $next = $maxSeq + 1;
-            $candidate = sprintf('%02d%s', $next, $baseSuffix);
+            $candidate = sprintf('%02d%s', $next, $fullSuffix);
             while (self::withTrashed()->where('nota_number', $candidate)->exists()) {
                 $next++;
-                $candidate = sprintf('%02d%s', $next, $baseSuffix);
+                $candidate = sprintf('%02d%s', $next, $fullSuffix);
             }
 
             return $candidate;
@@ -123,6 +126,23 @@ class SupplyOrder extends Model
         }
 
         return $candidate;
+    }
+
+    private static function sanitizeNotaCategory(?string $notaCategory): string
+    {
+        $clean = trim((string) ($notaCategory ?? ''));
+        if ($clean === '') {
+            return '';
+        }
+
+        $clean = (string) preg_replace('/[^A-Za-z0-9]+/', '-', $clean);
+        $clean = trim((string) preg_replace('/-+/', '-', $clean), '-');
+
+        if (strlen($clean) > 40) {
+            $clean = rtrim(substr($clean, 0, 40), '-');
+        }
+
+        return $clean;
     }
 
     public function recalculateTotals(): void

@@ -70,6 +70,19 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertSame('ikat', UnitNormalizer::normalize('Ikat '));
     }
 
+    public function test_unit_normalizer_preserves_descriptive_unknown_units_with_single_spaces(): void
+    {
+        $this->assertSame('kg', UnitNormalizer::normalize('k g'));
+        $this->assertSame('pack', UnitNormalizer::normalize('  PCK  '));
+        $this->assertSame('25 kg', UnitNormalizer::normalize('  25   kg  '));
+        $this->assertSame('botol merek 385 ml', UnitNormalizer::normalize("botol merek\u{00A0}385 ml"));
+        $this->assertSame('pack/500 gram', UnitNormalizer::normalize('pack/500 gram'));
+        $this->assertSame('refill merek 520 ml', UnitNormalizer::normalize('Refill Merek 520 ML'));
+        $this->assertSame('pcs', UnitNormalizer::normalize('   '));
+        $this->assertFalse(UnitNormalizer::isKnown('25 kg'));
+        $this->assertTrue(UnitNormalizer::isKnown('k g'));
+    }
+
     public function test_spreadsheet_parser_reads_csv_and_xlsx_with_decimal_quantities(): void
     {
         $parser = new SpreadsheetOrderParser;

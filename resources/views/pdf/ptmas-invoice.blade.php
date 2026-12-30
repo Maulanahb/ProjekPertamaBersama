@@ -8,9 +8,6 @@
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.45; }
         .draft { padding: 8px; border: 1px solid #b45309; background: #fffbeb; text-align: center; font-weight: bold; margin-bottom: 12px; }
         .draft, .overdue { color: #b45309; }
-        .top { border-bottom: 2px solid #1d4ed8; padding-bottom: 10px; margin-bottom: 14px; }
-        .brand { font-size: 14px; font-weight: bold; color: #1d4ed8; }
-        .doc-title { font-size: 16px; font-weight: bold; margin-top: 6px; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         thead { display: table-header-group; }
         tr, .note-box { page-break-inside: avoid; }
@@ -36,10 +33,10 @@
     @if ($invoice->isDraft())
         <div class="draft">DRAF INVOICE - BELUM DITERBITKAN</div>
     @endif
-    <div class="top">
-        <div class="brand">PT MAS Supply</div>
-        <div class="doc-title">INVOICE BULANAN {{ $invoice->invoice_number }}</div>
-    </div>
+    @include('pdf.partials.ptmas-kop', [
+        'subtitle' => 'PT MAS Supply — Supplier Bahan Makanan Rumah Sakit',
+        'docTitle' => 'INVOICE BULANAN '.$invoice->invoice_number,
+    ])
 
     <table class="meta">
         <tr>
@@ -215,7 +212,7 @@
             <td>
                 <div class="sign-label">Mengetahui / Diterima oleh,<br>Pihak Rumah Sakit</div>
                 <div class="sign-space"></div>
-                <div class="sign-line">{{ $invoice->customer?->name ?? 'Pihak Rumah Sakit' }}</div>
+                <div class="sign-line">( ............................................ )</div>
                 <div class="sign-role">Perwakilan Rumah Sakit</div>
             </td>
         </tr>

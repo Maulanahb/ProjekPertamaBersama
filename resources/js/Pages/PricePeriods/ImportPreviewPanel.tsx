@@ -83,6 +83,8 @@ const PREVIEW_ENDPOINT = '/admin/price-periods/import-preview';
 const PREVIEW_PAGE_SIZE = 25;
 const SKU_PICKER_LIMIT = 50;
 const MAX_PRICE = 999999999999;
+const LEGACY_XLS_MESSAGE =
+    'Format .xls (Excel lama) belum didukung. Simpan ulang berkas sebagai .xlsx atau .csv di Microsoft Excel / LibreOffice, lalu unggah kembali.';
 
 const FILE_FINGERPRINT_PATTERN = /^fp:[0-9a-f]{16}:\d+:-?\d+$/;
 const LEGACY_FILE_KEY_PATTERN = /^(.*):(\d+):(-?\d+)$/;
@@ -147,6 +149,10 @@ function normalizeSavedPreviewContext(value: unknown): PreviewContext | null {
 function isSupportedFile(file: File): boolean {
     const lower = file.name.toLowerCase();
     return lower.endsWith('.xlsx') || lower.endsWith('.csv');
+}
+
+function isLegacyXlsFile(file: File): boolean {
+    return file.name.toLowerCase().endsWith('.xls');
 }
 
 function isIsoDate(value: string): boolean {
@@ -619,6 +625,9 @@ export default function ImportPreviewPanel({
         if (!file) {
             return 'Pilih berkas Excel (.xlsx) atau CSV (.csv) terlebih dahulu.';
         }
+        if (isLegacyXlsFile(file)) {
+            return LEGACY_XLS_MESSAGE;
+        }
         if (!isSupportedFile(file)) {
             return 'Format berkas tidak didukung. Unggah berkas .xlsx atau .csv.';
         }
@@ -746,7 +755,9 @@ export default function ImportPreviewPanel({
         setLoading(false);
         setSelectedFile(file);
         clearPreviewData('');
-        if (file && !isSupportedFile(file)) {
+        if (file && isLegacyXlsFile(file)) {
+            setError(LEGACY_XLS_MESSAGE);
+        } else if (file && !isSupportedFile(file)) {
             setError('Format berkas tidak didukung. Unggah berkas .xlsx atau .csv.');
         }
     };

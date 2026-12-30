@@ -29,7 +29,7 @@
     </style>
 </head>
 <body class="min-h-screen bg-canvas p-4 font-sans text-ink sm:p-6"
-      x-data="digitalSignatureApp(@js('Pak Iwan'), @js($hospitalName), @js($ownerSignatureDataUri ?? null), @js((bool) ($canPersistOwnerSig ?? false)), @js(!empty($canPersistOwnerSig) ? route('admin.owner-signature.store') : ''))"
+      x-data="digitalSignatureApp(@js('Pak Iwan'), @js(''), @js($ownerSignatureDataUri ?? null), @js((bool) ($canPersistOwnerSig ?? false)), @js(!empty($canPersistOwnerSig) ? route('admin.owner-signature.store') : ''))"
       x-init="initSignatures()">
 
     <main class="print-container mx-auto max-w-4xl rounded-card bg-white p-6 shadow-card sm:p-8 print:rounded-none print:p-0 print:shadow-none">
@@ -75,11 +75,17 @@
             </div>
         @endif
 
-        <div class="border-b-2 border-primary pb-3">
-            <div class="font-display text-lg font-bold text-primary">PT MAS &mdash; SUPPLIER BAHAN MAKANAN RUMAH SAKIT</div>
-            <p class="mt-0.5 text-xs text-muted">Pasokan Harian Bahan Segar, Hewani, Frozen &amp; Groceries &middot; Malang &middot; Kepanjen &middot; Pasuruan &middot; Bali</p>
+        <header class="border-b-2 border-primary pb-3">
+            <div class="flex flex-wrap items-center gap-3 sm:flex-nowrap print:flex-nowrap">
+                <img src="{{ asset('images/logo-ptmas-mark.png') }}" alt="Logo PT. Manggala Areta Solusindo" width="363" height="108" class="h-8 w-auto shrink-0 object-contain">
+                <div class="min-w-0">
+                    <div class="font-display text-lg font-bold leading-tight text-primary">{{ config('mitra.name', 'PT. Manggala Areta Solusindo') }}</div>
+                    <p class="mt-0.5 text-xs font-semibold text-ink">PT MAS Supply &mdash; Pasokan Harian Bahan Segar, Hewani, Frozen &amp; Groceries</p>
+                    <p class="mt-0.5 text-xs text-muted">{{ config('mitra.address') }} &middot; HP: {{ config('mitra.phone_display') }}</p>
+                </div>
+            </div>
             <h1 class="mt-2 font-display text-base font-bold text-ink">{{ $docTitle }}</h1>
-        </div>
+        </header>
 
         <div class="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2 print:grid-cols-2">
             <div>

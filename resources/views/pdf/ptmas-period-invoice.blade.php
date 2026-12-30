@@ -7,10 +7,6 @@
         @page { margin: 22px 24px; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 9.5px; color: #0f172a; line-height: 1.42; }
         .draft { padding: 7px 10px; border: 1px solid #b45309; background: #fffbeb; color: #92400e; text-align: center; font-weight: bold; margin-bottom: 10px; }
-        .top { border-bottom: 2px solid #1d4ed8; padding-bottom: 8px; margin-bottom: 12px; }
-        .brand { font-size: 13px; font-weight: bold; color: #1d4ed8; }
-        .sub { font-size: 8.5px; color: #475569; margin-top: 2px; }
-        .doc-title { font-size: 15px; font-weight: bold; margin-top: 5px; }
         .section-title { font-size: 10.5px; font-weight: bold; color: #1e3a8a; margin: 14px 0 6px; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         thead { display: table-header-group; }
@@ -45,14 +41,19 @@
     @endphp
 
     @if ($summary['is_draft_banner'])
-        <div class="draft">REKAP TAGIHAN PERIODE ({{ strtoupper($summary['document_status_label']) }}) — HANYA NOTA FINAL</div>
+        @php
+            $statusLabel = trim((string) ($summary['document_status_label'] ?? 'Draf'));
+            $bannerText = str_starts_with(mb_strtolower($statusLabel), 'rekap tagihan periode')
+                ? mb_strtoupper($statusLabel).' — HANYA NOTA FINAL'
+                : 'REKAP TAGIHAN PERIODE · '.mb_strtoupper($statusLabel).' — HANYA NOTA FINAL';
+        @endphp
+        <div class="draft">{{ $bannerText }}</div>
     @endif
 
-    <div class="top">
-        <div class="brand">PT MAS Supply</div>
-        <div class="sub">Dokumen Penagihan Bulanan Rumah Sakit — Hanya Nota Final (Terkirim) dan Koreksi Tagihan</div>
-        <div class="doc-title">INVOICE BULANAN PERIODE {{ strtoupper($dataset['period_label']) }}</div>
-    </div>
+    @include('pdf.partials.ptmas-kop', [
+        'subtitle' => 'PT MAS Supply — Dokumen Penagihan Bulanan Rumah Sakit — Hanya Nota Final (Terkirim) dan Koreksi Tagihan',
+        'docTitle' => 'INVOICE BULANAN PERIODE '.strtoupper($dataset['period_label']),
+    ])
 
     <table class="meta">
         <tr>
@@ -279,7 +280,7 @@
             <td>
                 <div class="sign-label">Mengetahui / Diterima oleh,<br>Pihak Rumah Sakit</div>
                 <div class="sign-space"></div>
-                <div class="sign-line">{{ $customer['name'] ?? 'Pihak Rumah Sakit' }}</div>
+                <div class="sign-line">( ............................................ )</div>
                 <div class="sign-role">Perwakilan Rumah Sakit</div>
             </td>
         </tr>
