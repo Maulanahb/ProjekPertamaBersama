@@ -8,6 +8,8 @@ import OwnerFinancialReportPanel, {
 } from '@/Components/Analytics/OwnerFinancialReportPanel';
 import PurchasePriceRiskPanel from '@/Components/Analytics/PurchasePriceRiskPanel';
 import MiniSparkline from '@/Components/Charts/MiniSparkline';
+import ActionQueueCard from '@/Components/Dashboard/ActionQueueCard';
+import BiInsightPanels from '@/Components/Dashboard/BiInsightPanels';
 import ExecutiveKpiStrip from '@/Components/Dashboard/ExecutiveKpiStrip';
 import HospitalPerformanceSection from '@/Components/Dashboard/HospitalPerformanceSection';
 import {
@@ -59,8 +61,14 @@ export default function PtMasAdminDashboard({
     today,
     canViewProfit = true,
     selectedCustomerId = null,
+    analyticsMode = false,
     activeOrders = [],
     heroMetrics,
+    biFinance,
+    kpiBreakdowns,
+    actionQueue = [],
+    biFunnel = [],
+    monthlyTargets,
     dailyTrend,
     summary,
     timeReconciliation,
@@ -82,7 +90,8 @@ export default function PtMasAdminDashboard({
     const { url, props: pageProps } = usePage();
     const { auth, errors, app, adminFlowCounts } = pageProps;
     const canAccessWarehouse = Boolean(auth.permissions?.['warehouse.access']);
-    const isMarginPage = url.startsWith('/admin/margin');
+    const isMarginPage =
+        Boolean(analyticsMode) || url.startsWith('/admin/margin') || url.startsWith('/admin/analytics');
 
     const safeActiveOrders = Array.isArray(activeOrders) ? activeOrders : [];
     const safeComparisonCustomers = Array.isArray(comparisonCustomers) ? comparisonCustomers : [];
@@ -116,9 +125,11 @@ export default function PtMasAdminDashboard({
         if (isMarginPage && marginTab !== 'overview') {
             params.tab = marginTab;
         }
-        router.get(isMarginPage ? '/admin/margin' : '/admin/dashboard', params, {
-            preserveScroll: true,
-        });
+        router.get(
+            isMarginPage ? (url.startsWith('/admin/analytics') ? '/admin/analytics' : '/admin/margin') : '/admin/dashboard',
+            params,
+            { preserveScroll: true },
+        );
     };
 
     const [poQueueTab, setPoQueueTab] = useState<'review' | 'active'>(() =>
@@ -410,6 +421,8 @@ export default function PtMasAdminDashboard({
                 selectedCustomerId={selectedCustomerId}
                 canViewProfit={canViewProfit}
                 heroMetrics={heroMetrics}
+                biFinance={biFinance}
+                kpiBreakdowns={kpiBreakdowns}
                 summary={summary}
                 filteredOrderCount={filteredOrderCount}
                 poPerluTinjauCount={poPerluTinjauCount}
@@ -569,6 +582,9 @@ export default function PtMasAdminDashboard({
                             </div>
                         </Alert>
                     )}
+
+                    {/* Priority Action Queue (max 5 items from ActionQueueService) */}
+                    <ActionQueueCard items={actionQueue} />
 
                     {/* Active PO Queue */}
                     <section
@@ -814,6 +830,19 @@ export default function PtMasAdminDashboard({
                         )}
                     </section>
 
+                    {/* BI Insight Strip: Aging Piutang & DSO + Funnel PO + Read-only Targets */}
+                    <BiInsightPanels
+                        period={period}
+                        periodLabel={periodLabel}
+                        selectedCustomerId={selectedCustomerId}
+                        canViewProfit={canViewProfit}
+                        heroMetrics={heroMetrics}
+                        biFinance={biFinance}
+                        biFunnel={biFunnel}
+                        monthlyTargets={monthlyTargets}
+                        allowTargetEdit={false}
+                    />
+
                     {/* Super Admin: Unified RS Performance & Margin Analytics CTA */}
                     {canViewProfit && (
                         <>
@@ -900,6 +929,17 @@ export default function PtMasAdminDashboard({
                     <div id="margin-panel-overview" role="tabpanel" aria-labelledby="margin-tab-overview" hidden={marginTab !== 'overview'}>
                         {marginTab === 'overview' && (
                             <div className="space-y-6">
+                                <BiInsightPanels
+                                    period={period}
+                                    periodLabel={periodLabel}
+                                    selectedCustomerId={selectedCustomerId}
+                                    canViewProfit={canViewProfit}
+                                    heroMetrics={heroMetrics}
+                                    biFinance={biFinance}
+                                    biFunnel={biFunnel}
+                                    monthlyTargets={monthlyTargets}
+                                    allowTargetEdit
+                                />
                                 <HospitalPerformanceSection
                                     period={period}
                                     periodLabel={periodLabel}

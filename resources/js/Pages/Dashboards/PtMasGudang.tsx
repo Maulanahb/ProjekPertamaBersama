@@ -1,4 +1,7 @@
 import { router } from '@inertiajs/react';
+import type { CSSProperties } from 'react';
+import ActionQueueCard from '@/Components/Dashboard/ActionQueueCard';
+import type { ActionQueueItem, DeliveryQuality } from '@/Components/Dashboard/types';
 import { FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
@@ -28,6 +31,8 @@ interface Props {
         pending_receipts: number;
         low_stock_count: number;
     };
+    actionQueue?: ActionQueueItem[];
+    deliveryQuality?: DeliveryQuality | null;
     fulfillmentQueue: Array<{
         id: number;
         customer_id?: number;
@@ -64,6 +69,8 @@ export default function PtMasGudangDashboard({
     customers = [],
     selectedCustomerId = '',
     stats,
+    actionQueue = [],
+    deliveryQuality,
     fulfillmentQueue,
     pendingReceipts,
     lowStockItems,
@@ -190,6 +197,67 @@ export default function PtMasGudangDashboard({
                     <dd className="mt-1 text-xs text-muted">Klik angka untuk buka penerimaan vendor atau kartu stok</dd>
                 </div>
             </dl>
+
+            {/* Prioritas Operasional Gudang */}
+            <ActionQueueCard
+                items={actionQueue}
+                title="Prioritas Gudang Hari Ini"
+                subtitle="Urutan tugas terlambat, belanja hari ini, dan cek fisik yang perlu didahulukan."
+            />
+
+            {/* Kualitas Pengiriman & Akurasi Timbang (tanpa data harga) */}
+            {deliveryQuality && (
+                <section
+                    aria-label={`Kualitas pengiriman ${deliveryQuality.period_label}`}
+                    className="bento-card mb-6 grid grid-cols-1 gap-4 p-5 sm:grid-cols-2"
+                >
+                    <div className="min-w-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-ink">
+                                {`Ketepatan Jadwal Kirim · ${deliveryQuality.period_label}`}
+                            </span>
+                            <Badge variant={deliveryQuality.on_time_rate_pct != null && deliveryQuality.on_time_rate_pct >= 90 ? 'success' : 'neutral'}>
+                                {deliveryQuality.on_time_rate_pct != null
+                                    ? `${formatDecimal(deliveryQuality.on_time_rate_pct, 1)}%`
+                                    : '-'}
+                            </Badge>
+                        </div>
+                        <progress
+                            className="mas-progress h-2 w-full"
+                            max={100}
+                            value={deliveryQuality.on_time_rate_pct ?? 0}
+                            aria-label="Persentase pengiriman tepat waktu"
+                            style={{ '--progress-bar-fill': '#15803D', '--progress-bar-track': '#ECEEF1' } as CSSProperties}
+                        />
+                        <p className="text-xs text-muted tabular-nums">
+                            {`${deliveryQuality.on_time_count} tepat waktu · ${deliveryQuality.late_count} terlambat (${deliveryQuality.total_delivered} kiriman)`}
+                        </p>
+                    </div>
+
+                    <div className="min-w-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-ink">
+                                {`Akurasi Timbang · ${deliveryQuality.period_label}`}
+                            </span>
+                            <Badge variant={deliveryQuality.exact_rate_pct != null && deliveryQuality.exact_rate_pct >= 90 ? 'success' : 'neutral'}>
+                                {deliveryQuality.exact_rate_pct != null
+                                    ? `${formatDecimal(deliveryQuality.exact_rate_pct, 1)}%`
+                                    : '-'}
+                            </Badge>
+                        </div>
+                        <progress
+                            className="mas-progress h-2 w-full"
+                            max={100}
+                            value={deliveryQuality.exact_rate_pct ?? 0}
+                            aria-label="Persentase akurasi berat kirim"
+                            style={{ '--progress-bar-fill': '#14532D', '--progress-bar-track': '#ECEEF1' } as CSSProperties}
+                        />
+                        <p className="text-xs text-muted tabular-nums">
+                            {`${deliveryQuality.exact_count} sesuai PO · ${deliveryQuality.short_count} kurang · ${deliveryQuality.over_count} lebih`}
+                        </p>
+                    </div>
+                </section>
+            )}
 
             {/* Antrean Belanja & Packing per Rumah Sakit */}
             <div className="bento-card mb-6 overflow-hidden">

@@ -1,10 +1,13 @@
+import type { CSSProperties } from 'react';
+import ActionQueueCard from '@/Components/Dashboard/ActionQueueCard';
+import type { ActionQueueItem, SpendAnalytics } from '@/Components/Dashboard/types';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getSupplyOrderStatus } from '@/lib/statuses';
-import { formatCompactDate, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
 
 interface Props {
     customer: {
@@ -22,6 +25,8 @@ interface Props {
         pending_intakes: number;
         unpaid_invoices_total: number;
     };
+    actionQueue?: ActionQueueItem[];
+    spendAnalytics?: SpendAnalytics | null;
     recentOrders: Array<{
         id: number;
         order_number: string;
@@ -57,7 +62,7 @@ interface Props {
     }>;
 }
 
-export default function CustomerPortalDashboard({ customer, stats, recentOrders, draftIntakes = [], pendingIntakes }: Props) {
+export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], spendAnalytics, recentOrders, draftIntakes = [], pendingIntakes }: Props) {
     return (
         <ErpLayout title={`Portal ${customer.name}`}>
             <PageHeader
@@ -118,6 +123,87 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                     </dd>
                 </div>
             </dl>
+
+            <ActionQueueCard
+                items={actionQueue}
+                title="Perlu Tindak Lanjut"
+                subtitle="Ringkasan invoice jatuh tempo dan draf pesanan rumah sakit Anda."
+            />
+
+            {spendAnalytics && (
+                <section
+                    aria-label={`Ringkasan belanja ${spendAnalytics.period_label}`}
+                    className="bento-card mb-6 grid grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-2"
+                >
+                    <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-sm font-semibold text-ink">
+                                {`Realisasi Belanja · ${spendAnalytics.period_label}`}
+                            </h2>
+                            {spendAnalytics.mom_change_pct !== null && (
+                                <Badge variant={spendAnalytics.mom_change_pct > 0 ? 'info' : 'success'}>
+                                    {`${spendAnalytics.mom_change_pct > 0 ? '+' : ''}${formatDecimal(spendAnalytics.mom_change_pct, 1)}% vs ${spendAnalytics.previous_period_label}`}
+                                </Badge>
+                            )}
+                        </div>
+                        <p className="text-2xl font-bold text-ink tabular-nums">
+                            {formatRupiah(spendAnalytics.current_spend)}
+                        </p>
+                        <p className="text-xs text-muted tabular-nums">
+                            {`${spendAnalytics.current_orders_count} nota selesai · ${spendAnalytics.previous_period_label}: ${formatRupiah(spendAnalytics.previous_spend)} (${spendAnalytics.previous_orders_count} nota)`}
+                        </p>
+                        <div className="flex flex-wrap gap-2 pt-1 text-xs">
+                            {spendAnalytics.overdue_count > 0 && (
+                                <Badge variant="danger">
+                                    {`${spendAnalytics.overdue_count} lewat jatuh tempo (${formatRupiah(spendAnalytics.overdue_total)})`}
+                                </Badge>
+                            )}
+                            {spendAnalytics.due_soon_count > 0 && (
+                                <Badge variant="warning">
+                                    {`${spendAnalytics.due_soon_count} segera jatuh tempo (${formatRupiah(spendAnalytics.due_soon_total)})`}
+                                </Badge>
+                            )}
+                            {spendAnalytics.nearest_due_date && (
+                                <span className="self-center text-muted tabular-nums">
+                                    {`Terdekat: ${spendAnalytics.nearest_due_invoice_number ?? 'Invoice'} (${formatCompactDate(spendAnalytics.nearest_due_date)})`}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="min-w-0">
+                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
+                            Kategori Belanja Teratas
+                        </h3>
+                        {spendAnalytics.top_categories.length === 0 ? (
+                            <p className="py-4 text-xs text-muted">
+                                Belum ada transaksi selesai pada periode ini.
+                            </p>
+                        ) : (
+                            <ul className="space-y-2">
+                                {spendAnalytics.top_categories.map((cat) => (
+                                    <li key={cat.category} className="space-y-1">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                                            <span className="font-medium text-ink">{cat.category}</span>
+                                            <span className="text-muted">
+                                                <strong className="font-semibold text-ink">{formatRupiah(cat.total_spend)}</strong>
+                                                {` · ${formatDecimal(cat.share_pct, 1)}%`}
+                                            </span>
+                                        </div>
+                                        <progress
+                                            className="mas-progress h-1.5 w-full"
+                                            max={100}
+                                            value={Math.min(Math.max(cat.share_pct, 0), 100)}
+                                            aria-label={`Porsi belanja ${cat.category}`}
+                                            style={{ '--progress-bar-fill': '#15803D', '--progress-bar-track': '#ECEEF1' } as CSSProperties}
+                                        />
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </section>
+            )}
 
             {draftIntakes.length > 0 && (
                 <div className="mb-6 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card">
