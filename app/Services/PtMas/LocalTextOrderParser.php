@@ -23,7 +23,7 @@ class LocalTextOrderParser
             $externalPo = strtoupper(trim($m[1]));
         }
 
-        $unitPattern = 'kg|kilo|kilogram|gram|gr|pack|pak|px|pck|btl|botol|pcs|ikat|ikt|bks|bungkus|liter|ltr|sisir|dus|karton|box|slop|kaleng|klg|buah|bh|galon|sak|renteng|rtg|roll|kotak|ktk|butir|btr';
+        $unitPattern = 'kg|kilo|kilogram|gram|gr|g|ons|hg|mg|pack|pak|px|pck|btl|botol|pcs|pc|ikat|ikt|bks|bungkus|liter|ltr|l|ml|cc|sisir|dus|karton|box|slop|kaleng|klg|buah|bh|bj|biji|galon|sak|renteng|rtg|roll|rol|kotak|ktk|butir|btr|batang|btg|siung|lembar|lbr|sachet|sct|porsi|pax|ekor|potong|ptg|papan|tray';
         $items = [];
         $warnings = [];
 
@@ -66,8 +66,43 @@ class LocalTextOrderParser
                 $cleanLine = trim((string) preg_replace('/@\s*(?:rp\.?\s*)?[\d\.,]+\s*$/i', '', $cleanLine));
             }
 
-            // Pola 1: "Nama barang 3,5 kg [catatan]"
-            if (preg_match('/^(.+?)\s+[:=]?\s*(\d+(?:[\.,]\d+)?)\s*('.$unitPattern.')\b(.*)$/i', $cleanLine, $im)) {
+            // Pola nominal rupiah (Opsi A R5): "wortel Rp10.000", "wortel 10 ribu", "item Rp0", "item -Rp10.000"
+            // Simpan sebagai catatan nominal (qty=0, unit='') dan tahan approval agar tidak dibaca sebagai qty fisik.
+            if ($poPrice === null && preg_match('/^(.+?)\s*[:=]?\s*(-)?\s*(?:(?:rp\.?|rupiah)\s*(-)?\s*([\d\.,]+)(?:\s*(ribu|rb|k))?|([\d\.,]+)\s*(ribu|rb|k))$/iu', $cleanLine, $rm)
+                && ! preg_match('/^(?:total|subtotal|jumlah|harga|ongkir|diskon)\b/i', trim($rm[1]))) {
+                $name = trim($rm[1], " \t:-");
+                $isNeg = ($rm[2] ?? '') === '-' || ($rm[3] ?? '') === '-';
+                $rawNum = ($rm[4] ?? '') !== '' ? $rm[4] : ($rm[6] ?? '');
+                $suffix = strtolower(($rm[5] ?? '') !== '' ? $rm[5] : ($rm[7] ?? ''));
+                $parsedNominal = $this->parseRupiahNominal($rawNum, $suffix);
+                if ($isNeg) {
+                    $parsedNominal = -$parsedNominal;
+                }
+
+                if ($name !== '') {
+                    if ($parsedNominal > 0) {
+                        $formattedRp = 'Rp'.number_format($parsedNominal, 0, ',', '.');
+                        $nominalNote = "Pesanan nominal {$formattedRp} — isi jumlah & satuan aktual sebelum menyetujui";
+                        $warnings[] = "Baris «{$cleanLine}» memakai nominal rupiah ({$formattedRp}), bukan jumlah fisik. Konfirmasi jumlah dan satuan aktual sebelum menyetujui.";
+                    } else {
+                        $nominalNote = "Nominal rupiah tidak valid pada «{$cleanLine}» — isi jumlah positif & satuan sebelum menyetujui";
+                        $warnings[] = "Nominal rupiah pada «{$cleanLine}» harus lebih dari Rp0. Perbaiki sebelum menyetujui.";
+                    }
+
+                    $items[] = [
+                        'raw_name' => $name,
+                        'quantity' => 0.0,
+                        'unit' => '',
+                        'po_unit_price' => null,
+                        'notes' => trim(($notes !== null ? $notes.' · ' : '').$nominalNote),
+                    ];
+
+                    continue;
+                }
+            }
+
+            // Pola 1: "Nama barang 3,5 kg [catatan]" (termasuk deteksi qty <= 0 seperti "Wortel 0 kg" atau "sawi -2 ikat")
+            if (preg_match('/^(.+?)\s+[:=]?\s*(-?\d+(?:[\.,]\d+)?)\s*('.$unitPattern.')\b(.*)$/i', $cleanLine, $im)) {
                 $name = trim($im[1], " \t:-");
                 $qty = (float) str_replace(',', '.', $im[2]);
                 $unit = UnitNormalizer::normalize($im[3]);
@@ -76,32 +111,54 @@ class LocalTextOrderParser
                     $notes = $tail;
                 }
 
-                if ($name !== '' && $qty > 0) {
-                    $items[] = [
-                        'raw_name' => $name,
-                        'quantity' => round($qty, 3),
-                        'unit' => $unit,
-                        'po_unit_price' => $poPrice,
-                        'notes' => $notes,
-                    ];
+                if ($name !== '') {
+                    if ($qty > 0) {
+                        $items[] = [
+                            'raw_name' => $name,
+                            'quantity' => round($qty, 3),
+                            'unit' => $unit,
+                            'po_unit_price' => $poPrice,
+                            'notes' => $notes,
+                        ];
+                    } else {
+                        $warnings[] = "Jumlah pada «{$cleanLine}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                        $items[] = [
+                            'raw_name' => $name,
+                            'quantity' => 0.0,
+                            'unit' => $unit,
+                            'po_unit_price' => $poPrice,
+                            'notes' => trim(($notes !== null ? $notes.' · ' : '')."Jumlah asli tidak valid: {$im[2]} {$unit}"),
+                        ];
+                    }
                 }
 
                 continue;
             }
 
-            // Pola 2: "3,5 kg Nama barang"
-            if (preg_match('/^(\d+(?:[\.,]\d+)?)\s*('.$unitPattern.')\s+(.+)$/i', $cleanLine, $im)) {
+            // Pola 2: "3,5 kg Nama barang" (termasuk deteksi qty <= 0)
+            if (preg_match('/^(-?\d+(?:[\.,]\d+)?)\s*('.$unitPattern.')\s+(.+)$/i', $cleanLine, $im)) {
                 $qty = (float) str_replace(',', '.', $im[1]);
                 $unit = UnitNormalizer::normalize($im[2]);
                 $name = trim($im[3], " \t:-");
-                if ($name !== '' && $qty > 0) {
-                    $items[] = [
-                        'raw_name' => $name,
-                        'quantity' => round($qty, 3),
-                        'unit' => $unit,
-                        'po_unit_price' => $poPrice,
-                        'notes' => $notes,
-                    ];
+                if ($name !== '') {
+                    if ($qty > 0) {
+                        $items[] = [
+                            'raw_name' => $name,
+                            'quantity' => round($qty, 3),
+                            'unit' => $unit,
+                            'po_unit_price' => $poPrice,
+                            'notes' => $notes,
+                        ];
+                    } else {
+                        $warnings[] = "Jumlah pada «{$cleanLine}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                        $items[] = [
+                            'raw_name' => $name,
+                            'quantity' => 0.0,
+                            'unit' => $unit,
+                            'po_unit_price' => $poPrice,
+                            'notes' => trim(($notes !== null ? $notes.' · ' : '')."Jumlah asli tidak valid: {$im[1]} {$unit}"),
+                        ];
+                    }
                 }
             } elseif (preg_match('/^(.+?)\s+(\d+(?:[.,]\d+)?[oil]+\s*('.$unitPattern.'))$/i', $cleanLine, $im)) {
                 $warnings[] = "Periksa jumlah dan satuan pada «{$cleanLine}». Masukkan jumlah sesuai pesanan asli.";
@@ -112,14 +169,43 @@ class LocalTextOrderParser
                     'po_unit_price' => $poPrice,
                     'notes' => trim(($notes ?? '').' Jumlah asli: '.$im[2]),
                 ];
-            } elseif (preg_match('/^(?:\d+\s+)?(\p{L}.*?)\s+(\d+(?:[.,]\d+)?)$/u', $cleanLine, $im)
+            } elseif (preg_match('/^(.+?)\s+[:=]?\s*(-?\d+(?:[\.,]\d+)?)\s*([a-zA-Z][a-zA-Z0-9\-_]{1,24})$/u', $cleanLine, $im)
+                && ! preg_match('/^(?:total|subtotal|jumlah|jam|pukul|harga|no\.?|nomor|mohon|catatan|tgl|tanggal|po|kirim)\b/i', trim($im[1]))) {
+                // Pola satuan tak dikenal (mis. "sawi 2 satuan-X"): tetap pertahankan baris, tandai & tahan sebelum approval.
+                $name = trim($im[1], " \t:-");
+                $qty = (float) str_replace(',', '.', $im[2]);
+                $rawUnit = trim($im[3]);
+                if ($name !== '') {
+                    $warnings[] = "Satuan «{$rawUnit}» pada «{$cleanLine}» belum dikenali. Sesuaikan dengan satuan katalog/kontrak sebelum menyetujui.";
+                    $extraNotes = [];
+                    if ($qty <= 0) {
+                        $warnings[] = "Jumlah pada «{$cleanLine}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                        $extraNotes[] = "Jumlah asli tidak valid: {$im[2]} {$rawUnit}";
+                    }
+                    $extraNotes[] = "Satuan asli belum dikenali: {$rawUnit}";
+                    $items[] = [
+                        'raw_name' => $name,
+                        'quantity' => $qty > 0 ? round($qty, 3) : 0.0,
+                        'unit' => strtolower($rawUnit),
+                        'po_unit_price' => $poPrice,
+                        'notes' => trim(($notes !== null ? $notes.' · ' : '').implode(' · ', $extraNotes)),
+                    ];
+                }
+            } elseif (preg_match('/^(?:\d+\s+)?(\p{L}.*?)\s+(-?\d+(?:[.,]\d+)?)$/u', $cleanLine, $im)
                 && ! preg_match('/^(?:total|subtotal|jumlah|jam|pukul|harga|no\.?|nomor|mohon|catatan)\b/i', $im[1])) {
+                $qty = (float) str_replace(',', '.', $im[2]);
+                $warnings[] = "Satuan belum tercantum pada «{$cleanLine}». Lengkapi satuan sebelum menyetujui.";
+                if ($qty <= 0) {
+                    $warnings[] = "Jumlah pada «{$cleanLine}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                }
                 $items[] = [
                     'raw_name' => trim($im[1], " \t:-"),
-                    'quantity' => round((float) str_replace(',', '.', $im[2]), 3),
+                    'quantity' => $qty > 0 ? round($qty, 3) : 0.0,
                     'unit' => '',
                     'po_unit_price' => $poPrice,
-                    'notes' => $notes,
+                    'notes' => $qty <= 0
+                        ? trim(($notes !== null ? $notes.' · ' : '')."Jumlah asli tidak valid: {$im[2]}")
+                        : $notes,
                 ];
             }
         }
@@ -151,5 +237,25 @@ class LocalTextOrderParser
         }
 
         return $fields;
+    }
+
+    private function parseRupiahNominal(string $rawNumber, string $suffix): float
+    {
+        $trimmed = trim($rawNumber);
+        if ($trimmed === '') {
+            return 0.0;
+        }
+
+        if ($suffix !== '') {
+            $base = (float) str_replace(',', '.', $trimmed);
+
+            return round($base * 1000, 2);
+        }
+
+        if (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $trimmed)) {
+            return round((float) str_replace(',', '.', str_replace('.', '', $trimmed)), 2);
+        }
+
+        return round((float) str_replace(',', '.', $trimmed), 2);
     }
 }

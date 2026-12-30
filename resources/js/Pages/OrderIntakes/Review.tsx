@@ -854,17 +854,40 @@ export default function OrderIntakeReview({
         corrected_order_date: '',
     });
 
+    const knownCatalogUnits = useMemo(() => {
+        const set = new Set<string>([
+            'kg', 'kilo', 'kilogram', 'gram', 'gr', 'g', 'ons', 'hg', 'mg', 'miligram',
+            'pack', 'pak', 'px', 'pck', 'btl', 'botol', 'pcs', 'pc', 'ikat', 'ikt',
+            'bks', 'bungkus', 'liter', 'ltr', 'l', 'ml', 'mililiter', 'cc', 'sisir',
+            'dus', 'karton', 'box', 'slop', 'kaleng', 'klg', 'buah', 'bh', 'bj', 'biji',
+            'galon', 'sak', 'renteng', 'rtg', 'roll', 'rol', 'kotak', 'ktk', 'butir', 'btr',
+            'batang', 'btg', 'siung', 'lembar', 'lbr', 'sachet', 'sct', 'porsi', 'pax',
+            'ekor', 'potong', 'ptg', 'papan', 'tray',
+        ]);
+        for (const sku of catalog) {
+            const u = sku.unit.trim().toLowerCase();
+            if (u) set.add(u);
+        }
+        return set;
+    }, [catalog]);
+
     const rowIssues = useMemo<Array<RowIssue[]>>(() => {
         return rows.map((row) => {
             const list: RowIssue[] = [];
+            const trimmedUnit = row.unit.trim().toLowerCase();
             if (!row.ingredient_id) {
                 list.push({
                     code: 'unmapped',
                     label: row.candidates.length > 1 ? 'Perlu diperiksa · kandidat ganda' : 'Perlu diperiksa · belum cocok katalog',
                 });
+                if (!trimmedUnit) {
+                    list.push({ code: 'unit', label: 'Perlu diperiksa · satuan kosong' });
+                } else if (!knownCatalogUnits.has(trimmedUnit)) {
+                    list.push({ code: 'unit', label: `Perlu diperiksa · satuan "${row.unit.trim()}" belum dikenali` });
+                }
             } else {
                 const sku = catalogById.get(row.ingredient_id);
-                if (!sku || !row.unit || sku.unit.toLowerCase() !== row.unit.trim().toLowerCase()) {
+                if (!sku || !trimmedUnit || sku.unit.toLowerCase() !== trimmedUnit) {
                     list.push({ code: 'unit', label: `Perlu diperiksa · satuan${sku ? ` (katalog: ${sku.unit})` : ''}` });
                 }
                 if (periodPricing ? !priceList[row.ingredient_id] && !(parseRupiahInput(row.manual_price) > 0) : !sku?.contract_price) {
@@ -879,7 +902,7 @@ export default function OrderIntakeReview({
             }
             return list;
         });
-    }, [rows, catalogById, periodPricing, priceList]);
+    }, [rows, catalogById, knownCatalogUnits, periodPricing, priceList]);
 
     const issueSummary = useMemo(() => {
         const counts: Record<IssueCode, number> = {

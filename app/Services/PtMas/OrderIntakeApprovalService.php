@@ -365,8 +365,9 @@ class OrderIntakeApprovalService
                 foreach ($group['items'] as $row) {
                     $qty = round((float) $row['quantity'], 3);
                     $ingredient = $ingredients->get((int) ($row['ingredient_id'] ?? 0));
-                    $unit = UnitNormalizer::normalize($row['unit']);
-                    if (! $ingredient || $qty <= 0 || $unit !== UnitNormalizer::normalize($ingredient->unit)) {
+                    $rawUnit = trim((string) ($row['unit'] ?? ''));
+                    $unit = $rawUnit !== '' ? UnitNormalizer::normalize($rawUnit) : '';
+                    if (! $ingredient || $qty <= 0 || $unit === '' || $unit !== UnitNormalizer::normalize($ingredient->unit)) {
                         throw ValidationException::withMessages(['items' => 'Periksa barang, jumlah dan satuan untuk '.$row['raw_name'].'.']);
                     }
                     if ($approver->isAdmin() && ! isset($pricing->prices[$ingredient->id]) && isset($row['manual_price'])) {

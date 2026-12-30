@@ -793,4 +793,93 @@ class UnifiedOperationalFlowTest extends TestCase
         $this->assertSame('delivered', $order->refresh()->status);
         $this->assertDatabaseCount('material_receipts', 1);
     }
+
+    public function test_r5_approval_blocks_unknown_unit_empty_unit_ikat_vs_kg_mismatch_and_non_positive_qty(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS R5 Unit', 'nota_code' => 'R5UN', 'is_active' => true]);
+        $wortelKg = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'current_stock' => 10, 'is_active' => true]);
+        $sawiIkat = Ingredient::factory()->create(['name' => 'Sawi Ikat', 'unit' => 'ikat', 'current_stock' => 10, 'is_active' => true]);
+        $tahuPcs = Ingredient::factory()->create(['name' => 'Tahu', 'unit' => 'pcs', 'current_stock' => 10, 'is_active' => true]);
+
+        $today = today()->toDateString();
+        $this->createPublishedCustomerPeriod($superAdmin, $rs, now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString(), [
+            $wortelKg->id => ['name' => $wortelKg->name, 'unit' => 'kg', 'price' => 22000],
+            $sawiIkat->id => ['name' => $sawiIkat->name, 'unit' => 'ikat', 'price' => 5000],
+            $tahuPcs->id => ['name' => $tahuPcs->name, 'unit' => 'pcs', 'price' => 1500],
+        ]);
+
+        $makeIntake = fn () => OrderIntake::create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $superAdmin->id,
+            'source_type' => 'text',
+            'status' => 'needs_review',
+            'parsed_payload' => [
+                'po_number' => OrderIntake::poNumber($rs, true),
+                'input_date' => $today,
+                'order_date' => $today,
+                'items' => [],
+            ],
+        ]);
+
+        // 1. Satuan tak dikenal (satuan-X) ditolak
+        $this->actingAs($superAdmin)->post(route('order-intakes.approve', $makeIntake()), [
+            'delivery_date' => $today,
+            'items' => [[
+                'raw_name' => 'Wortel',
+                'ingredient_id' => $wortelKg->id,
+                'unit' => 'satuan-X',
+                'quantity' => 2,
+            ]],
+        ])->assertSessionHasErrors('items');
+
+        // 2. Pesanan ikat untuk SKU kg ditolak (tidak ada konversi otomatis ikat -> kg)
+        $this->actingAs($superAdmin)->post(route('order-intakes.approve', $makeIntake()), [
+            'delivery_date' => $today,
+            'items' => [[
+                'raw_name' => 'Wortel',
+                'ingredient_id' => $wortelKg->id,
+                'unit' => 'ikat',
+                'quantity' => 2,
+            ]],
+        ])->assertSessionHasErrors('items');
+
+        // 3. Satuan kosong pada SKU pcs ditolak (UnitNormalizer('') tidak boleh lolos jadi 'pcs')
+        $this->actingAs($superAdmin)->post(route('order-intakes.approve', $makeIntake()), [
+            'delivery_date' => $today,
+            'items' => [[
+                'raw_name' => 'Tahu',
+                'ingredient_id' => $tahuPcs->id,
+                'unit' => '',
+                'quantity' => 5,
+            ]],
+        ])->assertSessionHasErrors();
+
+        // 4. Qty 0 dan negatif ditolak
+        $this->actingAs($superAdmin)->post(route('order-intakes.approve', $makeIntake()), [
+            'delivery_date' => $today,
+            'items' => [[
+                'raw_name' => 'Sawi Ikat',
+                'ingredient_id' => $sawiIkat->id,
+                'unit' => 'ikat',
+                'quantity' => 0,
+            ]],
+        ])->assertSessionHasErrors();
+
+        // 5. Kontrak ikat dengan pesanan ikat lolos bersih sesuai kontrak (2 ikat × Rp5.000 = Rp10.000)
+        $validIntake = $makeIntake();
+        $this->actingAs($superAdmin)->post(route('order-intakes.approve', $validIntake), [
+            'delivery_date' => $today,
+            'items' => [[
+                'raw_name' => 'Sawi Ikat',
+                'ingredient_id' => $sawiIkat->id,
+                'unit' => 'ikat',
+                'quantity' => 2,
+            ]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $createdOrder = SupplyOrder::query()->where('intake_id', $validIntake->id)->firstOrFail();
+        $this->assertEquals(10000.0, (float) $createdOrder->total_sell_amount);
+        $this->assertSame('ikat', $createdOrder->items()->firstOrFail()->unit);
+    }
 }

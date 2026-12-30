@@ -49,6 +49,28 @@ class UnitNormalizer
         'kotak' => 'kotak',
         'btr' => 'butir',
         'butir' => 'butir',
+        'ons' => 'ons',
+        'hg' => 'ons',
+        'mg' => 'mg',
+        'miligram' => 'mg',
+        'ml' => 'ml',
+        'mililiter' => 'ml',
+        'cc' => 'ml',
+        'batang' => 'batang',
+        'btg' => 'batang',
+        'siung' => 'siung',
+        'lembar' => 'lembar',
+        'lbr' => 'lembar',
+        'sachet' => 'sachet',
+        'sct' => 'sachet',
+        'porsi' => 'porsi',
+        'pax' => 'pax',
+        'biji' => 'biji',
+        'ekor' => 'ekor',
+        'potong' => 'potong',
+        'ptg' => 'potong',
+        'papan' => 'papan',
+        'tray' => 'tray',
     ];
 
     public static function normalize(?string $unit): string
@@ -59,5 +81,15 @@ class UnitNormalizer
         }
 
         return self::MAP[$clean] ?? $clean;
+    }
+
+    public static function isKnown(?string $unit): bool
+    {
+        $clean = strtolower(trim((string) preg_replace('/\s+/', '', str_replace("\u{00A0}", '', (string) $unit))));
+        if ($clean === '') {
+            return false;
+        }
+
+        return array_key_exists($clean, self::MAP);
     }
 }
