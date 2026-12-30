@@ -144,6 +144,10 @@ Untuk menyiapkan atau menyinkronkan akun login Portal RS bagi 4 RS Hermina aktif
 
 Untuk menyiapkan akun dummy Super Admin (`Pak Iwan`, default `pakiwan@ptmas.test`) secara idempoten di lingkungan lokal/dev/staging tanpa menjalankan seeder demo penuh, jalankan `php artisan ptmas:seed-dummy-super-admin` (opsional set `PTMAS_DUMMY_OWNER_PASSWORD` atau `--password=...`, atau biarkan sistem membuat sandi acak 20 karakter sekali tampil; ditolak otomatis saat `APP_ENV=production`). Nama, email, dan sandi akun ini dapat diganti kapan saja melalui `/profile`.
 
+Untuk menguji menu khusus pemilik **Harga Beli** (`/admin/purchase-prices`: grafik tren + MA 7 hari per bahan, tab Belanja harian, koreksi catatan pasar, dan acuan kontrak di **Harga Jual**) di lingkungan lokal saja setelah `PtMasDemoSeeder`, jalankan `php artisan db:seed --class=PurchasePriceLocalSeeder` (idempoten lintas hari, ditolak otomatis di luar `local`/`testing`, tidak mengubah stok maupun harga master bahan).
+
+> Peringatan: `PurchasePriceLocalSeeder` membuat **17 nota pembelian terkonfirmasi contoh** (`RC-LOCAL-PP-*`) dan **6 catatan pasar manual** (`[Seed Lokal]`), sehingga data contoh ini akan ikut tampil pada Riwayat Pembelian dan laporan pembelian lokal. Setelah selesai menguji, bersihkan dengan `php artisan ptmas:clean-local-purchase-prices` (hanya menghapus data `RC-LOCAL-PP-*` dan `[Seed Lokal]%` yang tidak dirujuk koreksi nyata pengguna; ditolak di luar `local`/`testing`).
+
 ---
 
 ## 5. Menjalankan Aplikasi & Build Frontend

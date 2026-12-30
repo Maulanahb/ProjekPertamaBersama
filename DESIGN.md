@@ -51,6 +51,10 @@ Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan 
   - `text-label`: `13px / 18px` (`600`) — label form & header tabel ringkas
 - **Angka**: semua tabel & nominal (`kg`, `pcs`, `Rp`, `%`) memakai `font-variant-numeric: tabular-nums` (`.tabular`).
 
+### Harga beli harian dan kontrak
+
+Menu **Harga Beli** (khusus `super_admin`, tepat di atas **Harga Jual**) menyediakan dua tab: **Per bahan** (grafik harga harian + rata-rata bergerak 7 hari dan tabel rincian tanggal, jumlah, harga/satuan, serta sumber nota) dan **Belanja harian** (buku harga semua bahan per tanggal). Di **Harga Jual**, pisahkan tanggal berlaku kontrak dari rentang pembelian acuan. Tampilkan rata-rata tertimbang beserta satuan dan sumbernya dekat isian harga baru. Bedakan catatan pasar manual dari nota terkonfirmasi. Pemilik meninjau simulasi margin per bahan dan memilih sendiri kapan memakai saran. Pada layar sempit, pertahankan label, satuan dan tindakan di dekat nilai terkait.
+
 ### Radius & Elevasi
 
 - `rounded-card`: `16px`, `rounded-input` / `rounded-btn`: `8px`, `rounded-full`: `9999px` (khusus badge/pill status)
@@ -65,7 +69,7 @@ Aplikasi menggunakan **Inertia.js v3 + React 19 + TypeScript + Tailwind CSS v3**
 - **Shell Terautentikasi**: [ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx)
   - Sidebar kiri tetap (desktop) & drawer responsif (mobile/tablet) dengan navigasi berbasis role (`admin`, `gudang`, `customer` Portal RS).
   - Form pembelian dari Belanja mengutamakan jumlah, harga satuan dan subtotal. Tampilkan rincian kerusakan sesuai kebutuhan. Nama bahan pada draf harga membuka riwayat jika tersedia.
-  - Pisahkan Harga Jual dan Katalog Bahan (SKU) dari tahap operasional dengan garis tipis sebelum Harga Jual. Di Manajemen Akun, gabungkan tab Pengguna, Rumah Sakit, Pengajuan Akun, dan Reset Kata Sandi dengan badge permintaan tertunda.
+  - Pisahkan Harga Beli, Harga Jual, dan Katalog Bahan (SKU) dari tahap operasional dengan garis tipis sebelum Harga Beli (untuk `super_admin`) atau sebelum Harga Jual (untuk `admin`). Di Manajemen Akun, gabungkan tab Pengguna, Rumah Sakit, Pengajuan Akun, dan Reset Kata Sandi dengan badge permintaan tertunda.
   - Semua grup sidebar di desktop dan menu HP langsung terbuka untuk setiap role. Pengguna tetap bisa menutup grup yang memiliki tombol lipat. Grup `Gudang & Pengadaan` berisi `Pembelian Bahan Baku` dan `Kartu Stok` untuk `super_admin`. Untuk `admin` operasional, menu gudang dan pengadaan disembunyikan seluruhnya. Untuk `gudang`, grup `Persediaan` berisi `Pembelian Bahan Baku` (form langsung terpisah) dan satu menu `Persediaan` dengan 3 tab (`Stok Bahan Baku`, `Kartu Stok`, `Penerimaan Fisik`) melalui `InventoryTabs.tsx`.
   - **Navigasi Alur Admin**: Beranda Admin ([PtMasAdmin.tsx](resources/js/Pages/Dashboards/PtMasAdmin.tsx)) menampilkan 4 kartu navigasi Prioritas Hari Ini (`Pesanan RS`, `Belanja & Packing`, `Nota Harian`, `Invoice Bulanan`) dalam satu baris desktop tepat di atas tabel antrean prioritas, plus tautan cepat `Riwayat Transaksi`. Halaman operasional Admin (`OrderIntakes`, `ShoppingList`, `SupplyOrders`, `MonthlyInvoices`) menampilkan compact horizontal stepper 4 langkah ([AdminFlowTabs.tsx](resources/js/Components/Navigation/AdminFlowTabs.tsx)) tepat di bawah judul halaman dengan propagasi konteks `customer_id`, angka `data-flow-count`, sorotan biru pada tahap aktif, dan gulir horizontal responsif pada layar kecil.
   - Topbar menampilkan tanggal lokal (`id-ID`), tombol *Command Palette* (`Ctrl+K` melalui [CommandPalette.tsx](resources/js/Components/Navigation/CommandPalette.tsx)), serta identitas pengguna & aksi logout.

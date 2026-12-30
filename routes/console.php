@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\PtMas\MonthlyInvoiceService;
+use Database\Seeders\PurchasePriceLocalSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,11 @@ Artisan::command('ptmas:generate-monthly-invoice-drafts {period?}', function (Mo
     $count = $invoiceService->generateMonthlyDraftsForAllCustomers($resolvedPeriod);
     $this->info("Draf invoice bulanan diproses untuk {$count} rumah sakit (periode {$resolvedPeriod}).");
 })->purpose('Siapkan draf invoice bulanan otomatis untuk seluruh RS aktif dengan nota terealisasi');
+
+Artisan::command('ptmas:clean-local-purchase-prices', function (): void {
+    $deleted = PurchasePriceLocalSeeder::cleanup();
+    $this->info("Data uji lokal Harga Beli dibersihkan: {$deleted['receipts']} nota, {$deleted['notes']} catatan pasar.");
+})->purpose('Bersihkan nota RC-LOCAL-PP-* dan catatan pasar [Seed Lokal]% pada lingkungan local/testing');
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
 

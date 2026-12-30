@@ -332,6 +332,7 @@ class ShoppingListController extends Controller
             : [];
 
         return Inertia::render('ShoppingList/Index', compact('rows', 'byHospital', 'combinedTotals', 'today', 'from', 'to', 'all', 'overdue', 'overdueCount', 'upcomingCount', 'sources', 'admin', 'customers', 'initialSearch', 'mode') + [
+            'isOwner' => $owner,
             'canInputMarketPrice' => $request->user()->canInputMarketPrice(),
             'tomorrow' => today()->addDay()->toDateString(),
             'selectedCustomerId' => $selectedCustomerId !== null ? (string) $selectedCustomerId : '',

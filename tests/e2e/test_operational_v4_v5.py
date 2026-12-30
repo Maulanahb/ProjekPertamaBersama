@@ -1,4 +1,5 @@
 import re
+from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -25,6 +26,7 @@ def test_super_admin_sidebar_consolidated_with_divider_and_stock_mode(page: Page
         "Pesanan RS",
         "Belanja & Packing",
         "Riwayat Transaksi",
+        "Harga Beli",
         "Harga Jual",
         "Katalog Bahan (SKU)",
         "Persediaan",
@@ -33,7 +35,7 @@ def test_super_admin_sidebar_consolidated_with_divider_and_stock_mode(page: Page
     ):
         expect(menu.get_by_role("link", name=required)).to_have_count(1)
 
-    # Divider pemisah di atas Harga Jual dalam grup Operasional
+    # Divider pemisah di atas Harga Beli dalam grup Operasional
     assert menu.locator("hr").count() >= 1
 
     # Switch Pesanan RS vs Untuk Persediaan di Belanja & Packing
@@ -47,6 +49,85 @@ def test_super_admin_sidebar_consolidated_with_divider_and_stock_mode(page: Page
     expect(page.get_by_role("heading", name="Pembelian Stok (Untuk Persediaan)", exact=True)).to_be_visible()
     vendor_details = page.locator("details", has=page.locator("summary", has_text="Vendor (opsional)"))
     expect(vendor_details).not_to_have_attribute("open", "")
+
+
+def test_owner_opens_daily_prices_from_shopping_list(page: Page, login_as):
+    """Prasyarat: PtMasDemoSeeder + PurchasePriceLocalSeeder (minimal 1 nota terkonfirmasi ayam dada/paha dalam 30 hari terakhir)."""
+    login_as("admin")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/shopping-list")
+    page.get_by_role("link", name="Cek harga hari ini").click()
+    expect(page).to_have_url(re.compile(r"/admin/purchase-prices\?tab=daily$"))
+    expect(page.get_by_role("tab", name="Belanja harian")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("button", name="Catat harga pasar", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.get_by_placeholder("Cari nama atau #kode...").fill("ayam dada/paha")
+    page.get_by_role("button", name="ayam dada/paha").click()
+    page.get_by_role("button", name="Buka grafik MA 7 hari").click()
+    expect(page.get_by_role("tab", name="Per bahan")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("heading", name="Tabel Harian ayam dada/paha")).to_be_visible()
+    expect(page.get_by_text("Rata-rata bergerak 7 hari", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.get_by_role("button", name="Gunakan rentang di draf").click()
+    page.wait_for_url(re.compile(r"/admin/price-periods(?:\?|$)"))
+    price = page.get_by_label("Harga ayam dada/paha kg", exact=True)
+    price.fill("46000")
+    target = page.get_by_label("Target margin (%)")
+    target.fill("15")
+    use_suggestion = page.get_by_role("button", name="Pakai saran", exact=True)
+    expect(use_suggestion).to_be_enabled()
+    expect(price).to_have_value("46000")
+    use_suggestion.click()
+    expect(price).not_to_have_value("46000")
+    price_at_15 = price.input_value()
+    assert price_at_15.isdigit()
+    target.fill("20")
+    use_suggestion.click()
+    expect(price).not_to_have_value(price_at_15)
+    price_at_20 = price.input_value()
+    assert price_at_20.isdigit() and int(price_at_20) > int(price_at_15)
+    undo_btn = page.get_by_role("button", name="Urungkan", exact=True).last
+    undo_btn.click()
+    expect(price).to_have_value(price_at_15)
+    undo_btn.click()
+    expect(price).to_have_value("46000")
+    page.locator("#ref_end").clear()
+    expect(use_suggestion).to_be_disabled()
+    expect(price).to_have_value("46000")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_owner_corrects_daily_market_note_and_reviews_history(page: Page, login_as):
+    login_as("admin")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto("/admin/purchase-prices?tab=daily")
+    page.get_by_placeholder("Cari nama atau #kode...").fill("ayam dada/paha")
+    row = page.get_by_role("row").filter(has_text="ayam dada/paha")
+    expect(row).to_be_visible()
+    dialog = page.get_by_role("dialog")
+    if row.get_by_role("button", name="Catat", exact=True).count():
+        row.get_by_role("button", name="Catat", exact=True).click()
+        dialog.get_by_label("Harga pasar (Rp)").fill("37100")
+        dialog.get_by_role("button", name="Simpan catatan").click()
+        expect(row).to_contain_text("37.100")
+    row.get_by_role("button", name="Koreksi", exact=True).click()
+    dialog.get_by_label("Harga baru (Rp)").fill("37.200")
+    dialog.get_by_label("Alasan koreksi").fill("Koreksi catatan uji harian")
+    with page.expect_response("**/admin/price-periods/market-notes") as saved:
+        dialog.get_by_role("button", name="Simpan koreksi").click()
+    assert saved.value.status == 201
+    expect(row).to_contain_text("37.200")
+    row.get_by_role("button", name="Koreksi", exact=True).click()
+    expect(dialog.get_by_text("Koreksi catatan uji harian", exact=False).first).to_be_visible()
+    dialog.get_by_role("button", name="Batal", exact=True).click()
+    page.get_by_role("navigation", name="Menu modul").get_by_role("link", name="Harga Jual").click()
+    page.wait_for_url(re.compile(r"/admin/price-periods(?:\?|$)"))
+    page.get_by_role("button", name="Buat Periode Harga", exact=True).click()
+    year = date.today().year + 2
+    page.locator("#starts_on").fill(f"01/01/{year}")
+    page.locator("#ends_on").fill(f"31/01/{year}")
+    expect(page.locator("#ref_end")).to_have_value("")
+    assert page.locator("#ref_end").evaluate("input => input.checkValidity()")
 
 
 def test_tinjau_po_v4_columns_process_label_and_save_draft_redirect(page: Page, login_as):
@@ -133,6 +214,7 @@ def test_handoff_operasional_to_gudang_option_b_surplus_and_back(page: Page, log
         expect(notif_item).to_be_visible()
         notif_item.click()
         gp.wait_for_url(re.compile(r"/shopping-list\?.*order_id="))
+        expect(gp.get_by_role("link", name="Cek harga hari ini")).to_have_count(0)
 
         # Satu tabel terpadu tanpa tabel bawah duplikat atau label teknis AI
         expect(gp.get_by_text("Sedang Dibuka")).to_have_count(0)
