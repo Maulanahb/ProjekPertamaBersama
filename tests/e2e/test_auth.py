@@ -17,6 +17,17 @@ def test_dashboard_and_role_boundaries(page: Page, login_as, role: str, forbidde
     assert page.goto(forbidden_path).status == 403
 
 
+@pytest.mark.parametrize("role", ["admin", "operasional", "gudang", "customer"])
+def test_profile_staff_management_is_owner_only(page: Page, login_as, role):
+    login_as(role)
+    page.goto("/profile")
+    main = page.get_by_role("main")
+    expect(main.get_by_role("heading", name="Pengaturan Akun & Profil")).to_be_visible()
+    expect(main.get_by_role("link", name="Kelola Staf")).to_have_count(1 if role == "admin" else 0)
+    if role != "admin":
+        expect(main.get_by_role("button", name="Hapus Akun Ini")).to_have_count(0)
+
+
 def test_invalid_credentials(page: Page, submit_login):
     submit_login("invalid@ptmas.test", "sandi-salah")
     expect(page.get_by_text("Email atau kata sandi tidak sesuai dengan data kami.")).to_be_visible()

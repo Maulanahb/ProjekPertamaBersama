@@ -2,7 +2,6 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AccountTabs from '@/Components/Navigation/AccountTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import FilterBar from '@/Components/Tables/FilterBar';
@@ -185,7 +184,6 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
 
             <div className="space-y-6">
                 <AccountTabs current="customers.index" />
-                <FlashAlert />
                 <ErrorSummary errors={errors} />
 
                 <FilterBar

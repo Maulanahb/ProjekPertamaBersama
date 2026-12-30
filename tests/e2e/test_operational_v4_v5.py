@@ -122,7 +122,7 @@ def test_handoff_operasional_to_gudang_option_b_surplus_and_back(page: Page, log
         gp = ctx_gudang.new_page()
         gp.set_viewport_size({"width": 1440, "height": 900})
         gp.goto("/login")
-        gp.get_by_label("Alamat Email", exact=True).fill("gudang@ptmas.test")
+        gp.get_by_label("Email atau ID Pengguna", exact=True).fill("gudang@ptmas.test")
         gp.get_by_label("Kata Sandi", exact=True).fill("password123")
         gp.get_by_role("button", name="Masuk ke Sistem", exact=True).click()
         expect(gp).to_have_url(re.compile(r"/gudang/dashboard$"), timeout=45000)

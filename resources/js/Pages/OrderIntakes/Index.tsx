@@ -1,6 +1,5 @@
 ﻿import { router, useForm, usePage } from "@inertiajs/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import FlashAlert from "@/Components/Feedback/FlashAlert";
 import { DateInput, RequiredFieldsLegend } from "@/Components/Forms/FormInputs";
 import AppLink from "@/Components/Navigation/AppLink";
 import Pagination from "@/Components/Tables/Pagination";
@@ -469,9 +468,6 @@ export default function OrderIntakesIndex({
                 </div>
             </div>
 
-            <div className="mb-4">
-                <FlashAlert />
-            </div>
 
             {!createOpen && manualDraftRestored && (
                 <div className="mb-4">

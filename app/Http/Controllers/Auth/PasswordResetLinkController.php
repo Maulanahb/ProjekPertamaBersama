@@ -57,7 +57,7 @@ class PasswordResetLinkController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if ($user && empty($user->google_id)) {
+            if ($user?->isActive() && empty($user->google_id)) {
                 // Catat permohonan pemulihan password hanya untuk akun non-Google (akun Google masuk lewat Google SSO)
                 PasswordResetRequest::updateOrCreate(
                     [

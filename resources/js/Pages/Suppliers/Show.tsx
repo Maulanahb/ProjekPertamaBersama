@@ -1,5 +1,4 @@
 import { usePage } from '@inertiajs/react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
@@ -95,7 +94,6 @@ export default function Show({ supplier, purchases }: SupplierProps & { purchase
             </div>
 
             <div className="space-y-6">
-                <FlashAlert />
 
                 <Card className="w-full sm:p-8">
                     <p className="text-small text-muted">

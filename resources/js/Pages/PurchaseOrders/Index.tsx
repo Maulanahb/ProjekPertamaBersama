@@ -1,7 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
@@ -141,7 +140,6 @@ export default function Index({
             <ProcurementTabs current="purchase-orders.index" />
 
             <div className="space-y-6">
-                <FlashAlert />
 
                 <Card>
                     <div className="space-y-4">

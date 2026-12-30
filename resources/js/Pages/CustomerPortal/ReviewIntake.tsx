@@ -2,7 +2,6 @@ import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import ItemNote from '@/Components/Forms/ItemNote';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -479,7 +478,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             />
 
             <div className="mb-4 space-y-3">
-                <FlashAlert />
                 <ErrorSummary errors={errors} />
                 {isEditable && draftNotice}
             </div>

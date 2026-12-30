@@ -2,7 +2,6 @@ import { Form, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AccountTabs from '@/Components/Navigation/AccountTabs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -175,7 +174,6 @@ export default function Index(props: UsersIndexProps) {
                 )} />
             <div className="space-y-6">
                 <AccountTabs current="admin.users.index" />
-                <FlashAlert />
                 <GeneratedPassword {...props} />
                 <ErrorSummary errors={errors} />
                 <Card>
