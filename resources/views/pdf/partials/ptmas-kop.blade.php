@@ -1,5 +1,6 @@
 @php
-    $kopLogoPath = public_path('images/logo-ptmas.png');
+    $kopMarkPath = public_path('images/logo-ptmas-mark.png');
+    $kopLogoPath = is_file($kopMarkPath) ? $kopMarkPath : public_path('images/logo-ptmas.png');
     $kopLogoBytes = is_file($kopLogoPath) ? file_get_contents($kopLogoPath) : false;
     $kopLogoDataUri = ($kopLogoBytes !== false && $kopLogoBytes !== '')
         ? 'data:image/png;base64,'.base64_encode($kopLogoBytes)
@@ -15,8 +16,8 @@
     <table style="width: 100%; border-collapse: collapse; table-layout: auto;">
         <tr>
             @if ($kopLogoDataUri)
-                <td style="width: 106px; vertical-align: middle; padding: 0 12px 0 0;">
-                    <img src="{{ $kopLogoDataUri }}" alt="Logo PT. Manggala Areta Solusindo" class="kop-logo" width="94" height="36" style="width: 94px; height: 36px; display: block;">
+                <td style="width: 96px; vertical-align: middle; padding: 0 12px 0 0;">
+                    <img src="{{ $kopLogoDataUri }}" alt="Logo PT. Manggala Areta Solusindo" class="kop-logo" width="84" height="25" style="width: 84px; height: 25px; display: block;">
                 </td>
             @endif
             <td style="vertical-align: middle; padding: 0;">

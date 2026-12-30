@@ -440,7 +440,7 @@ class DocumentWebSignaturePrintTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Type', 'application/pdf');
 
-        // 2. TC-R5-NOTA-002: Draft Nota has NO owner signature
+        // 2. TC-R5-NOTA-002: Draft Nota has NO owner signature, keeps empty 2-column signature block when showing prices
         $notaDraftHtml = view('pdf.ptmas-nota', [
             'draft' => true,
             'version' => 1,
@@ -448,10 +448,44 @@ class DocumentWebSignaturePrintTest extends TestCase
             'order' => $draftOrder->load(['customer', 'items.ingredient']),
             'showPrices' => true,
             'printedAt' => now(),
-            'ownerSignatureDataUri' => null,
+            'ownerSignatureDataUri' => $resolvedAfterSave,
         ])->render();
         $this->assertOwnerSignatureCount(0, $notaDraftHtml);
         $this->assertOfficialPdfKop($notaDraftHtml);
+        $this->assertStringContainsString('Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.', $notaDraftHtml);
+        $this->assertStringContainsString('<table class="sign-table">', $notaDraftHtml);
+        $this->assertStringContainsString('Pak Iwan', $notaDraftHtml);
+        $this->assertEmptyHospitalSignLine($notaDraftHtml, $rs->name);
+
+        // Draft Surat Jalan Gudang: 0 prices, 0 owner signature images, no signature table
+        $draftSuratJalanHtml = view('pdf.ptmas-nota', [
+            'draft' => true,
+            'version' => 1,
+            'internal' => true,
+            'order' => $draftOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => false,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $resolvedAfterSave,
+        ])->render();
+        $this->assertOwnerSignatureCount(0, $draftSuratJalanHtml);
+        $this->assertOfficialPdfKop($draftSuratJalanHtml);
+        $this->assertStringNotContainsString('Harga Kontrak', $draftSuratJalanHtml);
+        $this->assertStringNotContainsString('22.000', $draftSuratJalanHtml);
+        $this->assertStringNotContainsString('<table class="sign-table">', $draftSuratJalanHtml);
+
+        // Nota Customer PDF (internal = false) memuat kop resmi dan garis RS kosong
+        $customerNotaHtml = view('pdf.ptmas-nota', [
+            'draft' => false,
+            'version' => null,
+            'internal' => false,
+            'order' => $finalOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => true,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $resolvedAfterSave,
+        ])->render();
+        $this->assertOfficialPdfKop($customerNotaHtml);
+        $this->assertEmptyHospitalSignLine($customerNotaHtml, $rs->name);
+        $this->assertOwnerSignatureCount(1, $customerNotaHtml);
 
         // 3. TC-R5-NOTA-003: Gudang Surat Jalan has NO prices & NO financial owner signature image
         $suratJalanHtml = view('pdf.ptmas-nota', [
@@ -512,6 +546,50 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->assertOwnerSignatureCount(0, $mixedPeriodHtml);
         $this->assertOfficialPdfKop($mixedPeriodHtml);
         $this->assertEmptyHospitalSignLine($mixedPeriodHtml, $rs->name);
+        $this->assertStringContainsString('REKAP TAGIHAN PERIODE (SEBAGIAN FINAL) — HANYA NOTA FINAL', $mixedPeriodHtml);
+        $this->assertStringNotContainsString('REKAP TAGIHAN PERIODE (REKAP TAGIHAN PERIODE', $mixedPeriodHtml);
+        $this->assertStringNotContainsString('((', $mixedPeriodHtml);
+
+        $mixedPeriodPrintRes = $this->actingAs($superAdmin)->get(route('monthly-invoices.export.invoice-print', [
+            'customer_id' => $rs->id,
+            'billing_period' => '2026-12',
+        ]))->assertOk();
+        $mixedPeriodPrintBody = (string) preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $mixedPeriodPrintRes->getContent());
+        $this->assertStringContainsString('REKAP TAGIHAN PERIODE (SEBAGIAN FINAL) — HANYA NOTA FINAL', $mixedPeriodPrintBody);
+        $this->assertStringNotContainsString('REKAP TAGIHAN PERIODE (REKAP TAGIHAN PERIODE', $mixedPeriodPrintBody);
+        $this->assertStringNotContainsString('((', $mixedPeriodPrintBody);
+
+        // Kondisi Belum Ada Nota Final: banner tidak boleh mengulang label atau kurung bersarang
+        $emptyPeriodRs = Customer::factory()->create(['name' => 'RS Kosong Banner', 'nota_code' => 'RKSB', 'is_active' => true]);
+        $emptyDataset = app(MonthlyInvoiceExportService::class)->buildPeriodInvoiceDataset($emptyPeriodRs->id, '2026-12');
+        $this->assertTrue($emptyDataset['summary']['is_draft_banner']);
+        $this->assertSame('Belum Ada Nota Final', $emptyDataset['summary']['document_status_label']);
+        $emptyPeriodPdfHtml = view('pdf.ptmas-period-invoice', [
+            'dataset' => $emptyDataset,
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertStringContainsString('REKAP TAGIHAN PERIODE · BELUM ADA NOTA FINAL — HANYA NOTA FINAL', $emptyPeriodPdfHtml);
+        $this->assertStringNotContainsString('REKAP TAGIHAN PERIODE (REKAP TAGIHAN PERIODE', $emptyPeriodPdfHtml);
+        $this->assertStringNotContainsString('((', $emptyPeriodPdfHtml);
+        $emptyPeriodPrintRes = $this->actingAs($superAdmin)->get(route('monthly-invoices.export.invoice-print', [
+            'customer_id' => $emptyPeriodRs->id,
+            'billing_period' => '2026-12',
+        ]))->assertOk();
+        $emptyPeriodPrintBody = (string) preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $emptyPeriodPrintRes->getContent());
+        $this->assertStringContainsString('REKAP TAGIHAN PERIODE · BELUM ADA NOTA FINAL — HANYA NOTA FINAL', $emptyPeriodPrintBody);
+        $this->assertStringNotContainsString('REKAP TAGIHAN PERIODE (REKAP TAGIHAN PERIODE', $emptyPeriodPrintBody);
+        $this->assertStringNotContainsString('((', $emptyPeriodPrintBody);
+
+        // Kondisi Draf / Siap Tagih: banner bersih tanpa kurung bersarang
+        $readyDataset = $mixedDataset;
+        $readyDataset['summary']['document_status_label'] = 'Rekap Tagihan Periode (Draf / Siap Tagih)';
+        $readyPeriodPdfHtml = view('pdf.ptmas-period-invoice', [
+            'dataset' => $readyDataset,
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertStringContainsString('REKAP TAGIHAN PERIODE (DRAF / SIAP TAGIH) — HANYA NOTA FINAL', $readyPeriodPdfHtml);
+        $this->assertStringNotContainsString('REKAP TAGIHAN PERIODE (REKAP TAGIHAN PERIODE', $readyPeriodPdfHtml);
+        $this->assertStringNotContainsString('((', $readyPeriodPdfHtml);
 
         $draftInvoice->delete();
         $finalDataset = app(MonthlyInvoiceExportService::class)
@@ -616,8 +694,12 @@ class DocumentWebSignaturePrintTest extends TestCase
 
     private function assertOfficialPdfKop(string $html): void
     {
+        $markBytes = file_get_contents(public_path('images/logo-ptmas-mark.png'));
+        $expectedMarkUri = 'data:image/png;base64,'.base64_encode((string) $markBytes);
+
         $this->assertSame(1, substr_count($html, 'class="kop-logo"'));
         $this->assertMatchesRegularExpression('/<img[^>]+src="data:image\/png;base64,[^"]+"[^>]+class="kop-logo"/', $html);
+        $this->assertStringContainsString('src="'.$expectedMarkUri.'"', $html);
         $this->assertStringContainsString('PT. Manggala Areta Solusindo', $html);
         $this->assertStringContainsString('Ruko Griya Maharaja AR5', $html);
         $this->assertStringContainsString('+62 81 25 25 5334', $html);
@@ -626,7 +708,7 @@ class DocumentWebSignaturePrintTest extends TestCase
 
     private function assertOfficialWebKop(string $html): void
     {
-        $this->assertStringContainsString('images/logo-ptmas.png', $html);
+        $this->assertStringContainsString('images/logo-ptmas-mark.png', $html);
         $this->assertStringContainsString('alt="Logo PT. Manggala Areta Solusindo"', $html);
         $this->assertStringContainsString('PT. Manggala Areta Solusindo', $html);
         $this->assertStringContainsString('Ruko Griya Maharaja AR5', $html);

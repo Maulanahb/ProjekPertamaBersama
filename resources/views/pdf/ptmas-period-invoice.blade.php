@@ -41,7 +41,13 @@
     @endphp
 
     @if ($summary['is_draft_banner'])
-        <div class="draft">REKAP TAGIHAN PERIODE ({{ strtoupper($summary['document_status_label']) }}) — HANYA NOTA FINAL</div>
+        @php
+            $statusLabel = trim((string) ($summary['document_status_label'] ?? 'Draf'));
+            $bannerText = str_starts_with(mb_strtolower($statusLabel), 'rekap tagihan periode')
+                ? mb_strtoupper($statusLabel).' — HANYA NOTA FINAL'
+                : 'REKAP TAGIHAN PERIODE · '.mb_strtoupper($statusLabel).' — HANYA NOTA FINAL';
+        @endphp
+        <div class="draft">{{ $bannerText }}</div>
     @endif
 
     @include('pdf.partials.ptmas-kop', [

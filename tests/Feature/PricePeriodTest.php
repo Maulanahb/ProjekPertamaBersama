@@ -257,6 +257,67 @@ class PricePeriodTest extends TestCase
         $this->assertSame('011226-HBBD-Karyawan', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
     }
 
+    public function test_manual_order_intake_approve_generates_all_ten_nota_suffix_variants_sequentially(): void
+    {
+        $this->travelTo('2026-12-22 10:00:00');
+        $admin = User::factory()->superAdmin()->create();
+        $item = Ingredient::factory()->create(['name' => 'Ayam Fillet', 'unit' => 'kg', 'is_active' => true]);
+        $this->publishTestPrices([$item->id => 25000]);
+
+        $customers = [
+            'HTKP' => Customer::factory()->create(['name' => 'RS Hermina Tangkuban Perahu Malang', 'nota_code' => 'HTKP', 'nota_categories' => null]),
+            'HKPN' => Customer::factory()->create(['name' => 'RS Hermina Kepanjen Malang', 'nota_code' => 'HKPN', 'nota_categories' => null]),
+            'HPSN' => Customer::factory()->create(['name' => 'RS Hermina Pasuruan', 'nota_code' => 'HPSN', 'nota_categories' => ['Pasien', 'Karyawan', 'Dokter', 'Marketing']]),
+            'HBBD' => Customer::factory()->create(['name' => 'RS Hermina Badung Bali', 'nota_code' => 'HBBD', 'nota_categories' => ['Pasien', 'Karyawan']]),
+        ];
+
+        $cases = [
+            ['code' => 'HTKP', 'category' => null, 'expected' => '011226-HTKP'],
+            ['code' => 'HKPN', 'category' => null, 'expected' => '011226-HKPN'],
+            ['code' => 'HPSN', 'category' => 'Pasien', 'expected' => '011226-HPSN-Pasien'],
+            ['code' => 'HPSN', 'category' => 'Dokter', 'expected' => '021226-HPSN-Dokter'],
+            ['code' => 'HPSN', 'category' => 'Karyawan', 'expected' => '031226-HPSN-Karyawan'],
+            ['code' => 'HPSN', 'category' => 'Marketing', 'expected' => '041226-HPSN-Marketing'],
+            ['code' => 'HPSN', 'category' => 'Rawat Inap / VIP', 'expected' => '051226-HPSN-Rawat-Inap-VIP'],
+            ['code' => 'HPSN', 'category' => null, 'expected' => '061226-HPSN'],
+            ['code' => 'HBBD', 'category' => 'Pasien', 'expected' => '011226-HBBD-Pasien'],
+            ['code' => 'HBBD', 'category' => 'Karyawan', 'expected' => '021226-HBBD-Karyawan'],
+        ];
+
+        $generated = [];
+        $this->actingAs($admin);
+
+        foreach ($cases as $case) {
+            $customer = $customers[$case['code']];
+            $this->post('/order-intakes', [
+                'customer_id' => $customer->id,
+                'source_type' => 'manual',
+                'delivery_date' => '2026-12-23',
+                'nota_category' => $case['category'],
+            ])->assertSessionHasNoErrors();
+
+            $intake = OrderIntake::query()->latest('id')->firstOrFail();
+
+            $this->post("/order-intakes/{$intake->id}/approve", [
+                'delivery_date' => '2026-12-23',
+                'order_date' => '2026-12-22',
+                'nota_category' => $case['category'],
+                'items' => [[
+                    'raw_name' => $item->name,
+                    'ingredient_id' => $item->id,
+                    'unit' => 'kg',
+                    'quantity' => 1,
+                ]],
+            ])->assertSessionHasNoErrors();
+
+            $order = SupplyOrder::query()->where('intake_id', $intake->id)->sole();
+            $this->assertSame($case['expected'], $order->nota_number);
+            $generated[] = $order->nota_number;
+        }
+
+        $this->assertCount(10, array_unique($generated));
+    }
+
     public function test_purchase_reference_previous_month_handles_year_rollover_same_day_units_empty_seven_skus_and_read_only(): void
     {
         $admin = User::factory()->superAdmin()->create();

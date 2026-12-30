@@ -100,7 +100,25 @@
     @endif
 
     @if ($draft)
-        <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
+        @if ($showPrices)
+            <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
+            <table class="sign-table">
+                <tr>
+                    <td style="width: 50%;">
+                        <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                        <div class="sign-space"></div>
+                        <div class="sign-line">Pak Iwan</div>
+                        <div class="sign-role">Pemilik PT MAS Supply</div>
+                    </td>
+                    <td style="width: 50%;">
+                        <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
+                        <div class="sign-space"></div>
+                        <div class="sign-line">( ............................................ )</div>
+                        <div class="sign-role">Instalasi Gizi / Penerima RS</div>
+                    </td>
+                </tr>
+            </table>
+        @endif
     @elseif ($showPrices)
         <table class="sign-table">
             <tr>

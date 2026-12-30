@@ -74,7 +74,7 @@
 
         <header class="border-b-2 border-primary pb-3">
             <div class="flex flex-wrap items-center gap-3 sm:flex-nowrap print:flex-nowrap">
-                <img src="{{ asset('images/logo-ptmas.png') }}" alt="Logo PT. Manggala Areta Solusindo" width="480" height="185" class="h-10 w-auto shrink-0 object-contain">
+                <img src="{{ asset('images/logo-ptmas-mark.png') }}" alt="Logo PT. Manggala Areta Solusindo" width="363" height="108" class="h-8 w-auto shrink-0 object-contain">
                 <div class="min-w-0">
                     <div class="font-display text-lg font-bold leading-tight text-primary">{{ config('mitra.name', 'PT. Manggala Areta Solusindo') }}</div>
                     <p class="mt-0.5 text-xs font-semibold text-ink">PT MAS Supply</p>

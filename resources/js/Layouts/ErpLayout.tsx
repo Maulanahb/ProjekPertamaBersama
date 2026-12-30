@@ -413,6 +413,45 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
     }, [flash.success, flash.status, flash.error, flash.warning, flash.info]);
 
     useEffect(() => {
+        const unsubNetworkError = router.on('networkError', (event) => {
+            if (event.defaultPrevented) {
+                return;
+            }
+            toast.error('Koneksi ke server terputus. Periksa koneksi lalu coba lagi.', {
+                id: 'inertia-network-error',
+            });
+        });
+
+        const unsubHttpException = router.on('httpException', (event) => {
+            if (event.defaultPrevented) {
+                return;
+            }
+            const status =
+                (event.detail as { response?: { status?: number } })?.response?.status ?? 0;
+            if (status === 403 || status === 404) {
+                return;
+            }
+            if (status === 419 || status === 401) {
+                toast.error('Sesi Anda telah berakhir. Muat ulang halaman untuk masuk kembali.', {
+                    id: 'inertia-session-expired',
+                });
+                return;
+            }
+            toast.error(
+                status >= 500
+                    ? `Terjadi gangguan pada server (status ${status}). Coba lagi atau muat ulang halaman.`
+                    : `Gagal memproses permintaan${status ? ` (status ${status})` : ''}. Coba lagi atau muat ulang halaman.`,
+                { id: 'inertia-http-error' },
+            );
+        });
+
+        return () => {
+            unsubNetworkError();
+            unsubHttpException();
+        };
+    }, []);
+
+    useEffect(() => {
         document.body.classList.toggle('overflow-hidden', sidebarOpen);
         return () => {
             document.body.classList.remove('overflow-hidden');
