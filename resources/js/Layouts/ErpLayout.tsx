@@ -684,7 +684,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                         paletteTriggerRef.current = searchButtonRef.current;
                                         setPaletteOpen(true);
                                     }}
-                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-outline bg-surface-low px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-surface-dim hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3.5"
+                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface-low px-3.5 text-xs font-medium text-muted transition-colors duration-150 hover:bg-surface-dim hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal"
                                 >
                                     <Icon
                                         name="search"
@@ -693,7 +693,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     <span className="sr-only md:not-sr-only">
                                         Cari cepat...
                                     </span>{' '}
-                                    <kbd className="hidden rounded-full border border-line bg-white px-2 py-0.5 font-sans text-xs font-medium text-muted sm:inline-block">
+                                    <kbd className="hidden rounded-full border border-line bg-surface-dim/70 px-2 py-0.5 font-sans text-xs font-medium text-muted sm:inline-block">
                                         Ctrl K
                                     </kbd>
                                 </button>
@@ -707,7 +707,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                                     ? `Notifikasi (${notificationState.unreadCount} belum dibaca)`
                                                     : 'Notifikasi'
                                             }
-                                            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal"
                                         >
                                             <Icon name="bell" className="h-4 w-4" />
                                             {notificationState.unreadCount > 0 && (
@@ -792,17 +792,17 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                                     href={route('profile.edit')}
                                     routeName="profile.edit"
                                     title="Buka Pengaturan Akun & Profil"
-                                    className="group flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="group flex items-center gap-3 rounded-lg border-l border-line pl-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal"
                                 >
                                     <div className="hidden text-right leading-tight sm:block">
-                                        <div className="text-sm font-semibold text-ink transition-colors group-hover:text-primary">
+                                        <div className="text-sm font-semibold text-ink transition-colors group-hover:text-pine-dark">
                                             {user.name}
                                         </div>
                                         <div className="text-xs font-medium text-muted">
                                             {user.roleLabel}
                                         </div>
                                     </div>
-                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#B91C1C] font-sans text-sm font-bold text-white transition-colors duration-150 group-hover:bg-[#93000B]">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-pine-dark font-sans text-sm font-bold text-lime-soft transition-colors duration-150 group-hover:bg-pine-mid">
                                         {user.initial}
                                     </div>
                                 </AppLink>
