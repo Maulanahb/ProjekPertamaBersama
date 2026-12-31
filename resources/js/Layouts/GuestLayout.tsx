@@ -24,9 +24,9 @@ export default function GuestLayout({
         <>
             <Head title={title} />
 
-            <div className="min-h-screen bg-white lg:grid lg:grid-cols-2">
+            <div className="min-h-screen bg-white lg:grid lg:grid-cols-2 lg:p-6">
                 {/* Panel Visual Kiri */}
-                <aside className="relative hidden min-h-screen flex-col justify-end overflow-hidden bg-mas-green-dark lg:flex">
+                <aside className="relative hidden min-h-[calc(100vh-3rem)] flex-col justify-end overflow-hidden rounded-[24px] border border-border-subtle bg-mas-green-dark shadow-card lg:flex">
                     <img
                         src="/images/login-hero-trucks.jpg"
                         alt="Armada distribusi pangan PT. Manggala Areta Solusindo"
