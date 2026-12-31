@@ -129,21 +129,23 @@ function SidebarGroup({
                                 onClick={onNavigate}
                                 aria-current={item.active ? 'page' : undefined}
                                 aria-busy={isItemLoading ? 'true' : undefined}
-                                className={`flex min-h-[44px] items-center gap-3 rounded-btn px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar-surface lg:min-h-0 ${
+                                className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-soft/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar-surface ${
                                     item.active
-                                        ? 'bg-sidebar-active font-semibold text-white shadow-sm'
+                                        ? 'bg-pine-mid font-semibold text-lime-soft'
                                         : isItemLoading
-                                          ? 'bg-sidebar-hover text-white'
-                                          : 'text-sidebar-text/90 hover:bg-sidebar-hover hover:text-white'
+                                          ? 'bg-pine-mid/80 text-sidebar-text'
+                                          : 'text-sidebar-muted hover:bg-pine-mid/60 hover:text-sidebar-text'
                                 }`}
                             >
                                 <Icon
                                     name={item.icon}
                                     aria-hidden="true"
                                     className={`h-4 w-4 shrink-0 ${
-                                        item.active || isItemLoading
-                                            ? 'text-white'
-                                            : 'text-sidebar-muted'
+                                        item.active
+                                            ? 'text-lime-soft'
+                                            : isItemLoading
+                                              ? 'text-sidebar-text'
+                                              : 'text-sidebar-muted'
                                     }`}
                                 />
                                 <span className="min-w-0 flex-1 whitespace-normal leading-snug">
@@ -152,7 +154,7 @@ function SidebarGroup({
                                 {isItemLoading ? (
                                     <span
                                         aria-hidden="true"
-                                        className="ml-auto inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                                        className="ml-auto inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-lime-soft"
                                     />
                                 ) : (
                                     badgeCount > 0 && (
@@ -160,11 +162,7 @@ function SidebarGroup({
                                             {' '}
                                             <span
                                                 data-nav-badge={item.badgeKey ?? item.routeName ?? ''}
-                                                className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold leading-none tabular-nums ${
-                                                    item.active
-                                                        ? 'bg-white text-primary-dark'
-                                                        : 'bg-sidebar-hover text-sidebar-text'
-                                                }`}
+                                                className="ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-lime-soft px-2 text-xs font-bold leading-none text-pine-dark tabular-nums"
                                             >
                                                 {badgeCount > 99 ? (
                                                     <>
@@ -532,25 +530,19 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                             routeName="dashboard"
                             className="group flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                         >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mas-red p-1 shadow-sm transition group-hover:bg-mas-red-dark">
-                                {app.logoUrl ? (
-                                    <img
-                                        src={app.logoUrl}
-                                        alt="Logo PT MAS Supply"
-                                        className="h-full w-full rounded-full object-contain"
-                                    />
-                                ) : (
-                                    <span className="flex h-full w-full items-center justify-center rounded-full font-sans font-bold text-white">
-                                        M
-                                    </span>
-                                )}
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-1 shadow-sm">
+                                <img
+                                    src="/images/logo-ptmas.png"
+                                    alt="Logo PT. Manggala Areta Solusindo"
+                                    className="h-full w-full object-contain"
+                                />
                             </div>
                             <div className="min-w-0 leading-tight">
-                                <div className="flex items-center gap-1.5 font-display text-base font-bold tracking-tight text-white">
-                                    PT MAS Supply
+                                <div className="flex items-center gap-1.5 font-display text-sm font-bold tracking-tight text-white">
+                                    PT. Manggala Areta
                                 </div>
                                 <div className="text-xs text-sidebar-muted">
-                                    Pemasok Pangan RS
+                                    Supply &amp; Distribusi
                                 </div>
                             </div>
                         </AppLink>
@@ -582,66 +574,56 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                     {/* 3. Kartu Profil Bawah */}
                     {user && (
-                        <div className="shrink-0 border-t border-white/10 bg-sidebar-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/15 p-2.5">
-                                <div className="flex items-start gap-2.5">
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mas-red font-sans text-xs font-bold text-white">
-                                        {user.initial}
-                                    </div>
-                                    <div className="min-w-0 flex-1 leading-snug">
-                                        <div
-                                            className="line-clamp-2 break-words text-xs font-semibold text-white"
-                                            title={user.name}
-                                        >
-                                            {user.name}
-                                        </div>
-                                        <div className="mt-0.5 truncate text-xs text-[#C5DFCE]">
-                                            {user.roleLabel}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div
-                                    className={`grid gap-2 border-t border-white/10 pt-2.5 ${
-                                        auth.permissions['profile.edit']
-                                            ? 'grid-cols-2'
-                                            : 'grid-cols-1'
-                                    }`}
+                        <div className="shrink-0 space-y-2 border-t border-white/10 bg-sidebar-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                            {auth.permissions['profile.edit'] && (
+                                <AppLink
+                                    href={route('profile.edit')}
+                                    routeName="profile.edit"
+                                    aria-label="Pengaturan Akun & Profil"
+                                    title="Pengaturan Akun & Profil"
+                                    className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-sidebar-muted transition-colors duration-150 hover:bg-pine-mid/60 hover:text-sidebar-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-soft/60"
                                 >
-                                    {auth.permissions['profile.edit'] && (
-                                        <AppLink
-                                            href={route('profile.edit')}
-                                            routeName="profile.edit"
-                                            aria-label="Pengaturan Akun & Profil"
-                                            title="Pengaturan Akun & Profil"
-                                            className="flex min-h-8 items-center justify-center gap-1.5 rounded-btn border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-sidebar-text transition-colors duration-150 hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                                        >
-                                            <Icon
-                                                name="settings"
-                                                className="h-3.5 w-3.5 shrink-0"
-                                            />
-                                            <span>Profil</span>
-                                        </AppLink>
-                                    )}
+                                    <Icon
+                                        name="settings"
+                                        className="h-4 w-4 shrink-0"
+                                    />
+                                    <span>Pengaturan Akun</span>
+                                </AppLink>
+                            )}
 
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setSidebarOpen(false);
-                                            setLogoutOpen(true);
-                                        }}
-                                        aria-label="Keluar Sistem"
-                                        title="Keluar Sistem"
-                                        className="flex min-h-8 items-center justify-center gap-1.5 rounded-btn border border-white/15 bg-mas-red/85 px-2.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-mas-red focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                            <div className="flex items-center gap-3 rounded-xl bg-pine-mid px-3 py-2.5">
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-teal font-sans text-xs font-bold text-white">
+                                    {user.initial}
+                                </div>
+                                <div className="min-w-0 flex-1 leading-snug">
+                                    <div
+                                        className="line-clamp-1 break-words text-xs font-semibold text-white"
+                                        title={user.name}
                                     >
-                                        <Icon
-                                            name="logout"
-                                            className="h-3.5 w-3.5 shrink-0"
-                                        />
-                                        <span>Keluar</span>
-                                    </button>
+                                        {user.name}
+                                    </div>
+                                    <div className="truncate text-xs text-sidebar-muted">
+                                        {user.roleLabel}
+                                    </div>
                                 </div>
                             </div>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSidebarOpen(false);
+                                    setLogoutOpen(true);
+                                }}
+                                aria-label="Keluar Sistem"
+                                title="Keluar Sistem"
+                                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors duration-150 hover:bg-coral-text hover:border-coral-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-soft/60"
+                            >
+                                <Icon
+                                    name="logout"
+                                    className="h-4 w-4 shrink-0"
+                                />
+                                <span>Keluar</span>
+                            </button>
                         </div>
                     )}
                 </aside>
