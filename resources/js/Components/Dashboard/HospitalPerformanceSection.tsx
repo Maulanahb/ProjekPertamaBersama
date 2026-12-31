@@ -39,9 +39,15 @@ export function HospitalMarginBadge({
         return <Badge variant="warning">0%</Badge>;
     }
     return (
-        <Badge variant={pct < 10 ? 'danger' : pct < 15 ? 'warning' : 'success'}>
+        <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+            pct < 10
+                ? 'bg-danger-bg text-danger-text'
+                : pct < 15
+                  ? 'bg-warning-bg text-warning-text'
+                  : 'bg-pine-dark text-lime-soft'
+        }`}>
             {formatPercent(pct)}
-        </Badge>
+        </span>
     );
 }
 
@@ -245,7 +251,7 @@ export default function HospitalPerformanceSection({
                         Pilih rumah sakit untuk menelusuri penjualan barang, PO, nota, pembelian sumber, dan koreksi invoice.
                     </p>
                 </div>
-                <span className="text-xs font-medium text-muted tabular-nums">
+                <span className="inline-flex items-center rounded-full bg-lime-pill px-2.5 py-0.5 text-xs font-semibold text-lime-ink tabular-nums">
                     {`${hospitalRows.length} RS bertransaksi`}
                 </span>
             </div>
@@ -280,10 +286,10 @@ export default function HospitalPerformanceSection({
                                 type="button"
                                 aria-expanded={isSelected}
                                 onClick={() => handleCardSelect(rs)}
-                                className={`bento-interactive flex w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 ${
+                                className={`flex w-full min-w-0 flex-col justify-between rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 ${
                                     isSelected
-                                        ? 'border-primary/50 bg-white ring-2 ring-primary/10'
-                                        : 'border-line bg-white hover:border-outline'
+                                        ? 'border-pine-dark bg-lime-tint ring-2 ring-pine-dark/15'
+                                        : 'border-lime-soft/70 bg-lime-tint hover:bg-[#E2F5C6]'
                                 }`}
                             >
                                 <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-2">
@@ -306,7 +312,7 @@ export default function HospitalPerformanceSection({
                                         <span className="block text-xs text-muted">
                                             {adjustmentText ? 'Omzet Terkoreksi' : 'Omzet'}
                                         </span>
-                                        <span className="break-words text-sm font-bold text-primary">
+                                        <span className="break-words text-sm font-bold text-ink">
                                             {formatRupiah(rs.revenue)}
                                         </span>
                                         {adjustmentText && (
@@ -329,13 +335,13 @@ export default function HospitalPerformanceSection({
                                     </div>
                                 </div>
 
-                                <div className="mt-2.5 flex w-full items-center justify-between border-t border-line/50 pt-2 text-xs font-medium">
-                                    <span className={isSelected ? 'text-primary' : 'text-muted'}>
+                                <div className="mt-2.5 flex w-full items-center justify-between border-t border-lime-soft/50 pt-2 text-xs font-medium">
+                                    <span className={isSelected ? 'text-pine-dark' : 'text-muted'}>
                                         {isSelected ? 'Detail sedang dibuka' : 'Lihat detail di bawah'}
                                     </span>
                                     <Icon
                                         name={isSelected ? 'chevron-down' : 'chevron-right'}
-                                        className={`h-3.5 w-3.5 ${isSelected ? 'text-primary' : 'text-muted'}`}
+                                        className={`h-3.5 w-3.5 ${isSelected ? 'text-pine-dark' : 'text-muted'}`}
                                     />
                                 </div>
                             </button>
