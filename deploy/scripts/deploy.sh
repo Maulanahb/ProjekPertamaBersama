@@ -129,4 +129,9 @@ if [[ "$BRANCH" == "develop" && ! -f storage/app/develop-demo-refresh-v1.seeded 
   touch storage/app/develop-demo-refresh-v1.seeded
 fi
 
+if [[ "$BRANCH" == "develop" && ! -f storage/app/htkp-dec-2026.seeded ]]; then
+  PTMAS_HTKP=develop "$PHP_BIN" artisan db:seed --class=PublishHtkpDecemberPricesSeeder --force --no-interaction
+  touch storage/app/htkp-dec-2026.seeded
+fi
+
 echo "Deploy selesai: $BRANCH @ $(git rev-parse --short HEAD)"

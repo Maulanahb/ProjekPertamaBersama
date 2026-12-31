@@ -2,12 +2,10 @@ import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import { useForm, usePage } from '@inertiajs/react';
 import { useMemo, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatSourceType } from '@/lib/statuses';
 import { formatCompactDate } from '@/lib/units';
 import { useFormDraft } from '@/lib/useFormDraft';
 
@@ -21,19 +19,11 @@ interface Props {
         nota_categories?: string[] | null;
         preferred_intake_channel: string;
     };
-    draftIntakes?: Array<{
-        id: number;
-        source_type: string;
-        external_po_number: string | null;
-        delivery_date: string | null;
-        original_filename: string | null;
-        items_count: number;
-    }>;
 }
 
 type OrderTab = 'file' | 'text';
 
-export default function CustomerCreateOrder({ poNumber, today, customer, draftIntakes = [] }: Props) {
+export default function CustomerCreateOrder({ poNumber, today, customer }: Props) {
     const { errors } = usePage().props;
     const todayIso = today || new Date().toISOString().slice(0, 10);
     const defaultTab: OrderTab =
@@ -191,52 +181,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
                 eyebrow={`Portal ${customer.name}`}
                 title="Kirim Pesanan Bahan Makanan"
                 subtitle="Unggah dokumen PO atau tempel daftar pesanan WhatsApp — tanpa integrasi rumit."
-                actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                        <AppLink
-                            href="/portal/catalog"
-                            routeName="portal.catalog"
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
-                        >
-                            <Icon name="package" className="h-3.5 w-3.5 text-muted" />
-                            <span>Daftar Harga Jual</span>
-                        </AppLink>
-                        <AppLink
-                            href="/portal/orders"
-                            routeName="portal.orders.index"
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
-                        >
-                            <Icon name="file" className="h-3.5 w-3.5 text-muted" />
-                            <span>Riwayat &amp; Nota</span>
-                        </AppLink>
-                    </div>
-                }
             />
-
-            {draftIntakes.length > 0 && (
-                <div className="mb-5 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card">
-                    <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-mas-green-dark">
-                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
-                        <span>{`Draf PO Menunggu Periksa Ulang (${draftIntakes.length})`}</span>
-                    </div>
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                        {draftIntakes.map((it) => (
-                            <AppLink
-                                key={it.id}
-                                href={route('portal.intakes.review', it.id)}
-                                routeName="portal.intakes.review"
-                                className="bento-interactive min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-emerald-300"
-                            >
-                                <div className="min-w-0 flex-1">
-                                    <span className="font-semibold text-ink tabular-nums">{it.external_po_number || `Draf #${it.id}`}</span>
-                                    <span className="ml-2 break-words text-muted [overflow-wrap:anywhere]">{`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}</span>
-                                </div>
-                                <span className="shrink-0 font-semibold text-mas-green-dark">Periksa PO</span>
-                            </AppLink>
-                        ))}
-                    </div>
-                </div>
-            )}
 
             <div className="mb-4 space-y-3">
                 <ErrorSummary errors={{ ...errors, ...intakeForm.errors }} />

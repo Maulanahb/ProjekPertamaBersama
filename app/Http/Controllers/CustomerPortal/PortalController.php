@@ -459,22 +459,6 @@ class PortalController extends Controller
     {
         $customer = $this->requireCustomer($request);
         $poNumber = OrderIntake::poNumber($customer);
-        $draftIntakes = OrderIntake::query()
-            ->where('customer_id', $customer->id)
-            ->where('status', 'customer_draft')
-            ->latest('id')
-            ->limit(5)
-            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
-            ->map(static fn (OrderIntake $it): array => [
-                'id' => $it->id,
-                'source_type' => $it->source_type,
-                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: sprintf('PO-%06d', $it->id),
-                'delivery_date' => $it->delivery_date?->toDateString(),
-                'original_filename' => $it->original_filename,
-                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
-            ])
-            ->values()
-            ->all();
 
         return Inertia::render('CustomerPortal/CreateOrder', [
             'poNumber' => $poNumber,
@@ -486,7 +470,6 @@ class PortalController extends Controller
                 'nota_categories' => $customer->nota_categories ?? [],
                 'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
             ],
-            'draftIntakes' => $draftIntakes,
         ]);
     }
 
