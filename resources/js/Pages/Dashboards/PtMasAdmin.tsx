@@ -305,10 +305,10 @@ export default function PtMasAdminDashboard({
           ? 'Beranda Pemilik'
           : 'Beranda Admin';
     const pageSubtitle = isMarginPage
-        ? `Rincian HPP, margin per rumah sakit, risiko harga beli, dan beban operasional — ${heroScopeLabel}.`
+        ? 'Rincian HPP, margin per rumah sakit, risiko harga beli, dan beban operasional'
         : canViewProfit
-          ? `Ringkasan omzet, estimasi laba, dan antrean operasional harian — ${heroScopeLabel}.`
-          : `Ringkasan omzet, tagihan aktif, dan antrean operasional — ${heroScopeLabel}.`;
+          ? 'Ringkasan omzet, estimasi laba, dan antrean operasional harian'
+          : 'Ringkasan omzet, tagihan aktif, dan antrean operasional';
 
     return (
         <ErpLayout title={pageTitle}>
@@ -324,7 +324,7 @@ export default function PtMasAdminDashboard({
                             id="dashboard-rs-filter"
                             value={comparisonCustomerId}
                             onChange={(e) => applyDashboardFilters(period, e.target.value)}
-                            className={`${FORM_INPUT_CLASS} h-10 w-full max-w-full rounded-full text-xs font-medium sm:w-auto sm:min-w-[190px]`}
+                            className={`${FORM_INPUT_CLASS} h-10 w-full max-w-full rounded-[10px] border-line bg-white text-xs font-medium sm:w-auto sm:min-w-[190px]`}
                         >
                             <option value="">Semua Rumah Sakit</option>
                             {safeComparisonCustomers.map((c) => (
@@ -346,7 +346,7 @@ export default function PtMasAdminDashboard({
                                     applyDashboardFilters(nextPeriod, comparisonCustomerId);
                                 }
                             }}
-                            className="[&_select]:h-10 [&_select]:rounded-full [&_select]:py-1 [&_select]:pl-3 [&_select]:pr-8 [&_select]:text-xs"
+                            className="[&_select]:h-10 [&_select]:rounded-[10px] [&_select]:border-line [&_select]:bg-white [&_select]:py-1 [&_select]:pl-3 [&_select]:pr-8 [&_select]:text-xs"
                         />
                         {isMarginPage ? (
                             <Button
@@ -361,14 +361,14 @@ export default function PtMasAdminDashboard({
                             </Button>
                         ) : (
                             <Button
-                                href="/order-intakes"
+                                href="/order-intakes?create=1"
                                 routeName="order-intakes.index"
                                 variant="primary"
                                 size="sm"
-                                className="h-10 rounded-full px-4"
+                                className="h-10 rounded-full bg-pine-dark px-5 text-white hover:bg-pine-mid"
                             >
                                 <Icon name="plus" className="h-4 w-4" />
-                                <span>Input / Tinjau PO</span>
+                                <span>Masukkan Pesanan</span>
                             </Button>
                         )}
                     </div>
@@ -413,179 +413,15 @@ export default function PtMasAdminDashboard({
                 <ErrorSummary errors={errors} />
             </div>
 
-            {/* 4-KPI Executive Strip (always visible above fold on both routes) */}
-            <ExecutiveKpiStrip
-                period={period}
-                periodLabel={periodLabel}
-                scopeLabel={heroScopeLabel}
-                selectedCustomerId={selectedCustomerId}
-                canViewProfit={canViewProfit}
-                heroMetrics={heroMetrics}
-                biFinance={biFinance}
-                kpiBreakdowns={kpiBreakdowns}
-                summary={summary}
-                filteredOrderCount={filteredOrderCount}
-                poPerluTinjauCount={poPerluTinjauCount}
-                complete={complete}
-            />
+            {!isMarginPage && (
+                <ActionQueueCard
+                    items={actionQueue}
+                    subtitle="Urutan teratas berdasarkan tingkat urgensi operasional — apa, milik siapa, umur, dan aksi langsung."
+                />
+            )}
 
-            {!isMarginPage ? (
+            {!isMarginPage && (
                 <>
-                    {/* Daily Sparklines (compact trend context) */}
-                    <section
-                        aria-label={`Tren harian ${periodLabel}`}
-                        className="mb-5 grid gap-4 lg:grid-cols-2"
-                    >
-                        <article className="bento-card min-w-0 p-4 sm:p-5">
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                                <h2 className="text-sm font-semibold text-ink">
-                                    {`Tren Omzet Harian · ${periodLabel}`}
-                                </h2>
-                                {dailyTrend && dailyTrend.snapshot_days_count > 0 && (
-                                    <span className="text-xs text-muted tabular-nums">
-                                        {`${dailyTrend.snapshot_days_count} hr snapshot`}
-                                    </span>
-                                )}
-                            </div>
-                            <MiniSparkline
-                                points={revenueSparkPoints}
-                                color="#93000B"
-                                ariaLabel={`Grafik tren omzet harian ${periodLabel} — ${heroScopeLabel}`}
-                                formatValue={(v) => formatRupiah(v)}
-                                formatYAxis={(v) => formatCompactRp(v)}
-                                xAxisLabel="Tgl"
-                            />
-                        </article>
-
-                        <article className="bento-card min-w-0 p-4 sm:p-5">
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                                <h2 className="text-sm font-semibold text-ink">
-                                    {canViewProfit
-                                        ? `Tren Laba Harian · ${periodLabel}`
-                                        : `Tren Nota Selesai · ${periodLabel}`}
-                                </h2>
-                                <Badge variant={canViewProfit ? (complete ? 'success' : 'warning') : 'neutral'}>
-                                    {canViewProfit ? (complete ? 'Laba' : 'Belum lengkap') : 'Nota'}
-                                </Badge>
-                            </div>
-                            {canViewProfit ? (
-                                <MiniSparkline
-                                    points={profitSparkPoints}
-                                    color={
-                                        heroMetrics?.profit !== null &&
-                                        heroMetrics?.profit !== undefined &&
-                                        heroMetrics.profit < 0
-                                            ? '#B91C1C'
-                                            : '#15803D'
-                                    }
-                                    ariaLabel={`Grafik tren laba harian ${periodLabel} — ${heroScopeLabel}`}
-                                    formatValue={(v) => formatRupiah(v)}
-                                    formatYAxis={(v) => formatCompactRp(v)}
-                                    xAxisLabel="Tgl"
-                                />
-                            ) : (
-                                <MiniSparkline
-                                    points={notaSparkPoints}
-                                    color="#15803D"
-                                    ariaLabel={`Grafik jumlah nota harian ${periodLabel} — ${heroScopeLabel}`}
-                                    formatValue={(v) => `${v} nota`}
-                                    formatYAxis={(v) => String(Math.round(v))}
-                                    xAxisLabel="Tgl"
-                                    emptyText={
-                                        selectedCustomerId
-                                            ? `Belum ada nota selesai ${heroScopeLabel} pada periode ini`
-                                            : 'Belum ada nota selesai pada periode ini'
-                                    }
-                                />
-                            )}
-                        </article>
-                    </section>
-
-                    {/* Single-row 4-stage operational flow strip */}
-                    <nav aria-label="Tahap operasional hari ini" className="mb-5">
-                        <ol
-                            className={`grid grid-cols-2 gap-3 ${
-                                priorityCards.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
-                            }`}
-                        >
-                            {priorityCards.map((card, index) => (
-                                <li key={card.key} className="flex min-w-0">
-                                    <AppLink
-                                        href={card.href}
-                                        routeName={card.routeName}
-                                        title={card.scopeTitle}
-                                        data-dashboard-flow-card={card.key}
-                                        className={`bento-interactive group flex h-full w-full min-w-0 items-center justify-between gap-3 rounded-card border px-4 py-3.5 shadow-card hover:border-primary/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 ${
-                                            index === 0
-                                                ? 'border-primary/25 bg-primary-soft/50'
-                                                : 'border-line bg-surface-bright'
-                                        }`}
-                                    >
-                                        <div className="min-w-0">
-                                            <span className="block truncate text-xs font-semibold text-muted">
-                                                {card.label}
-                                            </span>
-                                            <span
-                                                data-flow-count={card.key}
-                                                className={`mt-1 block text-2xl font-bold leading-none tabular-nums ${card.countClass}`}
-                                            >
-                                                {card.count}
-                                            </span>
-                                        </div>
-                                        <Icon
-                                            name="arrow-right"
-                                            className="h-4 w-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
-                                        />
-                                    </AppLink>
-                                </li>
-                            ))}
-                        </ol>
-                    </nav>
-
-                    {hasOverdueWork && (
-                        <Alert
-                            role="status"
-                            className="mb-5 rounded-card border-danger-border bg-white text-danger-text shadow-card"
-                        >
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div>
-                                    <AlertTitle>Ada pekerjaan melewati jadwal kirim</AlertTitle>
-                                    <AlertDescription>
-                                        <p>
-                                            {overdueIntakesCount > 0 && `${overdueIntakesCount} PO masuk melewati jadwal kirim`}
-                                            {overdueIntakesCount > 0 && overdueOrdersCount > 0 ? ' · ' : ''}
-                                            {overdueOrdersCount > 0 &&
-                                                `${overdueOrdersCount} pesanan terjadwal sebelumnya belum terkirim`}
-                                        </p>
-                                    </AlertDescription>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                                    {overdueIntakesCount > 0 && (
-                                        <AppLink
-                                            href="/order-intakes?status=needs_review&overdue=1"
-                                            routeName="order-intakes.index"
-                                            className="inline-flex min-h-9 items-center rounded-full border border-danger-border bg-white px-4 py-1.5 text-xs font-semibold text-danger-text transition-colors hover:bg-danger-bg"
-                                        >
-                                            Buka PO Terlambat
-                                        </AppLink>
-                                    )}
-                                    {canAccessWarehouse && overdueOrdersCount > 0 && (
-                                        <AppLink
-                                            href="/shopping-list?overdue=1"
-                                            routeName="shopping-list.index"
-                                            className="inline-flex min-h-9 items-center rounded-full border border-danger-border bg-white px-4 py-1.5 text-xs font-semibold text-danger-text transition-colors hover:bg-danger-bg"
-                                        >
-                                            Lihat Belanja Terlambat
-                                        </AppLink>
-                                    )}
-                                </div>
-                            </div>
-                        </Alert>
-                    )}
-
-                    {/* Priority Action Queue (max 5 items from ActionQueueService) */}
-                    <ActionQueueCard items={actionQueue} />
-
                     {/* Active PO Queue */}
                     <section
                         aria-labelledby="review-queue-heading"
@@ -599,27 +435,27 @@ export default function PtMasAdminDashboard({
                                 <div
                                     role="group"
                                     aria-label="Pilih tampilan daftar PO"
-                                    className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-surface-low p-0.5 text-xs"
+                                    className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-white p-1 text-xs"
                                 >
                                     <button
                                         type="button"
                                         aria-pressed={poQueueTab === 'review'}
                                         onClick={() => setPoQueueTab('review')}
-                                        className={`min-h-8 rounded-full px-3 py-1 font-semibold transition-colors ${
+                                        className={`min-h-8 rounded-full px-3.5 py-1 font-semibold transition-colors ${
                                             poQueueTab === 'review'
-                                                ? 'bg-white text-ink shadow-xs'
+                                                ? 'bg-pine-dark text-white'
                                                 : 'text-muted hover:text-ink'
                                         }`}
                                     >
-                                        {`PO Perlu Tinjau (${comparisonCustomerId ? filteredReviewQueue.length : poPerluTinjauCount})`}
+                                        {`PO Perlu Ditinjau (${comparisonCustomerId ? filteredReviewQueue.length : poPerluTinjauCount})`}
                                     </button>
                                     <button
                                         type="button"
                                         aria-pressed={poQueueTab === 'active'}
                                         onClick={() => setPoQueueTab('active')}
-                                        className={`min-h-8 rounded-full px-3 py-1 font-semibold transition-colors ${
+                                        className={`min-h-8 rounded-full px-3.5 py-1 font-semibold transition-colors ${
                                             poQueueTab === 'active'
-                                                ? 'bg-white text-ink shadow-xs'
+                                                ? 'bg-pine-dark text-white'
                                                 : 'text-muted hover:text-ink'
                                         }`}
                                     >
@@ -633,14 +469,14 @@ export default function PtMasAdminDashboard({
                                 <AppLink
                                     href="/order-intakes?status=needs_review"
                                     routeName="order-intakes.index"
-                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-surface-low"
+                                    className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink transition-colors hover:bg-surface-low"
                                 >
                                     Semua PO Masuk
                                 </AppLink>
                                 <AppLink
                                     href={canAccessWarehouse ? '/shopping-list' : '/supply-orders?tab=nota'}
                                     routeName={canAccessWarehouse ? 'shopping-list.index' : 'supply-orders.index'}
-                                    className="inline-flex min-h-8 items-center rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-surface-low"
+                                    className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink transition-colors hover:bg-surface-low"
                                 >
                                     {canAccessWarehouse ? 'Buka Belanja & Packing' : 'Buka Nota Harian'}
                                 </AppLink>
@@ -829,6 +665,184 @@ export default function PtMasAdminDashboard({
                             </div>
                         )}
                     </section>
+                </>
+            )}
+
+            {!isMarginPage && (
+                <>
+                    {/* Single-row 4-stage operational flow strip */}
+                    <nav aria-label="Tahap operasional hari ini" className="mb-5">
+                        <ol
+                            className={`grid grid-cols-2 gap-3 ${
+                                priorityCards.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+                            }`}
+                        >
+                            {priorityCards.map((card) => (
+                                <li key={card.key} className="flex min-w-0">
+                                    <AppLink
+                                        href={card.href}
+                                        routeName={card.routeName}
+                                        title={card.scopeTitle}
+                                        data-dashboard-flow-card={card.key}
+                                        className="group flex h-full w-full min-w-0 items-center justify-between gap-3 rounded-2xl border border-lime-soft/70 bg-lime-tint px-4 py-4 shadow-card transition-colors hover:bg-[#E2F5C6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
+                                    >
+                                        <div className="min-w-0">
+                                            <span className="block truncate text-xs font-medium text-muted">
+                                                {card.label}
+                                            </span>
+                                            <span
+                                                data-flow-count={card.key}
+                                                className="mt-1.5 block text-2xl font-bold leading-none text-pine-dark tabular-nums"
+                                            >
+                                                {card.count}
+                                            </span>
+                                        </div>
+                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pine-dark text-lime-soft transition-transform group-hover:translate-x-0.5">
+                                            <Icon name="arrow-right" className="h-4 w-4" />
+                                        </span>
+                                    </AppLink>
+                                </li>
+                            ))}
+                        </ol>
+                    </nav>
+                </>
+            )}
+
+            {/* 4-KPI Executive Strip (always visible above fold on both routes) */}
+            <ExecutiveKpiStrip
+                period={period}
+                periodLabel={periodLabel}
+                scopeLabel={heroScopeLabel}
+                selectedCustomerId={selectedCustomerId}
+                canViewProfit={canViewProfit}
+                heroMetrics={heroMetrics}
+                biFinance={biFinance}
+                kpiBreakdowns={kpiBreakdowns}
+                summary={summary}
+                filteredOrderCount={filteredOrderCount}
+                poPerluTinjauCount={poPerluTinjauCount}
+                complete={complete}
+            />
+
+            {!isMarginPage ? (
+                <>
+                    {/* Daily Sparklines (compact trend context) */}
+                    <section
+                        aria-label={`Tren harian ${periodLabel}`}
+                        className="mb-5 grid gap-4 lg:grid-cols-2"
+                    >
+                        <article className="min-w-0 rounded-2xl border border-lime-soft/70 bg-lime-tint p-4 shadow-card sm:p-5">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                                <h2 className="text-sm font-semibold text-ink">
+                                    {`Tren Omzet Harian · ${periodLabel}`}
+                                </h2>
+                                <span className="inline-flex shrink-0 items-center rounded-full bg-pine-dark px-2.5 py-0.5 text-xs font-semibold text-lime-soft">
+                                    Omzet
+                                </span>
+                            </div>
+                            <div className="rounded-2xl border border-lime-soft/50 bg-white p-3">
+                                <MiniSparkline
+                                    points={revenueSparkPoints}
+                                    color="#3D7A68"
+                                    ariaLabel={`Grafik tren omzet harian ${periodLabel} — ${heroScopeLabel}`}
+                                    formatValue={(v) => formatRupiah(v)}
+                                    formatYAxis={(v) => formatCompactRp(v)}
+                                    xAxisLabel="Tgl"
+                                />
+                            </div>
+                        </article>
+
+                        <article className="min-w-0 rounded-2xl border border-lime-soft/70 bg-lime-tint p-4 shadow-card sm:p-5">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                                <h2 className="text-sm font-semibold text-ink">
+                                    {canViewProfit
+                                        ? `Tren Laba Harian · ${periodLabel}`
+                                        : `Tren Nota Selesai · ${periodLabel}`}
+                                </h2>
+                                <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                    canViewProfit && !complete
+                                        ? 'bg-warning-bg text-warning-text'
+                                        : 'bg-pine-dark text-lime-soft'
+                                }`}>
+                                    {canViewProfit ? (complete ? 'Laba' : 'Belum lengkap') : 'Nota'}
+                                </span>
+                            </div>
+                            <div className="rounded-2xl border border-lime-soft/50 bg-white p-3">
+                                {canViewProfit ? (
+                                    <MiniSparkline
+                                        points={profitSparkPoints}
+                                        color={
+                                            heroMetrics?.profit !== null &&
+                                            heroMetrics?.profit !== undefined &&
+                                            heroMetrics.profit < 0
+                                                ? '#BA1A1A'
+                                                : '#0C291B'
+                                        }
+                                        ariaLabel={`Grafik tren laba harian ${periodLabel} — ${heroScopeLabel}`}
+                                        formatValue={(v) => formatRupiah(v)}
+                                        formatYAxis={(v) => formatCompactRp(v)}
+                                        xAxisLabel="Tgl"
+                                    />
+                                ) : (
+                                    <MiniSparkline
+                                        points={notaSparkPoints}
+                                        color="#3D7A68"
+                                        ariaLabel={`Grafik jumlah nota harian ${periodLabel} — ${heroScopeLabel}`}
+                                        formatValue={(v) => `${v} nota`}
+                                        formatYAxis={(v) => String(Math.round(v))}
+                                        xAxisLabel="Tgl"
+                                        emptyText={
+                                            selectedCustomerId
+                                                ? `Belum ada nota selesai ${heroScopeLabel} pada periode ini`
+                                                : 'Belum ada nota selesai pada periode ini'
+                                        }
+                                    />
+                                )}
+                            </div>
+                        </article>
+                    </section>
+
+                    {hasOverdueWork && (
+                        <Alert
+                            role="status"
+                            className="mb-5 rounded-card border-danger-border bg-white text-danger-text shadow-card"
+                        >
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div>
+                                    <AlertTitle>Ada pekerjaan melewati jadwal kirim</AlertTitle>
+                                    <AlertDescription>
+                                        <p>
+                                            {overdueIntakesCount > 0 && `${overdueIntakesCount} PO masuk melewati jadwal kirim`}
+                                            {overdueIntakesCount > 0 && overdueOrdersCount > 0 ? ' · ' : ''}
+                                            {overdueOrdersCount > 0 &&
+                                                `${overdueOrdersCount} pesanan terjadwal sebelumnya belum terkirim`}
+                                        </p>
+                                    </AlertDescription>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                                    {overdueIntakesCount > 0 && (
+                                        <AppLink
+                                            href="/order-intakes?status=needs_review&overdue=1"
+                                            routeName="order-intakes.index"
+                                            className="inline-flex min-h-9 items-center rounded-full border border-danger-border bg-white px-4 py-1.5 text-xs font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                                        >
+                                            Buka PO Terlambat
+                                        </AppLink>
+                                    )}
+                                    {canAccessWarehouse && overdueOrdersCount > 0 && (
+                                        <AppLink
+                                            href="/shopping-list?overdue=1"
+                                            routeName="shopping-list.index"
+                                            className="inline-flex min-h-9 items-center rounded-full border border-danger-border bg-white px-4 py-1.5 text-xs font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                                        >
+                                            Lihat Belanja Terlambat
+                                        </AppLink>
+                                    )}
+                                </div>
+                            </div>
+                        </Alert>
+                    )}
+
 
                     {/* BI Insight Strip: Aging Piutang & DSO + Funnel PO + Read-only Targets */}
                     <BiInsightPanels
@@ -858,7 +872,7 @@ export default function PtMasAdminDashboard({
                                 showChart={false}
                             />
 
-                            <section className="bento-card flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                            <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-lime-soft/70 bg-lime-tint p-5 shadow-card sm:flex-row sm:items-center">
                                 <div className="min-w-0">
                                     <h2 className="text-sm font-semibold text-ink">
                                         Analitik Margin, Rekonsiliasi &amp; Biaya Lain
@@ -873,7 +887,7 @@ export default function PtMasAdminDashboard({
                                         routeName="admin.margin.index"
                                         variant="primary"
                                         size="sm"
-                                        className="rounded-full px-4"
+                                        className="min-h-[44px] rounded-full bg-pine-dark px-5 text-white hover:bg-pine-mid"
                                     >
                                         <span>Buka Analitik Margin &amp; Biaya Lain</span>
                                         <Icon name="arrow-right" className="h-3.5 w-3.5" />
