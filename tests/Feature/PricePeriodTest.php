@@ -143,6 +143,7 @@ class PricePeriodTest extends TestCase
 
     public function test_original_po_date_controls_price_even_after_month_changes(): void
     {
+        $this->travelTo('2026-12-31 10:00:00');
         $admin = User::factory()->superAdmin()->create();
         $item = Ingredient::create(['name' => 'Ayam', 'category' => 'Hewani', 'unit' => 'kg', 'current_stock' => 0, 'minimum_stock' => 0, 'is_active' => true]);
         $this->actingAs($admin);
