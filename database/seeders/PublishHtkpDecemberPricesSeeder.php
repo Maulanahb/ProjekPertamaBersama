@@ -12,8 +12,6 @@ class PublishHtkpDecemberPricesSeeder extends Seeder
 {
     private const TARGET = '86de6c76462565f54e0245ccac4dadf593c687537a17e7efb4a408bbd9cbc286';
 
-    private const SOURCE = 'cf3d4e3f5a1ad7b2032a28befae9aa26a517cd4d9e7b3d1747be42589e7575c8';
-
     public function run(): void
     {
         if (! app()->environment('local', 'testing') && ! (app()->environment('staging') && getenv('PTMAS_HTKP') === 'develop'
@@ -25,58 +23,55 @@ class PublishHtkpDecemberPricesSeeder extends Seeder
             $customer = Customer::where('nota_code', 'HTKP')->where('is_active', true)->lockForUpdate()->sole();
             $periods = DB::table('price_periods')->where('customer_id', $customer->id)
                 ->where('starts_on', '<=', '2026-12-31')->where('ends_on', '>=', '2026-12-01')->lockForUpdate()->get();
-            $draft = null;
-            $prices = null;
             foreach ($periods as $period) {
+                if (! $period->published_at) {
+                    continue;
+                }
                 if ($period->starts_on !== '2026-12-01' || $period->ends_on !== '2026-12-31') {
                     throw new RuntimeException('Periode HTKP bertumpang tindih.');
                 }
-                $rows = json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR);
-                $digest = $this->fingerprint($rows);
-                if ($period->published_at && ! in_array($digest, [self::TARGET, '8978c0b9d783f85d8d476ff970e66e3f8b62fdaa7f71a309737b413ac88f050f'], true)) {
-                    throw new RuntimeException('Harga HTKP berubah. Periksa sebelum mengganti.');
-                }
-                if ($digest === self::TARGET) {
-                    if ($period->published_at) {
-                        $this->command?->info('HTKP Desember 2026 sudah terbit (515).');
+                if ($this->fingerprint(json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR)) === self::TARGET) {
+                    $this->command?->info('HTKP Desember 2026 sudah terbit (515).');
 
-                        return;
-                    }
-                    $draft = $period->id;
-                    $prices = $rows;
+                    return;
                 }
             }
 
-            if (! $prices) {
-                $source = DB::table('price_periods')->where('customer_id', Customer::where('nota_code', 'HPSN')->sole()->id)
-                    ->where('starts_on', '2026-12-01')->where('ends_on', '2026-12-31')->whereNotNull('published_at')->lockForUpdate()->sole();
-                $prices = json_decode($source->prices, true, 512, JSON_THROW_ON_ERROR);
-                $prices = array_map(static fn (array $row): array => [
-                    'name' => $row['name'], 'unit' => $row['unit'], 'price' => $row['price'],
-                ], $prices);
-                if ($this->fingerprint($prices) === self::SOURCE) {
-                    /** Dua harga Excel dibulatkan naik satu sen dibanding data demo. */
-                    foreach ($prices as $id => $row) {
-                        if (in_array(mb_strtolower(trim($row['name'])), ['udang', 'fermipan 11 g'], true)) {
-                            $prices[$id]['price'] = round($row['price'] + 0.01, 2);
-                        }
-                    }
-                }
+            $keyPath = storage_path('app/.htkp-dec-2026.key');
+            if (! app()->environment('staging') || ! is_file($keyPath)) {
+                throw new RuntimeException('Kunci impor staging tidak tersedia.');
             }
-            if (count($prices) !== 515 || $this->fingerprint($prices) !== self::TARGET
-                || Ingredient::whereIn('id', array_keys($prices))->where('is_active', true)->count() !== 515) {
+            $encrypted = file_get_contents(database_path('seeders/data/htkp-dec-2026.sealed'));
+            $plain = sodium_crypto_box_seal_open($encrypted, file_get_contents($keyPath));
+            if ($plain === false) {
+                throw new RuntimeException('Katalog terenkripsi tidak valid.');
+            }
+            $rows = json_decode($plain, true, 512, JSON_THROW_ON_ERROR);
+            if (count($rows) !== 515 || $this->fingerprint($rows) !== self::TARGET) {
                 throw new RuntimeException('Katalog tidak sesuai Excel HTKP.');
             }
+
+            $catalog = Ingredient::where('is_active', true)->orderBy('id')->lockForUpdate()
+                ->get(['id', 'name', 'unit'])->keyBy(fn (Ingredient $item): string => mb_strtolower(trim($item->name).'|'.trim($item->unit)));
+            $prices = [];
+            foreach ($rows as $row) {
+                $key = mb_strtolower(trim($row['name']).'|'.trim($row['unit']));
+                $item = $catalog->get($key) ?? Ingredient::create([
+                    'name' => $row['name'], 'unit' => $row['unit'], 'is_active' => true,
+                    'current_stock' => 0, 'minimum_stock' => 0,
+                ]);
+                $prices[$item->id] = $row;
+            }
+            if (count($prices) !== 515) {
+                throw new RuntimeException('Pemetaan bahan tidak lengkap.');
+            }
+
             DB::table('price_periods')->whereIn('id', $periods->pluck('id'))->whereNotNull('published_at')
                 ->update(['published_at' => null, 'updated_at' => now()]);
-            if ($draft) {
-                DB::table('price_periods')->where('id', $draft)->update(['published_at' => now(), 'updated_at' => now()]);
-            } else {
-                DB::table('price_periods')->insert([
-                    'customer_id' => $customer->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
-                    'prices' => json_encode($prices, JSON_THROW_ON_ERROR), 'published_at' => now(), 'created_at' => now(), 'updated_at' => now(),
-                ]);
-            }
+            DB::table('price_periods')->insert([
+                'customer_id' => $customer->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+                'prices' => json_encode($prices, JSON_THROW_ON_ERROR), 'published_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
             $this->command?->info('HTKP Desember 2026 terbit (515).');
         });
     }

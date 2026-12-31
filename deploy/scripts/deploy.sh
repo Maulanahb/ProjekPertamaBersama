@@ -130,16 +130,9 @@ if [[ "$BRANCH" == "develop" && ! -f storage/app/develop-demo-refresh-v1.seeded 
 fi
 
 if [[ "$BRANCH" == "develop" && ! -f storage/app/htkp-dec-2026.seeded ]]; then
-  (
-    umask 077
-    "$PHP_BIN" -r '
-      $path = "storage/app/.htkp-dec-2026.key";
-      if (!is_file($path)) {
-          file_put_contents($path, sodium_crypto_box_keypair(), LOCK_EX);
-      }
-      echo "HTKP import public key: ", bin2hex(sodium_crypto_box_publickey(file_get_contents($path))), PHP_EOL;
-    '
-  )
+  PTMAS_HTKP=develop "$PHP_BIN" artisan db:seed --class=PublishHtkpDecemberPricesSeeder --force --no-interaction
+  touch storage/app/htkp-dec-2026.seeded
+  "$PHP_BIN" -r 'unlink("storage/app/.htkp-dec-2026.key");'
 fi
 
 echo "Deploy selesai: $BRANCH @ $(git rev-parse --short HEAD)"

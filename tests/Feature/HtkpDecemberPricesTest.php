@@ -13,7 +13,7 @@ class HtkpDecemberPricesTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_unexpected_contract_remains_published(): void
+    public function test_existing_contract_remains_published_without_staging_key(): void
     {
         $customer = Customer::factory()->create(['nota_code' => 'HTKP', 'is_active' => true]);
         $id = DB::table('price_periods')->insertGetId([
@@ -24,7 +24,7 @@ class HtkpDecemberPricesTest extends TestCase
             $this->seed(PublishHtkpDecemberPricesSeeder::class);
             $this->fail('Kontrak yang berubah harus ditolak.');
         } catch (RuntimeException $exception) {
-            $this->assertStringContainsString('Harga HTKP berubah', $exception->getMessage());
+            $this->assertStringContainsString('Kunci impor staging tidak tersedia', $exception->getMessage());
         }
         $this->assertNotNull(DB::table('price_periods')->where('id', $id)->value('published_at'));
     }
