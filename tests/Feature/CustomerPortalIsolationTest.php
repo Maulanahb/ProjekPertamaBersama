@@ -23,6 +23,51 @@ class CustomerPortalIsolationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_catalog_defaults_to_current_month_and_only_shows_published_prices_for_selected_month(): void
+    {
+        $this->travelTo('2027-01-01 09:00:00');
+        $customer = Customer::factory()->create();
+        $this->actingAs(User::factory()->customer($customer->id)->create());
+        $item = Ingredient::factory()->create(['is_active' => true]);
+        DB::table('price_periods')->insert([
+            'customer_id' => $customer->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
+            'published_at' => now(), 'prices' => json_encode([$item->id => ['price' => 12500]], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->get(route('portal.catalog'))->assertInertia(fn (Assert $page) => $page
+            ->where('period', '2027-01')->has('items.data', 0));
+        $this->get(route('portal.catalog', ['period' => '2026-12']))->assertInertia(fn (Assert $page) => $page
+            ->where('period', '2026-12')->where('items.data.0.contract_price', 12500));
+    }
+
+    public function test_dashboard_limits_recent_orders_and_pending_documents_to_the_current_hospital(): void
+    {
+        $customer = Customer::factory()->create();
+        $this->actingAs(User::factory()->customer($customer->id)->create());
+
+        foreach (range(1, 12) as $index) {
+            $customerId = $index === 12 ? Customer::factory()->create()->id : $customer->id;
+            SupplyOrder::query()->create([
+                'customer_id' => $customerId, 'order_number' => 'SO-'.$index,
+                'order_date' => today(), 'delivery_date' => today(), 'status' => 'pending',
+            ]);
+            OrderIntake::query()->create([
+                'customer_id' => $customerId, 'source_type' => 'text', 'status' => 'needs_review',
+                'external_po_number' => 'PO-'.$index,
+            ]);
+        }
+
+        $this->get(route('portal.dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->has('recentOrders', 10)->where('recentOrders.0.order_number', 'SO-11')
+            ->where('recentOrders.9.order_number', 'SO-2')
+            ->has('pendingIntakes', 5)->where('pendingIntakes.0.external_po_number', 'PO-11')
+            ->where('pendingIntakes.4.external_po_number', 'PO-7')
+            ->component('CustomerPortal/Dashboard'));
+
+        $this->get(route('portal.orders.index'))->assertInertia(fn (Assert $page) => $page
+            ->has('orders', 11)->where('orders.0.order_number', 'SO-11'));
+    }
+
     public function test_missing_unit_requires_customer_input_but_mapping_can_wait_for_admin(): void
     {
         config(['services.gemini.api_key' => '']);
@@ -538,7 +583,7 @@ class CustomerPortalIsolationTest extends TestCase
             ])
             ->assertRedirect(route('portal.intakes.review', $draftA));
 
-        // Halaman status PO pasca-submit: status needs_review, submitted_at tersedia, Riwayat & Nota aktif, bebas cost_price
+        // Halaman status PO pasca-submit: status needs_review, submitted_at tersedia, Beranda aktif, bebas cost_price
         $this->actingAs($userA)
             ->get(route('portal.intakes.review', $draftA))
             ->assertOk()
@@ -548,8 +593,8 @@ class CustomerPortalIsolationTest extends TestCase
                 ->where('intake.submitted_at', fn ($val): bool => is_string($val) && $val !== '')
                 ->missing('matchedItems.0.cost_price')
                 ->where('navigation.groups.0.items.1.active', false)
-                ->where('navigation.groups.0.items.2.label', 'Riwayat & Nota')
-                ->where('navigation.groups.0.items.2.active', true)
+                ->where('navigation.groups.0.items.0.label', 'Beranda')
+                ->where('navigation.groups.0.items.0.active', true)
                 ->where('navBadges', ['portal.invoices.index' => 1])
             );
 

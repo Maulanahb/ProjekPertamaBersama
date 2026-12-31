@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, TextInput } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -35,12 +35,19 @@ export default function CustomerPortalOrdersIndex({
     pendingIntakes = [],
 }: Props) {
     const [search, setSearch] = useState('');
+    const [deliveryDate, setDeliveryDate] = useState('');
+    const [newestFirst, setNewestFirst] = useState(true);
     const query = search.trim().toLowerCase();
     const visibleOrders = orders.filter((order) =>
-        [order.order_number, order.external_po_number, order.nota_number, order.nota_category].some((value) =>
+        (!deliveryDate || order.delivery_date === deliveryDate) &&
+        [order.order_number, order.external_po_number, order.nota_number].some((value) =>
             value?.toLowerCase().includes(query),
         ),
     );
+
+    if (!newestFirst) {
+        visibleOrders.reverse();
+    }
 
     return (
         <ErpLayout title="Riwayat Pesanan & Nota">
@@ -122,18 +129,31 @@ export default function CustomerPortalOrdersIndex({
                 </div>
             )}
 
-            <div className="mb-4 flex flex-wrap items-center gap-2">
+            <div className="mb-4 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto]">
                 <TextInput
                     type="search"
                     aria-label="Cari nomor pesanan, PO, atau nota"
-                    placeholder="Cari nomor pesanan, PO, atau nota..."
+                    placeholder="Cari nomor pesanan, PO, atau nota"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    className="flex-1 rounded-full px-4"
                 />
-                <Button variant="outline" onClick={() => setSearch('')} className="rounded-full px-4">
-                    Atur Ulang
-                </Button>
+                <div>
+                    <label htmlFor="delivery-date" className="mb-1 block text-sm font-medium text-ink">Tanggal kirim</label>
+                    <DateInput id="delivery-date" value={deliveryDate} onChange={setDeliveryDate} />
+                </div>
+                <label className="grid gap-1 text-sm font-medium text-ink">
+                    Urutkan pesanan
+                    <select className="rounded-lg border-line text-sm" value={newestFirst ? 'desc' : 'asc'}
+                        onChange={(event) => setNewestFirst(event.target.value === 'desc')}>
+                        <option value="desc">Terbaru</option>
+                        <option value="asc">Terlama</option>
+                    </select>
+                </label>
+                <Button variant="outline" onClick={() => {
+                    setSearch('');
+                    setDeliveryDate('');
+                    setNewestFirst(true);
+                }}>Atur Ulang</Button>
             </div>
 
             <div className="bento-card overflow-hidden">
@@ -157,11 +177,6 @@ export default function CustomerPortalOrdersIndex({
                                             <p className="mt-0.5 text-muted tabular-nums">
                                                 {`PO: ${order.external_po_number?.trim() || '-'} · Kirim ${formatCompactDate(order.delivery_date)} · ${order.items_count} item`}
                                             </p>
-                                            {order.nota_category && (
-                                                <div className="mt-1">
-                                                    <Badge variant="info">{order.nota_category}</Badge>
-                                                </div>
-                                            )}
                                         </div>
                                         <Badge variant={meta.variant}>{meta.label}</Badge>
                                     </div>
@@ -227,11 +242,6 @@ export default function CustomerPortalOrdersIndex({
                                                 <div className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</div>
                                                 {order.nota_number && (
                                                     <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
-                                                )}
-                                                {order.nota_category && (
-                                                    <div className="mt-1">
-                                                        <Badge variant="info">{order.nota_category}</Badge>
-                                                    </div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>

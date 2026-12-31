@@ -55,9 +55,8 @@ return [
     // 4. Customer (Portal Rumah Sakit — Isolasi Data per customer_id)
     'customer' => [
         ['title' => 'Portal Rumah Sakit', 'items' => [
-            ['label' => 'Ringkasan RS', 'route' => ['portal.dashboard'], 'icon' => 'grid'],
+            ['label' => 'Beranda', 'route' => ['portal.dashboard'], 'icon' => 'grid'],
             ['label' => 'Kirim Pesanan', 'route' => ['portal.orders.create'], 'icon' => 'cart'],
-            ['label' => 'Riwayat & Nota', 'route' => ['portal.orders.index'], 'icon' => 'file'],
             ['label' => 'Daftar Harga Jual', 'route' => ['portal.catalog'], 'icon' => 'package'],
             ['label' => 'Invoice Bulanan', 'route' => ['portal.invoices.index'], 'icon' => 'clipboard'],
         ]],

@@ -18,6 +18,7 @@ use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\PricePeriodService;
 use App\Services\PtMas\UnitNormalizer;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -72,8 +73,9 @@ class PortalController extends Controller
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
+            ->latest('created_at')
             ->latest('id')
-            ->limit(8)
+            ->limit(10)
             ->get()
             ->map(static function (SupplyOrder $o): array {
                 $finalInvoice = $o->monthlyInvoice?->isFinal() ? $o->monthlyInvoice : null;
@@ -100,6 +102,7 @@ class PortalController extends Controller
         $draftIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'customer_draft')
+            ->latest('created_at')
             ->latest('id')
             ->limit(5)
             ->get(['id', 'source_type', 'parser_engine', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
@@ -119,6 +122,7 @@ class PortalController extends Controller
         $pendingIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'needs_review')
+            ->latest('created_at')
             ->latest('id')
             ->limit(5)
             ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
@@ -298,15 +302,23 @@ class PortalController extends Controller
     public function catalog(Request $request): InertiaResponse
     {
         $customer = $this->requireCustomer($request);
-        $period = now()->format('Y-m');
-        $prices = PricePeriodService::pricesOn(today()->toDateString(), (int) $customer->id);
+        $period = $request->validate(['period' => ['nullable', 'date_format:Y-m']])['period'] ?? today()->format('Y-m');
+        $month = Carbon::createFromFormat('!Y-m', $period);
+        $prices = DB::table('price_periods')
+            ->whereNotNull('published_at')
+            ->where(function (Builder $query) use ($customer): void {
+                $query->where('customer_id', $customer->id)->orWhereNull('customer_id');
+            })
+            ->orderByRaw('CASE WHEN customer_id IS NULL THEN 1 ELSE 0 END')
+            ->where('starts_on', '<=', $month->copy()->endOfMonth()->toDateString())
+            ->where('ends_on', '>=', $month->toDateString())
+            ->latest('starts_on')->value('prices');
+        $prices = json_decode($prices ?? '[]', true, 512, JSON_THROW_ON_ERROR);
         $search = strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
 
         $query = Ingredient::query()->where('is_active', true)->orderBy('name');
-        if ($prices !== null) {
-            $query->whereIn('id', array_keys($prices));
-        }
+        $query->whereIn('id', array_keys($prices));
         if ($search !== '') {
             $query->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
         }
@@ -355,6 +367,7 @@ class PortalController extends Controller
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
+            ->latest('created_at')
             ->latest('id')
             ->get()
             ->map(static function (SupplyOrder $o) use ($customer): array {

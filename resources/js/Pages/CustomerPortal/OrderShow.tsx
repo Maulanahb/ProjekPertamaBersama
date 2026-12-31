@@ -58,7 +58,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white shadow-card transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                             >
                                 <Icon name="printer" className="h-4 w-4" />
-                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota Final PDF'}</span>
+                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota PDF'}</span>
                             </a>
                         )}
                         {order.invoice_pdf_url && (
@@ -92,14 +92,8 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                 }
             />
             <OrderRevision orderId={order.id} />
-            {(order.nota_category || (order.sibling_orders && order.sibling_orders.length > 0)) && (
+            {((order.sibling_orders && order.sibling_orders.length > 0)) && (
                 <div className="bento-card mb-4 flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
-                    {order.nota_category && (
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                            <span>Peruntukan:</span>
-                            <Badge variant="info">{order.nota_category}</Badge>
-                        </span>
-                    )}
                     {order.sibling_orders && order.sibling_orders.length > 0 && (
                         <>
                             <span className="text-muted">Nota saudara dari PO yang sama:</span>
@@ -110,7 +104,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                     routeName="portal.orders.show"
                                     className="inline-flex min-h-8 items-center rounded-full border border-line bg-surface-low px-3 py-1 text-xs font-semibold text-ink tabular-nums hover:border-outline hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                 >
-                                    {`${sibling.nota_number || sibling.order_number}${sibling.nota_category ? ` (${sibling.nota_category})` : ''}`}
+                                    {`${sibling.nota_number || sibling.order_number}`}
                                 </AppLink>
                             ))}
                         </>

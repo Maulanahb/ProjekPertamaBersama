@@ -1,3 +1,4 @@
+import { MonthInput } from '@/Components/Forms/FormInputs';
 import { router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -26,12 +27,13 @@ interface Props {
 }
 
 export default function CustomerPortalCatalog({ customerName, period, items, categories, filters }: Props) {
+    const [month, setMonth] = useState(period);
     const [search, setSearch] = useState(filters.search);
     const [category, setCategory] = useState(filters.category);
 
     const applyFilter = (e: FormEvent) => {
         e.preventDefault();
-        router.get('/portal/catalog', { search, category }, { preserveState: true });
+        router.get('/portal/catalog', { search, category, period: month });
     };
 
     return (
@@ -48,7 +50,7 @@ export default function CustomerPortalCatalog({ customerName, period, items, cat
                             className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            <span>Ringkasan RS</span>
+                            <span>Beranda</span>
                         </AppLink>
                         <AppLink
                             href="/portal/orders/create"
@@ -63,6 +65,7 @@ export default function CustomerPortalCatalog({ customerName, period, items, cat
             />
 
             <form onSubmit={applyFilter} className="bento-card mb-5 flex flex-wrap items-center gap-3 p-4">
+                <MonthInput aria-label="Periode harga" value={month} onChange={setMonth} required />
                 <input
                     type="search"
                     aria-label="Cari nama bahan"

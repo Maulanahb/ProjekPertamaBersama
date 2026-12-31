@@ -63,22 +63,16 @@ interface Props {
 }
 
 export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], spendAnalytics, recentOrders, draftIntakes = [], pendingIntakes }: Props) {
-    const safeActionQueue = Array.isArray(actionQueue) ? actionQueue : [];
+    const safeActionQueue = Array.isArray(actionQueue) ? actionQueue.filter(item => !item.id.startsWith('portal-pending-')) : [];
     const queuedDraftIds = new Set(
         safeActionQueue
             .filter((item) => item.id.startsWith('portal-draft-'))
             .map((item) => Number(item.id.replace('portal-draft-', ''))),
     );
-    const queuedPendingIds = new Set(
-        safeActionQueue
-            .filter((item) => item.id.startsWith('portal-pending-'))
-            .map((item) => Number(item.id.replace('portal-pending-', ''))),
-    );
     const remainingDraftIntakes = draftIntakes.filter((it) => !queuedDraftIds.has(it.id));
-    const remainingPendingIntakes = pendingIntakes.filter((it) => !queuedPendingIds.has(it.id));
 
     return (
-        <ErpLayout title={`Portal ${customer.name}`}>
+        <ErpLayout title="Beranda">
             <PageHeader
                 eyebrow={`Portal Klien RS · ${customer.city ?? 'Jawa Timur & Bali'}`}
                 title={customer.name}
@@ -105,17 +99,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 }
             />
 
-            <dl className="mb-6 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="bento-card p-4">
-                    <dt className="truncate text-xs font-semibold uppercase tracking-wider text-muted">Pesanan Aktif</dt>
-                    <dd className="mt-1.5 text-2xl font-bold text-mas-green tabular-nums">{stats.active_orders}</dd>
-                    <dd className="mt-0.5 text-xs text-muted">Sedang diproses / disiapkan</dd>
-                </div>
-                <div className="bento-card p-4">
-                    <dt className="truncate text-xs font-semibold uppercase tracking-wider text-muted" title="PO menunggu verifikasi Admin PT MAS">Menunggu Verifikasi</dt>
-                    <dd className="mt-1.5 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_intakes}</dd>
-                    <dd className="mt-0.5 text-xs text-muted">Oleh admin PT MAS · PDF/foto/WA/Excel</dd>
-                </div>
+            <dl className="mb-6 grid gap-3.5 sm:grid-cols-2">
                 <div className="bento-card p-4">
                     <dt className="truncate text-xs font-semibold uppercase tracking-wider text-muted">Pengiriman Selesai</dt>
                     <dd className="mt-1.5 text-2xl font-bold text-mas-green-dark tabular-nums">{stats.delivered_orders}</dd>
@@ -139,7 +123,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
             </dl>
 
             <ActionQueueCard
-                items={actionQueue}
+                items={safeActionQueue}
                 title="Perlu Tindak Lanjut"
                 subtitle="Ringkasan invoice jatuh tempo dan draf pesanan rumah sakit Anda."
             />
@@ -251,14 +235,14 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 </div>
             )}
 
-            {remainingPendingIntakes.length > 0 && (
+            {pendingIntakes.length > 0 && (
                 <div className="mb-6 rounded-card border border-amber-200/90 bg-amber-50/40 p-4 shadow-card">
                     <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-amber-900">
                         <Icon name="clock" className="h-4 w-4 text-amber-600" />
-                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${remainingPendingIntakes.length})`}</span>
+                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
                     </div>
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                        {remainingPendingIntakes.map((it) => (
+                    <div className="grid gap-2.5">
+                        {pendingIntakes.map((it) => (
                             <AppLink
                                 key={it.id}
                                 href={route('portal.intakes.review', it.id)}
@@ -308,11 +292,6 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                                             <p className="mt-0.5 text-muted tabular-nums">
                                                 {`PO: ${order.external_po_number?.trim() || '-'} · Kirim ${formatCompactDate(order.delivery_date)}`}
                                             </p>
-                                            {order.nota_category && (
-                                                <div className="mt-1">
-                                                    <Badge variant="info">{order.nota_category}</Badge>
-                                                </div>
-                                            )}
                                         </div>
                                         <Badge variant={meta.variant}>{meta.label}</Badge>
                                     </div>
@@ -363,11 +342,6 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                                                 <div className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</div>
                                                 {order.nota_number && (
                                                     <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
-                                                )}
-                                                {order.nota_category && (
-                                                    <div className="mt-1">
-                                                        <Badge variant="info">{order.nota_category}</Badge>
-                                                    </div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>

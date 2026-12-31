@@ -99,10 +99,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notaCategory, setNotaCategory] = useState(intake.nota_category ?? '');
     const [notes, setNotes] = useState(intake.notes ?? '');
-    const categoryPresets = useMemo(
-        () => Array.from(new Set(['Pasien', 'Dokter', 'Karyawan', ...(intake.customer_nota_categories ?? [])])),
-        [intake.customer_nota_categories],
-    );
     const [submitting, setSubmitting] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
@@ -332,17 +328,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         row => !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0),
     );
 
-    const distinctSplitCategories = useMemo(() => {
-        const groups = new Map<string, { label: string; count: number }>();
-        for (const row of rows) {
-            const eff = row.nota_category.trim() || notaCategory.trim();
-            const key = eff ? `category:${eff.toLowerCase()}` : 'null:';
-            const existing = groups.get(key) ?? { label: eff || 'Umum', count: 0 };
-            existing.count += 1;
-            groups.set(key, existing);
-        }
-        return Array.from(groups.values());
-    }, [rows, notaCategory]);
 
     const jumpToFirstPortalIssue = () => {
         if (firstIssueIdx === -1) return;
@@ -471,7 +456,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            <span>Ringkasan RS</span>
+                            <span>Beranda</span>
                         </AppLink>
                     </div>
                 }
@@ -581,7 +566,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
                                     >
                                         <Icon name="eye" className="h-3.5 w-3.5" />
-                                        <span>{`${so.nota_number || so.order_number}${so.nota_category ? ` (${so.nota_category})` : ''}`}</span>
+                                        <span>{`${so.nota_number || so.order_number}`}</span>
                                     </AppLink>
                                 ))
                             ) : (
@@ -606,7 +591,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 }`}
                             >
                                 <Icon name="file" className="h-3.5 w-3.5" />
-                                <span>Lihat Riwayat &amp; Nota</span>
+                                <span>Lihat Semua Pesanan</span>
                             </AppLink>
                             <AppLink
                                 href={route('portal.invoices.index')}
@@ -772,48 +757,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     placeholder="Jam terima / keterangan khusus"
                                     className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
                                 />
-                            </div>
-                            <div className="sm:col-span-3">
-                                <label htmlFor="portal_nota_category" className="mb-1 block text-xs font-semibold text-ink">
-                                    Peruntukan Nota (opsional)
-                                </label>
-                                <input
-                                    id="portal_nota_category"
-                                    type="text"
-                                    maxLength={40}
-                                    value={notaCategory}
-                                    onChange={(e) => setNotaCategory(e.target.value)}
-                                    disabled={!isEditable}
-                                    placeholder="Contoh: Pasien, Dokter, Karyawan (isi per baris di tabel jika 1 PO campuran)"
-                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
-                                />
-                                {isEditable && (
-                                    <div className="mt-2 flex flex-wrap gap-1.5">
-                                        {categoryPresets.map((preset) => {
-                                            const active = notaCategory.trim().toLowerCase() === preset.toLowerCase();
-                                            return (
-                                                <button
-                                                    key={preset}
-                                                    type="button"
-                                                    aria-pressed={active}
-                                                    onClick={() => setNotaCategory(active ? '' : preset)}
-                                                    className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                        active
-                                                            ? 'border-primary bg-primary text-white'
-                                                            : 'border-line bg-white text-ink hover:bg-slate-50'
-                                                    }`}
-                                                >
-                                                    {preset}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                                <datalist id="portal-nota-category-presets">
-                                    {categoryPresets.map((preset) => (
-                                        <option key={preset} value={preset} />
-                                    ))}
-                                </datalist>
                             </div>
                         </div>
                     </div>
@@ -1006,22 +949,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             <tr>
                                                 <td colSpan={isEditable ? 7 : 6} className="px-3 pb-3">
                                                     <div className="flex flex-wrap items-center gap-3">
-                                                        <div className="flex items-center gap-2">
-                                                            <label htmlFor={`portal-row-category-${idx}`} className="text-xs font-medium text-muted">
-                                                                Peruntukan baris:
-                                                            </label>
-                                                            <input
-                                                                id={`portal-row-category-${idx}`}
-                                                                type="text"
-                                                                list="portal-nota-category-presets"
-                                                                maxLength={40}
-                                                                disabled={!isEditable}
-                                                                value={row.nota_category}
-                                                                onChange={(e) => updateRow(idx, 'nota_category', e.target.value)}
-                                                                placeholder={notaCategory || 'Ikut default PO'}
-                                                                className="w-36 rounded border border-line bg-white px-2 py-1 text-xs text-ink disabled:bg-slate-50"
-                                                            />
-                                                        </div>
                                                         <div className="min-w-[200px] flex-1">
                                                             <ItemNote
                                                                 name={row.raw_name || String(idx + 1)}
@@ -1039,17 +966,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             </table>
                         </div>
 
-                        {isEditable && distinctSplitCategories.length > 1 && (
-                            <div className="border-t border-emerald-200/80 bg-emerald-50/45 px-5 py-3 text-xs text-mas-green-dark">
-                                <p className="font-semibold">
-                                    {`PO campuran terdeteksi (${distinctSplitCategories.length} peruntukan): `}
-                                    {distinctSplitCategories.map((g) => `${g.label} (${g.count} barang)`).join(', ')}.
-                                </p>
-                                <p className="mt-0.5 text-mas-green-dark/80">
-                                    Saat disetujui Admin PT MAS, pesanan akan dipisah otomatis menjadi nota tersendiri per peruntukan.
-                                </p>
-                            </div>
-                        )}
 
                         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-slate-50/70 px-5 py-4">
 
@@ -1083,7 +999,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
                                         >
                                             <Icon name="eye" className="h-3.5 w-3.5" />
-                                            {`${so.nota_number || so.order_number}${so.nota_category ? ` (${so.nota_category})` : ''}`}
+                                            {`${so.nota_number || so.order_number}`}
                                         </AppLink>
                                     ))}
                                 </div>
@@ -1114,7 +1030,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                                     >
                                         <Icon name="file" className="h-3.5 w-3.5" />
-                                        Lihat Riwayat &amp; Nota
+                                        Lihat Semua Pesanan
                                     </AppLink>
                                     <AppLink
                                         href={route('portal.invoices.index')}

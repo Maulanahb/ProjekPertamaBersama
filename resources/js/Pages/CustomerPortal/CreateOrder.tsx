@@ -127,45 +127,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
         },
     });
 
-    const categoryPresets = Array.from(new Set(['Pasien', 'Dokter', 'Karyawan', ...(customer.nota_categories ?? [])]));
-
-    const renderPeruntukanField = (idPrefix: string) => (
-        <div>
-            <label htmlFor={`${idPrefix}-nota-category`} className="mb-1 block text-xs font-semibold text-ink">
-                Peruntukan Nota (opsional)
-            </label>
-            <input
-                id={`${idPrefix}-nota-category`}
-                type="text"
-                maxLength={40}
-                value={intakeForm.data.nota_category}
-                onChange={(e) => intakeForm.setData('nota_category', e.target.value)}
-                placeholder="Contoh: Pasien, Dokter, Karyawan (atau isi per baris saat periksa ulang)"
-                className="w-full rounded-lg border border-outline px-3 py-2 text-sm placeholder:text-muted"
-            />
-            <div className="mt-2 flex flex-wrap gap-1.5">
-                {categoryPresets.map((preset) => {
-                    const active = intakeForm.data.nota_category.trim().toLowerCase() === preset.toLowerCase();
-                    return (
-                        <button
-                            key={preset}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => intakeForm.setData('nota_category', active ? '' : preset)}
-                            className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                active
-                                    ? 'border-primary bg-primary text-white'
-                                    : 'border-outline bg-white text-ink hover:bg-slate-50'
-                            }`}
-                        >
-                            {preset}
-                        </button>
-                    );
-                })}
-            </div>
-        </div>
-    );
-
     const syncDeliveryDate = (iso: string) => {
         setDeliveryDate(iso);
         intakeForm.setData('delivery_date', iso);
@@ -373,7 +334,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
                             />
                         </div>
                     </div>
-                    {renderPeruntukanField('file')}
                     <div>
                         <span id="po-file-label" className="mb-1 block text-xs font-semibold text-ink">
                             Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png){' '}
@@ -445,7 +405,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, draftIn
                             />
                         </div>
                     </div>
-                    {renderPeruntukanField('text')}
                     <div>
                         <label htmlFor="po-text" className="mb-1 block text-xs font-semibold text-ink">
                             Tempel Daftar Belanja / Pesan WA{' '}

@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { MonthInput } from '@/Components/Forms/FormInputs';
+import Button from '@/Components/Ui/Button';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Card from '@/Components/Ui/Card';
@@ -38,7 +41,10 @@ function getPortalNextStep(inv: MonthlyInvoiceRow, company: string): string {
 }
 
 export default function CustomerPortalInvoicesIndex({ customerName, invoices, paymentGuide }: Props) {
-    const published = invoices.filter((inv) => ['issued', 'sent', 'paid'].includes(inv.status));
+    const [month, setMonth] = useState('');
+    const published = invoices.filter((inv) =>
+        ['issued', 'sent', 'paid'].includes(inv.status) && (!month || inv.billing_period === month),
+    );
     const company = paymentGuide?.company_name || 'PT MAS Supply';
     const contact = [paymentGuide?.phone_display, paymentGuide?.email].filter(Boolean).join(' atau ');
 
@@ -71,12 +77,17 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                             className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5 text-muted" />
-                            <span>Ringkasan RS</span>
+                            <span>Beranda</span>
                         </AppLink>
                     </div>
                 }
             />
 
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+                <label htmlFor="billing-period">Bulan tagihan</label>
+                <MonthInput id="billing-period" value={month} onChange={setMonth} />
+                <Button variant="outline" onClick={() => setMonth('')}>Semua bulan</Button>
+            </div>
             <dl className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Card padding={false} className="p-4">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Belum Lunas</dt>
@@ -132,7 +143,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                             <p className="mt-1 text-xs text-muted">
                                 Invoice diterbitkan oleh {company} setelah nota pengiriman terealisasi direkap pada akhir periode.{' '}
                                 <AppLink href="/portal/orders" routeName="portal.orders.index" className="font-semibold text-primary underline">
-                                    Lihat Riwayat &amp; Nota
+                                    Lihat Semua Pesanan
                                 </AppLink>
                             </p>
                         </div>
@@ -208,7 +219,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                         <p className="mt-1 text-xs text-muted">
                                             Invoice diterbitkan oleh {company} setelah nota pengiriman terealisasi direkap pada akhir periode.{' '}
                                             <AppLink href="/portal/orders" routeName="portal.orders.index" className="font-semibold text-primary underline">
-                                                Lihat Riwayat &amp; Nota
+                                                Lihat Semua Pesanan
                                             </AppLink>
                                         </p>
                                     </td>

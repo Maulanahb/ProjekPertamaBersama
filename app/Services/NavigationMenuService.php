@@ -396,7 +396,7 @@ class NavigationMenuService
             return $request->routeIs('stock-cards.*', 'stock-adjustments.*');
         }
 
-        if ($routeName === 'portal.dashboard' || $routeName === 'portal.catalog') {
+        if ($routeName === 'portal.catalog') {
             return $request->routeIs($routeName);
         }
 
@@ -413,8 +413,8 @@ class NavigationMenuService
             return false;
         }
 
-        if ($routeName === 'portal.orders.index') {
-            if ($request->routeIs('portal.orders.index', 'portal.orders.show')) {
+        if ($routeName === 'portal.dashboard') {
+            if ($request->routeIs('portal.dashboard', 'portal.orders.index', 'portal.orders.show')) {
                 return true;
             }
             if ($request->routeIs('portal.intakes.*')) {
