@@ -153,19 +153,19 @@ export default function ExecutiveKpiStrip({
 
     const breakdownDisclosure =
         hasAnyBreakdown && selectedTab ? (
-            <details className="bento-card mt-3.5 overflow-hidden">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-low/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary/50 [&::-webkit-details-marker]:hidden">
+            <details open className="bento-card mt-3.5 overflow-hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-3.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-low/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage-teal/50 [&::-webkit-details-marker]:hidden">
                     <span className="inline-flex items-center gap-2">
-                        <Icon name="bar" className="h-3.5 w-3.5 text-muted" />
+                        <Icon name="bar" className="h-4 w-4 text-sage-teal" />
                         <span>{`Rincian Penyusun KPI · ${periodLabel}`}</span>
                     </span>
                     <Icon name="chevron" className="h-4 w-4 text-muted" />
                 </summary>
-                <div className="border-t border-line px-4 py-3.5">
+                <div className="border-t border-line px-5 py-4">
                     <div
                         role="group"
                         aria-label="Pilih kategori rincian KPI"
-                        className="mb-3 inline-flex max-w-full flex-wrap rounded-full border border-line bg-surface-low p-0.5 text-xs"
+                        className="mb-4 inline-flex max-w-full flex-wrap rounded-full border border-line bg-white p-1 text-xs"
                     >
                         {breakdownTabs.map((tab) => (
                             <button
@@ -173,9 +173,9 @@ export default function ExecutiveKpiStrip({
                                 type="button"
                                 aria-pressed={selectedTab.key === tab.key}
                                 onClick={() => setActiveBreakdown(tab.key)}
-                                className={`min-h-8 rounded-full px-3 py-1 font-semibold transition-colors ${
+                                className={`min-h-8 rounded-full px-3.5 py-1 font-semibold transition-colors ${
                                     selectedTab.key === tab.key
-                                        ? 'bg-white text-ink shadow-xs'
+                                        ? 'bg-pine-dark text-white'
                                         : 'text-muted hover:text-ink'
                                 }`}
                             >
@@ -193,13 +193,13 @@ export default function ExecutiveKpiStrip({
                             {selectedTab.items.map((item) => {
                                 const share = item.share_pct != null ? Math.min(Math.max(item.share_pct, 0), 100) : 0;
                                 return (
-                                    <li key={`${selectedTab.key}-${item.id}`} className="py-2.5 first:pt-0 last:pb-0">
+                                    <li key={`${selectedTab.key}-${item.id}`} className="py-3 first:pt-0 last:pb-0">
                                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                             <div className="min-w-0 flex-1">
                                                 <AppLink
                                                     href={item.href}
                                                     routeName={item.route_name}
-                                                    className="font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                                    className="font-semibold text-ink hover:text-pine-dark hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                                 >
                                                     {item.label}
                                                 </AppLink>
@@ -218,11 +218,11 @@ export default function ExecutiveKpiStrip({
                                         </div>
                                         {item.share_pct != null && (
                                             <progress
-                                                className="mas-progress mt-1.5 h-1.5 w-full"
+                                                className="mas-progress mt-2 h-2 w-full"
                                                 max={100}
                                                 value={share}
                                                 aria-label={`Kontribusi ${item.label}`}
-                                                style={progressStyle(item.is_overdue ? '#93000B' : selectedTab.color)}
+                                                style={progressStyle(item.is_overdue ? '#BA1A1A' : '#3D7A68')}
                                             />
                                         )}
                                     </li>
@@ -382,7 +382,7 @@ export default function ExecutiveKpiStrip({
                             <Badge variant="warning" className="shrink-0">Belum lengkap</Badge>
                         ) : displayedMarginPct !== null ? (
                             <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                profitIsNegative ? 'bg-danger-bg text-danger-text' : 'bg-forest-deep text-white'
+                                profitIsNegative ? 'bg-danger-bg text-danger-text' : 'bg-pine-dark text-lime-soft'
                             }`}>
                                 {formatPercent(displayedMarginPct)}
                             </span>
