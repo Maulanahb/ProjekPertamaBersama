@@ -353,7 +353,7 @@ export default function ExecutiveKpiStrip({
                 <AppLink
                     href={notaHref}
                     routeName="supply-orders.index"
-                    className="bento-card bento-interactive group flex min-w-0 flex-col justify-between p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                    className="group flex min-w-0 flex-col justify-between rounded-2xl border border-lime-border bg-lime-surface p-4 shadow-card transition-colors hover:bg-[#EAF6D5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                 >
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -361,10 +361,10 @@ export default function ExecutiveKpiStrip({
                         </span>
                         <Icon
                             name="arrow-right"
-                            className="h-3.5 w-3.5 shrink-0 text-muted/70 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+                            className="h-3.5 w-3.5 shrink-0 text-lime-ink/70 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-forest-deep"
                         />
                     </div>
-                    <p className="mt-2 break-words text-2xl font-bold tracking-tight text-primary tabular-nums">
+                    <p className="mt-2 break-words text-2xl font-bold tracking-tight text-ink tabular-nums">
                         {formatRupiah(revenue)}
                     </p>
                     <div className="mt-1.5 space-y-0.5 text-xs text-muted tabular-nums">
@@ -373,7 +373,7 @@ export default function ExecutiveKpiStrip({
                     </div>
                 </AppLink>
 
-                <div className="bento-card flex min-w-0 flex-col justify-between p-4">
+                <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-lime-border bg-lime-surface p-4 shadow-card">
                     <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-semibold uppercase tracking-wider text-muted">
                             {selectedCustomerId ? 'Est. Laba Kotor RS' : 'Est. Laba Kotor'}
@@ -381,16 +381,18 @@ export default function ExecutiveKpiStrip({
                         {!isComplete ? (
                             <Badge variant="warning" className="shrink-0">Belum lengkap</Badge>
                         ) : displayedMarginPct !== null ? (
-                            <Badge variant={profitIsNegative ? 'danger' : 'success'} className="shrink-0">
+                            <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                profitIsNegative ? 'bg-danger-bg text-danger-text' : 'bg-forest-deep text-white'
+                            }`}>
                                 {formatPercent(displayedMarginPct)}
-                            </Badge>
+                            </span>
                         ) : (
                             <Badge variant="neutral" className="shrink-0">Tidak tersedia</Badge>
                         )}
                     </div>
                     <p
                         className={`mt-2 break-words text-2xl font-bold tracking-tight tabular-nums ${
-                            profitIsNegative ? 'text-danger-text' : 'text-mas-green-dark'
+                            profitIsNegative ? 'text-danger-text' : 'text-ink'
                         }`}
                     >
                         {!isComplete
@@ -404,7 +406,7 @@ export default function ExecutiveKpiStrip({
                             <AppLink
                                 href={`/admin/margin?period=${encodeURIComponent(period)}&tab=operations`}
                                 routeName="admin.margin.index"
-                                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                                className="inline-flex items-center gap-1 font-semibold text-forest-deep hover:underline"
                             >
                                 <span>Lengkapi harga beli</span>
                                 <Icon name="arrow-right" className="h-3 w-3" />
@@ -431,7 +433,7 @@ export default function ExecutiveKpiStrip({
                 <AppLink
                     href={unpaidHref}
                     routeName="monthly-invoices.index"
-                    className="bento-card bento-interactive group flex min-w-0 flex-col justify-between p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                    className="group flex min-w-0 flex-col justify-between rounded-2xl border border-lime-border bg-lime-surface p-4 shadow-card transition-colors hover:bg-[#EAF6D5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                 >
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -439,7 +441,7 @@ export default function ExecutiveKpiStrip({
                         </span>
                         <Icon
                             name="arrow-right"
-                            className="h-3.5 w-3.5 shrink-0 text-muted/70 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+                            className="h-3.5 w-3.5 shrink-0 text-lime-ink/70 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-forest-deep"
                         />
                     </div>
                     <p className="mt-2 break-words text-2xl font-bold tracking-tight text-ink tabular-nums">
@@ -454,7 +456,7 @@ export default function ExecutiveKpiStrip({
                 <AppLink
                     href={invoiceHref}
                     routeName="monthly-invoices.index"
-                    className="bento-card bento-interactive group flex min-w-0 flex-col justify-between p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                    className="group flex min-w-0 flex-col justify-between rounded-2xl border border-lime-border bg-lime-surface p-4 shadow-card transition-colors hover:bg-[#EAF6D5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                 >
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -462,7 +464,7 @@ export default function ExecutiveKpiStrip({
                         </span>
                         <Icon
                             name="arrow-right"
-                            className="h-3.5 w-3.5 shrink-0 text-muted/70 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+                            className="h-3.5 w-3.5 shrink-0 text-lime-ink/70 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-forest-deep"
                         />
                     </div>
                     <p className="mt-2 break-words text-2xl font-bold tracking-tight text-ink tabular-nums">
