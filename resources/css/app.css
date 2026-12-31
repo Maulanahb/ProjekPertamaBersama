@@ -23,7 +23,7 @@
     --color-pine-mid: #153E2A;
     --color-sage-teal: #3D7A68;
     --color-lime-soft: #9EE04B;
-    --color-lime-tint: #EBF9D8;
+    --color-lime-tint: rgba(235, 249, 216, 0.5);
     --color-amber-soft: #E5A952;
     --color-coral-soft: #FDECEC;
     --color-coral-text: #B85C5C;
@@ -81,7 +81,7 @@
     /* Alias aksen lime-forest */
     --color-forest-deep: #0C291B;
     --color-forest-deep-hover: #153E2A;
-    --color-lime-surface: #EBF9D8;
+    --color-lime-surface: rgba(235, 249, 216, 0.5);
     --color-lime-border: #C4E396;
     --color-lime-pill: #DCF3BA;
     --color-lime-ink: #0C291B;
