@@ -94,9 +94,9 @@ export default function BiInsightPanels({
     const aging = biFinance?.aging ?? { days_0_30: 0, days_31_60: 0, days_over_60: 0 };
     const totalAging = Math.max(0, aging.days_0_30 + aging.days_31_60 + aging.days_over_60);
     const agingBuckets = [
-        { key: '0-30', label: '0-30 hari', amount: aging.days_0_30, color: '#15803D' },
-        { key: '31-60', label: '31-60 hari', amount: aging.days_31_60, color: '#B45309' },
-        { key: '61+', label: '>60 hari', amount: aging.days_over_60, color: '#93000B' },
+        { key: '0-30', label: '0-30 hari', amount: aging.days_0_30, color: '#3D7A68' },
+        { key: '31-60', label: '31-60 hari', amount: aging.days_31_60, color: '#E5A952' },
+        { key: '61+', label: '>60 hari', amount: aging.days_over_60, color: '#BA1A1A' },
     ];
     const unpaidHref = `/monthly-invoices?status=unpaid&billing_period=${encodeURIComponent(period)}${
         selectedCustomerId ? `&customer_id=${selectedCustomerId}&filter_customer=1` : ''
@@ -193,11 +193,15 @@ export default function BiInsightPanels({
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge variant={biFinance?.dso_days != null && biFinance.dso_days > 45 ? 'warning' : 'neutral'}>
+                                <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                    biFinance?.dso_days != null && biFinance.dso_days > 45
+                                        ? 'bg-warning-bg text-warning-text'
+                                        : 'bg-lime-pill text-lime-ink'
+                                }`}>
                                     {biFinance?.dso_days != null
                                         ? `DSO ${formatDecimal(biFinance.dso_days, 1)} hari`
                                         : 'DSO -'}
-                                </Badge>
+                                </span>
                                 {canViewProfit && (biFinance?.incomplete_lines_count ?? 0) > 0 && (
                                     <Badge variant="warning">
                                         {`${biFinance?.incomplete_lines_count} baris HPP kosong`}
@@ -259,9 +263,9 @@ export default function BiInsightPanels({
                                     PO masuk hingga lunas (split-PO dihitung sebagai 1 PO).
                                 </p>
                             </div>
-                            <Badge variant="neutral" className="tabular-nums">
+                            <span className="inline-flex items-center rounded-full bg-lime-pill px-2.5 py-0.5 text-xs font-semibold text-lime-ink tabular-nums">
                                 {`${funnelMax} PO masuk`}
-                            </Badge>
+                            </span>
                         </header>
 
                         <ul className="space-y-2.5">
@@ -289,7 +293,7 @@ export default function BiInsightPanels({
                                             max={widthMax}
                                             value={Math.min(stage.count, widthMax)}
                                             aria-label={`Tahap ${stage.label}`}
-                                            style={progressStyle(stage.label === 'Lunas' ? '#15803D' : '#14532D')}
+                                            style={progressStyle(stage.label === 'Lunas' ? '#3D7A68' : '#0C291B')}
                                         />
                                     </li>
                                 );
@@ -325,7 +329,7 @@ export default function BiInsightPanels({
                             <AppLink
                                 href={`/admin/margin?period=${encodeURIComponent(period)}`}
                                 routeName="admin.margin.index"
-                                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-outline bg-white px-3.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                             >
                                 <span>Atur di Analitik</span>
                                 <Icon name="arrow-right" className="h-3.5 w-3.5" />
@@ -339,26 +343,34 @@ export default function BiInsightPanels({
                                 const pct = calcPct(row.actual, row.target);
                                 const capped = pct !== null ? Math.min(Math.max(pct, 0), 100) : 0;
                                 return (
-                                    <div key={row.key} className="rounded-xl border border-line bg-surface-low/40 p-3.5">
+                                    <div key={row.key} className="rounded-2xl border border-lime-soft/70 bg-lime-tint p-4">
                                         <div className="flex items-center justify-between gap-2 text-xs">
-                                            <span className="font-semibold text-ink">{row.label}</span>
-                                            <Badge variant={pct === null ? 'neutral' : pct >= 100 ? 'success' : 'warning'}>
+                                            <span className="font-medium text-muted">{row.label}</span>
+                                            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                                pct === null
+                                                    ? 'bg-surface-dim text-muted'
+                                                    : pct >= 100
+                                                      ? 'bg-pine-dark text-lime-soft'
+                                                      : 'bg-warning-bg text-warning-text'
+                                            }`}>
                                                 {pct === null ? 'Belum diatur' : `${formatDecimal(pct, 1)}%`}
-                                            </Badge>
+                                            </span>
                                         </div>
-                                        <p className="mt-2 text-sm font-bold text-ink tabular-nums">
+                                        <p className="mt-2.5 text-base font-bold text-ink tabular-nums">
                                             {row.actual === null ? 'Belum lengkap' : row.format(row.actual)}
                                         </p>
-                                        <p className="mt-0.5 text-xs text-muted tabular-nums">
+                                        <p className="mt-1 text-xs text-muted tabular-nums">
                                             {row.target != null ? `Target: ${row.format(row.target)}` : 'Target belum ditetapkan'}
                                         </p>
-                                        <progress
-                                            className="mas-progress mt-2.5 h-2 w-full"
-                                            max={100}
-                                            value={capped}
-                                            aria-label={`Pencapaian ${row.label}`}
-                                            style={progressStyle(pct !== null && pct >= 100 ? '#15803D' : row.color)}
-                                        />
+                                        {pct !== null && (
+                                            <progress
+                                                className="mas-progress mt-2.5 h-2 w-full"
+                                                max={100}
+                                                value={capped}
+                                                aria-label={`Pencapaian ${row.label}`}
+                                                style={progressStyle(pct >= 100 ? '#3D7A68' : '#0C291B')}
+                                            />
+                                        )}
                                     </div>
                                 );
                             })}
