@@ -249,30 +249,19 @@ function digitalSignatureApp(
             const w = rect.width;
             const h = rect.height;
 
-            // Gambar goresan tanda tangan digital natural dan elegan
-            this.ctx.save();
-            this.ctx.strokeStyle = '#1E1B4B';
-            this.ctx.lineWidth = 2.6;
-            this.ctx.beginPath();
-
-            // Huruf kapital awal dengan lengkungan estetik
-            this.ctx.moveTo(w * 0.18, h * 0.70);
-            this.ctx.bezierCurveTo(w * 0.22, h * 0.20, w * 0.32, h * 0.18, w * 0.35, h * 0.52);
-            this.ctx.bezierCurveTo(w * 0.38, h * 0.82, w * 0.26, h * 0.85, w * 0.23, h * 0.62);
-            this.ctx.bezierCurveTo(w * 0.20, h * 0.42, w * 0.32, h * 0.40, w * 0.44, h * 0.50);
-
-            // Goresan sambung tengah
-            this.ctx.bezierCurveTo(w * 0.50, h * 0.58, w * 0.54, h * 0.38, w * 0.58, h * 0.54);
-            this.ctx.bezierCurveTo(w * 0.62, h * 0.64, w * 0.65, h * 0.36, w * 0.70, h * 0.50);
-            this.ctx.bezierCurveTo(w * 0.74, h * 0.60, w * 0.78, h * 0.40, w * 0.82, h * 0.52);
-
-            // Garis bawah tanda tangan (underline flourish)
-            this.ctx.moveTo(w * 0.22, h * 0.76);
-            this.ctx.bezierCurveTo(w * 0.42, h * 0.72, w * 0.65, h * 0.78, w * 0.86, h * 0.68);
-            this.ctx.stroke();
-            this.ctx.restore();
-
-            this.hasDrawn = true;
+            const img = new Image();
+            img.onload = () => {
+                const maxW = w * 0.94;
+                const maxH = h * 0.98;
+                const scale = Math.min(maxW / img.width, maxH / img.height);
+                const drawW = img.width * scale;
+                const drawH = img.height * scale;
+                const dx = (w - drawW) / 2;
+                const dy = (h - drawH) / 2;
+                this.ctx.drawImage(img, dx, dy, drawW, drawH);
+                this.hasDrawn = true;
+            };
+            img.src = '/images/ttd-pak-iwan.png';
         },
 
         saveSignature() {
