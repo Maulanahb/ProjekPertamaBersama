@@ -172,8 +172,8 @@ export default function NotaInvoiceTabs({ active, mode = 'admin', customerId, bi
                                     title={tab.badgeTitle(tab.count)}
                                     className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold leading-4 tabular-nums ${
                                         isActive
-                                            ? 'bg-primary text-white'
-                                            : 'bg-primary-soft text-primary-dark'
+                                            ? 'bg-pine-dark text-lime-soft'
+                                            : 'bg-lime-pill text-lime-ink'
                                     }`}
                                 >
                                     <span aria-hidden="true">{tab.badgeVisible(tab.count)}</span>
