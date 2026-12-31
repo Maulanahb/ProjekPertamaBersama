@@ -518,7 +518,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     role={isMobileViewport && sidebarOpen ? 'dialog' : undefined}
                     aria-modal={isMobileViewport && sidebarOpen ? true : undefined}
                     inert={isMobileViewport && !sidebarOpen}
-                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-sidebar-surface text-sidebar-text shadow-xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
+                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-sidebar-surface text-sidebar-text shadow-xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 print:hidden ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
                     aria-label="Navigasi utama"
@@ -642,7 +642,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
                     inert={isMobileViewport && sidebarOpen}
                     className="flex min-w-0 flex-1 flex-col"
                 >
-                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/90 px-4 py-3 backdrop-blur-md sm:gap-4 sm:px-6">
+                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/90 px-4 py-3 backdrop-blur-md sm:gap-4 sm:px-6 print:hidden">
                         <div className="flex min-w-0 items-center gap-3">
                             <button
                                 ref={mobileMenuButtonRef}
