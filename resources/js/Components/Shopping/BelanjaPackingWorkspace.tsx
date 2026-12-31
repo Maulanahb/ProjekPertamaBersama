@@ -1874,7 +1874,7 @@ export default function BelanjaPackingWorkspace({
 
             {/* Master checkbox Gunakan stok tersedia untuk semua bahan di bawah tabel (dengan status parsial/indeterminate) */}
             {order.lines.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border border-t-0 border-line/80 bg-canvas/70 px-3.5 py-1.5 text-xs">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-full border border-lime-soft/70 bg-lime-tint px-4 py-1 text-xs">
                     <label
                         htmlFor={`use-all-stock-${order.id}`}
                         className={`inline-flex min-h-[44px] items-center gap-2.5 font-semibold ${
@@ -1890,11 +1890,11 @@ export default function BelanjaPackingWorkspace({
                             disabled={eligibleStockLines.length === 0}
                             checked={allEligibleChecked}
                             onChange={(e) => handleToggleAllStock(e.target.checked)}
-                            className="h-4 w-4 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                            className="h-4 w-4 rounded-full border-outline text-pine-dark accent-pine-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage-teal disabled:cursor-not-allowed disabled:opacity-50"
                         />
                         <span>Gunakan stok tersedia untuk semua bahan</span>
                     </label>
-                    <span className="text-[11px] font-medium text-muted tabular-nums">
+                    <span className="text-xs font-medium text-muted tabular-nums">
                         {eligibleStockLines.length > 0
                             ? `${checkedEligibleCount}/${eligibleStockLines.length} bahan memakai stok`
                             : 'Tidak ada stok tersedia'}
@@ -2002,6 +2002,7 @@ export default function BelanjaPackingWorkspace({
                         variant="outline"
                         disabled={submitting}
                         onClick={() => submitAction('draft')}
+                        className="min-h-[44px] rounded-full border-line bg-white px-5 text-ink hover:bg-surface-low"
                     >
                         {submitting ? 'Menyimpan...' : 'Simpan Draf'}
                     </Button>
@@ -2010,6 +2011,7 @@ export default function BelanjaPackingWorkspace({
                         disabled={submitting || !readiness.ready}
                         aria-describedby="packing-readiness-hint"
                         onClick={() => submitAction('finalize', 'save')}
+                        className="min-h-[44px] rounded-full bg-sage-teal px-5 text-white hover:bg-pine-dark disabled:opacity-60"
                     >
                         <Icon name="check" className="h-4 w-4" />
                         <span>{submitting ? 'Menyimpan...' : 'Selesaikan Packing'}</span>
