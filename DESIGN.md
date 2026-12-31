@@ -1,4 +1,4 @@
-# DESIGN.md — Sistem Desain UI PT MAS Supply
+# DESIGN.md — Sistem Desain UI PT MAS Supply (Soft Pine & Lime)
 
 Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Inertia, serta tampilan cetak/PDF untuk aplikasi **PT MAS Supply (FoodFlow Vol 2)**. Seluruh token di bawah disinkronkan langsung dengan `@theme` di [resources/css/app.css](resources/css/app.css) (Tailwind CSS v4 via `@tailwindcss/vite`) dan [resources/js/Layouts/ErpLayout.tsx](resources/js/Layouts/ErpLayout.tsx).
 
@@ -6,36 +6,39 @@ Dokumen ini menjadi acuan standar visual, token desain, pola komponen React/Iner
 
 ## 1. Arah Visual & Prinsip Desain
 
-Antarmuka PT MAS Supply dirancang sebagai sistem operasional B2B logistik pangan rumah sakit yang tenang, presisi, mudah dipindai, dan bebas elemen dekoratif berlebihan:
+Sistem desain **Soft Pine & Lime** untuk **PT. Manggala Areta Solusindo** dirancang untuk dasbor operasional dan pemantauan pemilik berdensitas tinggi yang tenang, presisi, dan mudah dipindai:
 
-- **Permukaan terang bersih ala shadcn/ui**: latar kanvas nyaris putih (`#FCFCFD`), kartu putih bersih (`#FFFFFF`, `.bento-card`) dengan hairline netral tipis (`#E6E8EB`) dan bayangan sangat halus, teks utama gelap (`#11181C`), teks sekunder netral (`#5B666E`), serta gerak mikro halus (`cubic-bezier(0.22, 1, 0.36, 1)`).
-- **Dua warna identitas resmi PT. Manggala Areta Solusindo**: **Merah Kirmizi** (`#B91C1C` / `#93000B`) untuk CTA utama, tombol masuk, dan penekanan prioritas, serta **Hijau Hutan** (`#15803D` / `#006D30`) untuk aksen fokus input, tautan sekunder, status selesai, dan panel visual berlapis gradasi.
-- **Kepadatan data operasional**: tabel menjadi elemen utama halaman daftar/review; angka kuantitas, stok, harga, dan margin wajib rata kanan dengan `tabular-nums`.
+- **Hijau Pinus Gelap (`#0C291B`) & Hijau Limau Lembut (`#EBF9D8` / `#9EE04B`)**: bilah navigasi kiri hijau pinus gelap yang kokoh, tombol aksi utama `pine-dark`, batang progres & garis grafik tren **Sage Teal** (`#3D7A68`), serta latar kartu sorotan KPI & antrean prioritas bernuansa hijau limau lembut di atas kanvas terang (`#F7FAF8`) dan kartu putih bersih (`#FFFFFF`).
+- **Antrean kerja terlebih dahulu**: Prioritas Tindak Lanjut, Daftar PO & Pekerjaan Aktif, dan kartu hitung cepat ditempatkan di bagian atas sebelum analitik agar pengguna tahu harus menekan apa dalam hitungan detik.
+- **Kepadatan data operasional**: tabel menjadi elemen utama halaman daftar/review; angka kuantitas, stok, harga, dan margin wajib rata kanan dengan `tabular-nums`. Nominal rupiah memakai awalan `Rp` dengan pemisah titik (`Rp13.133.700`); persentase memakai koma desimal (`19,68%`).
 - **Bebas emoji default**: seluruh ikon menggunakan `<Icon name="..." />` (Lucide React) pada halaman SPA atau `<x-icon name="..." />` pada template cetak Blade. Dilarang memakai emoji Unicode di tombol, label, modal, flash message, atau PDF.
 
 ---
 
 ## 2. Token Desain (`@theme` di `resources/css/app.css`)
 
-### Palet Warna
+### Palet Warna (Soft Pine & Lime)
 
 | Peran | Token Tailwind | Nilai Hex | Penggunaan |
 |---|---|---|---|
-| Primary | `primary` / `mas-red` | `#93000B` / `#B91C1C` | Tombol primer, penekanan prioritas, menu aktif |
-| Primary Dark | `primary-dark` | `#881317` | Hover & aksen merah gelap |
-| Primary Soft | `primary-soft` | `#FEF2F2` | Sorotan lembut & latar badge peringatan ringan |
-| Secondary / Accent | `secondary` / `mas-green` | `#006D30` / `#15803D` | Fokus input, tautan sekunder, status positif, seri grafik |
-| Canvas | `canvas` | `#FCFCFD` | Latar halaman utama bersih nyaris putih (gaya shadcn) |
-| Ink | `ink` | `#11181C` | Teks utama & judul |
-| Muted | `muted` | `#5B666E` | Label sekunder & metadata |
-| Batas kontrol | `outline` / `--control-border` | `#D7DBE0` | Border halus input, select, tombol sekunder (hover `slate-300`, fokus `secondary`) |
-| Petunjuk isian | `--placeholder-color` | `#7C8791` | Placeholder input jelas lebih ringan daripada nilai teks terisi |
-| Line | `line` | `#E6E8EB` | Hairline border kartu, tabel, & pemisah |
-| Sidebar Dark | `sidebar-surface` | `#14532D` | Sidebar hijau hutan dengan hover `#166534` dan item aktif `#B91C1C` |
-| Success | `success-bg` / `success-border` / `success-text` | `#DCFCE7` / `#A7C9B4` / `#14532D` | Status aktif, lunas, terkirim, aman |
-| Warning | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#FDE68A` / `#B45309` | Menunggu verifikasi, stok menipis, draft |
-| Danger | `danger-bg` / `danger-border` / `danger-text` | `#FEF2F2` / `#FFDAD6` / `#93000A` | Ditolak, dibatalkan, stok habis, error |
-| Info | `info-bg` / `info-border` / `info-text` | `#F0F5F2` / `#DCE5DF` / `#14532D` | Diproses, informasi sistem, status AI |
+| Primary / Pine Dark | `primary` / `pine-dark` | `#0C291B` | Jangkar navigasi sidebar, tombol aksi utama, penekanan prioritas |
+| Pine Mid | `pine-mid` / `sidebar-hover` | `#153E2A` | Hover sidebar & tombol primer |
+| Lime Tint | `lime-tint` / `lime-surface` / `primary-container` | `#EBF9D8` | Latar kartu KPI, item antrean prioritas, kartu performa RS |
+| Lime Soft | `lime-soft` | `#9EE04B` | Penanda status aktif, badge antrean, aksen border (`lime-soft/60`) |
+| Secondary / Sage Teal | `secondary` / `sage-teal` | `#3D7A68` | Batang progres, garis grafik tren, fokus input, tautan sekunder |
+| Tertiary | `tertiary` | `#5D5248` | Aksen netral hangat (container `#EFECE7`) |
+| Canvas | `canvas` | `#F7FAF8` | Latar halaman utama terang lembut |
+| Surface Low / Muted | `surface-low` / `border-muted` | `#F0F5F2` / `#EBF1ED` | Permukaan tonal sekunder & pemisah halus |
+| Surface Dim | `surface-dim` | `#E4ECE7` | Latar kartu redup & track progress |
+| Ink | `ink` | `#16201A` | Teks utama & judul |
+| Muted | `muted` | `#46574D` | Label sekunder & metadata |
+| Outline | `outline` | `#667A6E` | Border kontrol dengan kontras memadai |
+| Line / Border Subtle | `line` / `border-subtle` | `#DCE5DF` | Hairline border kartu, tabel, & pemisah |
+| Sidebar Surface | `sidebar-surface` | `#0C291B` | Sidebar hijau pinus gelap (teks `#F2FBF5`, muted `#A7C9B4`) |
+| Success | `success-bg` / `success-border` / `success-text` | `#EBF9D8` / `#9EE04B` / `#0C291B` | Status aktif, lunas, terkirim, aman |
+| Warning / Amber | `warning-bg` / `warning-border` / `warning-text` | `#FFFBEB` / `#E5A952` / `#9A6312` | Menunggu verifikasi, stok menipis, draft |
+| Danger / Coral | `danger-bg` / `danger-border` / `danger-text` | `#FDECEC` / `#F3C6C6` / `#BA1A1A` | Ditolak, dibatalkan, stok habis, error (`coral-text`: `#B85C5C`) |
+| Info | `info-bg` / `info-border` / `info-text` | `#F0F5F2` / `#DCE5DF` / `#153E2A` | Diproses, informasi sistem, status AI |
 
 Aturan status: selalu tampilkan teks status yang eksplisit; jangan mengandalkan warna saja.
 
