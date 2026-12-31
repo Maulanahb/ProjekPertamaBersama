@@ -83,7 +83,7 @@ export default function Combobox({
                     aria-describedby={describedBy}
                     disabled={disabled}
                     className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-input border border-outline bg-white px-3 py-2 text-left text-sm text-ink shadow-card transition-colors hover:border-[#9EB0A6] focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20 disabled:cursor-not-allowed disabled:bg-surface-low disabled:text-muted',
+                        'flex w-full items-center justify-between gap-2 rounded-full border border-line bg-white px-4 py-2 text-left text-sm text-ink shadow-card transition-colors hover:border-sage-teal/60 focus:border-sage-teal focus:outline-none focus:ring-2 focus:ring-sage-teal/20 disabled:cursor-not-allowed disabled:bg-surface-low disabled:text-muted',
                         className,
                     )}
                 >
@@ -106,7 +106,7 @@ export default function Combobox({
                 <PopoverPrimitive.Content
                     align="start"
                     sideOffset={4}
-                    className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-xl border border-line bg-white p-1.5 shadow-popover"
+                    className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-2xl border border-line bg-white p-2 shadow-popover"
                 >
                     <Command shouldFilter={shouldFilter && !matchKeywordsOnly}>
                         <div className="flex items-center gap-2 border-b border-line px-2.5 pb-2 pt-1">
@@ -142,10 +142,15 @@ export default function Combobox({
                                             onValueChange(option.value);
                                             changeOpen(false);
                                         }}
-                                        className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm text-ink transition aria-selected:bg-primary/10 aria-selected:text-primary"
+                                        className={cn(
+                                            'flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm transition aria-selected:bg-lime-tint aria-selected:text-pine-dark',
+                                            isSelected
+                                                ? 'bg-lime-tint font-semibold text-pine-dark'
+                                                : 'text-ink hover:bg-surface-low',
+                                        )}
                                     >
                                         <div className="min-w-0">
-                                            <div className="truncate font-medium">
+                                            <div className="truncate">
                                                 {option.label}
                                             </div>
                                             {option.description && (
@@ -157,7 +162,7 @@ export default function Combobox({
                                         {isSelected && (
                                             <Icon
                                                 name="check-plain"
-                                                className="h-4 w-4 shrink-0 text-primary"
+                                                className="h-4 w-4 shrink-0 text-pine-dark"
                                             />
                                         )}
                                     </Command.Item>
