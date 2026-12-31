@@ -8,7 +8,7 @@ import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-input border border-outline bg-white px-3 py-2 text-sm text-ink shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-slate-300 placeholder:text-[#7C8791] focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/15';
+    'block w-full rounded-input border border-line bg-white px-3 py-2 text-sm text-ink shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-sage-teal/50 placeholder:text-[#7C8791] focus:border-sage-teal focus:outline-none focus:ring-2 focus:ring-sage-teal/20';
 
 export const FORM_LABEL_CLASS =
     'mb-1.5 block text-xs font-medium text-ink';
@@ -250,7 +250,7 @@ export function MonthInput({
         <span className={cn('flex min-w-0 gap-2', className)}>
             <select
                 {...props} ref={field} aria-label={props['aria-label'] ?? (props.id || props['aria-labelledby'] ? undefined : 'Bulan')}
-                className={cn(FORM_INPUT_CLASS, 'w-auto min-w-0 flex-auto pr-8')}
+                className={cn(FORM_INPUT_CLASS, 'w-auto min-w-0 flex-auto rounded-full border-line px-4 pr-9')}
                 required={required || !!year} aria-required={(required || !!year) || undefined} disabled={disabled} value={month}
                 onChange={(event) => update(year, event.target.value)}
             >
@@ -261,7 +261,7 @@ export function MonthInput({
             </select>
             <select
                 aria-label={yearAriaLabel}
-                className={cn(FORM_INPUT_CLASS, 'w-auto pr-8')}
+                className={cn(FORM_INPUT_CLASS, 'w-auto rounded-full border-line px-4 pr-9')}
                 required={required || !!month} aria-required={(required || !!month) || undefined} disabled={disabled} value={year}
                 onChange={(event) => update(event.target.value, month)}
             >
