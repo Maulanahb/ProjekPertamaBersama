@@ -10,7 +10,7 @@ Untuk memeriksa hasil deploy, gunakan [skrip deployment](../../deploy/scripts/de
 
 - Untuk `HEALTHCHECK_URL` HTTPS dengan host dan jalur biasa, skrip menghubungi Nginx lewat `127.0.0.1` dengan header `Host` dan `X-Forwarded-Proto`. Uji URL publik secara terpisah untuk memeriksa DNS, TLS dan akses dari luar.
 - Bila URL kosong, skrip melewati pemeriksaan HTTP. Periksa log sebelum menyimpulkan status layanan.
-- Hanya deploy `develop` yang menjalankan `HerminaPilotSeeder` saat `storage/app/hermina-pilot-v1.seeded` belum ada. Verifikasi pemisahan data dan worker setiap lingkungan.
+- Hanya deploy `develop` yang menjalankan `HerminaPilotSeeder` (saat `storage/app/hermina-pilot-v1.seeded` belum ada) serta `RefreshDevelopDemoSeeder` satu kali dengan `PTMAS_REFRESH_DEVELOP_DEMO=develop` (saat `storage/app/develop-demo-refresh-v1.seeded` belum ada, khusus `APP_ENV=staging` + PostgreSQL ber-nama DB `dev`/`develop`/`staging`). Verifikasi pemisahan data dan worker setiap lingkungan.
 
 
 ## Infrastruktur dan runtime

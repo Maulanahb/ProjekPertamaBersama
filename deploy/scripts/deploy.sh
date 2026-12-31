@@ -124,4 +124,9 @@ if [[ "$BRANCH" == "develop" && ! -f storage/app/hermina-pilot-v1.seeded ]]; the
   touch storage/app/hermina-pilot-v1.seeded
 fi
 
+if [[ "$BRANCH" == "develop" && ! -f storage/app/develop-demo-refresh-v1.seeded ]]; then
+  PTMAS_REFRESH_DEVELOP_DEMO=develop "$PHP_BIN" artisan db:seed --class=RefreshDevelopDemoSeeder --force --no-interaction
+  touch storage/app/develop-demo-refresh-v1.seeded
+fi
+
 echo "Deploy selesai: $BRANCH @ $(git rev-parse --short HEAD)"
