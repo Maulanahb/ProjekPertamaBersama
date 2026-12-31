@@ -57,12 +57,12 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         table.report-table thead th {
-            background-color: #eef3f9 !important;
-            color: #0f172a !important;
-            border-color: #cbd5e1 !important;
+            background-color: #f0f5f2 !important;
+            color: #0c291b !important;
+            border-color: #dce5df !important;
         }
         table.report-table tbody td {
-            border-color: #e2e8f0 !important;
+            border-color: #e4ece7 !important;
         }
         @page {
             size: A4 portrait;
@@ -121,22 +121,22 @@
 
         {{-- Bilah atas (tidak ikut tercetak) --}}
         <div class="no-print mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-            <a href="{{ $resolvedBackUrl }}" class="text-body font-medium text-primary hover:text-primary-dark">
+            <a href="{{ $resolvedBackUrl }}" class="text-body font-medium text-ink hover:text-primary">
                 &larr; Kembali ke Pusat Laporan
             </a>
             <div class="flex flex-wrap items-center gap-2.5">
                 <button type="button" @click="resetAll()" title="Bersihkan tanda tangan dan kembalikan nama ke awal"
-                        class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-muted shadow-sm transition hover:bg-slate-50 hover:text-ink cursor-pointer">
+                        class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-small font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-ink cursor-pointer">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     <span>Atur Ulang</span>
                 </button>
                 <button type="button" @click="openSignModal('signer2', signer2Name, @js($rightRoleTitle))"
-                        class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-4 py-2 text-small font-medium text-primary shadow-sm transition hover:bg-primary/10 cursor-pointer">
+                        class="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-slate-50 cursor-pointer">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                     <span>Tanda Tangan Digital</span>
                 </button>
                 <button type="button" @click="validateAndExport()"
-                        class="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-small font-semibold text-white shadow-card transition hover:bg-primary-dark cursor-pointer">
+                        class="inline-flex items-center gap-2 rounded-full bg-[#0C291B] px-5 py-2 text-small font-semibold text-white shadow-card transition hover:bg-[#153E2A] cursor-pointer">
                     <x-icon name="printer" class="h-4 w-4" />
                     <span>Cetak Dokumen / Simpan PDF</span>
                 </button>
@@ -193,15 +193,15 @@
                            class="pointer-events-none absolute right-1 top-1/2 h-0 w-0 opacity-0">
                 </span>
                 <button type="submit"
-                        class="inline-flex h-8 items-center rounded-lg border border-primary/30 bg-primary/5 px-3 font-semibold text-primary transition hover:bg-primary/10 cursor-pointer">
+                        class="inline-flex h-8 items-center rounded-full border border-[#9EE04B]/70 bg-[#EBF9D8]/60 px-4 text-xs font-semibold text-[#0C291B] transition hover:bg-[#EBF9D8] cursor-pointer">
                     Terapkan
                 </button>
             </form>
             @endif
 
-            <div class="mt-2 flex w-full items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2 text-xs text-ink">
+            <div class="mt-2 flex w-full items-center justify-between rounded-xl border border-[#9EE04B]/60 bg-[#EBF9D8]/50 px-4 py-2.5 text-xs text-[#0C291B]">
                 <span class="flex items-center gap-2">
-                    <svg class="h-4 w-4 shrink-0 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <svg class="h-4 w-4 shrink-0 text-[#3D7A68]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     <span><strong>Mode Cetak Fleksibel:</strong> Anda dapat membubuhkan tanda tangan digital (klik <em>Tanda Tangani Digital</em>), atau langsung mencetak dokumen untuk tanda tangan manual (basah) dengan pena. Nama penanggung jawab dapat diedit langsung.</span>
                 </span>
                 <span x-show="signatures.signer1 || signatures.signer2" x-cloak class="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
@@ -210,38 +210,36 @@
             </div>
         </div>
 
-        {{-- KOP SURAT RESMI (Identik dengan desain Mutia: #485d80 & border bawah #b6d7df) --}}
-        <div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-start"
-             style="background-color: #485d80; border-bottom: 10px solid #b6d7df; padding: 24px 25px; font-family: Arial, sans-serif; color: #ffffff;">
-
-            {{-- Identitas PT MAS Supply --}}
-            <div>
-                <h1 class="text-3xl font-bold uppercase tracking-wide" style="color: #ffffff;">
-                    PT MAS SUPPLY
-                </h1>
-                <p class="mt-1 text-sm font-bold" style="color: #ffffff;">
-                    Hospital Raw-Food Supply &amp; Distribution
-                </p>
-                <p class="mt-4 text-xs" style="color: #e5eaf2;">
-                    Sistem Supply &amp; Penagihan Bahan Makanan Rumah Sakit
-                </p>
-                <p class="mt-1 text-xs" style="color: #e5eaf2;">
-                    {{ $companyAddress }} | Telp {{ $companyPhone }}
-                </p>
+        {{-- KOP SURAT RESMI (Soft Pine & Lime) --}}
+        <div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[#9EE04B]/60 bg-[#EBF9D8]/50 p-5 sm:flex-row sm:items-start sm:p-6">
+            <div class="flex items-start gap-3.5">
+                <div class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#DCE5DF] bg-white p-1">
+                    <img src="{{ asset('images/logo-ptmas.png') }}" alt="Logo PT. Manggala Areta Solusindo" class="h-full w-full object-contain">
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-[#0C291B]">
+                        PT MAS SUPPLY
+                    </h1>
+                    <p class="mt-0.5 text-xs font-semibold text-[#3D7A68]">
+                        PT. Manggala Areta Solusindo · Hospital Raw-Food Supply &amp; Distribution
+                    </p>
+                    <p class="mt-2 text-xs text-[#46574D]">
+                        Sistem Supply &amp; Penagihan Bahan Makanan Rumah Sakit
+                    </p>
+                    <p class="mt-0.5 text-xs text-[#46574D]">
+                        {{ $companyAddress }} | Telp {{ $companyPhone }}
+                    </p>
+                </div>
             </div>
 
-            {{-- Informasi Laporan --}}
             <div class="sm:text-right">
-                <h2 class="text-4xl font-bold uppercase" style="color: #ffffff;">
-                    LAPORAN
-                </h2>
-                <p class="mt-2 text-xs" style="color: #ffffff;">
-                    Dicetak:
+                <span class="inline-flex items-center rounded-full bg-[#9EE04B] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#0C291B]">
+                    LAPORAN RESMI
+                </span>
+                <p class="mt-2 text-xs font-semibold text-[#0C291B] tabular-nums">
+                    Dicetak: {{ $printed->format('d/m/Y H:i') }} WIB
                 </p>
-                <p class="text-xs font-bold" style="color: #ffffff;">
-                    {{ $printed->format('d/m/Y H:i') }} WIB
-                </p>
-                <p class="mt-1 text-xs" style="color: #e5eaf2;">
+                <p class="mt-0.5 text-xs text-[#46574D]">
                     {{ $signerRoleLabel }}
                 </p>
             </div>
@@ -264,7 +262,7 @@
         @if (! empty($summaryCards))
         <div class="avoid-break mb-6 grid {{ $gridColsClass }} gap-4">
             @foreach ($summaryCards as $card)
-            <div class="rounded-input border border-line bg-primary/5 p-4 text-center">
+            <div class="rounded-2xl border {{ $loop->last ? 'border-[#9EE04B]/70 bg-[#EBF9D8]/50' : 'border-[#DCE5DF] bg-white' }} p-4 text-center">
                 <span class="text-label uppercase text-muted">{{ $card['label'] }}</span>
                 <p class="mt-1 font-display text-h3 font-bold text-ink">{{ $card['value'] }}</p>
                 @if (! empty($card['note']))
