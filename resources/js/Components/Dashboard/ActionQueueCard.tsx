@@ -43,20 +43,24 @@ export default function ActionQueueCard({
                 </span>
             </div>
 
-            <ul className="space-y-2.5 px-4 pb-4 sm:px-5">
+            <ul className="space-y-3 px-4 pb-5 sm:px-5">
                 {safeItems.map((item) => {
                     const meta = SEVERITY_META[item.severity] ?? SEVERITY_META.info;
                     return (
                         <li
                             key={item.id}
-                            className="flex flex-col gap-2.5 rounded-xl border border-lime-border bg-lime-surface px-4 py-3 transition-colors hover:bg-[#EAF6D5] sm:flex-row sm:items-center sm:justify-between"
+                            className="flex flex-col gap-3 rounded-2xl border border-lime-soft/70 bg-lime-tint px-4 py-3.5 transition-colors hover:bg-[#E2F5C6] sm:flex-row sm:items-center sm:justify-between"
                         >
                             <div className="min-w-0 flex-1 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="inline-flex items-center rounded-full bg-lime-pill px-2 py-0.5 text-xs font-semibold text-lime-ink">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                        item.severity === 'critical'
+                                            ? 'bg-danger-text text-white'
+                                            : 'bg-pine-dark text-lime-soft'
+                                    }`}>
                                         {meta.label}
                                     </span>
-                                    <span className="break-words text-xs font-semibold text-ink [overflow-wrap:anywhere]">
+                                    <span className="break-words text-sm font-semibold text-ink [overflow-wrap:anywhere]">
                                         {item.title}
                                     </span>
                                 </div>
@@ -67,7 +71,7 @@ export default function ActionQueueCard({
                             <AppLink
                                 href={item.href}
                                 routeName={item.route_name}
-                                className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-full bg-forest-deep px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-forest-deep-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 sm:self-center"
+                                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 self-start rounded-full bg-pine-dark px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-pine-mid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 sm:self-center"
                             >
                                 <span>{item.action_label}</span>
                                 <Icon name="arrow-right" className="h-3.5 w-3.5" />
