@@ -108,7 +108,12 @@ export default function OrderIntakesIndex({
     const { auth } = usePage().props;
     const canAccessWarehouse = Boolean(auth.permissions?.["warehouse.access"]);
     const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
-    const [createOpen, setCreateOpen] = useState(false);
+    const [createOpen, setCreateOpen] = useState(() => {
+        if (typeof window === 'undefined') {
+            return false;
+        }
+        return new URLSearchParams(window.location.search).get('create') === '1';
+    });
     const [manualSubmitting, setManualSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
     const [searchInput, setSearchInput] = useState(filters.search ?? "");
