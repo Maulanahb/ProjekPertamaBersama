@@ -10,6 +10,7 @@ import BelanjaPackingWorkspace, {
     type ShoppingOrder,
 } from '@/Components/Shopping/BelanjaPackingWorkspace';
 import Badge from '@/Components/Ui/Badge';
+import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -115,9 +116,9 @@ type DateHospitalGroup = {
 };
 
 const pillBtn =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-outline bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 disabled:cursor-not-allowed disabled:opacity-50';
 const pillActive =
-    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-primary/40 bg-[#E4EDF9] px-3.5 text-xs font-semibold text-[#24457A] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-lime-soft/70 bg-lime-tint px-3.5 text-xs font-semibold text-pine-dark transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 disabled:cursor-not-allowed disabled:bg-surface-dim disabled:text-muted';
 
 const toMilli = (n: number) => Math.round(n * 1000);
 const fromMilli = (m: number) => m / 1000;
@@ -783,9 +784,31 @@ export default function ShoppingList({
     return (
         <ErpLayout title="Belanja & Packing">
             {/* Header cetak saja */}
-            <div className="mb-4 hidden border-b border-line pb-2 print:block">
-                <p className="text-base font-bold text-ink">Daftar Belanja &amp; Packing PT MAS Supply</p>
-                <p className="text-xs text-muted">{summary}</p>
+            <div className="mb-5 hidden items-center justify-between gap-4 border-b border-line pb-4 print:flex">
+                <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-white p-1">
+                        <img
+                            src="/images/logo-ptmas.png"
+                            alt="Logo PT. Manggala Areta Solusindo"
+                            className="h-full w-full object-contain"
+                        />
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-sage-teal">
+                            PT. Manggala Areta Solusindo · Operasional
+                        </p>
+                        <p className="text-lg font-bold text-ink">Daftar Belanja &amp; Packing</p>
+                        <p className="text-xs text-muted">{`Mode: ${modeLabel} · ${summary}`}</p>
+                    </div>
+                </div>
+                <div className="text-right">
+                    <span className="inline-flex rounded-full bg-surface-low px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-pine-dark tabular-nums">
+                        {`Tanggal Kirim: ${chosenDateRsGroups[0] ? formatDate(chosenDateRsGroups[0].date) : '-'}`}
+                    </span>
+                    <p className="mt-1.5 text-xs text-muted tabular-nums">
+                        {`Dicetak: ${new Date().toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
+                    </p>
+                </div>
             </div>
 
             <PageHeader
@@ -797,8 +820,14 @@ export default function ShoppingList({
                         <button type="button" className={pillBtn} disabled={!canExport} onClick={downloadTxt}>
                             Unduh TXT
                         </button>
-                        <button type="button" className={pillActive} disabled={!canExport} onClick={() => window.print()}>
-                            Cetak
+                        <button
+                            type="button"
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-lime-soft/70 bg-lime-tint px-4 text-xs font-semibold text-pine-dark transition-colors hover:bg-[#E2F5C6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 disabled:cursor-not-allowed disabled:opacity-50"
+                            disabled={!canExport}
+                            onClick={() => window.print()}
+                        >
+                            <Icon name="printer" className="h-3.5 w-3.5" />
+                            <span>Cetak</span>
                         </button>
                         {admin ? (
                             <>
@@ -871,19 +900,21 @@ export default function ShoppingList({
                     >
                         Rumah sakit
                     </label>
-                    <select
+                    <Combobox
                         id="shopping-hospital-filter"
                         value={selectedCustomerId}
-                        onChange={(e) => handleHospitalChange(e.target.value)}
-                        className="mt-1 block w-full max-w-md rounded-xl border border-outline bg-canvas/60 px-3.5 py-2 text-sm font-bold text-ink focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    >
-                        <option value="">Semua Rumah Sakit</option>
-                        {customers.map((rs) => (
-                            <option key={rs.id} value={String(rs.id)}>
-                                {rs.city ? `${rs.name} (${rs.city})` : rs.name}
-                            </option>
-                        ))}
-                    </select>
+                        onValueChange={handleHospitalChange}
+                        placeholder="Semua Rumah Sakit"
+                        searchPlaceholder="Cari rumah sakit..."
+                        className="mt-1 max-w-md"
+                        options={[
+                            { value: '', label: 'Semua Rumah Sakit' },
+                            ...customers.map((rs) => ({
+                                value: String(rs.id),
+                                label: rs.city ? `${rs.name} (${rs.city})` : rs.name,
+                            })),
+                        ]}
+                    />
                 </div>
 
                 {admin && (
@@ -1218,7 +1249,7 @@ export default function ShoppingList({
                                 <div
                                     role="tablist"
                                     aria-label="Mode tampilan daftar belanja"
-                                    className="inline-flex w-full gap-1 rounded-full border border-line bg-[#F5F7FA] p-1 sm:w-auto"
+                                    className="inline-flex w-full gap-1 rounded-full border border-line bg-white p-1 sm:w-auto"
                                 >
                                     {([
                                         ['per_rs', 'Per RS', 'shopping-tab-per-rs', 'shopping-panel-per-rs'],
@@ -1239,10 +1270,10 @@ export default function ShoppingList({
                                                 tabIndex={isTabSelected ? 0 : -1}
                                                 onClick={() => setViewMode(m)}
                                                 onKeyDown={(event) => handleViewModeKeyDown(event, index)}
-                                                className={`flex-1 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-none ${
+                                                className={`flex-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 sm:flex-none ${
                                                     isTabSelected
-                                                        ? 'border-primary bg-white text-primary shadow-sm'
-                                                        : 'border-outline bg-transparent text-muted hover:border-primary hover:bg-white/70 hover:text-ink'
+                                                        ? 'bg-pine-dark text-white'
+                                                        : 'text-muted hover:text-ink'
                                                 }`}
                                             >
                                                 {label}
@@ -1431,12 +1462,10 @@ export default function ShoppingList({
                                             return (
                                                 <div
                                                     key={order.id}
-                                                    className={`flex min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2 transition-colors ${
-                                                        isActive
-                                                            ? 'border-primary bg-primary-soft/50'
-                                                            : isSelected
-                                                              ? 'border-line bg-[#F8FAFC] hover:border-primary/50 hover:bg-white'
-                                                              : 'border-dashed border-line bg-slate-50/80 opacity-75'
+                                                    className={`flex min-w-0 items-center gap-3 rounded-2xl border px-4 py-3 transition-colors ${
+                                                        isActive || isSelected
+                                                            ? 'border-lime-soft/70 bg-lime-tint'
+                                                            : 'border-dashed border-line bg-surface-low/60 opacity-75'
                                                     }`}
                                                 >
                                                     <input
@@ -1446,7 +1475,7 @@ export default function ShoppingList({
                                                         onChange={(e) =>
                                                             toggleOrderSelection(order.id, e.target.checked)
                                                         }
-                                                        className="mt-1 h-4 w-4 shrink-0 rounded border-outline text-primary accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                                        className="h-4 w-4 shrink-0 rounded-full border-outline text-pine-dark accent-pine-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage-teal"
                                                     />
                                                     <button
                                                         type="button"
@@ -1495,33 +1524,65 @@ export default function ShoppingList({
                                 )}
 
                                 {/* Ringkasan khusus cetak (tidak tampil di layar) */}
-                                <div className="hidden space-y-4 print:block">
+                                <div className="hidden space-y-5 print:block">
                                     {chosenDateRsGroups.map((dateGroup) => (
-                                        <div key={dateGroup.date} className="space-y-2">
-                                            <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-                                                {`Tanggal Kirim ${formatDate(dateGroup.date)}`}
-                                            </h2>
-                                            {dateGroup.hospitals.map((hospital) => (
-                                                <section key={`${dateGroup.date}-${hospital.customerKey}`} className="border border-line p-3">
-                                                    <h3 className="text-sm font-bold text-ink">{hospital.rsName}</h3>
-                                                    {hospital.orders.map((order) => (
-                                                        <div key={order.id} className="mt-2 break-inside-avoid border-t border-line pt-2 text-xs">
-                                                            <p className="font-semibold text-ink">
-                                                                {`${orderTitle(order)}${order.nota_category ? ` · Peruntukan: ${order.nota_category}` : ''}`}
-                                                            </p>
-                                                            <ul className="mt-1 space-y-0.5 tabular-nums">
-                                                                {order.lines.map((line) => (
-                                                                    <li key={line.id}>
-                                                                        {`${formatItemUnit(line.name, line.unit)} — Pesan ${fmt(line.quantity)} | Cadangan ${fmt(line.reserved)} | Beli ${fmt(leftQty(line))} ${line.unit}`}
-                                                                    </li>
-                                                                ))}
-                                                            </ul>
+                                        <div key={dateGroup.date} className="space-y-4">
+                                            {dateGroup.hospitals.map((hospital) =>
+                                                hospital.orders.map((order) => (
+                                                    <section
+                                                        key={`${dateGroup.date}-${hospital.customerKey}-${order.id}`}
+                                                        className="break-inside-avoid overflow-hidden rounded-2xl border border-line bg-white"
+                                                    >
+                                                        <div className="flex items-center justify-between gap-3 border-b border-line bg-surface-low px-4 py-3">
+                                                            <div>
+                                                                <h3 className="text-sm font-bold text-ink">{hospital.rsName}</h3>
+                                                                <p className="text-xs text-muted">
+                                                                    {`${orderTitle(order)}${order.nota_category ? ` · Peruntukan: ${order.nota_category}` : ''}`}
+                                                                </p>
+                                                            </div>
+                                                            <span className="inline-flex rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-pine-dark tabular-nums">
+                                                                {`${order.lines.length} Item`}
+                                                            </span>
                                                         </div>
-                                                    ))}
-                                                </section>
-                                            ))}
+                                                        <table className="w-full border-collapse text-xs">
+                                                            <thead>
+                                                                <tr className="border-b border-line text-muted">
+                                                                    <th className="w-10 px-3 py-2.5 text-left font-semibold">No</th>
+                                                                    <th className="px-3 py-2.5 text-left font-semibold">Nama Bahan</th>
+                                                                    <th className="w-20 px-3 py-2.5 text-center font-semibold">Satuan</th>
+                                                                    <th className="w-20 px-3 py-2.5 text-right font-semibold">Pesan</th>
+                                                                    <th className="w-24 px-3 py-2.5 text-right font-semibold">Cadangan</th>
+                                                                    <th className="w-24 px-3 py-2.5 text-right font-semibold">Beli</th>
+                                                                    <th className="w-14 px-3 py-2.5 text-center font-semibold">Cek</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody className="divide-y divide-line tabular-nums">
+                                                                {order.lines.map((line, idx) => (
+                                                                    <tr key={line.id}>
+                                                                        <td className="px-3 py-2.5 text-muted">{idx + 1}</td>
+                                                                        <td className="px-3 py-2.5 font-semibold text-ink">{line.name}</td>
+                                                                        <td className="px-3 py-2.5 text-center text-muted">{line.unit}</td>
+                                                                        <td className="px-3 py-2.5 text-right text-ink">{fmt(line.quantity)}</td>
+                                                                        <td className="px-3 py-2.5 text-right text-muted">{fmt(line.reserved)}</td>
+                                                                        <td className="px-3 py-2.5 text-right font-bold text-ink">{`${fmt(leftQty(line))} ${line.unit}`}</td>
+                                                                        <td className="px-3 py-2.5 text-center">
+                                                                            <span className="inline-block h-4 w-4 rounded-full border border-sage-teal" />
+                                                                        </td>
+                                                                    </tr>
+                                                                ))}
+                                                            </tbody>
+                                                        </table>
+                                                    </section>
+                                                )),
+                                            )}
                                         </div>
                                     ))}
+                                    <div className="flex items-center justify-between border-t border-line pt-4 text-xs text-muted">
+                                        <span>
+                                            Disiapkan oleh: <strong className="font-semibold text-ink">Admin</strong>
+                                        </span>
+                                        <span>Dicek Tim Belanja / Gudang: ______________________</span>
+                                    </div>
                                 </div>
                             </>
                         )}
