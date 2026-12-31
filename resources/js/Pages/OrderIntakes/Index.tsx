@@ -647,7 +647,7 @@ export default function OrderIntakesIndex({
                                 Antrean Pesanan
                             </h2>
                             {pagination && (
-                                <span className="text-[13px] text-muted tabular-nums">
+                                <span className="inline-flex items-center rounded-full bg-lime-pill px-2.5 py-0.5 text-xs font-semibold text-lime-ink tabular-nums">
                                     {`${pagination.total} PO`}
                                 </span>
                             )}
@@ -657,7 +657,7 @@ export default function OrderIntakesIndex({
                                 type="button"
                                 size="sm"
                                 onClick={() => setCreateOpen(true)}
-                                className="h-10! rounded-full! px-5! text-[13px]! cursor-pointer"
+                                className="h-10! rounded-full! bg-pine-dark! px-5! text-[13px]! text-white! hover:bg-pine-mid! cursor-pointer"
                             >
                                 <Icon name="plus" className="h-4 w-4" />
                                 <span>Unggah / Input PO</span>
@@ -670,7 +670,7 @@ export default function OrderIntakesIndex({
                                             : "/shopping-list"
                                     }
                                     routeName="shopping-list.index"
-                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-outline bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                 >
                                     <span>Lanjut ke Belanja &amp; Packing</span>
                                     <Icon name="arrow-right" className="h-4 w-4" />
@@ -683,7 +683,7 @@ export default function OrderIntakesIndex({
                                             : "/supply-orders?tab=nota"
                                     }
                                     routeName="supply-orders.index"
-                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-outline bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-white px-5 text-[13px] font-semibold text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                 >
                                     <span>Buka Nota Harian</span>
                                     <Icon name="arrow-right" className="h-4 w-4" />
@@ -713,10 +713,10 @@ export default function OrderIntakesIndex({
                                     onClick={() =>
                                         applyFilters({ status: item.value })
                                     }
-                                    className={`h-9 rounded-full border px-4 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                    className={`h-9 rounded-full border px-4 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50 ${
                                         active
-                                            ? "border-primary bg-[#E4EDF9] font-semibold text-[#24457A]"
-                                            : "border-outline bg-white font-medium text-muted hover:bg-[#F5F7FA] hover:text-ink"
+                                            ? "border-pine-dark bg-pine-dark font-semibold text-white"
+                                            : "border-line bg-white font-medium text-muted hover:bg-surface-low hover:text-ink"
                                     }`}
                                 >
                                     {item.label}
@@ -754,7 +754,7 @@ export default function OrderIntakesIndex({
                                     autoCapitalize="none"
                                     spellCheck={false}
                                     placeholder="Cari No. PO, rumah sakit, nota, atau berkas..."
-                                    className="h-11 w-full rounded-full border border-outline bg-white pl-12 pr-4 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="h-11 w-full rounded-full border border-line bg-white pl-12 pr-4 text-[13px] text-ink focus:border-sage-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                 />
                             </div>
 
@@ -773,7 +773,7 @@ export default function OrderIntakesIndex({
                                             customer_id: e.target.value,
                                         })
                                     }
-                                    className="h-11 w-full rounded-full border border-outline bg-white pl-5 pr-9 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="h-11 w-full rounded-full border border-line bg-white pl-5 pr-9 text-[13px] text-ink focus:border-sage-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                 >
                                     <option value="">Semua Rumah Sakit</option>
                                     {customers.map((c) => (
@@ -804,7 +804,7 @@ export default function OrderIntakesIndex({
                                             dir: nextDir,
                                         });
                                     }}
-                                    className="h-11 w-full rounded-full border border-outline bg-white pl-5 pr-9 text-[13px] text-ink focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="h-11 w-full rounded-full border border-line bg-white pl-5 pr-9 text-[13px] text-ink focus:border-sage-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                 >
                                     {SORT_OPTIONS.map((opt) => (
                                         <option
@@ -822,7 +822,7 @@ export default function OrderIntakesIndex({
                                     type="submit"
                                     variant="secondary"
                                     size="sm"
-                                    className="h-11! rounded-full! bg-[#F0F5F2]! px-6! text-[13px]! text-[#93000B]!"
+                                    className="h-11! rounded-full! border-line! bg-surface-low! px-6! text-[13px]! font-semibold! text-pine-dark! hover:bg-surface-dim!"
                                 >
                                     Cari
                                 </Button>
@@ -1009,11 +1009,15 @@ export default function OrderIntakesIndex({
                                             </td>
                                             <td className="px-4 py-3">
                                                 <div className="flex flex-wrap items-center gap-1">
-                                                    <Badge
-                                                        variant={meta.variant}
-                                                    >
-                                                        {meta.label}
-                                                    </Badge>
+                                                    {row.status === "needs_review" ? (
+                                                        <span className="inline-flex items-center rounded-full border border-lime-soft/70 bg-lime-pill px-2.5 py-0.5 text-xs font-semibold text-lime-ink">
+                                                            {meta.label}
+                                                        </span>
+                                                    ) : (
+                                                        <Badge variant={meta.variant}>
+                                                            {meta.label}
+                                                        </Badge>
+                                                    )}
                                                     {row.status ===
                                                         "needs_review" &&
                                                         row.has_review_draft && (
@@ -1032,7 +1036,7 @@ export default function OrderIntakesIndex({
                                                     <AppLink
                                                         href={`/supply-orders/${row.supply_order_id}`}
                                                         routeName="supply-orders.show"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                                     >
                                                         Lihat Pesanan &amp; Nota
                                                     </AppLink>
@@ -1042,7 +1046,7 @@ export default function OrderIntakesIndex({
                                                             row.id,
                                                         )}
                                                         routeName="order-intakes.review"
-                                                        className="inline-flex min-h-8 items-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="inline-flex min-h-9 items-center rounded-full bg-pine-dark px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-pine-mid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                                     >
                                                         Tinjau Pesanan
                                                     </AppLink>
@@ -1135,7 +1139,7 @@ export default function OrderIntakesIndex({
                                             <AppLink
                                                 href={`/supply-orders/${row.supply_order_id}`}
                                                 routeName="supply-orders.show"
-                                                className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="inline-flex min-h-10 w-full items-center justify-center rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                             >
                                                 Lihat Pesanan &amp; Nota
                                             </AppLink>
@@ -1143,7 +1147,7 @@ export default function OrderIntakesIndex({
                                             <AppLink
                                                 href={reviewHref(row.id)}
                                                 routeName="order-intakes.review"
-                                                className="inline-flex min-h-9 w-full items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                className="inline-flex min-h-10 w-full items-center justify-center rounded-full bg-pine-dark px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-pine-mid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
                                             >
                                                 Tinjau Pesanan
                                             </AppLink>
