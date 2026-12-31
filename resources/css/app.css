@@ -18,70 +18,87 @@
     --font-display: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
     --font-mono: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
-    /* Brand PT. Manggala Areta Solusindo (Merah Kirmizi & Hijau Hutan) */
-    --color-mas-red: #B91C1C;
-    --color-mas-red-dark: #881317;
-    --color-mas-red-soft: #FEF2F2;
-    --color-mas-green: #15803D;
-    --color-mas-green-dark: #14532D;
-    --color-mas-green-soft: #DCFCE7;
+    /* Brand PT. Manggala Areta Solusindo — Soft Pine & Lime */
+    --color-pine-dark: #0C291B;
+    --color-pine-mid: #153E2A;
+    --color-sage-teal: #3D7A68;
+    --color-lime-soft: #9EE04B;
+    --color-lime-tint: #EBF9D8;
+    --color-amber-soft: #E5A952;
+    --color-coral-soft: #FDECEC;
+    --color-coral-text: #B85C5C;
 
-    --color-primary: #93000B;
-    --color-primary-dark: #881317;
-    --color-primary-container: #B91C1C;
-    --color-primary-soft: #FEF2F2;
+    --color-mas-red: #BA1A1A;
+    --color-mas-red-dark: #93000A;
+    --color-mas-red-soft: #FDECEC;
+    --color-mas-green: #3D7A68;
+    --color-mas-green-dark: #0C291B;
+    --color-mas-green-soft: #EBF9D8;
 
-    --color-secondary: #006D30;
-    --color-secondary-dark: #14532D;
-    --color-secondary-container: #DCFCE7;
-    --color-secondary-soft: #DCFCE7;
+    --color-primary: #0C291B;
+    --color-primary-dark: #153E2A;
+    --color-primary-container: #EBF9D8;
+    --color-primary-soft: #EBF9D8;
 
-    --color-accent: #B91C1C;
-    --color-accent-dark: #881317;
+    --color-secondary: #3D7A68;
+    --color-secondary-dark: #0C291B;
+    --color-secondary-container: #EBF1ED;
+    --color-secondary-soft: #EBF9D8;
+
+    --color-accent: #3D7A68;
+    --color-accent-dark: #0C291B;
 
     --color-tertiary: #5D5248;
     --color-tertiary-container: #EFECE7;
     --color-tertiary-soft: #F4F1EC;
 
-    /* Permukaan & Netral (Shadcn Crisp Light + Hairline) */
-    --color-ink: #11181C;
-    --color-muted: #5B666E;
-    --color-canvas: #FCFCFD;
-    --color-line: #E6E8EB;
-    --color-outline: #D7DBE0;
-    --color-border-subtle: #EAECEF;
-    --color-border-muted: #F2F4F7;
+    /* Permukaan & Netral (Soft Pine & Lime) */
+    --color-ink: #16201A;
+    --color-muted: #46574D;
+    --color-canvas: #F7FAF8;
+    --color-line: #DCE5DF;
+    --color-outline: #667A6E;
+    --color-border-subtle: #DCE5DF;
+    --color-border-muted: #EBF1ED;
 
     --color-surface-bright: #FFFFFF;
-    --color-surface-low: #F6F7F8;
-    --color-surface-dim: #ECEEF1;
+    --color-surface-low: #F0F5F2;
+    --color-surface-dim: #E4ECE7;
 
-    --color-wash-from: #FCFCFD;
-    --color-wash-via: #F8F9FA;
-    --color-wash-to: #F2F4F6;
+    --color-wash-from: #F7FAF8;
+    --color-wash-via: #F0F5F2;
+    --color-wash-to: #EBF1ED;
 
-    /* Sidebar hijau hutan gelap */
-    --color-sidebar-start: #14532D;
-    --color-sidebar-end: #14532D;
-    --color-sidebar-surface: #14532D;
-    --color-sidebar-hover: #166534;
-    --color-sidebar-active: #B91C1C;
+    /* Sidebar hijau pinus gelap */
+    --color-sidebar-start: #0C291B;
+    --color-sidebar-end: #0C291B;
+    --color-sidebar-surface: #0C291B;
+    --color-sidebar-hover: #153E2A;
+    --color-sidebar-active: #153E2A;
     --color-sidebar-text: #F2FBF5;
     --color-sidebar-muted: #A7C9B4;
 
+    /* Alias aksen lime-forest */
+    --color-forest-deep: #0C291B;
+    --color-forest-deep-hover: #153E2A;
+    --color-lime-surface: #EBF9D8;
+    --color-lime-border: #C4E396;
+    --color-lime-pill: #DCF3BA;
+    --color-lime-ink: #0C291B;
+
     /* Status semantik */
-    --color-success-bg: #DCFCE7;
-    --color-success-border: #A7C9B4;
-    --color-success-text: #14532D;
+    --color-success-bg: #EBF9D8;
+    --color-success-border: #9EE04B;
+    --color-success-text: #0C291B;
     --color-warning-bg: #FFFBEB;
-    --color-warning-border: #FDE68A;
-    --color-warning-text: #B45309;
-    --color-danger-bg: #FEF2F2;
-    --color-danger-border: #FFDAD6;
-    --color-danger-text: #93000A;
+    --color-warning-border: #E5A952;
+    --color-warning-text: #9A6312;
+    --color-danger-bg: #FDECEC;
+    --color-danger-border: #F3C6C6;
+    --color-danger-text: #BA1A1A;
     --color-info-bg: #F0F5F2;
     --color-info-border: #DCE5DF;
-    --color-info-text: #14532D;
+    --color-info-text: #153E2A;
 
     /* Skala tipografi */
     --text-display-md: 36px;
@@ -186,19 +203,19 @@
 }
 
 :root {
-    --brand-color: #b91c1c;
-    --brand-color-dark: #93000b;
-    --mas-green: #15803d;
-    --mas-green-dark: #14532d;
-    --background: #fcfcfd;
-    --foreground: #11181c;
+    --brand-color: #0c291b;
+    --brand-color-dark: #153e2a;
+    --mas-green: #3d7a68;
+    --mas-green-dark: #0c291b;
+    --background: #f7faf8;
+    --foreground: #16201a;
     --popover: #ffffff;
-    --popover-foreground: #11181c;
-    --border: #e6e8eb;
-    --control-border: #d7dbe0;
-    --placeholder-color: #7c8791;
-    --ring: #15803d;
-    --radius: 0.75rem;
+    --popover-foreground: #16201a;
+    --border: #dce5df;
+    --control-border: #667a6e;
+    --placeholder-color: #667a6e;
+    --ring: #3d7a68;
+    --radius: 1.25rem;
     --icon-check: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='20 6 9 17 4 12'/%3e%3c/svg%3e");
     --icon-chevron-down: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
     color-scheme: light;
