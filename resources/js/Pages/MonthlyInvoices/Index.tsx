@@ -1,7 +1,7 @@
 import { Form, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -24,12 +24,22 @@ interface Props {
         disputed_nota_count: number;
     }>;
     defaultPeriod: string;
-    filters: { customer_id: string; billing_period: string; status: string };
+    filters: {
+        customer_id: string;
+        billing_period: string;
+        period_start?: string;
+        period_end?: string;
+        status: string;
+    };
     billingSummary: MonthlyInvoiceBillingSummary;
     selection: {
         customer_id: number | null;
         customer_name: string | null;
         billing_period: string;
+        period_start?: string;
+        period_end?: string;
+        period_label?: string;
+        is_custom_period?: boolean;
         eligible_count: number;
         eligible_total: number;
         cancelled_count: number;
@@ -55,6 +65,26 @@ const categoryVariants: Record<BillingCandidateCategory, BadgeVariant> = {
 };
 
 const statuses = ['', 'draft', 'issued', 'sent', 'overdue', 'paid'];
+
+type PeriodMode = 'monthly' | 'custom';
+
+function getMonthBounds(billingPeriod: string): { start: string; end: string } | null {
+    const match = /^(\d{4})-(\d{2})$/.exec(billingPeriod.trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (month < 1 || month > 12) return null;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const ym = `${match[1]}-${match[2]}`;
+    return {
+        start: `${ym}-01`,
+        end: `${ym}-${String(lastDay).padStart(2, '0')}`,
+    };
+}
+
+function getInvoicePeriodLabel(inv: Pick<MonthlyInvoiceRow, 'billing_period' | 'period_label'>): string {
+    return inv.period_label || formatPeriodMonth(inv.billing_period);
+}
 
 function DisputeForm({ order }: { order: BillingCandidateOrder }) {
     const disputed = Boolean(order.billing_dispute_reason);
@@ -93,10 +123,30 @@ function DisputeForm({ order }: { order: BillingCandidateOrder }) {
 }
 
 function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Props, 'customers' | 'defaultPeriod' | 'filters' | 'selection'>) {
+    const appliedIsCustom = Boolean(selection.is_custom_period || (filters.period_start && filters.period_end));
+    const appliedPeriodStart = selection.period_start || filters.period_start || '';
+    const appliedPeriodEnd = selection.period_end || filters.period_end || '';
+    const initialBounds = getMonthBounds(filters.billing_period || defaultPeriod);
+
+    const [mode, setMode] = useState<PeriodMode>(appliedIsCustom ? 'custom' : 'monthly');
     const [customer, setCustomer] = useState(filters.customer_id);
     const [period, setPeriod] = useState(filters.billing_period || defaultPeriod);
+    const [periodStart, setPeriodStart] = useState(appliedPeriodStart || initialBounds?.start || '');
+    const [periodEnd, setPeriodEnd] = useState(appliedPeriodEnd || initialBounds?.end || '');
+    const [rangeError, setRangeError] = useState('');
     const [searching, setSearching] = useState(false);
-    const changed = customer !== String(selection.customer_id ?? '') || period !== selection.billing_period;
+
+    const matchesCurrentSelection =
+        mode === (appliedIsCustom ? 'custom' : 'monthly') &&
+        (mode === 'monthly'
+            ? period === selection.billing_period
+            : periodStart === appliedPeriodStart && periodEnd === appliedPeriodEnd);
+    const changed = customer !== String(selection.customer_id ?? '') || !matchesCurrentSelection;
+    const selectionPeriodLabel =
+        selection.period_label ||
+        (appliedIsCustom && appliedPeriodStart && appliedPeriodEnd
+            ? `${formatCompactDate(appliedPeriodStart)} s.d. ${formatCompactDate(appliedPeriodEnd)}`
+            : formatPeriodMonth(selection.billing_period));
     const draft = selection.existing_draft;
     const counts = [
         ['Siap Ditagih', selection.eligible_count],
@@ -106,51 +156,164 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
         ['Belum Terkirim', selection.not_delivered_count],
     ];
 
+    function handleModeChange(nextMode: PeriodMode) {
+        setMode(nextMode);
+        setRangeError('');
+        if (nextMode === 'custom' && (!periodStart || !periodEnd)) {
+            const bounds = getMonthBounds(period || defaultPeriod);
+            if (bounds) {
+                setPeriodStart((current) => current || bounds.start);
+                setPeriodEnd((current) => current || bounds.end);
+            }
+        }
+    }
+
     return (
         <Card padding={false} className="overflow-hidden">
             <div className="space-y-4 p-5">
-                <h2 id="selection-heading" className="text-h3 text-ink">Seleksi Nota per RS &amp; Bulan Realisasi</h2>
+                <h2 id="selection-heading" className="text-h3 text-ink">Seleksi Nota per RS &amp; Periode Realisasi</h2>
                 <search>
                     <form
                         method="GET"
                         action="/monthly-invoices"
                         aria-labelledby="selection-heading"
-                        className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]"
+                        className="space-y-3"
                         onSubmit={(event) => {
                             event.preventDefault();
+                            if (mode === 'custom') {
+                                if (!periodStart || !periodEnd) {
+                                    setRangeError('Lengkapi tanggal mulai dan tanggal akhir periode.');
+                                    return;
+                                }
+                                if (periodStart > periodEnd) {
+                                    setRangeError('Tanggal mulai tidak boleh melewati tanggal akhir.');
+                                    return;
+                                }
+                            }
+                            setRangeError('');
                             setSearching(true);
-                            router.get('/monthly-invoices', { customer_id: customer, billing_period: period, status: filters.status }, {
+                            const query =
+                                mode === 'custom'
+                                    ? {
+                                          customer_id: customer,
+                                          billing_period: periodStart.slice(0, 7),
+                                          period_start: periodStart,
+                                          period_end: periodEnd,
+                                          status: filters.status,
+                                      }
+                                    : {
+                                          customer_id: customer,
+                                          billing_period: period,
+                                          status: filters.status,
+                                      };
+                            router.get('/monthly-invoices', query, {
                                 preserveScroll: true,
                                 onFinish: () => setSearching(false),
                             });
                         }}
                     >
-                        <FormField htmlFor="customer" label="Rumah sakit" required>
-                            <select
-                                id="customer" name="customer_id" className={FORM_INPUT_CLASS} required
-                                value={customer} onChange={(event) => setCustomer(event.target.value)}
-                            >
-                                {!customers.length && <option value="">Belum ada rumah sakit aktif</option>}
-                                {customers.map((rs) => (
-                                    <option value={rs.id} key={rs.id}>
-                                        {`${rs.name}${rs.city ? ` (${rs.city})` : ''}${period === selection.billing_period ? ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih` : ''}`}
-                                    </option>
-                                ))}
-                            </select>
-                        </FormField>
-                        <FormField htmlFor="period" label="Bulan realisasi" required>
-                            <MonthInput
-                                id="period" name="billing_period" required value={period}
-                                onChange={setPeriod}
-                            />
-                        </FormField>
-                        <Button type="submit" variant="outline" className="min-h-11" loading={searching} disabled={!customers.length}>Tampilkan Nota</Button>
+                        <fieldset className="flex flex-wrap items-center gap-2">
+                            <legend className="mb-1.5 w-full text-label uppercase text-muted">Mode periode</legend>
+                            {(
+                                [
+                                    ['monthly', 'Bulanan'],
+                                    ['custom', 'Rentang Tanggal'],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <label key={value} className="cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="period_mode"
+                                        value={value}
+                                        checked={mode === value}
+                                        onChange={() => handleModeChange(value)}
+                                        className="peer sr-only"
+                                    />
+                                    <span
+                                        className={`inline-flex min-h-8 items-center rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 ${
+                                            mode === value
+                                                ? 'border-primary bg-primary-soft text-primary-dark'
+                                                : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                        }`}
+                                    >
+                                        {label}
+                                    </span>
+                                </label>
+                            ))}
+                        </fieldset>
+                        <div
+                            className={`grid items-end gap-3 ${
+                                mode === 'custom'
+                                    ? 'md:grid-cols-[minmax(0,1fr)_10.5rem_10.5rem_auto]'
+                                    : 'md:grid-cols-[minmax(0,1fr)_auto_auto]'
+                            }`}
+                        >
+                            <FormField htmlFor="customer" label="Rumah sakit" required>
+                                <select
+                                    id="customer" name="customer_id" className={FORM_INPUT_CLASS} required
+                                    value={customer} onChange={(event) => setCustomer(event.target.value)}
+                                >
+                                    {!customers.length && <option value="">Belum ada rumah sakit aktif</option>}
+                                    {customers.map((rs) => (
+                                        <option value={rs.id} key={rs.id}>
+                                            {`${rs.name}${rs.city ? ` (${rs.city})` : ''}${matchesCurrentSelection ? ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih` : ''}`}
+                                        </option>
+                                    ))}
+                                </select>
+                            </FormField>
+                            {mode === 'monthly' ? (
+                                <FormField htmlFor="period" label="Bulan realisasi" required>
+                                    <MonthInput
+                                        id="period" name="billing_period" required value={period}
+                                        onChange={setPeriod}
+                                    />
+                                </FormField>
+                            ) : (
+                                <>
+                                    <FormField htmlFor="period-start" label="Dari tanggal" required>
+                                        <DateInput
+                                            id="period-start"
+                                            name="period_start"
+                                            required
+                                            value={periodStart}
+                                            max={periodEnd || undefined}
+                                            onChange={(iso) => {
+                                                setPeriodStart(iso);
+                                                setRangeError('');
+                                            }}
+                                            className="min-h-[42px] py-2 text-body"
+                                        />
+                                    </FormField>
+                                    <FormField htmlFor="period-end" label="Sampai tanggal" required>
+                                        <DateInput
+                                            id="period-end"
+                                            name="period_end"
+                                            required
+                                            value={periodEnd}
+                                            min={periodStart || undefined}
+                                            onChange={(iso) => {
+                                                setPeriodEnd(iso);
+                                                setRangeError('');
+                                            }}
+                                            className="min-h-[42px] py-2 text-body"
+                                        />
+                                    </FormField>
+                                </>
+                            )}
+                            <Button type="submit" variant="outline" className="min-h-11" loading={searching} disabled={!customers.length}>Tampilkan Nota</Button>
+                        </div>
+                        {rangeError && (
+                            <p role="alert" className="text-sm text-danger-text">{rangeError}</p>
+                        )}
                     </form>
                 </search>
                 {changed && <p role="status" className="text-sm text-warning-text">Pilih Tampilkan Nota untuk menerapkan perubahan sebelum menyiapkan draf.</p>}
-                <h3 id="candidate-heading" className="text-sm font-semibold text-ink">
-                    {`${selection.customer_name ?? 'Belum ada RS terpilih'} / ${formatPeriodMonth(selection.billing_period)}`}
-                </h3>
+                <div className="flex flex-wrap items-center gap-2">
+                    <h3 id="candidate-heading" className="text-sm font-semibold text-ink">
+                        {`${selection.customer_name ?? 'Belum ada RS terpilih'} / ${selectionPeriodLabel}`}
+                    </h3>
+                    {appliedIsCustom && <Badge variant="neutral">Periode Kustom</Badge>}
+                </div>
                 <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3 xl:grid-cols-5">
                     {counts.map(([label, count]) => (
                         <div key={label}>
@@ -170,7 +333,21 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                 )}
                 <Form
                     method="post" action="/monthly-invoices/generate" aria-label="Siapkan draf invoice"
-                    transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, notes: data.notes })}
+                    transform={(data) =>
+                        appliedIsCustom && appliedPeriodStart && appliedPeriodEnd
+                            ? {
+                                  customer_id: selection.customer_id,
+                                  billing_period: selection.billing_period || appliedPeriodStart.slice(0, 7),
+                                  period_start: appliedPeriodStart,
+                                  period_end: appliedPeriodEnd,
+                                  notes: data.notes,
+                              }
+                            : {
+                                  customer_id: selection.customer_id,
+                                  billing_period: selection.billing_period,
+                                  notes: data.notes,
+                              }
+                    }
                     className="grid items-end gap-4 border-t border-line pt-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
                 >
                     {({ processing, errors }) => (
@@ -210,7 +387,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                     </thead>
                     <tbody className="divide-y divide-line [&_td]:px-4 [&_td]:py-3">
                         {!selection.orders.length && (
-                            <tr><td colSpan={8} className="text-center text-muted">Tidak ada pesanan untuk RS dan bulan realisasi ini.</td></tr>
+                            <tr><td colSpan={8} className="text-center text-muted">Tidak ada pesanan untuk RS dan periode realisasi ini.</td></tr>
                         )}
                         {selection.orders.map((order) => (
                             <tr key={order.id} className="align-top hover:bg-canvas">
@@ -253,9 +430,15 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
     const invoiceNeedle = invoiceSearch.trim().toLowerCase();
     const visibleInvoices = invoiceNeedle
         ? invoices.filter((inv) =>
-              [inv.invoice_number, inv.customer_name, inv.billing_period, formatPeriodMonth(inv.billing_period)].some((v) =>
-                  v?.toLowerCase().includes(invoiceNeedle),
-              ),
+              [
+                  inv.invoice_number,
+                  inv.customer_name,
+                  inv.billing_period,
+                  inv.period_start,
+                  inv.period_end,
+                  getInvoicePeriodLabel(inv),
+                  formatPeriodMonth(inv.billing_period),
+              ].some((v) => v?.toLowerCase().includes(invoiceNeedle)),
           )
         : invoices;
     const metrics = [
@@ -284,7 +467,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                 </dl>
 
                 <NotaSelection
-                    key={`${selection.customer_id}-${selection.billing_period}`}
+                    key={`${selection.customer_id}-${selection.billing_period}-${selection.period_start ?? filters.period_start ?? ''}-${selection.period_end ?? filters.period_end ?? ''}`}
                     customers={customers} defaultPeriod={defaultPeriod} filters={filters} selection={selection}
                 />
 
@@ -304,19 +487,28 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                             </div>
                         </div>
                         <nav aria-label="Filter status invoice" className="flex flex-wrap gap-2">
-                            {statuses.map((status) => (
-                                <AppLink
-                                    key={status}
-                                    href={`/monthly-invoices?${new URLSearchParams({ ...filters, status })}`}
-                                    routeName="monthly-invoices.index"
-                                    preserveScroll
-                                    aria-current={filters.status === status ? 'page' : undefined}
-                                    className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
-                                        ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
-                                >
-                                    {!status ? 'Semua' : status === 'overdue' ? 'Lewat Jatuh Tempo' : getMonthlyInvoiceStatus(status).label}
-                                </AppLink>
-                            ))}
+                            {statuses.map((status) => {
+                                const params = new URLSearchParams({
+                                    customer_id: filters.customer_id,
+                                    billing_period: filters.billing_period,
+                                    ...(filters.period_start ? { period_start: filters.period_start } : {}),
+                                    ...(filters.period_end ? { period_end: filters.period_end } : {}),
+                                    status,
+                                });
+                                return (
+                                    <AppLink
+                                        key={status}
+                                        href={`/monthly-invoices?${params}`}
+                                        routeName="monthly-invoices.index"
+                                        preserveScroll
+                                        aria-current={filters.status === status ? 'page' : undefined}
+                                        className={`inline-flex min-h-8 items-center rounded-full border focus-visible:ring-2 focus-visible:ring-primary px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${filters.status === status
+                                            ? 'border-primary bg-primary-soft text-primary-dark' : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'}`}
+                                    >
+                                        {!status ? 'Semua' : status === 'overdue' ? 'Lewat Jatuh Tempo' : getMonthlyInvoiceStatus(status).label}
+                                    </AppLink>
+                                );
+                            })}
                             <Button
                                 variant="outline"
                                 size="sm"
@@ -354,7 +546,12 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                     <tr key={inv.id} className="hover:bg-canvas">
                                         <th scope="row" className="px-4 py-3 font-mono text-xs">{inv.invoice_number}</th>
                                         <td className="font-semibold">{inv.customer_name}</td>
-                                        <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
+                                        <td className="tabular-nums">
+                                            <div className="space-y-1">
+                                                <p className="whitespace-nowrap">{getInvoicePeriodLabel(inv)}</p>
+                                                {inv.is_custom_period && <Badge variant="neutral">Kustom</Badge>}
+                                            </div>
+                                        </td>
                                         <td className="space-y-1 whitespace-nowrap tabular-nums">
                                             <p className="text-xs text-muted">{`${inv.payment_term_days} hari sejak terbit`}</p>
                                             <p>{inv.status === 'draft' && 'Estimasi '}{formatCompactDate(inv.due_date)}</p>
