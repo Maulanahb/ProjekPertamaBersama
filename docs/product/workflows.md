@@ -10,6 +10,8 @@ Jika **Konflik Versi Draf Tinjauan** muncul, catat koreksi lokal yang masih dipe
 
 Saat Admin membuka kembali PO yang telah disetujui, halaman tinjauan menampilkan baris pesanan terkini beserta revisi yang disetujui dan harga kontrak yang tersimpan. Berkas asli tetap tersedia untuk membandingkan perubahan. Nilai pesanan dapat berbeda dari nota jika jumlah yang dikirim berbeda. Nama bahan nonaktif tetap terlihat di PO yang disetujui. Katalog pilihan hanya memuat bahan aktif.
 
+Pada tabel PO, cari SKU berdasarkan nama, satuan, atau kategori. Bahan berharga tampil lebih dulu. Pemberitahuan di atas ringkasan membedakan isian wajib dari bahan yang dapat dicocokkan admin. Bila periode kontrak sudah berakhir, sumber estimasi terakhir ditampilkan di bawah ringkasan.
+
 Dari portal, sistem menampilkan nomor PO otomatis sebelum unggahan atau input pesan. Nomor RS yang terbaca dari dokumen atau pesan disimpan untuk Admin tanpa perlu diisi customer. Tanggal kirim wajib diisi sebelum ekstraksi. Harga mengacu pada tanggal pembuatan draf. Jika tanggal di luar periode terbit, portal menampilkan estimasi periode terakhir sebelum tanggal PO, atau menunda estimasi bila belum ada periode yang dapat dipakai.
 
 Admin memilih RS dan mengunggah sumber, menempel pesan, atau memilih Input manual. Di portal, akun menentukan RS dan konfirmasi customer hanya mengirim draf untuk ditinjau Admin. Perbedaan nama RS yang terbaca dan kemungkinan duplikasi menjadi peringatan untuk Admin. Periksa PO terdahulu sebelum memutuskan apakah dokumen merupakan revisi.

@@ -129,3 +129,5 @@ Setiap perubahan pada `resources/js/` atau `resources/css/` wajib melalui:
 4. Uji fitur Inertia (`php artisan test --compact`) serta pengecekan tampilan desktop & mobile.
 
 Portal RS dan halaman masuk memakai palet biru. Panel masuk menampilkan simbol putih di atas ilustrasi armada pada desktop dan simbol berwarna pada ponsel. Animasi masuk mengikuti preferensi pengurangan gerak. Dashboard RS menampilkan dua kartu dan lima pesanan terbaru.
+
+Pada formulir PO, tanggal pesanan disorot biru. Pemberitahuan di atas ringkasan mengarahkan pengguna ke baris pertama yang perlu diperiksa.

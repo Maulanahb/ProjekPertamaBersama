@@ -206,10 +206,14 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                 </ol>
             </nav>
 
-            {/* 2 Mode Tabs (Unggah Berkas & Tempel Teks WA — Integrasi SIMRS dihapus sesuai arahan Pak Iwan) */}
-            <p className="mb-2.5 text-sm font-semibold text-ink">
-                1. Pilih Cara Kirim PO <span className="mt-2 block text-lg font-semibold text-ink">Tanggal pesanan {formatCompactDate(todayIso)}</span>
-            </p>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-base font-semibold text-ink">1. Pilih cara kirim PO</h2>
+                <div className="flex w-full items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-blue-950 sm:w-auto">
+                    <Icon name="calendar" className="h-5 w-5 shrink-0 text-blue-700" />
+                    <span className="text-sm font-medium">Tanggal pesanan</span>
+                    <time dateTime={todayIso} className="ml-auto text-lg font-bold tabular-nums">{formatCompactDate(todayIso)}</time>
+                </div>
+            </div>
             <div className="mb-5 grid gap-3 sm:grid-cols-2">
                 {[
                     { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'Excel · PDF · Foto · CSV', icon: 'inbox' },

@@ -16,7 +16,6 @@ import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
 import {
     formatCompactDate,
     formatCompactDateTime,
-    formatDecimal,
     formatRupiah,
     parseLocaleDecimal,
 } from '@/lib/units';
@@ -286,7 +285,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             const source = response.headers.get('X-Price-Source');
             const periodHeader = response.headers.get('X-Price-Period') ?? undefined;
             const scopeHeader = response.headers.get('X-Price-Scope') === 'customer' ? 'customer' : 'global';
-            const notice = source?.startsWith('period-') ? `Estimasi memakai harga periode ${periodHeader}. Menunggu konfirmasi Admin.` : undefined;
+            const periodLabel = periodHeader?.split(' - ').map(date => formatCompactDate(date)).join(' sampai ');
+            const notice = source?.startsWith('period-')
+                ? `Kontrak untuk tanggal pesanan belum tersedia. Estimasi memakai harga terakhir yang terbit${periodLabel ? ' (' + periodLabel + ')' : ''}. Admin akan mengonfirmasi harga sebelum menyetujui PO.`
+                : undefined;
             if (!controller.signal.aborted) {
                 setQuote({ date: orderDate, prices, scope: scopeHeader, period: periodHeader, notice });
             }
@@ -305,10 +307,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             return {
                 value: String(sku.id),
                 label: `${sku.name} (${sku.unit})`,
-                description: price == null ? undefined : formatRupiah(price),
-                keywords: `${sku.name}|${sku.category ?? ''}`,
+                description: price == null || price <= 0 ? 'Harga belum tersedia' : formatRupiah(price),
+                hasPrice: price != null && price > 0,
+                keywords: `${sku.name} ${sku.unit} ${sku.category ?? ''}`,
             };
-        }),
+        }).sort((a, b) => Number(b.hasPrice) - Number(a.hasPrice)),
     ], [catalog, periodPricing, prices]);
 
     const linePrices = rows.map(row => {
@@ -324,25 +327,31 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const missingUnits = rows.filter(row => !row.unit.trim()).length;
     const unmapped = rows.filter(row => !row.ingredient_id).length;
     const invalidQty = rows.filter(row => !(parseLocaleDecimal(row.quantity) > 0)).length;
-    const firstIssueIdx = rows.findIndex(
-        row => !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0),
-    );
-
+    const missingNames = rows.filter(row => !row.raw_name.trim()).length;
+    const needsReview = (row: EditableRow, index: number) =>
+        !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0)
+        || (!priceNotice && linePrices[index] === null);
+    const issueCount = rows.filter(needsReview).length;
+    const priceIssues = rows.filter((row, index) => row.ingredient_id && row.unit.trim() && !priceNotice && linePrices[index] === null).length;
+    const firstIssueIdx = rows.findIndex(needsReview);
 
     const jumpToFirstPortalIssue = () => {
         if (firstIssueIdx === -1) return;
+        if (reviewRows && !reviewRows.has(firstIssueIdx)) setReviewRows(null);
         setTimeout(() => {
             const tbody = rowElementsRef.current[firstIssueIdx];
-            tbody?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            const target = tbody?.querySelector<HTMLElement>('input[aria-invalid="true"], input:not([disabled]), button[role="combobox"]');
-            target?.focus();
+            tbody?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+            const target = tbody?.querySelector<HTMLElement>('input[aria-invalid="true"]')
+                ?? tbody?.querySelector<HTMLElement>('button[role="combobox"]')
+                ?? tbody?.querySelector<HTMLElement>('input:not(:disabled)');
+            target?.focus({ preventScroll: true });
         }, 0);
     };
 
     const toggleReview = () => {
         if (!reviewRows) jumpToFirstPortalIssue();
         setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
-            !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0) ? [idx] : [],
+            needsReview(row, idx) ? [idx] : [],
         )));
     };
 
@@ -468,41 +477,52 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 {isEditable && draftNotice}
             </div>
 
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-mas-green-soft/60 px-5 py-4 text-mas-green-dark">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs font-semibold">Estimasi total harga kontrak</p>
-                        {quote?.date === orderDate && quote.scope && (
-                            <Badge variant={quote.scope === 'customer' ? 'info' : 'neutral'}>
-                                {quote.scope === 'customer' ? 'Kontrak Khusus RS' : 'Harga Umum'}
-                            </Badge>
+            {isEditable && issueCount > 0 && (
+                <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm text-amber-950">
+                    <div role="status" className="min-w-0 flex-1 basis-72 space-y-1">
+                        <p className="font-semibold">{issueCount} dari {rows.length} baris perlu diperiksa</p>
+                        {(missingNames > 0 || missingUnits > 0 || invalidQty > 0) && (
+                            <p>Lengkapi sebelum mengirim: {[missingNames && `${missingNames} nama kosong`, missingUnits && `${missingUnits} satuan kosong`, invalidQty && `${invalidQty} jumlah tidak valid`].filter(Boolean).join(', ')}.</p>
                         )}
+                        {unmapped > 0 && <p>{unmapped} bahan belum terpetakan. Pilih barang di kolom SKU katalog atau kirim agar admin mencocokkannya.</p>}
+                        {priceIssues > 0 && <p>Periksa satuan dan harga untuk {priceIssues} bahan. Harga yang belum tersedia akan dikonfirmasi admin.</p>}
                     </div>
-                    <p className="text-2xl font-bold tabular-nums" aria-live="polite">{!rows.length || linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
+                    <button type="button" onClick={jumpToFirstPortalIssue} className="min-h-11 rounded-lg border border-amber-300 bg-white px-4 font-semibold hover:bg-amber-100">
+                        Periksa baris {firstIssueIdx + 1}
+                    </button>
+                </section>
+            )}
+
+            <section aria-label="Ringkasan pesanan" className="mb-4 overflow-hidden rounded-xl border border-blue-100 bg-white">
+                <div className="grid items-center gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(14rem,1fr)_3fr]">
+                    <div>
+                        <p className="text-sm font-medium text-muted">Estimasi total kontrak</p>
+                        <p className="mt-1 text-xl font-bold tabular-nums text-ink" aria-live="polite">
+                            {!rows.length || priceNotice || invalidQty || linePrices.includes(null) ? 'Estimasi belum lengkap' : formatRupiah(totalEstimate)}
+                        </p>
+                    </div>
+                    <dl className="grid grid-cols-2 items-center gap-3 md:grid-cols-4">
+                        {[
+                            ['Tanggal pesanan', intake.input_date || orderDate],
+                            ['Dokumen RS', intake.document_order_date],
+                            ['Acuan harga', orderDate],
+                            ['Jadwal kirim', deliveryDate],
+                        ].map(([label, date], index) => (
+                            <div key={label} className={index === 0 ? 'rounded-lg bg-blue-50 px-3 py-2 text-blue-900' : 'px-2 py-2 text-ink'}>
+                                <dt className="text-xs font-medium">{label}</dt>
+                                <dd className="mt-1 text-sm font-semibold tabular-nums">{date ? formatCompactDate(date) : 'Tidak tercantum'}</dd>
+                            </div>
+                        ))}
+                    </dl>
                 </div>
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
-                    <div>
-                        <dt className="text-base font-semibold text-ink">Tanggal dokumen RS</dt>
-                        <dd className="font-semibold tabular-nums">
-                            {intake.document_order_date ? formatCompactDate(intake.document_order_date) : 'Tidak tercantum'}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-base font-semibold text-ink">Tanggal PO otomatis</dt>
-                        <dd className="font-semibold tabular-nums">
-                            {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-mas-green-dark/80">Acuan Harga</dt>
-                        <dd className="text-lg font-semibold tabular-nums">{formatCompactDate(orderDate)}</dd>
-                    </div>
-                    <div>
-                        <dt className="text-mas-green-dark/80">Jadwal Kirim</dt>
-                        <dd className="font-semibold tabular-nums">{deliveryDate ? formatCompactDate(deliveryDate) : '-'}</dd>
-                    </div>
-                </dl>
-            </div>
+                {priceNotice && <p role="status" className="border-t border-blue-100 px-5 py-3 text-sm text-muted">{priceNotice}</p>}
+                {quote?.date === orderDate && quote.scope && (
+                    <p role="status" className="border-t border-blue-100 bg-blue-50/50 px-5 py-3 text-sm text-blue-950">
+                        <strong>{quote.scope === 'customer' ? 'Kontrak khusus RS' : 'Harga umum PT MAS'}</strong>
+                        {' '}{quote.notice || 'Harga mengikuti periode yang berlaku pada tanggal pesanan.'}
+                    </p>
+                )}
+            </section>
             {/* Stepper status */}
             <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
@@ -719,12 +739,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         )}
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div>
-                                <p className="mb-3 text-xs font-semibold">Nomor PO otomatis
-                                    <span className="mt-1 block font-mono text-sm">{intake.po_number}</span>
+                                <p className="text-sm font-semibold text-ink">Nomor PO otomatis
+                                    <span className="mt-1 flex min-h-10 items-center font-mono text-base">{intake.po_number}</span>
                                 </p>
                             </div>
                             <div>
-                                <label htmlFor="delivery_date" className="mb-1 block text-base font-semibold text-ink">
+                                <label htmlFor="delivery_date" className="mb-1 block text-sm font-semibold text-ink">
                                     Tanggal Kirim
                                     {isEditable && (
                                         <>
@@ -733,7 +753,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             <span className="sr-only"> (wajib diisi)</span>
                                         </>
                                     )}
-                                    {deliveryDate && <span className="ml-2 font-normal text-muted">{formatCompactDate(deliveryDate)}</span>}
+
                                 </label>
                                 <DateInput
                                     id="delivery_date"
@@ -742,11 +762,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     onChange={setDeliveryDate}
                                     disabled={!isEditable}
                                     required
-                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
+                                    className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:bg-slate-50"
                                 />
                             </div>
                             <div>
-                                <label htmlFor="intake_notes" className="mb-1 block text-base font-semibold text-ink">
+                                <label htmlFor="intake_notes" className="mb-1 block text-sm font-semibold text-ink">
                                     Catatan Pengiriman
                                 </label>
                                 <input
@@ -756,7 +776,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     onChange={(e) => setNotes(e.target.value)}
                                     disabled={!isEditable}
                                     placeholder="Jam terima / keterangan khusus"
-                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
+                                    className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:bg-slate-50"
                                 />
                             </div>
                         </div>
@@ -766,32 +786,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
                             <div>
                                 <h2 className="text-sm font-bold text-ink">
-                                    Tabel Item Hasil Baca ({rows.length} baris)
+                                    Rincian bahan ({rows.length} baris)
                                 </h2>
-                                {isEditable && (missingUnits > 0 || unmapped > 0 || invalidQty > 0 || reviewRows) && (
-                                    <div className="mt-2 space-y-1.5 text-xs">
-                                        <div role="status" className="flex flex-wrap items-center gap-1.5">
-                                            {missingUnits > 0 && <Badge variant="danger">{`${formatDecimal(missingUnits)} satuan kosong`}</Badge>}
-                                            {invalidQty > 0 && <Badge variant="warning">{`${formatDecimal(invalidQty)} jumlah belum valid`}</Badge>}
-                                            {unmapped > 0 && <Badge variant="warning">{`${formatDecimal(unmapped)} belum terpetakan`}</Badge>}
-                                        </div>
-                                        {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {formatDecimal(missingUnits)} barang sebelum mengirim.</p>}
-                                        {unmapped > 0 && <p className="text-muted">{formatDecimal(unmapped)} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
-                                        <div className="flex flex-wrap items-center gap-3">
-                                            <button type="button" onClick={toggleReview} className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 font-semibold text-mas-green underline">
-                                                {reviewRows ? 'Tampilkan semua' : 'Tampilkan yang perlu diperiksa'}
-                                            </button>
-                                            {firstIssueIdx !== -1 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={jumpToFirstPortalIssue}
-                                                    className="inline-flex min-h-8 items-center gap-1 font-semibold text-amber-900 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                                >
-                                                    <span>Ke baris bermasalah pertama</span>
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
+                                <p className="mt-1 text-sm text-muted">Cari SKU berdasarkan nama, satuan, atau kategori. Bahan dengan harga tersedia tampil lebih dulu.</p>
+                                {isEditable && (issueCount > 0 || reviewRows) && (
+                                    <button type="button" onClick={toggleReview} className="mt-1 min-h-10 text-sm font-semibold text-primary underline">
+                                        {reviewRows ? 'Tampilkan semua bahan' : 'Tampilkan hanya yang perlu diperiksa'}
+                                    </button>
                                 )}
                             </div>
                             {isEditable && (
@@ -807,8 +808,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         </div>
 
                         <div role="region" aria-label="Tabel item PO" tabIndex={0} className="relative overflow-x-auto">
-                            {quote?.date === orderDate && quote.notice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{quote.notice}</p>}
-                            {priceNotice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{priceNotice}</p>}
                             <table className="w-full min-w-[840px] text-left text-xs">
                                 <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
@@ -823,7 +822,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             )}
                                         </th>
                                         <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
-                                        <th className="px-3 py-2.5">SKU Katalog Kontrak RS</th>
+                                        <th className="px-3 py-2.5">SKU katalog</th>
                                         <th className="w-24 px-3 py-2.5 text-right">
                                             Jumlah
                                             {isEditable && (
@@ -863,7 +862,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             className="border-b border-line last:border-0"
                                         >
                                             <tr
-                                                className={isEditable && !row.unit.trim() ? 'bg-amber-50/50' : ''}
+                                                className={isEditable && needsReview(row, idx) ? 'bg-amber-50/60' : ''}
                                             >
                                                 <td className="px-3 py-2 align-top">
                                                     <input
@@ -890,10 +889,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         options={skuOptions}
                                                         matchKeywordsOnly
                                                         onValueChange={value => handleSelectSku(idx, value)}
-                                                        searchPlaceholder="Cari nama barang atau kategori..."
+                                                        searchPlaceholder="Cari bahan, satuan, kategori..."
                                                         emptyText="Barang tidak ditemukan di katalog."
                                                         disabled={!isEditable}
-                                                        className="min-w-[180px] max-w-[280px] px-2 py-1.5 text-xs"
+                                                        className="min-h-10 min-w-[215px] max-w-[300px] px-3 text-sm"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
