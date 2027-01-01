@@ -603,12 +603,18 @@ def test_customer_order_show_always_links_to_monthly_invoices(page: Page, login_
     )
     assert href is not None, f"Tidak ada tautan detail pesanan di /portal/orders: {hrefs}"
 
+    page.goto("/portal/dashboard")
+    page.locator('main a:visible[href*="?from=dashboard"][href*="/portal/orders/"]').first.click()
+    page.get_by_role("link", name="Kembali ke Dashboard").click()
+    expect(page).to_have_url(re.compile(r"/portal/dashboard$"))
+
     def mark_invoiced(props):
         props["order"]["invoice_number"] = "INV-202612-0001"
         props["order"]["invoice_pdf_url"] = "/portal/invoices/1/pdf"
 
     _inject_document_props(page, f"**{href}", mark_invoiced)
     page.goto(href)
+    expect(page.get_by_role("link", name="Kembali ke Riwayat")).to_have_attribute("href", "/portal/orders")
     monthly_link = page.locator("main").get_by_role("link", name="Invoice Bulanan")
     expect(monthly_link).to_be_visible()
     expect(monthly_link).to_have_attribute("href", "/portal/invoices")

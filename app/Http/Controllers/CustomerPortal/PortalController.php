@@ -155,6 +155,7 @@ class PortalController extends Controller
                 'source_type' => $it->source_type,
                 'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
                 'delivery_date' => $it->delivery_date?->toDateString(),
+                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
                 'original_filename' => $it->original_filename,
                 'created_at' => $it->created_at?->toIso8601String(),
             ])

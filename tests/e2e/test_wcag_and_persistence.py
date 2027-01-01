@@ -106,6 +106,7 @@ def test_pending_intake_card_contrast(page: Page, login_as):
     login_as("customer")
     row = {"source_type": "csv", "items_count": 1}
     cases = [
+        ("/portal/dashboard", "pendingIntakes", "TEST-R4-DASH"),
         ("/portal/orders", "pendingIntakes", "TEST-R4-PENDING"),
         ("/portal/orders/create", "draftIntakes", "TEST-R4-DRAFT"),
     ]
@@ -116,6 +117,7 @@ def test_pending_intake_card_contrast(page: Page, login_as):
         page.goto(path)
         card = page.get_by_role("link", name=re.compile(marker))
         expect(card).to_be_visible()
+        assert ("from=dashboard" in card.get_attribute("href")) == (path == "/portal/dashboard")
         panel = card.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' border ')][1]")
         for control in (card, panel):
             expect(control).not_to_have_css("border-top-width", "0px")

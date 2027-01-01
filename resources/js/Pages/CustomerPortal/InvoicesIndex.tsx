@@ -71,14 +71,6 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                             <Icon name="file" className="h-3.5 w-3.5 text-muted" />
                             <span>Riwayat &amp; Nota</span>
                         </AppLink>
-                        <AppLink
-                            href="/portal/dashboard"
-                            routeName="portal.dashboard"
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
-                        >
-                            <Icon name="arrow-left" className="h-3.5 w-3.5 text-muted" />
-                            <span>Dashboard</span>
-                        </AppLink>
                     </div>
                 }
             />

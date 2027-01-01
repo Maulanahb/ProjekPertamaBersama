@@ -88,7 +88,9 @@ const PARSER_LABEL: Record<string, string> = {
 
 export default function CustomerReviewIntake({ intake, matchedItems, catalog, periodPricing }: Props) {
     const { errors } = usePage().props;
+    const fromDashboard = new URLSearchParams(usePage().url.split('?')[1]).get('from') === 'dashboard';
     const isEditable = intake.status === 'customer_draft';
+    const backRoute = isEditable ? 'portal.orders.create' : fromDashboard ? 'portal.dashboard' : 'portal.orders.index';
     const statusBadge = getOrderIntakeStatus(intake.status);
     const orderDate = intake.order_date;
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
@@ -544,23 +546,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
                             <span>{sourceOpen ? 'Ciutkan Sumber Asli' : 'Tampilkan Sumber Asli'}</span>
                         </Button>
-                        {!isEditable && (
-                            <AppLink
-                                href={route('portal.orders.index')}
-                                routeName="portal.orders.index"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
-                            >
-                                <Icon name="file" className="h-3.5 w-3.5" />
-                                <span>Riwayat &amp; Nota</span>
-                            </AppLink>
-                        )}
                         <AppLink
-                            href={route('portal.dashboard')}
-                            routeName="portal.dashboard"
+                            href={route(backRoute)}
+                            routeName={backRoute}
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            <span>Dashboard</span>
+                            <span>Kembali ke {isEditable ? 'Kirim Pesanan' : fromDashboard ? 'Dashboard' : 'Riwayat'}</span>
                         </AppLink>
                     </div>
                 }

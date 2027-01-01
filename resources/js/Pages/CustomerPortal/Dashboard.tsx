@@ -1,3 +1,4 @@
+import PendingIntakes, { type PortalIntakeRow } from './PendingIntakes';
 import ActionQueueCard from '@/Components/Dashboard/ActionQueueCard';
 import type { ActionQueueItem, SpendAnalytics } from '@/Components/Dashboard/types';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -41,17 +42,10 @@ interface Props {
         monthly_invoice_id: number | null;
         invoice_number: string | null;
     }>;
-    pendingIntakes: Array<{
-        id: number;
-        source_type: string;
-        external_po_number: string | null;
-        delivery_date: string | null;
-        original_filename: string | null;
-        created_at: string | null;
-    }>;
+    pendingIntakes: PortalIntakeRow[];
 }
 
-export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders }: Props) {
+export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders, pendingIntakes = [] }: Props) {
     const safeActionQueue = Array.isArray(actionQueue)
         ? actionQueue.filter((item) => !item.id.startsWith('portal-pending-') && !item.id.startsWith('portal-draft-'))
         : [];
@@ -107,6 +101,8 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 </div>
             </dl>
 
+            <PendingIntakes pendingIntakes={pendingIntakes} dashboard />
+
             <div className="bento-card mb-5 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
                     <h2 className="text-base font-semibold text-ink">Pesanan &amp; Nota Terbaru</h2>
@@ -148,7 +144,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                                             {formatRupiah(order.total_sell_amount)}
                                         </span>
                                         <AppLink
-                                            href={`/portal/orders/${order.id}`}
+                                            href={`/portal/orders/${order.id}?from=dashboard`}
                                             routeName="portal.orders.show"
                                             className="inline-flex min-h-9 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                         >
@@ -205,7 +201,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                                             </td>
                                             <td className="px-4 py-3 text-right">
                                                 <AppLink
-                                                    href={`/portal/orders/${order.id}`}
+                                                    href={`/portal/orders/${order.id}?from=dashboard`}
                                                     routeName="portal.orders.show"
                                                     className="inline-flex min-h-8 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                                 >

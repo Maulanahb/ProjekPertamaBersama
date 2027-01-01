@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -41,6 +42,7 @@ interface Props {
 }
 
 export default function CustomerPortalOrderShow({ order }: Props) {
+    const fromDashboard = new URLSearchParams(usePage().url.split('?')[1]).get('from') === 'dashboard';
     const meta = getSupplyOrderStatus(order.status);
     return (
         <ErpLayout title={`Detail Pesanan ${order.order_number}`}>
@@ -81,12 +83,12 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                             <span>Invoice Bulanan</span>
                         </AppLink>
                         <AppLink
-                            href="/portal/orders"
-                            routeName="portal.orders.index"
+                            href={fromDashboard ? '/portal/dashboard' : '/portal/orders'}
+                            routeName={fromDashboard ? 'portal.dashboard' : 'portal.orders.index'}
                             className="inline-flex min-h-10 items-center gap-1 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali ke Pesanan
+                            Kembali ke {fromDashboard ? 'Dashboard' : 'Riwayat'}
                         </AppLink>
                     </div>
                 }
@@ -100,7 +102,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                             {order.sibling_orders.map((sibling) => (
                                 <AppLink
                                     key={sibling.id}
-                                    href={`/portal/orders/${sibling.id}`}
+                                    href={`/portal/orders/${sibling.id}${fromDashboard ? '?from=dashboard' : ''}`}
                                     routeName="portal.orders.show"
                                     className="inline-flex min-h-8 items-center rounded-full border border-line bg-surface-low px-3 py-1 text-xs font-semibold text-ink tabular-nums hover:border-outline hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                                 >
