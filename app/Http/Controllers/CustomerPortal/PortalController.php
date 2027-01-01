@@ -423,8 +423,8 @@ class PortalController extends Controller
         $flashMessage = ! $hasExtractedItems
             ? 'Dokumen PO tersimpan untuk preview split-screen, namun belum ada baris yang terekstrak otomatis. Lengkapi tabel di sebelah kanan atau aktifkan layanan pembaca otomatis untuk ekstraksi foto/PDF.'
             : ($isDuplicate
-                ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Periksa & revisi tabel di bawah sebelum mengirim ke PT MAS.'
-                : 'PO berhasil dibaca menjadi tabel. Silakan crosscheck & revisi bila ada hasil ekstraksi yang kurang tepat sebelum dikirim ke PT MAS.');
+                ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Pastikan data sudah sesuai dengan pesanan Anda sebelum mengirim ke PT MAS.'
+                : 'PO berhasil dibaca menjadi tabel. Pastikan data sudah sesuai dengan pesanan Anda sebelum dikirim ke PT MAS.');
 
         return redirect()
             ->route('portal.intakes.review', $intake)

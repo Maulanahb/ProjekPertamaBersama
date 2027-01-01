@@ -609,4 +609,40 @@ class CustomerPortalIsolationTest extends TestCase
             ->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])
             ->assertStatus(409);
     }
+
+    public function test_store_intake_order_uses_non_alarming_review_flash_wording(): void
+    {
+        config(['services.gemini.api_key' => '']);
+        $customer = Customer::factory()->create();
+        $user = User::factory()->customer($customer->id)->create();
+        Ingredient::factory()->create(['name' => 'Ayam', 'unit' => 'kg', 'is_active' => true]);
+
+        $deliveryDate = now()->addDay()->toDateString();
+
+        $normalRes = $this->actingAs($user)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'delivery_date' => $deliveryDate,
+            'external_po_number' => 'PO-FLASH-01',
+            'raw_text' => '- Ayam 5 kg',
+        ]);
+
+        $normalRes->assertSessionHas(
+            'success',
+            'PO berhasil dibaca menjadi tabel. Pastikan data sudah sesuai dengan pesanan Anda sebelum dikirim ke PT MAS.'
+        );
+
+        OrderIntake::query()->update(['status' => 'needs_review']);
+
+        $duplicateRes = $this->actingAs($user)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'delivery_date' => $deliveryDate,
+            'external_po_number' => 'PO-FLASH-01',
+            'raw_text' => '- Ayam 5 kg',
+        ]);
+
+        $duplicateRes->assertSessionHas(
+            'warning',
+            'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Pastikan data sudah sesuai dengan pesanan Anda sebelum mengirim ke PT MAS.'
+        );
+    }
 }
