@@ -7,6 +7,7 @@ use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -21,6 +22,8 @@ class MonthlyInvoiceService
 {
     public const PERIOD_PATTERN = '/^\d{4}-(0[1-9]|1[0-2])\z/';
 
+    public const MAX_CUSTOM_PERIOD_DAYS = 366;
+
     /** @var list<string> */
     private const ALLOWED_PROOF_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
 
@@ -31,6 +34,43 @@ class MonthlyInvoiceService
         }
 
         return Carbon::createFromFormat('!Y-m', $billingPeriod);
+    }
+
+    /**
+     * @return array{billing_period: string, start: string, end: string, is_custom: bool}
+     */
+    public function resolvePeriodWindow(?string $billingPeriod = null, ?string $periodStart = null, ?string $periodEnd = null): array
+    {
+        if ($periodStart === null && $periodEnd === null) {
+            $month = $this->validatePeriod((string) $billingPeriod);
+
+            return [
+                'billing_period' => $billingPeriod,
+                'start' => $month->copy()->startOfMonth()->toDateString(),
+                'end' => $month->copy()->endOfMonth()->toDateString(),
+                'is_custom' => false,
+            ];
+        }
+
+        validator(['period_start' => $periodStart, 'period_end' => $periodEnd], [
+            'period_start' => ['required', 'date_format:Y-m-d'],
+            'period_end' => ['required', 'date_format:Y-m-d', 'after_or_equal:period_start'],
+        ])->validate();
+
+        $start = Carbon::createFromFormat('!Y-m-d', $periodStart);
+        $end = Carbon::createFromFormat('!Y-m-d', $periodEnd);
+        if ($start->diffInDays($end) + 1 > self::MAX_CUSTOM_PERIOD_DAYS) {
+            throw ValidationException::withMessages([
+                'period_end' => 'Periode penagihan maksimal '.self::MAX_CUSTOM_PERIOD_DAYS.' hari.',
+            ]);
+        }
+
+        return [
+            'billing_period' => $start->format('Y-m'),
+            'start' => $periodStart,
+            'end' => $periodEnd,
+            'is_custom' => ! MonthlyInvoice::coversFullMonth($start, $end),
+        ];
     }
 
     /**
@@ -91,22 +131,27 @@ class MonthlyInvoiceService
     }
 
     /**
-     * Klasifikasikan seluruh pesanan/nota pada 1 RS dan bulan realisasi (delivered_at). Jadwal menjadi cadangan untuk nota lama.
+     * Klasifikasikan seluruh pesanan/nota pada 1 RS dan periode realisasi (delivered_at). Jadwal menjadi cadangan untuk nota lama.
      *
      * @return array<string, mixed>
      */
-    public function inspectPeriodCandidates(int $customerId, string $billingPeriod): array
+    public function inspectPeriodCandidates(int $customerId, ?string $billingPeriod, ?string $periodStart = null, ?string $periodEnd = null): array
     {
-        $month = $this->validatePeriod($billingPeriod);
-        $start = $month->copy()->startOfMonth()->toDateString();
-        $end = $month->copy()->endOfMonth()->toDateString();
-        $customer = Customer::query()->find($customerId);
+        $window = $this->resolvePeriodWindow($billingPeriod, $periodStart, $periodEnd);
+        $period = [
+            'billing_period' => $window['billing_period'],
+            'period_start' => $window['start'],
+            'period_end' => $window['end'],
+        ];
+        $period['period_label'] = (new MonthlyInvoice($period))->periodLabel();
+        $period['is_custom_period'] = $window['is_custom'];
+        $customer = $customerId > 0 ? Customer::query()->find($customerId) : null;
 
         if (! $customer instanceof Customer) {
             return [
                 'customer_id' => null,
                 'customer_name' => null,
-                'billing_period' => $billingPeriod,
+                ...$period,
                 'eligible_count' => 0,
                 'eligible_total' => 0.0,
                 'cancelled_count' => 0,
@@ -120,7 +165,7 @@ class MonthlyInvoiceService
 
         $orders = SupplyOrder::query()
             ->where('customer_id', $customer->id)
-            ->realizedInPeriod($start, $end)
+            ->realizedInPeriod($window['start'], $window['end'])
             ->with([
                 'monthlyInvoice:id,invoice_number,status',
                 'intake:id,external_po_number,source_type',
@@ -204,17 +249,13 @@ class MonthlyInvoiceService
             ];
         }
 
-        $existingDraft = MonthlyInvoice::query()
-            ->where('customer_id', $customer->id)
-            ->where('billing_period', $billingPeriod)
-            ->where('status', MonthlyInvoice::STATUS_DRAFT)
-            ->latest('id')
+        $existingDraft = $this->draftForPeriod($customer->id, $window)
             ->first(['id', 'invoice_number', 'nota_count', 'total_amount']);
 
         return [
             'customer_id' => $customer->id,
             'customer_name' => $customer->name,
-            'billing_period' => $billingPeriod,
+            ...$period,
             'eligible_count' => $counts['eligible'],
             'eligible_total' => round($eligibleTotal, 2),
             'cancelled_count' => $counts['cancelled'],
@@ -232,27 +273,51 @@ class MonthlyInvoiceService
     }
 
     /**
-     * Siapkan atau perbarui draf invoice untuk 1 RS pada periode realisasi YYYY-MM (anti-duplikat & anti-kosong).
+     * @param  array{billing_period: string, start: string, end: string, is_custom: bool}  $window
+     * @return Builder<MonthlyInvoice>
      */
-    public function generateForCustomerPeriod(int $customerId, string $billingPeriod, ?User $actor = null, ?string $notes = null): ?MonthlyInvoice
+    private function draftForPeriod(int $customerId, array $window): Builder
     {
-        $month = $this->validatePeriod($billingPeriod);
-        $start = $month->copy()->startOfMonth()->toDateString();
-        $end = $month->copy()->endOfMonth()->toDateString();
+        return MonthlyInvoice::query()
+            ->where('customer_id', $customerId)
+            ->where('status', MonthlyInvoice::STATUS_DRAFT)
+            ->where(static function (Builder $period) use ($window): void {
+                $period->whereDate('period_start', $window['start'])
+                    ->whereDate('period_end', $window['end']);
 
-        return DB::transaction(function () use ($customerId, $billingPeriod, $start, $end, $actor, $notes): ?MonthlyInvoice {
+                if (! $window['is_custom']) {
+                    $period->orWhere(static function (Builder $legacy) use ($window): void {
+                        $legacy->whereNull('period_start')->where('billing_period', $window['billing_period']);
+                    });
+                }
+            })
+            ->latest('id');
+    }
+
+    /**
+     * Siapkan atau perbarui draf invoice untuk 1 RS pada periode realisasi (anti-duplikat & anti-kosong).
+     */
+    public function generateForCustomerPeriod(
+        int $customerId,
+        ?string $billingPeriod,
+        ?User $actor = null,
+        ?string $notes = null,
+        ?string $periodStart = null,
+        ?string $periodEnd = null,
+    ): ?MonthlyInvoice {
+        $window = $this->resolvePeriodWindow($billingPeriod, $periodStart, $periodEnd);
+
+        return DB::transaction(function () use ($customerId, $window, $actor, $notes): ?MonthlyInvoice {
             $customer = Customer::query()->lockForUpdate()->findOrFail($customerId);
 
-            $existingDraft = MonthlyInvoice::query()
-                ->where('customer_id', $customer->id)
-                ->where('billing_period', $billingPeriod)
-                ->where('status', MonthlyInvoice::STATUS_DRAFT)
-                ->lockForUpdate()
-                ->first();
+            $existingDraft = $this->draftForPeriod($customer->id, $window)->lockForUpdate()->first();
+            if ($existingDraft && $existingDraft->period_start === null) {
+                $existingDraft->update(['period_start' => $window['start'], 'period_end' => $window['end']]);
+            }
 
             $eligibleOrders = SupplyOrder::query()
                 ->where('customer_id', $customer->id)
-                ->readyForBilling($start, $end)
+                ->readyForBilling($window['start'], $window['end'])
                 ->orderBy('delivery_date')
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -308,7 +373,7 @@ class MonthlyInvoiceService
             $total = round((float) $eligibleOrders->sum('total_sell_amount'), 2);
             $invoice = $this->createDraftWithUniqueNumber(
                 $customer->id,
-                $billingPeriod,
+                $window,
                 $issueDate,
                 $dueDate,
                 $termDays,
@@ -370,9 +435,8 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Hanya invoice berstatus Draf yang dapat direkap ulang.']);
             }
 
-            $month = $this->validatePeriod($locked->billing_period);
-            $start = $month->copy()->startOfMonth()->toDateString();
-            $end = $month->copy()->endOfMonth()->toDateString();
+            $start = $locked->resolvedPeriodStart()->toDateString();
+            $end = $locked->resolvedPeriodEnd()->toDateString();
 
             $attachedOrders = SupplyOrder::query()
                 ->where('monthly_invoice_id', $locked->id)
@@ -382,7 +446,8 @@ class MonthlyInvoiceService
             $toDetachIds = [];
             foreach ($attachedOrders as $order) {
                 $matchesCustomer = (int) $order->customer_id === (int) $locked->customer_id;
-                $matchesPeriod = $order->realizationDate()->format('Y-m') === $locked->billing_period;
+                $realDate = $order->realizationDate()->toDateString();
+                $matchesPeriod = $realDate >= $start && $realDate <= $end;
                 $isEligible = $order->status === 'delivered' && ! $order->isBillingDisputed();
 
                 if (! $matchesCustomer || ! $matchesPeriod || ! $isEligible) {
@@ -553,10 +618,13 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Draf tidak memiliki nota yang memenuhi syarat untuk diterbitkan.']);
             }
 
+            $start = $locked->resolvedPeriodStart()->toDateString();
+            $end = $locked->resolvedPeriodEnd()->toDateString();
             $invalidReasons = [];
             $lastDelivery = $orders->max(static fn (SupplyOrder $order): Carbon => $order->realizationDate());
             foreach ($orders as $order) {
                 $label = $order->nota_number ?: $order->order_number;
+                $realDate = $order->realizationDate()->toDateString();
                 if ((int) $order->customer_id !== (int) $locked->customer_id) {
                     $invalidReasons[] = "Nota {$label} bukan milik rumah sakit pada invoice ini.";
                 } elseif ($order->status !== 'delivered') {
@@ -564,8 +632,8 @@ class MonthlyInvoiceService
                     $invalidReasons[] = "Nota {$label} belum berstatus Terkirim (status saat ini: {$statusLabel}).";
                 } elseif ($order->isBillingDisputed()) {
                     $invalidReasons[] = "Nota {$label} masih berselisih: {$order->billing_dispute_reason}.";
-                } elseif ($order->realizationDate()->format('Y-m') !== $locked->billing_period) {
-                    $invalidReasons[] = "Nota {$label} memiliki tanggal realisasi di luar periode {$locked->billing_period}.";
+                } elseif ($realDate < $start || $realDate > $end) {
+                    $invalidReasons[] = "Nota {$label} memiliki tanggal realisasi di luar periode {$locked->periodLabel()}.";
                 }
             }
 
@@ -905,9 +973,12 @@ class MonthlyInvoiceService
         return $result;
     }
 
+    /**
+     * @param  array{billing_period: string, start: string, end: string, is_custom: bool}  $window
+     */
     private function createDraftWithUniqueNumber(
         int $customerId,
-        string $billingPeriod,
+        array $window,
         string $issueDate,
         string $dueDate,
         int $termDays,
@@ -922,11 +993,13 @@ class MonthlyInvoiceService
             $attempts++;
 
             try {
-                return DB::transaction(static function () use ($customerId, $billingPeriod, $issueDate, $dueDate, $termDays, $total, $notaCount, $notes, $actor): MonthlyInvoice {
+                return DB::transaction(static function () use ($customerId, $window, $issueDate, $dueDate, $termDays, $total, $notaCount, $notes, $actor): MonthlyInvoice {
                     $invoice = new MonthlyInvoice([
-                        'invoice_number' => MonthlyInvoice::generateInvoiceNumber($billingPeriod),
+                        'invoice_number' => MonthlyInvoice::generateInvoiceNumber($window['billing_period']),
                         'customer_id' => $customerId,
-                        'billing_period' => $billingPeriod,
+                        'billing_period' => $window['billing_period'],
+                        'period_start' => $window['start'],
+                        'period_end' => $window['end'],
                         'issue_date' => $issueDate,
                         'due_date' => $dueDate,
                         'payment_term_days' => $termDays,
@@ -940,7 +1013,7 @@ class MonthlyInvoiceService
                     $invoice->audit_trail = $invoice->appendAudit(
                         'draft_created',
                         $actor,
-                        "Draf invoice disiapkan dari {$notaCount} nota terealisasi periode {$billingPeriod}.",
+                        "Draf invoice disiapkan dari {$notaCount} nota terealisasi periode {$invoice->periodLabel()}.",
                         ['nota_count' => $notaCount, 'total_amount' => $total],
                     );
                     $invoice->save();

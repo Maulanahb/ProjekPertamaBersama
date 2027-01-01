@@ -34,6 +34,8 @@ class MonthlyInvoice extends Model
         'invoice_number',
         'customer_id',
         'billing_period',
+        'period_start',
+        'period_end',
         'issue_date',
         'due_date',
         'payment_term_days',
@@ -61,6 +63,8 @@ class MonthlyInvoice extends Model
     protected function casts(): array
     {
         return [
+            'period_start' => 'date',
+            'period_end' => 'date',
             'issue_date' => 'date',
             'due_date' => 'date',
             'payment_term_days' => 'integer',
@@ -97,6 +101,39 @@ class MonthlyInvoice extends Model
         }
 
         return $candidate;
+    }
+
+    public function resolvedPeriodStart(): Carbon
+    {
+        return $this->period_start?->copy() ?? Carbon::createFromFormat('!Y-m', (string) $this->billing_period)->startOfMonth();
+    }
+
+    public function resolvedPeriodEnd(): Carbon
+    {
+        return $this->period_end?->copy() ?? Carbon::createFromFormat('!Y-m', (string) $this->billing_period)->endOfMonth();
+    }
+
+    public static function coversFullMonth(Carbon $start, Carbon $end): bool
+    {
+        return $start->isStartOfMonth() && $end->isSameDay($start->copy()->endOfMonth());
+    }
+
+    public function isCustomPeriod(): bool
+    {
+        return ! self::coversFullMonth($this->resolvedPeriodStart(), $this->resolvedPeriodEnd());
+    }
+
+    public function periodLabel(): string
+    {
+        $start = $this->resolvedPeriodStart()->locale('id');
+        $end = $this->resolvedPeriodEnd()->locale('id');
+        if (self::coversFullMonth($start, $end)) {
+            return $start->translatedFormat('F Y');
+        }
+
+        $label = $start->translatedFormat('d M Y');
+
+        return $start->isSameDay($end) ? $label : $label.' s.d. '.$end->translatedFormat('d M Y');
     }
 
     public function isDraft(): bool
