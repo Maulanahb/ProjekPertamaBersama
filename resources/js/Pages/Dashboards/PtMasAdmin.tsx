@@ -49,9 +49,9 @@ interface TopItemRow {
     unit: string;
     total_qty: number;
     total_revenue: number;
-    total_cost: number | null;
-    total_margin: number | null;
-    margin_pct: number | null;
+    total_cost?: number | null;
+    total_margin?: number | null;
+    margin_pct?: number | null;
     is_cost_complete?: boolean;
     orders_count: number;
 }
@@ -87,6 +87,7 @@ interface FulfillmentAnalytics {
 interface Props {
     period: string;
     today?: string;
+    canViewProfit?: boolean;
     timeReconciliation?: TimeReconciliationSummary;
     ownerReport?: OwnerFinancialReport;
     purchasePriceAnalytics?: PurchasePriceAnalytics;
@@ -94,12 +95,12 @@ interface Props {
         gross_revenue?: number;
         invoice_adjustment?: number;
         total_revenue: number;
-        total_cogs: number | null;
-        gross_profit: number | null;
-        gross_margin_pct: number | null;
-        total_expenses: number;
-        net_profit: number | null;
-        net_margin_pct: number | null;
+        total_cogs?: number | null;
+        gross_profit?: number | null;
+        gross_margin_pct?: number | null;
+        total_expenses?: number;
+        net_profit?: number | null;
+        net_margin_pct?: number | null;
         operating_profit?: number | null;
         operating_margin_pct?: number | null;
         is_cost_complete?: boolean;
@@ -118,12 +119,12 @@ interface Props {
         invoice_adjustment?: number;
         revenue: number;
         is_cost_complete?: boolean;
-        cogs: number | null;
+        cogs?: number | null;
         known_cogs?: number;
-        margin: number | null;
-        margin_pct: number | null;
+        margin?: number | null;
+        margin_pct?: number | null;
     }>;
-    priceComparisonChart: {
+    priceComparisonChart?: {
         labels: string[];
         sellPrices: (number | null)[];
         buyPrices: (number | null)[];
@@ -131,15 +132,15 @@ interface Props {
         dates?: (string | null)[];
         isCarryOver?: boolean[];
     };
-    marketTrendAnalytics: MarketTrendSeries[];
+    marketTrendAnalytics?: MarketTrendSeries[];
     topItems: TopItemRow[];
     topItemsByMetric?: {
         revenue: TopItemRow[];
-        margin: TopItemRow[];
+        margin?: TopItemRow[];
         qty: TopItemRow[];
     };
     fulfillmentAnalytics: FulfillmentAnalytics;
-    recentPriceLogs: Array<{
+    recentPriceLogs?: Array<{
         id: number;
         ingredient_name: string;
         unit: string;
@@ -151,7 +152,7 @@ interface Props {
         reason: string;
         recorded_at: string;
     }>;
-    expenses: Array<{
+    expenses?: Array<{
         id: number;
         expense_date: string;
         category: string;
@@ -159,7 +160,7 @@ interface Props {
         amount: number;
         created_by_name?: string;
     }>;
-    volatileOptions: Array<{
+    volatileOptions?: Array<{
         id: number;
         name: string;
         unit: string;
@@ -250,21 +251,24 @@ function formatLocalCalendarDate(date: Date): string {
 export default function PtMasAdminDashboard({
     period,
     today,
+    canViewProfit,
     summary,
     timeReconciliation,
     ownerReport,
     purchasePriceAnalytics,
     revenueByHospital,
     priceComparisonChart,
-    marketTrendAnalytics,
+    marketTrendAnalytics = [],
     topItems,
     topItemsByMetric,
     fulfillmentAnalytics,
-    recentPriceLogs,
-    expenses,
-    volatileOptions,
+    recentPriceLogs = [],
+    expenses = [],
+    volatileOptions = [],
 }: Props) {
-    const { errors } = usePage().props;
+    const { auth, errors } = usePage().props;
+    const showProfit = canViewProfit ?? Boolean(auth.permissions['ptmas.margin.view']);
+    const periodAction = showProfit ? '/admin/margin' : '/admin/dashboard';
     const [activeSection, setActiveSection] = useState<DashboardSection>('overview');
     const tabRefs = useRef<Partial<Record<DashboardSection, HTMLButtonElement | null>>>({});
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
@@ -288,13 +292,21 @@ export default function PtMasAdminDashboard({
 
     const availableTabs = useMemo(
         () =>
-            DASHBOARD_TABS.filter((tab) =>
-                tab.id === 'finance' ? Boolean(ownerReport && timeReconciliation) : true,
-            ),
-        [ownerReport, timeReconciliation],
+            showProfit
+                ? DASHBOARD_TABS.filter((tab) =>
+                      tab.id === 'finance' ? Boolean(ownerReport && timeReconciliation) : true,
+                  )
+                : [],
+        [showProfit, ownerReport, timeReconciliation],
     );
+    const effectiveSection: DashboardSection = showProfit ? activeSection : 'overview';
+    const effectiveTopItemMetric: TopItemMetric =
+        !showProfit && topItemMetric === 'margin' ? 'revenue' : topItemMetric;
 
     useEffect(() => {
+        if (!showProfit) {
+            return;
+        }
         const hasOpError =
             priceForm.hasErrors ||
             expenseForm.hasErrors ||
@@ -302,7 +314,7 @@ export default function PtMasAdminDashboard({
         if (hasOpError) {
             setActiveSection('operations');
         }
-    }, [errors, priceForm.hasErrors, expenseForm.hasErrors]);
+    }, [showProfit, errors, priceForm.hasErrors, expenseForm.hasErrors]);
 
     const handleSectionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
         let nextIndex: number | null = null;
@@ -415,32 +427,41 @@ export default function PtMasAdminDashboard({
         };
     }, [activeTrend]);
 
-    // BI Chart #2: Grouped Bar Perbandingan Omzet, Modal HPP & Margin per Rumah Sakit
+    // BI Chart #2: Grouped Bar Perbandingan Omzet, Modal HPP & Margin per Rumah Sakit (atau Omzet saja untuk Admin Operasional)
     const hospitalMarginBarConfig = useMemo<ChartConfiguration<'bar'>>(
         () => ({
             type: 'bar',
             data: {
                 labels: revenueByHospital.map((rs) => shortHospitalLabel(rs.customer_name, rs.city)),
-                datasets: [
-                    {
-                        label: 'Omzet Kontrak',
-                        data: revenueByHospital.map((rs) => rs.revenue),
-                        backgroundColor: '#3E68A8',
-                        borderRadius: 6,
-                    },
-                    {
-                        label: 'Estimasi HPP',
-                        data: revenueByHospital.map((rs) => rs.is_cost_complete === false ? null : rs.cogs),
-                        backgroundColor: '#9AA8BC',
-                        borderRadius: 6,
-                    },
-                    {
-                        label: 'Estimasi Laba Kotor',
-                        data: revenueByHospital.map((rs) => rs.is_cost_complete === false ? null : rs.margin),
-                        backgroundColor: '#276C55',
-                        borderRadius: 6,
-                    },
-                ],
+                datasets: showProfit
+                    ? [
+                          {
+                              label: 'Omzet Kontrak',
+                              data: revenueByHospital.map((rs) => rs.revenue),
+                              backgroundColor: '#3E68A8',
+                              borderRadius: 6,
+                          },
+                          {
+                              label: 'Estimasi HPP',
+                              data: revenueByHospital.map((rs) => (rs.is_cost_complete === false ? null : (rs.cogs ?? null))),
+                              backgroundColor: '#9AA8BC',
+                              borderRadius: 6,
+                          },
+                          {
+                              label: 'Estimasi Laba Kotor',
+                              data: revenueByHospital.map((rs) => (rs.is_cost_complete === false ? null : (rs.margin ?? null))),
+                              backgroundColor: '#276C55',
+                              borderRadius: 6,
+                          },
+                      ]
+                    : [
+                          {
+                              label: 'Omzet Kontrak',
+                              data: revenueByHospital.map((rs) => rs.revenue),
+                              backgroundColor: '#3E68A8',
+                              borderRadius: 6,
+                          },
+                      ],
             },
             options: {
                 responsive: true,
@@ -472,30 +493,42 @@ export default function PtMasAdminDashboard({
                 },
             },
         }),
-        [revenueByHospital],
+        [revenueByHospital, showProfit],
     );
 
     // BI Chart #3: Gunakan estimasi per barang agar biaya parsial tidak masuk peringkat margin.
     const sortedTopItems = useMemo(() => {
-        if (!ownerReport && topItemsByMetric) return topItemsByMetric[topItemMetric] ?? topItems;
-
-        const rows = ownerReport ? ownerReport.by_item.map((item) => ({
-            name: item.name,
-            unit: item.unit,
-            orders_count: item.orders_count,
-            total_qty: item.qty,
-            total_revenue: item.revenue,
-            total_margin: item.is_cost_complete ? item.estimated_gross_profit : null,
-            margin_pct: item.is_cost_complete ? item.estimated_gross_margin_pct : null,
-        })) : [...topItems];
-
-        if (topItemMetric === 'margin') {
-            return rows.filter((item) => item.total_margin !== null)
-                .sort((a, b) => (b.total_margin ?? 0) - (a.total_margin ?? 0)).slice(0, 8);
+        if (!showProfit) {
+            const rows = topItemsByMetric?.[effectiveTopItemMetric] ?? [...topItems];
+            const metric = effectiveTopItemMetric === 'qty' ? 'total_qty' : 'total_revenue';
+            return [...rows].sort((a, b) => b[metric] - a[metric]).slice(0, 8);
         }
-        const metric = topItemMetric === 'qty' ? 'total_qty' : 'total_revenue';
+
+        if (!ownerReport && topItemsByMetric) {
+            return topItemsByMetric[effectiveTopItemMetric] ?? topItems;
+        }
+
+        const rows = ownerReport
+            ? ownerReport.by_item.map((item) => ({
+                  name: item.name,
+                  unit: item.unit,
+                  orders_count: item.orders_count,
+                  total_qty: item.qty,
+                  total_revenue: item.revenue,
+                  total_margin: item.is_cost_complete ? item.estimated_gross_profit : null,
+                  margin_pct: item.is_cost_complete ? item.estimated_gross_margin_pct : null,
+              }))
+            : [...topItems];
+
+        if (effectiveTopItemMetric === 'margin') {
+            return rows
+                .filter((item) => item.total_margin !== null && item.total_margin !== undefined)
+                .sort((a, b) => (b.total_margin ?? 0) - (a.total_margin ?? 0))
+                .slice(0, 8);
+        }
+        const metric = effectiveTopItemMetric === 'qty' ? 'total_qty' : 'total_revenue';
         return rows.sort((a, b) => b[metric] - a[metric]).slice(0, 8);
-    }, [ownerReport, topItems, topItemsByMetric, topItemMetric]);
+    }, [showProfit, ownerReport, topItems, topItemsByMetric, effectiveTopItemMetric]);
 
     const submitMarketPrice = (e: FormEvent) => {
         e.preventDefault();
@@ -519,27 +552,39 @@ export default function PtMasAdminDashboard({
 
     const complete = summary.is_cost_complete !== false && ownerReport?.business.is_cost_complete !== false;
     const correction = formatInvoiceAdjustment(summary.invoice_adjustment);
-    const operatingProfit = summary.operating_profit === undefined ? summary.net_profit : summary.operating_profit;
-    const operatingMargin = summary.operating_margin_pct === undefined ? summary.net_margin_pct : summary.operating_margin_pct;
+    const operatingProfit =
+        summary.operating_profit === undefined ? (summary.net_profit ?? null) : summary.operating_profit;
+    const operatingMargin =
+        summary.operating_margin_pct === undefined ? (summary.net_margin_pct ?? null) : summary.operating_margin_pct;
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
+    const safePriceComparisonChart = priceComparisonChart ?? { labels: [], sellPrices: [], buyPrices: [] };
+    const totalHospitalRevenue = revenueByHospital.reduce((sum, rs) => sum + rs.revenue, 0);
 
     return (
-        <ErpLayout title="Beranda Margin & Analitik PT MAS">
+        <ErpLayout title={showProfit ? 'Beranda Margin & Analitik PT MAS' : 'Beranda Operasional PT MAS'}>
             <PageHeader
-                eyebrow={`Analitik & Audit Pemilik · Periode ${formatPeriodMonth(period)}`}
-                title="Beranda Margin & Analitik PT MAS"
-                subtitle="Pantau omzet, estimasi laba operasional, risiko harga beli, dan akurasi kirim."
+                eyebrow={
+                    showProfit
+                        ? `Analitik & Audit Pemilik · Periode ${formatPeriodMonth(period)}`
+                        : `Ringkasan Operasional · Periode ${formatPeriodMonth(period)}`
+                }
+                title={showProfit ? 'Beranda Margin & Analitik PT MAS' : 'Beranda Operasional PT MAS'}
+                subtitle={
+                    showProfit
+                        ? 'Pantau omzet, estimasi laba operasional, risiko harga beli, dan akurasi kirim.'
+                        : 'Pantau omzet kontrak, performa rumah sakit, komoditas terlaris, dan akurasi kirim.'
+                }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <search aria-label="Periode laporan">
                             <form
-                                action="/admin/margin"
+                                action={periodAction}
                                 method="get"
                                 aria-labelledby="period-label"
                                 onSubmit={(event) => {
                                     event.preventDefault();
-                                    const period = String(new FormData(event.currentTarget).get('period'));
-                                    router.get('/admin/margin', { period });
+                                    const nextPeriod = String(new FormData(event.currentTarget).get('period'));
+                                    router.get(periodAction, { period: nextPeriod });
                                 }}
                                 className="flex flex-wrap items-center gap-2"
                             >
@@ -561,75 +606,107 @@ export default function PtMasAdminDashboard({
             />
 
             <div className="mb-4">
-                <ErrorSummary errors={{ ...errors, ...priceForm.errors, ...expenseForm.errors }} />
+                <ErrorSummary errors={showProfit ? { ...errors, ...priceForm.errors, ...expenseForm.errors } : errors} />
             </div>
 
-            {/* Baris 1: 4 KPI Finansial Utama */}
-            <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi</p>
-                    <p className="mt-1.5 text-xl font-bold text-[#3E68A8] tabular-nums">{formatRupiah(summary.total_revenue)}</p>
-                    <p className="mt-1 text-xs text-muted">
-                        {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
-                    </p>
+            {/* Baris 1: KPI Utama */}
+            {showProfit ? (
+                <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi</p>
+                        <p className="mt-1.5 text-xl font-bold text-[#3E68A8] tabular-nums">{formatRupiah(summary.total_revenue)}</p>
+                        <p className="mt-1 text-xs text-muted">
+                            {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
+                        </p>
+                    </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="HPP: Harga Pokok Penjualan">
+                            Estimasi HPP (Pilot)
+                        </p>
+                        <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{complete && summary.total_cogs !== null && summary.total_cogs !== undefined ? formatRupiah(summary.total_cogs) : 'Belum lengkap'}</p>
+                        <p className="mt-1 text-xs text-muted">
+                            {`Margin kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null && summary.gross_margin_pct !== undefined ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'}`}
+                        </p>
+                    </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Biaya Operasional</p>
+                        <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{formatRupiah(summary.total_expenses ?? 0)}</p>
+                        <p className="mt-1 text-xs text-muted">{`${expenses.length} pos beban tercatat`}</p>
+                    </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Estimasi Laba Operasional</p>
+                        <p className={`mt-1.5 text-xl font-bold tabular-nums ${operatingProfit !== null && operatingProfit < 0 ? 'text-[#A64446]' : 'text-[#276C55]'}`}>{complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}</p>
+                        <p className="mt-1 text-xs text-muted">
+                            {`Margin: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'} · Akurasi: ${fulfillmentAnalytics.fulfillment_accuracy_pct === null ? 'Belum tersedia' : formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}`}
+                        </p>
+                    </div>
                 </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="HPP: Harga Pokok Penjualan">
-                        Estimasi HPP (Pilot)
-                    </p>
-                    <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{complete && summary.total_cogs !== null ? formatRupiah(summary.total_cogs) : 'Belum lengkap'}</p>
-                    <p className="mt-1 text-xs text-muted">
-                        {`Margin kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'}`}
-                    </p>
+            ) : (
+                <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Omzet Realisasi</p>
+                        <p className="mt-1.5 text-xl font-bold text-[#3E68A8] tabular-nums">{formatRupiah(summary.total_revenue)}</p>
+                        <p className="mt-1 text-xs text-muted">
+                            {`${summary.order_count} nota terkirim${correction ? ` · Koreksi ${correction}` : ''}`}
+                        </p>
+                    </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Akurasi Kirim</p>
+                        <p className="mt-1.5 text-xl font-bold text-[#276C55] tabular-nums">
+                            {fulfillmentAnalytics.fulfillment_accuracy_pct === null
+                                ? 'Belum tersedia'
+                                : formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}
+                        </p>
+                        <p className="mt-1 text-xs text-muted">
+                            {`${fulfillmentAnalytics.delivered_lines_count} baris terkirim · ${fulfillmentAnalytics.short_return_count} retur/kurang`}
+                        </p>
+                    </div>
+                    <div className="rounded-[20px] border border-line bg-white p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan &amp; RS Aktif</p>
+                        <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{`${summary.order_count} nota`}</p>
+                        <p className="mt-1 text-xs text-muted">
+                            {`${revenueByHospital.length} RS · ${summary.pending_intakes} intake menunggu · ${summary.unbilled_notas} siap tagih`}
+                        </p>
+                    </div>
                 </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Biaya Operasional</p>
-                    <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{formatRupiah(summary.total_expenses)}</p>
-                    <p className="mt-1 text-xs text-muted">{`${expenses.length} pos beban tercatat`}</p>
-                </div>
-                <div className="rounded-[20px] border border-line bg-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Estimasi Laba Operasional</p>
-                    <p className={`mt-1.5 text-xl font-bold tabular-nums ${operatingProfit !== null && operatingProfit < 0 ? 'text-[#A64446]' : 'text-[#276C55]'}`}>{complete && operatingProfit !== null ? formatRupiah(operatingProfit) : 'Belum lengkap'}</p>
-                    <p className="mt-1 text-xs text-muted">
-                        {`Margin: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'} · Akurasi: ${fulfillmentAnalytics.fulfillment_accuracy_pct === null ? 'Belum tersedia' : formatPercent(fulfillmentAnalytics.fulfillment_accuracy_pct)}`}
-                    </p>
-                </div>
-            </div>
+            )}
 
             {/* Navigasi 3 Kelompok Tampilan Beranda + Pintasan Cepat */}
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2">
-                <div
-                    role="tablist"
-                    aria-label="Bagian beranda margin dan analitik"
-                    className="-mb-[9px] flex flex-wrap gap-1.5"
-                >
-                    {availableTabs.map((tab, index) => {
-                        const selected = activeSection === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                ref={(el) => {
-                                    tabRefs.current[tab.id] = el;
-                                }}
-                                id={`dashboard-tab-${tab.id}`}
-                                role="tab"
-                                type="button"
-                                aria-selected={selected}
-                                aria-controls={`dashboard-panel-${tab.id}`}
-                                tabIndex={selected ? 0 : -1}
-                                onClick={() => setActiveSection(tab.id)}
-                                onKeyDown={(e) => handleSectionKeyDown(e, index)}
-                                className={`min-h-10 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                    selected
-                                        ? 'border-primary bg-white text-primary'
-                                        : 'border-transparent text-muted hover:border-slate-300 hover:text-ink'
-                                }`}
-                            >
-                                {tab.label}
-                            </button>
-                        );
-                    })}
-                </div>
+            <div className={`mb-6 flex flex-wrap items-center gap-3 border-b border-line pb-2 ${showProfit ? 'justify-between' : 'justify-end'}`}>
+                {showProfit && (
+                    <div
+                        role="tablist"
+                        aria-label="Bagian beranda margin dan analitik"
+                        className="-mb-[9px] flex flex-wrap gap-1.5"
+                    >
+                        {availableTabs.map((tab, index) => {
+                            const selected = effectiveSection === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    ref={(el) => {
+                                        tabRefs.current[tab.id] = el;
+                                    }}
+                                    id={`dashboard-tab-${tab.id}`}
+                                    role="tab"
+                                    type="button"
+                                    aria-selected={selected}
+                                    aria-controls={`dashboard-panel-${tab.id}`}
+                                    tabIndex={selected ? 0 : -1}
+                                    onClick={() => setActiveSection(tab.id)}
+                                    onKeyDown={(e) => handleSectionKeyDown(e, index)}
+                                    className={`min-h-10 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                        selected
+                                            ? 'border-primary bg-white text-primary'
+                                            : 'border-transparent text-muted hover:border-slate-300 hover:text-ink'
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                     <Button variant="outline" size="sm" href="/admin/price-periods">Periode Harga</Button>
@@ -644,7 +721,7 @@ export default function PtMasAdminDashboard({
                 </div>
             </div>
 
-            {activeSection === 'finance' && ownerReport && timeReconciliation && (
+            {showProfit && effectiveSection === 'finance' && ownerReport && timeReconciliation && (
                 <section
                     id="dashboard-panel-finance"
                     role="tabpanel"
@@ -654,13 +731,14 @@ export default function PtMasAdminDashboard({
                 </section>
             )}
 
-            {activeSection === 'overview' && (
+            {effectiveSection === 'overview' && (
                 <section
                     id="dashboard-panel-overview"
-                    role="tabpanel"
-                    aria-labelledby="dashboard-tab-overview"
+                    role={showProfit ? 'tabpanel' : undefined}
+                    aria-labelledby={showProfit ? 'dashboard-tab-overview' : undefined}
                 >
-            {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual */}
+            {/* Baris 2: BI #1 — Tren Kenaikan Harga Beli vs Harga Jual (Khusus Pemilik) */}
+            {showProfit && (
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-4 flex items-start justify-between gap-3">
@@ -742,25 +820,25 @@ export default function PtMasAdminDashboard({
                             </p>
                         </div>
                     </div>
-                    {priceComparisonChart.labels.length === 0 ||
-                    (priceComparisonChart.buyPrices.every((p) => p === null) &&
-                        priceComparisonChart.sellPrices.every((p) => p === null)) ? (
+                    {safePriceComparisonChart.labels.length === 0 ||
+                    (safePriceComparisonChart.buyPrices.every((p) => p === null) &&
+                        safePriceComparisonChart.sellPrices.every((p) => p === null)) ? (
                         <div className="flex h-[310px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
                             {`Belum ada data pembelian terverifikasi hingga ${formatPeriodMonth(period)}.`}
                         </div>
                     ) : (() => {
                         const maxPrice = Math.max(
                             1,
-                            ...priceComparisonChart.sellPrices.map((v) => v ?? 0),
-                            ...priceComparisonChart.buyPrices.map((v) => v ?? 0),
+                            ...safePriceComparisonChart.sellPrices.map((v) => v ?? 0),
+                            ...safePriceComparisonChart.buyPrices.map((v) => v ?? 0),
                         );
 
                         return (
                             <div className="flex flex-col justify-between gap-4">
                                 <div className="space-y-3.5">
-                                    {priceComparisonChart.labels.slice(0, 6).map((label, idx) => {
-                                        const sell = priceComparisonChart.sellPrices[idx];
-                                        const buy = priceComparisonChart.buyPrices[idx];
+                                    {safePriceComparisonChart.labels.slice(0, 6).map((label, idx) => {
+                                        const sell = safePriceComparisonChart.sellPrices[idx];
+                                        const buy = safePriceComparisonChart.buyPrices[idx];
                                         const sellWidth = sell !== null && sell > 0 ? Math.max(4, Math.round((sell / maxPrice) * 100)) : 0;
                                         const buyWidth = buy !== null && buy > 0 ? Math.max(4, Math.round((buy / maxPrice) * 100)) : 0;
                                         const sellText = sell === null ? 'Belum tersedia' : formatCompactRp(sell);
@@ -816,15 +894,20 @@ export default function PtMasAdminDashboard({
                     })()}
                 </div>
             </div>
+            )}
 
-            {/* Baris 3: BI #2 — Perbandingan Margin per Rumah Sakit */}
+            {/* Baris 3: BI #2 — Perbandingan Margin / Omzet per Rumah Sakit */}
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div>
-                            <h2 className="text-sm font-bold text-ink">Omzet, HPP &amp; Margin per RS</h2>
+                            <h2 className="text-sm font-bold text-ink">
+                                {showProfit ? 'Omzet, HPP & Margin per RS' : 'Omzet per RS'}
+                            </h2>
                             <p className="text-xs text-muted">
-                                Performa penjualan dan estimasi margin kotor tiap rumah sakit periode {formatPeriodMonth(period)}.
+                                {showProfit
+                                    ? `Performa penjualan dan estimasi margin kotor tiap rumah sakit periode ${formatPeriodMonth(period)}.`
+                                    : `Performa penjualan tiap rumah sakit periode ${formatPeriodMonth(period)}.`}
                             </p>
                         </div>
                     </div>
@@ -836,21 +919,32 @@ export default function PtMasAdminDashboard({
                         <div className="h-[310px] flex-1">
                             <ChartCanvas
                                 config={hospitalMarginBarConfig}
-                                ariaLabel="Grafik batang perbandingan omzet, HPP, dan margin per rumah sakit"
+                                ariaLabel={
+                                    showProfit
+                                        ? 'Grafik batang perbandingan omzet, HPP, dan margin per rumah sakit'
+                                        : 'Grafik batang omzet kontrak per rumah sakit'
+                                }
                             />
                         </div>
                     )}
                 </div>
 
                 <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
-                    <h2 className="mb-4 text-sm font-bold text-ink">Kontribusi Margin per RS</h2>
+                    <h2 className="mb-4 text-sm font-bold text-ink">
+                        {showProfit ? 'Kontribusi Margin per RS' : 'Kontribusi Omzet per RS'}
+                    </h2>
                     <div className="max-h-[300px] space-y-3 overflow-y-auto pr-1">
                         {revenueByHospital.length === 0 ? (
                             <p className="py-10 text-center text-xs text-muted">Belum ada transaksi pada periode {formatPeriodMonth(period)}.</p>
                         ) : (
                             revenueByHospital.map((rs) => {
                                 const hasCompleteCost = rs.is_cost_complete !== false;
-                                const barWidth = Math.max(4, Math.min(100, (rs.margin_pct ?? 0) * 2.5));
+                                const marginPct = rs.margin_pct ?? null;
+                                const sharePct =
+                                    totalHospitalRevenue > 0 ? (rs.revenue / totalHospitalRevenue) * 100 : null;
+                                const barWidth = showProfit
+                                    ? Math.max(4, Math.min(100, (marginPct ?? 0) * 2.5))
+                                    : Math.max(4, Math.min(100, sharePct ?? 0));
                                 return (
                                     <div key={rs.customer_id} className="rounded-[20px] bg-[#F5F7FA] p-3.5">
                                         <div className="flex items-start justify-between gap-2">
@@ -860,19 +954,40 @@ export default function PtMasAdminDashboard({
                                                     {rs.city} · {rs.orders_count} pengiriman
                                                 </p>
                                             </div>
-                                            <HospitalMarginBadge complete={hasCompleteCost} pct={rs.margin_pct} />
+                                            {showProfit ? (
+                                                <HospitalMarginBadge complete={hasCompleteCost} pct={marginPct} />
+                                            ) : (
+                                                <Badge variant="info">
+                                                    {sharePct !== null ? formatPercent(sharePct) : '0%'}
+                                                </Badge>
+                                            )}
                                         </div>
-                                        {hasCompleteCost && (rs.margin_pct ?? 0) > 0 && (
-                                            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
-                                                <div
-                                                    className="h-full rounded-full bg-[#276C55] transition-all"
-                                                    style={{ width: `${barWidth}%` }}
-                                                />
-                                            </div>
+                                        {showProfit ? (
+                                            hasCompleteCost && (marginPct ?? 0) > 0 && (
+                                                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
+                                                    <div
+                                                        className="h-full rounded-full bg-[#276C55] transition-all"
+                                                        style={{ width: `${barWidth}%` }}
+                                                    />
+                                                </div>
+                                            )
+                                        ) : (
+                                            rs.revenue > 0 && (
+                                                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E1E7F0]">
+                                                    <div
+                                                        className="h-full rounded-full bg-[#3E68A8] transition-all"
+                                                        style={{ width: `${barWidth}%` }}
+                                                    />
+                                                </div>
+                                            )
                                         )}
                                         <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
                                             <span className="text-muted">Omzet: {formatRupiah(rs.revenue)}</span>
-                                            <span className="font-semibold text-ink">Est. Margin: {!hasCompleteCost ? 'Belum lengkap' : rs.margin === null ? 'Tidak tersedia' : formatRupiah(rs.margin)}</span>
+                                            {showProfit && (
+                                                <span className="font-semibold text-ink">
+                                                    Est. Margin: {!hasCompleteCost ? 'Belum lengkap' : rs.margin === null || rs.margin === undefined ? 'Tidak tersedia' : formatRupiah(rs.margin)}
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                 );
@@ -887,16 +1002,20 @@ export default function PtMasAdminDashboard({
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
                     <div className="mb-3 flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <h2 id="top-items-title" className="text-sm font-bold text-ink">Komoditas Terlaris &amp; Margin</h2>
+                            <h2 id="top-items-title" className="text-sm font-bold text-ink">
+                                {showProfit ? 'Komoditas Terlaris & Margin' : 'Komoditas Terlaris'}
+                            </h2>
                             <p className="text-xs text-muted">
-                                Peringkat bahan makanan berdasarkan omzet kontrak, estimasi margin kotor (metode pilot), atau volume kirim.
+                                {showProfit
+                                    ? 'Peringkat bahan makanan berdasarkan omzet kontrak, estimasi margin kotor (metode pilot), atau volume kirim.'
+                                    : 'Peringkat bahan makanan berdasarkan omzet kontrak atau volume kirim.'}
                             </p>
                         </div>
                         <div className="inline-flex shrink-0 rounded-full border border-line bg-[#F0F4F9] p-1 text-xs">
                             {(
                                 [
                                     ['revenue', 'Omzet'],
-                                    ['margin', 'Margin'],
+                                    ...(showProfit ? ([['margin', 'Margin']] as const) : []),
                                     ['qty', 'Volume'],
                                 ] as const
                             ).map(([key, label]) => (
@@ -905,7 +1024,7 @@ export default function PtMasAdminDashboard({
                                     type="button"
                                     onClick={() => setTopItemMetric(key)}
                                     className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3 py-1 font-semibold transition ${
-                                        topItemMetric === key
+                                        effectiveTopItemMetric === key
                                             ? 'bg-[#3E68A8] text-white shadow-sm'
                                             : 'text-muted hover:text-ink'
                                     }`}
@@ -918,7 +1037,7 @@ export default function PtMasAdminDashboard({
 
                     {sortedTopItems.length === 0 ? (
                         <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-line text-xs text-muted">
-                            {topItemMetric === 'margin'
+                            {effectiveTopItemMetric === 'margin'
                                 ? 'Belum ada barang dengan biaya lengkap pada periode ini.'
                                 : `Belum ada barang terkirim pada periode ${formatPeriodMonth(period)}.`}
                         </div>
@@ -927,9 +1046,9 @@ export default function PtMasAdminDashboard({
                             {(() => {
                                 const items = sortedTopItems.slice(0, 8);
                                 const getVal = (item: (typeof items)[number]) =>
-                                    topItemMetric === 'margin'
+                                    effectiveTopItemMetric === 'margin'
                                         ? item.total_margin ?? 0
-                                        : topItemMetric === 'qty'
+                                        : effectiveTopItemMetric === 'qty'
                                           ? item.total_qty
                                           : item.total_revenue;
                                 const maxVal = Math.max(1, ...items.map(getVal));
@@ -940,7 +1059,7 @@ export default function PtMasAdminDashboard({
                                             const val = getVal(item);
                                             const widthPct = val > 0 ? Math.max(4, Math.round((val / maxVal) * 100)) : 0;
                                             const formattedVal =
-                                                topItemMetric === 'qty'
+                                                effectiveTopItemMetric === 'qty'
                                                     ? `${formatDecimal(val, 1)} ${item.unit}`
                                                     : formatCompactRp(val);
 
@@ -977,7 +1096,7 @@ export default function PtMasAdminDashboard({
                                                 <th scope="col" className="px-4 py-2.5">Komoditas</th>
                                                 <th scope="col" className="px-4 py-2.5 text-right">Volume</th>
                                                 <th scope="col" className="px-4 py-2.5 text-right">Omzet</th>
-                                                <th scope="col" className="px-4 py-2.5 text-right">Est. Margin</th>
+                                                {showProfit && <th scope="col" className="px-4 py-2.5 text-right">Est. Margin</th>}
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-line">
@@ -992,17 +1111,19 @@ export default function PtMasAdminDashboard({
                                                     <td className="px-4 py-2.5 text-right font-medium text-ink tabular-nums">
                                                         {formatRupiah(item.total_revenue)}
                                                     </td>
-                                                    <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
-                                                        item.total_margin === null
-                                                            ? 'text-muted'
-                                                            : item.total_margin < 0
-                                                              ? 'text-[#A64446]'
-                                                              : 'text-[#276C55]'
-                                                    }`}>
-                                                        {item.total_margin === null
-                                                            ? 'Belum lengkap'
-                                                            : formatRupiah(item.total_margin)}
-                                                    </td>
+                                                    {showProfit && (
+                                                        <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
+                                                            item.total_margin === null || item.total_margin === undefined
+                                                                ? 'text-muted'
+                                                                : item.total_margin < 0
+                                                                  ? 'text-[#A64446]'
+                                                                  : 'text-[#276C55]'
+                                                        }`}>
+                                                            {item.total_margin === null || item.total_margin === undefined
+                                                                ? 'Belum lengkap'
+                                                                : formatRupiah(item.total_margin)}
+                                                        </td>
+                                                    )}
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -1110,7 +1231,7 @@ export default function PtMasAdminDashboard({
                 </section>
             )}
 
-            {activeSection === 'operations' && (
+            {showProfit && effectiveSection === 'operations' && (
                 <section
                     id="dashboard-panel-operations"
                     role="tabpanel"

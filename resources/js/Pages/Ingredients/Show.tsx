@@ -10,7 +10,8 @@ import type { IngredientShowProps } from '@/types/ingredient';
 export default function Show({ ingredient }: IngredientShowProps) {
     const { auth } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
-    const canViewBuyPrice = Boolean(auth.permissions['ptmas.prices.manage']);
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
 
     return (
         <ErpLayout title={`Detail Bahan Baku: ${ingredient.name}`}>
@@ -77,42 +78,43 @@ export default function Show({ ingredient }: IngredientShowProps) {
             <div className="space-y-6">
                 <FlashAlert />
 
-                {ingredient.is_out_of_stock ? (
-                    <div
-                        className="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body text-danger-text"
-                        role="alert"
-                    >
-                        <p className="font-semibold">
-                            Peringatan: stok bahan baku habis
-                        </p>
-                        <p className="mt-1 text-small">
-                            Persediaan saat ini 0,00 {ingredient.unit},
-                            sementara batas stok minimum adalah{' '}
-                            {formatDecimal(ingredient.minimum_stock, 2, 2)}{' '}
-                            {ingredient.unit}. Segera lakukan pengadaan atau
-                            pemesanan ke supplier.
-                        </p>
-                    </div>
-                ) : ingredient.is_low_stock ? (
-                    <div
-                        className="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-800"
-                        role="alert"
-                    >
-                        <p className="font-semibold">
-                            Peringatan: batas minimum stok
-                        </p>
-                        <p className="mt-1 text-small">
-                            Persediaan saat ini (
-                            {formatDecimal(ingredient.current_stock, 2, 2)}{' '}
-                            {ingredient.unit}) berada di bawah atau menyentuh
-                            batas minimum (
-                            {formatDecimal(ingredient.minimum_stock, 2, 2)}{' '}
-                            {ingredient.unit}). Dibutuhkan restock minimal{' '}
-                            {formatDecimal(ingredient.stock_deficit, 2, 2)}{' '}
-                            {ingredient.unit}.
-                        </p>
-                    </div>
-                ) : null}
+                {canViewStock &&
+                    (ingredient.is_out_of_stock ? (
+                        <div
+                            className="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body text-danger-text"
+                            role="alert"
+                        >
+                            <p className="font-semibold">
+                                Peringatan: stok bahan baku habis
+                            </p>
+                            <p className="mt-1 text-small">
+                                Persediaan saat ini 0,00 {ingredient.unit},
+                                sementara batas stok minimum adalah{' '}
+                                {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
+                                {ingredient.unit}. Segera lakukan pengadaan atau
+                                pemesanan ke supplier.
+                            </p>
+                        </div>
+                    ) : ingredient.is_low_stock ? (
+                        <div
+                            className="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-800"
+                            role="alert"
+                        >
+                            <p className="font-semibold">
+                                Peringatan: batas minimum stok
+                            </p>
+                            <p className="mt-1 text-small">
+                                Persediaan saat ini (
+                                {formatDecimal(ingredient.current_stock ?? 0, 2, 2)}{' '}
+                                {ingredient.unit}) berada di bawah atau menyentuh
+                                batas minimum (
+                                {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
+                                {ingredient.unit}). Dibutuhkan restock minimal{' '}
+                                {formatDecimal(ingredient.stock_deficit ?? 0, 2, 2)}{' '}
+                                {ingredient.unit}.
+                            </p>
+                        </div>
+                    ) : null)}
 
                 <Card className="w-full sm:p-8">
                     <p className="text-small text-muted">
@@ -141,46 +143,50 @@ export default function Show({ ingredient }: IngredientShowProps) {
                             </dd>
                         </div>
 
-                        <div className="rounded-input border border-line bg-primary/5 p-4">
-                            <dt className="text-label uppercase text-muted">
-                                Kondisi Stok
-                            </dt>
-                            <dd className="mt-1.5">
-                                {ingredient.is_out_of_stock ? (
-                                    <span className="inline-flex items-center rounded-full bg-danger-bg px-2.5 py-1 text-small font-medium text-danger-text">
-                                        Stok Habis
-                                    </span>
-                                ) : ingredient.is_low_stock ? (
-                                    <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-small font-medium text-amber-800">
-                                        Stok Menipis
-                                    </span>
-                                ) : (
-                                    <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-small font-medium text-primary">
-                                        Stok Aman
-                                    </span>
-                                )}
-                            </dd>
-                        </div>
+                        {canViewStock && (
+                            <>
+                                <div className="rounded-input border border-line bg-primary/5 p-4">
+                                    <dt className="text-label uppercase text-muted">
+                                        Kondisi Stok
+                                    </dt>
+                                    <dd className="mt-1.5">
+                                        {ingredient.is_out_of_stock ? (
+                                            <span className="inline-flex items-center rounded-full bg-danger-bg px-2.5 py-1 text-small font-medium text-danger-text">
+                                                Stok Habis
+                                            </span>
+                                        ) : ingredient.is_low_stock ? (
+                                            <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-small font-medium text-amber-800">
+                                                Stok Menipis
+                                            </span>
+                                        ) : (
+                                            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-small font-medium text-primary">
+                                                Stok Aman
+                                            </span>
+                                        )}
+                                    </dd>
+                                </div>
 
-                        <div className="rounded-input border border-line bg-primary/5 p-4">
-                            <dt className="text-label uppercase text-muted">
-                                Stok Saat Ini
-                            </dt>
-                            <dd className="mt-1.5 text-body font-medium text-ink">
-                                {formatDecimal(ingredient.current_stock, 2, 2)}{' '}
-                                {ingredient.unit}
-                            </dd>
-                        </div>
+                                <div className="rounded-input border border-line bg-primary/5 p-4">
+                                    <dt className="text-label uppercase text-muted">
+                                        Stok Saat Ini
+                                    </dt>
+                                    <dd className="mt-1.5 text-body font-medium text-ink">
+                                        {formatDecimal(ingredient.current_stock ?? 0, 2, 2)}{' '}
+                                        {ingredient.unit}
+                                    </dd>
+                                </div>
 
-                        <div className="rounded-input border border-line bg-primary/5 p-4">
-                            <dt className="text-label uppercase text-muted">
-                                Batas Minimum
-                            </dt>
-                            <dd className="mt-1.5 text-body font-medium text-ink">
-                                {formatDecimal(ingredient.minimum_stock, 2, 2)}{' '}
-                                {ingredient.unit}
-                            </dd>
-                        </div>
+                                <div className="rounded-input border border-line bg-primary/5 p-4">
+                                    <dt className="text-label uppercase text-muted">
+                                        Batas Minimum
+                                    </dt>
+                                    <dd className="mt-1.5 text-body font-medium text-ink">
+                                        {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
+                                        {ingredient.unit}
+                                    </dd>
+                                </div>
+                            </>
+                        )}
 
                         {canViewBuyPrice && (
                             <div className="rounded-input border border-line bg-primary/5 p-4">
@@ -188,8 +194,8 @@ export default function Show({ ingredient }: IngredientShowProps) {
                                     Estimasi Harga Satuan
                                 </dt>
                                 <dd className="mt-1.5 text-body font-medium text-ink">
-                                    {ingredient.standard_price > 0 ? (
-                                        `${formatRupiah(ingredient.standard_price)} / ${ingredient.unit}`
+                                    {(ingredient.standard_price ?? 0) > 0 ? (
+                                        `${formatRupiah(ingredient.standard_price ?? 0)} / ${ingredient.unit}`
                                     ) : (
                                         <span className="text-muted">
                                             Belum ditetapkan (mengikuti PO)

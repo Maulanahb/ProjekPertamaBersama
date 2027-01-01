@@ -172,22 +172,25 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
 }
 
 export default function Show({
-    allocations, purchaseReview, evidenceId,
+    allocations = [],
+    purchaseReview = null,
+    evidenceId = null,
     receipt,
     canViewPrices = false,
 }: {
-    evidenceId: number | null;
-    allocations: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
-    purchaseReview: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
+    evidenceId?: number | null;
+    allocations?: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
+    purchaseReview?: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
     receipt: ReceiptDetail;
     canViewPrices?: boolean;
 }) {
     const { auth, errors } = usePage().props;
     const pending = receipt.status === 'pending_confirmation';
-    const canEdit = pending && auth.permissions['material-receipts.create'];
-    const canDecide = pending && auth.permissions['material-receipts.confirm'];
+    const canEdit = pending && Boolean(auth.permissions['material-receipts.edit']);
+    const canDecide = pending && Boolean(auth.permissions['material-receipts.confirm']);
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
-    const showPriceColumn = canViewPrices && canViewPo;
+    const showPrices = canViewPrices && Boolean(auth.permissions['ingredients.buy_price.view']);
+    const showPriceColumn = showPrices && canViewPo;
     const editButton = (
         <Button
             variant="outline"
@@ -203,7 +206,7 @@ export default function Show({
             {evidenceId && <a href={'/operational-evidence/'+evidenceId} className="text-blue-700 underline">Unduh bukti nota asli</a>}
             {purchaseReview && <Card className="mb-3 text-sm">
                 <h2 className="font-semibold">Pembelian · {purchaseReview.source==='document'?'Dokumen':'Manual'}</h2>
-                {purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
+                {showPrices && purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
                 {purchaseReview.rows.map((r,i)=><p key={i}>Bahan #{r.ingredient_id} · Dibeli {r.bought} · Kurang {r.short}</p>)}
             </Card>}
             {allocations.length>0 && <Card className="mb-3 text-sm">
@@ -305,7 +308,7 @@ export default function Show({
                                 {receipt.canceller_name}
                             </AuditField>
                         )}
-                        {canViewPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
+                        {showPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
                         {receipt.confirmation_notes && (
                             <AuditField label="Catatan Konfirmasi Gudang">
                                 {receipt.confirmation_notes}
@@ -353,7 +356,7 @@ export default function Show({
                                             </td>
                                         )}
                                         <td className="whitespace-pre-wrap text-small text-muted">
-                                            {(canViewPrices && item.notes) ||
+                                            {(showPrices && item.notes) ||
                                                 (item.accepted
                                                     ? 'Layak masuk stok gudang'
                                                     : 'Tidak menambah stok gudang')}

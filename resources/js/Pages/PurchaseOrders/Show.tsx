@@ -20,7 +20,6 @@ function fmtQty(value: number): string {
 export default function Show({ order, statuses }: PurchaseOrderShowProps) {
     const { auth } = usePage().props;
     const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
-    const isAdmin = auth.user?.role === 'admin';
 
     const [selectedStatus, setSelectedStatus] = useState(order.status);
     const [confirmOpen, setConfirmOpen] = useState(false);
@@ -94,7 +93,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                         Kembali ke Daftar
                     </AppLink>
 
-                    {isAdmin && order.can_receive_po && (
+                    {canManagePo && order.can_receive_po && (
                         <AppLink
                             href={route('material-receipts.create', {
                                 purchase_order_id: order.id,
@@ -404,7 +403,7 @@ export default function Show({ order, statuses }: PurchaseOrderShowProps) {
                                 pemeriksaan fisik dicatat di Penerimaan Bahan.
                             </p>
                         </div>
-                        {isAdmin && order.can_receive_po && (
+                        {canManagePo && order.can_receive_po && (
                             <AppLink
                                 href={route('material-receipts.create', {
                                     purchase_order_id: order.id,

@@ -48,6 +48,7 @@ interface IntakeDetail {
 interface Props {
     geminiEnabled: boolean;
     periodPricing: boolean;
+    canAddContractIngredient?: boolean;
     intake: IntakeDetail;
     matchedItems: MatchedIntakeItem[];
     catalog: CatalogSkuOption[];
@@ -66,7 +67,7 @@ interface EditableRow {
     candidates: MatchedIntakeItem['candidates'];
 }
 
-export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled }: Props) {
+export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled, canAddContractIngredient }: Props) {
     const orderDate = intake.order_date;
     const [priceList, setPriceList] = useState<Record<number, {price:number;unit:string}>>({});
 
@@ -76,7 +77,8 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const catalog = useMemo(() => periodPricing ? originalCatalog.map(item => ({
         ...item, contract_price: priceList[item.id]?.price ?? 0,
     })) : originalCatalog, [periodPricing, originalCatalog, priceList]);
-    const { errors } = usePage().props;
+    const { auth, errors } = usePage().props;
+    const allowAddContractIngredient = canAddContractIngredient ?? Boolean(auth.permissions['ptmas.prices.publish']);
     const isLocked = intake.status !== 'needs_review';
     const hasApprovedOrder = intake.status === 'approved' && !!intake.order_number;
     const status = getOrderIntakeStatus(intake.status);
@@ -289,6 +291,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const issueCount = issues.filter(Boolean).length;
 
     const openIngredient = (idx: number) => {
+        if (!allowAddContractIngredient) return;
         const row = rows[idx];
         ingredient.clearErrors();
         ingredient.setData({ name: row.raw_name, category: '', unit: row.unit,
@@ -298,7 +301,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
 
     const saveIngredient = (event: FormEvent) => {
         event.preventDefault();
-        if (editing === null || ingredient.processing) return;
+        if (!allowAddContractIngredient || editing === null || ingredient.processing) return;
         ingredient.post(`/order-intakes/${intake.id}/ingredient`, {
             preserveScroll: true,
             onSuccess: ({props}) => {
@@ -572,14 +575,18 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                                 )}
                                                 {!isLocked && issues[idx] && <p className="mt-1 font-semibold text-amber-800">{issues[idx]}</p>}
                                                 {!isLocked && !row.ingredient_id && (
-                                                    <div className="mt-1.5">
-                                                        <Button variant="outline" size="sm" disabled={!!ingredientReason}
-                                                            aria-describedby={ingredientReason ? `ingredient-reason-${idx}` : undefined}
-                                                            onClick={() => openIngredient(idx)}>
-                                                            Tambah Bahan Baku
-                                                        </Button>
-                                                        {ingredientReason && <p id={`ingredient-reason-${idx}`} className="mt-1 text-muted">{ingredientReason}</p>}
-                                                    </div>
+                                                    allowAddContractIngredient ? (
+                                                        <div className="mt-1.5">
+                                                            <Button variant="outline" size="sm" disabled={!!ingredientReason}
+                                                                aria-describedby={ingredientReason ? `ingredient-reason-${idx}` : undefined}
+                                                                onClick={() => openIngredient(idx)}>
+                                                                Tambah Bahan Baku
+                                                            </Button>
+                                                            {ingredientReason && <p id={`ingredient-reason-${idx}`} className="mt-1 text-muted">{ingredientReason}</p>}
+                                                        </div>
+                                                    ) : (
+                                                        <p className="mt-1 text-muted">Penambahan bahan baru ke kontrak dilakukan oleh Pemilik.</p>
+                                                    )
                                                 )}
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
@@ -654,6 +661,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     )}
                 </form>
             </div>
+            {allowAddContractIngredient && (
             <Dialog open={editing !== null} onOpenChange={open => { if (!open && !ingredient.processing) setEditing(null); }}>
                 <DialogContent>
                     <DialogTitle>Tambah bahan baku</DialogTitle>
@@ -683,6 +691,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     </form>
                 </DialogContent>
             </Dialog>
+            )}
         </ErpLayout>
     );
 }

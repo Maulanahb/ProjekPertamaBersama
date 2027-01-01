@@ -1,6 +1,6 @@
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import { DateInput } from '@/Components/Forms/FormInputs';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -44,6 +44,7 @@ interface Props {
         items: SupplyOrderItemDetail[];
     };
     canViewFinancials: boolean;
+    canViewMargin?: boolean;
     fallbackLabel: string | null;
     canConfirm: boolean;
     canFulfill: boolean;
@@ -53,7 +54,9 @@ export default function SupplyOrderShow(props: Props) {
     return <SupplyOrderDetail key={`${props.order.id}:${props.order.version}`} {...props} />;
 }
 
-function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, canFulfill, fallbackLabel }: Props) {
+function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargin, canConfirm, canFulfill, fallbackLabel }: Props) {
+    const { auth } = usePage().props;
+    const showMargin = canViewFinancials && (canViewMargin ?? Boolean(auth.permissions['ptmas.margin.view']));
     const meta = getSupplyOrderStatus(order.status);
     const [qtyMap, setQtyMap] = useState<Record<number, string>>(() => {
         const init: Record<number, string> = {};
@@ -91,6 +94,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
         0,
     );
     const liveHasCompleteCost =
+        showMargin &&
         order.is_cost_complete !== false &&
         order.items.every((item) => resolveEffectiveQty(item) === 0 || (item.is_cost_complete !== false && item.unit_cost_price != null));
     const liveTotalCost = liveHasCompleteCost
@@ -101,8 +105,8 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
         : null;
     const liveMargin = liveTotalCost !== null ? Math.round((liveTotalSell - liveTotalCost) * 100) / 100 : null;
     const previewAmounts = canFulfill && (!isCorrection || edited);
-    const totalCost = previewAmounts ? liveTotalCost : order.total_cost_amount;
-    const margin = previewAmounts ? liveMargin : order.margin_amount;
+    const totalCost = showMargin ? (previewAmounts ? liveTotalCost : order.total_cost_amount) : null;
+    const margin = showMargin ? (previewAmounts ? liveMargin : order.margin_amount) : null;
 
     const notaDownloadUrl = order.nota_pdf_url
         ? `${order.nota_pdf_url}${order.nota_pdf_url.includes('?') ? '&' : '?'}download=1`
@@ -316,7 +320,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
             </details>}
 
             {canViewFinancials ? (
-                <div className="mb-6 grid gap-4 sm:grid-cols-4">
+                <div className={`mb-6 grid gap-4 ${showMargin ? 'sm:grid-cols-4' : 'sm:grid-cols-2'}`}>
                     <div className="rounded-xl border border-line bg-white p-4">
                         <p className="text-xs text-muted">Status Pesanan</p>
                         <div className="mt-1.5">
@@ -331,18 +335,22 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                             <p className="text-lg font-bold text-blue-700 tabular-nums">{quantitiesValid ? formatRupiah(isCorrection && !edited ? order.total_sell_amount : liveTotalSell) : '—'}</p>
                         </>}
                     </div>
-                    <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs text-muted">Estimasi HPP (Pilot)</p>
-                        <p className="mt-1 text-lg font-bold text-ink tabular-nums">
-                            {!quantitiesValid ? '—' : totalCost == null ? 'Biaya belum lengkap' : formatRupiah(totalCost)}
-                        </p>
-                    </div>
-                    <div className="rounded-xl border border-line bg-white p-4">
-                        <p className="text-xs text-muted">Estimasi Laba Kotor</p>
-                        <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
-                            {!quantitiesValid ? '—' : margin == null ? 'Biaya belum lengkap' : formatRupiah(margin)}
-                        </p>
-                    </div>
+                    {showMargin && (
+                        <>
+                            <div className="rounded-xl border border-line bg-white p-4">
+                                <p className="text-xs text-muted">Estimasi HPP (Pilot)</p>
+                                <p className="mt-1 text-lg font-bold text-ink tabular-nums">
+                                    {!quantitiesValid ? '—' : totalCost == null ? 'Biaya belum lengkap' : formatRupiah(totalCost)}
+                                </p>
+                            </div>
+                            <div className="rounded-xl border border-line bg-white p-4">
+                                <p className="text-xs text-muted">Estimasi Laba Kotor</p>
+                                <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
+                                    {!quantitiesValid ? '—' : margin == null ? 'Biaya belum lengkap' : formatRupiah(margin)}
+                                </p>
+                            </div>
+                        </>
+                    )}
                 </div>
             ) : (
                 <div className="mb-5 flex items-center gap-2 text-sm">
@@ -400,7 +408,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                 <th className="px-4 py-3 text-right">Jumlah Dipesan</th>
                                 <th className="px-4 py-3 text-right w-36">Jumlah Ditimbang</th>
                                 <th className="px-4 py-3">Satuan</th>
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Est. Biaya Satuan</th>}
+                                {showMargin && <th className="px-4 py-3 text-right">Est. Biaya Satuan</th>}
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Estimasi PO</th>}
                                 {canViewFinancials && (canFulfill || isCorrection) && <th className="px-4 py-3 text-right">{amountLabel}</th>}
                             </tr>
@@ -417,8 +425,8 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                     <td className="px-4 py-2.5">
                                         <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
                                         {item.sources?.map((s,i)=><p key={i} className="text-xs text-muted">Nota {s.receipt_number} · {s.quantity} {item.unit}</p>)}
-                                        {canFulfill && order.status !== 'delivered' && <div className="text-xs text-slate-600">
-                                            Tersedia {item.available_quantity} · Cadangan PO {item.reserved_quantity} · Kurang {Math.max(0, Number((item.quantity - (item.available_quantity ?? 0)).toFixed(3)))} {item.unit}
+                                        {canFulfill && order.status !== 'delivered' && item.available_quantity !== undefined && item.reserved_quantity !== undefined && <div className="text-xs text-slate-600">
+                                            Tersedia {item.available_quantity} · Cadangan PO {item.reserved_quantity} · Kurang {Math.max(0, Number((item.quantity - item.available_quantity).toFixed(3)))} {item.unit}
                                         </div>}
                                         {item.raw_item_name !== item.ingredient_name && (
                                             <div className="text-[11px] text-muted">{`Nama PO RS: ${item.raw_item_name}`}</div>
@@ -469,7 +477,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canConfirm, 
                                         )}
                                     </td>
                                     <td className="px-4 py-2.5 font-mono text-xs">{item.unit}</td>
-                                    {canViewFinancials && (
+                                    {showMargin && (
                                         <td className="px-4 py-2.5 text-right font-mono text-xs text-muted tabular-nums">
                                             {item.is_cost_complete === false || item.unit_cost_price === null || item.unit_cost_price === undefined
                                                 ? 'Belum lengkap'

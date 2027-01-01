@@ -142,7 +142,8 @@ export default function Index({
     const [base, setBase] = useState<Record<number, string>>({});
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
     const form = useForm<Draft>({ id: null, customer_id: '', starts_on: '', ends_on: '', prices: {} });
-    const errors = usePage().props.errors;
+    const { auth, errors } = usePage().props;
+    const canPublish = Boolean(auth.permissions['ptmas.prices.publish']);
 
     useEffect(() => {
         if (prevSelectedCustomerIdRef.current !== selectedCustomerId) {
@@ -535,18 +536,24 @@ export default function Index({
                                                 <Icon name="pencil" className="h-3.5 w-3.5" />
                                                 <span>Edit Draf</span>
                                             </Button>
-                                            <Button
-                                                variant="primary"
-                                                size="sm"
-                                                className="shrink-0 whitespace-nowrap"
-                                                onClick={() => {
-                                                    if (confirm('Terbitkan draf tersimpan? Harga terbit akan dikunci.')) {
-                                                        router.post(`/admin/price-periods/${period.id}/publish`);
-                                                    }
-                                                }}
-                                            >
-                                                Terbitkan
-                                            </Button>
+                                            {canPublish ? (
+                                                <Button
+                                                    variant="primary"
+                                                    size="sm"
+                                                    className="shrink-0 whitespace-nowrap"
+                                                    onClick={() => {
+                                                        if (confirm('Terbitkan draf tersimpan? Harga terbit akan dikunci.')) {
+                                                            router.post(`/admin/price-periods/${period.id}/publish`);
+                                                        }
+                                                    }}
+                                                >
+                                                    Terbitkan
+                                                </Button>
+                                            ) : (
+                                                <span className="shrink-0 whitespace-nowrap text-xs font-medium text-muted">
+                                                    Menunggu penerbitan oleh Pemilik
+                                                </span>
+                                            )}
                                             <Button
                                                 variant="outline"
                                                 size="sm"

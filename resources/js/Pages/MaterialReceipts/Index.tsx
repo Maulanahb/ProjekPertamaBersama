@@ -141,11 +141,12 @@ export default function Index({
     statusCounts,
 }: ReceiptsIndexProps) {
     const { auth } = usePage().props;
-    const canCreate = auth.permissions['material-receipts.create'];
-    const canConfirm = auth.permissions['material-receipts.confirm'];
+    const canCreate = Boolean(auth.permissions['material-receipts.create']);
+    const canEdit = Boolean(auth.permissions['material-receipts.edit']);
+    const canConfirm = Boolean(auth.permissions['material-receipts.confirm']);
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
     const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
-    const canViewPrices = Boolean(auth.permissions['ptmas.prices.manage']);
+    const canViewPrices = Boolean(auth.permissions['ingredients.buy_price.view']);
     const filterBar = useRef<HTMLDivElement>(null);
     const orderSelect = useRef<HTMLSelectElement>(null);
     const submitFilters = () => filterBar.current?.querySelector('form')?.requestSubmit();
@@ -399,7 +400,7 @@ export default function Index({
                                                         routeName="material-receipts.show"
                                                         href={showUrl}
                                                     />
-                                                    {pending && canCreate && (
+                                                    {pending && canEdit && (
                                                         <RowActionButton
                                                             className="min-h-8 min-w-8"
                                                             icon="pencil"

@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import Button from '@/Components/Ui/Button';
 import {
@@ -15,6 +15,16 @@ export interface ImportModalProps {
 }
 
 export default function ImportModal({ open, onClose }: ImportModalProps) {
+    const { auth } = usePage().props;
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
+    const csvColumns = [
+        'name',
+        'category',
+        'unit',
+        ...(canViewStock ? ['minimum_stock', 'current_stock'] : []),
+        ...(canViewBuyPrice ? ['price_per_unit'] : []),
+    ].join(', ');
     const { data, setData, post, processing, errors, reset, clearErrors } =
         useForm<{ csv: File | null; queue: boolean }>({
             csv: null,
@@ -108,8 +118,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
                         <p className="mt-1 text-xs text-muted">
                             Format kolom yang didukung:{' '}
                             <code className="rounded bg-primary/5 px-1 py-0.5 text-primary">
-                                name, category, unit, minimum_stock,
-                                current_stock, price_per_unit
+                                {csvColumns}
                             </code>{' '}
                             (wajib ada{' '}
                             <code className="rounded bg-primary/5 px-1 py-0.5 text-primary">

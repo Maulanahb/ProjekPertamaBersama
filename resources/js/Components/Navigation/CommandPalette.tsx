@@ -30,8 +30,8 @@ interface LookupIngredient {
     name: string;
     category: string | null;
     unit: string;
-    current_stock: number;
-    minimum_stock: number;
+    current_stock?: number;
+    minimum_stock?: number;
 }
 
 const QUICK_ACTION_DEFS: QuickActionItem[] = [
@@ -151,6 +151,7 @@ export default function CommandPalette({
     const [ingredients, setIngredients] = useState<LookupIngredient[]>([]);
 
     const canSearchIngredients = Boolean(auth.permissions['ingredients.view']);
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
 
     const navItems = useMemo(
         () =>
@@ -374,9 +375,13 @@ export default function CommandPalette({
                                 className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
                             >
                                 {ingredients.map((item) => {
+                                    const showStock =
+                                        canViewStock &&
+                                        item.current_stock !== undefined;
                                     const isLow =
+                                        showStock &&
                                         Number(item.current_stock) <=
-                                        Number(item.minimum_stock);
+                                            Number(item.minimum_stock ?? 0);
                                     return (
                                         <Command.Item
                                             key={`ing-${item.id}`}
@@ -401,19 +406,21 @@ export default function CommandPalette({
                                                     {item.name}
                                                 </span>
                                             </span>
-                                            <span
-                                                className={`shrink-0 text-xs font-medium ${
-                                                    isLow
-                                                        ? 'text-warning-text'
-                                                        : 'text-muted'
-                                                }`}
-                                            >
-                                                Stok{' '}
-                                                {QTY_FMT.format(
-                                                    item.current_stock,
-                                                )}{' '}
-                                                {item.unit}
-                                            </span>
+                                            {showStock && (
+                                                <span
+                                                    className={`shrink-0 text-xs font-medium ${
+                                                        isLow
+                                                            ? 'text-warning-text'
+                                                            : 'text-muted'
+                                                    }`}
+                                                >
+                                                    Stok{' '}
+                                                    {QTY_FMT.format(
+                                                        item.current_stock!,
+                                                    )}{' '}
+                                                    {item.unit}
+                                                </span>
+                                            )}
                                         </Command.Item>
                                     );
                                 })}

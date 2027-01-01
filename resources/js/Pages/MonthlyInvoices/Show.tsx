@@ -270,6 +270,8 @@ function ProofField({ id, required, error, onChange }: {
 }
 
 function PaymentForms({ invoice, today }: Props) {
+    const { auth } = usePage().props;
+    const canMarkPaid = Boolean(auth.permissions['ptmas.invoices.mark_paid']);
     const base = `/monthly-invoices/${invoice.id}`;
     const proof = useForm({ payment_proof: null as File | null });
     const payment = useForm({
@@ -306,45 +308,55 @@ function PaymentForms({ invoice, today }: Props) {
             </form>
 
             {invoice.status === 'sent' ? (
-                <form
-                    method="post" action={`${base}/mark-paid`} encType="multipart/form-data"
-                    aria-labelledby="paid-heading" className="min-w-0 space-y-4"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        const form = event.currentTarget;
-                        payment.post(form.action, {
-                            forceFormData: true,
-                            preserveScroll: true,
-                            onSuccess: () => {
-                                form.reset();
-                                payment.reset('payment_proof');
-                            },
-                        });
-                    }}
-                >
-                    <h3 id="paid-heading" className="font-semibold text-ink">Verifikasi Dana Masuk</h3>
-                    <p className="text-sm text-muted">Cocokkan dana masuk dengan total tagihan. Jika nominal berbeda, invoice tetap belum lunas.</p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <FormField htmlFor="paid-date" label="Tanggal bayar" required error={payment.errors.paid_date}>
-                            <DateInput id="paid-date" name="paid_date" required max={today} value={payment.data.paid_date}
-                                onChange={(iso) => payment.setData('paid_date', iso)} />
+                canMarkPaid ? (
+                    <form
+                        method="post" action={`${base}/mark-paid`} encType="multipart/form-data"
+                        aria-labelledby="paid-heading" className="min-w-0 space-y-4"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            const form = event.currentTarget;
+                            payment.post(form.action, {
+                                forceFormData: true,
+                                preserveScroll: true,
+                                onSuccess: () => {
+                                    form.reset();
+                                    payment.reset('payment_proof');
+                                },
+                            });
+                        }}
+                    >
+                        <h3 id="paid-heading" className="font-semibold text-ink">Verifikasi Dana Masuk</h3>
+                        <p className="text-sm text-muted">Cocokkan dana masuk dengan total tagihan. Jika nominal berbeda, invoice tetap belum lunas.</p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <FormField htmlFor="paid-date" label="Tanggal bayar" required error={payment.errors.paid_date}>
+                                <DateInput id="paid-date" name="paid_date" required max={today} value={payment.data.paid_date}
+                                    onChange={(iso) => payment.setData('paid_date', iso)} />
+                            </FormField>
+                            <FormField htmlFor="paid-amount" label="Dana masuk (Rp)" required error={payment.errors.paid_amount}>
+                                <TextInput id="paid-amount" name="paid_amount" type="number" min="0" step="0.01" required value={payment.data.paid_amount}
+                                    onChange={(event) => payment.setData('paid_amount', event.target.value)} />
+                            </FormField>
+                        </div>
+                        <FormField htmlFor="payment-ref" label="Referensi pembayaran (opsional)" error={payment.errors.payment_reference}>
+                            <TextInput id="payment-ref" name="payment_reference" maxLength={120} value={payment.data.payment_reference}
+                                onChange={(event) => payment.setData('payment_reference', event.target.value)} />
                         </FormField>
-                        <FormField htmlFor="paid-amount" label="Dana masuk (Rp)" required error={payment.errors.paid_amount}>
-                            <TextInput id="paid-amount" name="paid_amount" type="number" min="0" step="0.01" required value={payment.data.paid_amount}
-                                onChange={(event) => payment.setData('paid_amount', event.target.value)} />
-                        </FormField>
+                        <ProofField id="paid-proof" required={false} error={payment.errors.payment_proof} onChange={(file) => payment.setData('payment_proof', file)} />
+                        <Button type="submit" loading={payment.processing} disabled={proof.processing}>Verifikasi Pembayaran</Button>
+                    </form>
+                ) : (
+                    <div className="min-w-0 space-y-2 rounded-input border border-info-border bg-info-bg p-4 text-sm text-info-text">
+                        <h3 id="paid-heading" className="font-semibold">Verifikasi Dana Masuk</h3>
+                        <p>Verifikasi pelunasan dan penandaan lunas dilakukan oleh Pemilik.</p>
                     </div>
-                    <FormField htmlFor="payment-ref" label="Referensi pembayaran (opsional)" error={payment.errors.payment_reference}>
-                        <TextInput id="payment-ref" name="payment_reference" maxLength={120} value={payment.data.payment_reference}
-                            onChange={(event) => payment.setData('payment_reference', event.target.value)} />
-                    </FormField>
-                    <ProofField id="paid-proof" required={false} error={payment.errors.payment_proof} onChange={(file) => payment.setData('payment_proof', file)} />
-                    <Button type="submit" loading={payment.processing} disabled={proof.processing}>Verifikasi Pembayaran</Button>
-                </form>
+                )
             ) : (
                 <div className="min-w-0 space-y-2 rounded-input border border-info-border bg-info-bg p-4 text-sm text-info-text">
                     <h3 id="paid-heading" className="font-semibold">Verifikasi Dana Masuk</h3>
-                    <p>Tandai invoice sebagai Terkirim terlebih dahulu sebelum mencatat pelunasan.</p>
+                    <p>
+                        Tandai invoice sebagai Terkirim terlebih dahulu sebelum mencatat pelunasan.
+                        {!canMarkPaid ? ' Verifikasi pelunasan dilakukan oleh Pemilik.' : ''}
+                    </p>
                 </div>
             )}
         </div>

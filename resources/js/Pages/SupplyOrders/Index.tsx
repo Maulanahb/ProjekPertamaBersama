@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
@@ -14,6 +14,7 @@ import type { SupplyOrderSummaryRow } from '@/types/ptmas';
 interface Props {
     orders: SupplyOrderSummaryRow[];
     canViewFinancials: boolean;
+    canViewMargin?: boolean;
     today?: string;
     filters: { status: string; search?: string };
     stats: {
@@ -24,7 +25,10 @@ interface Props {
     };
 }
 
-export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, stats, today }: Props) {
+export default function SupplyOrdersIndex({ orders, canViewFinancials, canViewMargin, filters, stats, today }: Props) {
+    const { auth } = usePage().props;
+    const showMargin = canViewFinancials && (canViewMargin ?? Boolean(auth.permissions['ptmas.margin.view']));
+    const tableColumnCount = 7 + (canViewFinancials ? 1 : 0) + (showMargin ? 1 : 0);
     const [search, setSearch] = useState(filters.search ?? '');
 
     function applyFilters(nextStatus: string, nextSearch: string) {
@@ -61,7 +65,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="file" className="h-4 w-4" />
-                                <span>{`Rekap Invoice (${stats.unbilled_nota} siap ditagih bulan ini)`}</span>
+                                <span>{`Rekap Invoice (${stats.unbilled_nota ?? 0} siap ditagih bulan ini)`}</span>
                             </AppLink>
                         </div>
                     ) : null
@@ -84,7 +88,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                 {canViewFinancials && (
                     <div className="rounded-[20px] border border-line bg-white p-5">
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted">Nota Siap Ditagih Bulan Ini</p>
-                        <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota}</p>
+                        <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{stats.unbilled_nota ?? 0}</p>
                     </div>
                 )}
             </div>
@@ -146,7 +150,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                 <th className="px-4 py-3">Tgl Kirim</th>
                                 <th className="px-4 py-3 text-right">Item</th>
                                 {canViewFinancials && <th className="px-4 py-3 text-right">Total Kontrak</th>}
-                                {canViewFinancials && <th className="px-4 py-3 text-right">Est. Margin</th>}
+                                {showMargin && <th className="px-4 py-3 text-right">Est. Margin</th>}
                                 <th className="px-4 py-3">Status</th>
                                 <th className="px-4 py-3 text-right">Aksi</th>
                             </tr>
@@ -154,7 +158,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                         <tbody className="divide-y divide-line">
                             {orders.length === 0 && (
                                 <tr>
-                                    <td colSpan={canViewFinancials ? 9 : 7} className="p-6 text-center text-muted">
+                                    <td colSpan={tableColumnCount} className="p-6 text-center text-muted">
                                         Tidak ada pesanan yang sesuai. Coba ubah atau atur ulang filter.
                                     </td>
                                 </tr>
@@ -188,7 +192,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, filters, 
                                                 {formatRupiah(order.total_sell_amount ?? 0)}
                                             </td>
                                         )}
-                                        {canViewFinancials && (
+                                        {showMargin && (
                                             <td className="px-4 py-3 text-right font-sans tabular-nums text-xs font-semibold text-emerald-700 tabular-nums">
                                                 {order.is_cost_complete === false || order.margin_amount === null || order.margin_amount === undefined
                                                     ? 'Belum lengkap'
