@@ -36,11 +36,11 @@ export default function CustomerPortalOrdersIndex({
 }: Props) {
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState('');
-    const [deliveryDate, setDeliveryDate] = useState('');
+    const [orderDate, setOrderDate] = useState('');
     const [newestFirst, setNewestFirst] = useState(true);
     const query = search.trim().toLowerCase();
     const visibleOrders = orders.filter((order) =>
-        (!deliveryDate || order.delivery_date === deliveryDate) &&
+        (!orderDate || order.order_date === orderDate) &&
         [order.order_number, order.external_po_number, order.nota_number].some((value) =>
             value?.toLowerCase().includes(query),
         ),
@@ -56,6 +56,11 @@ export default function CustomerPortalOrdersIndex({
 
     return (
         <ErpLayout title="Riwayat Pesanan & Nota">
+            <AppLink href="/portal/dashboard" routeName="portal.dashboard"
+                className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-700 hover:underline">
+                <Icon name="arrow-left" className="h-4 w-4" />
+                Kembali ke Dashboard
+            </AppLink>
             <PageHeader
                 eyebrow={`Portal ${customerName}`}
                 title="Riwayat Pesanan & Nota Pengiriman"
@@ -143,8 +148,8 @@ export default function CustomerPortalOrdersIndex({
                     onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 />
                 <div>
-                    <label htmlFor="delivery-date" className="mb-1 block text-sm font-medium text-ink">Tanggal kirim</label>
-                    <DateInput id="delivery-date" value={deliveryDate} onChange={value => { setDeliveryDate(value); setPage(1); }} />
+                    <label htmlFor="order-date" className="mb-1 block text-sm font-medium text-ink">Tanggal PO</label>
+                    <DateInput id="order-date" value={orderDate} onChange={value => { setOrderDate(value); setPage(1); }} />
                 </div>
                 <label className="grid gap-1 text-sm font-medium text-ink">
                     Urutkan tanggal PO
@@ -157,7 +162,7 @@ export default function CustomerPortalOrdersIndex({
                 <Button variant="outline" onClick={() => {
                     setPage(1);
                     setSearch('');
-                    setDeliveryDate('');
+                    setOrderDate('');
                     setNewestFirst(true);
                 }}>Atur Ulang</Button>
             </div>

@@ -273,7 +273,7 @@ class NotaCategorySplitTest extends TestCase
         $this->assertStringContainsString('Pasien', $notaHtml0);
         $this->assertStringContainsString('Ayam Fillet', $notaHtml0);
         $this->assertStringNotContainsString('Ikan Gurami', $notaHtml0);
-        $this->assertStringContainsString('Pak Iwan', $notaHtml0);
+        $this->assertStringContainsString('Iwan', $notaHtml0);
         $this->assertStringContainsString('Pihak Rumah Sakit', $notaHtml0);
         $this->assertStringContainsString($rs->name, $notaHtml0);
 
@@ -309,7 +309,7 @@ class NotaCategorySplitTest extends TestCase
         $this->assertStringContainsString('Peruntukan: Pasien', $invoiceHtml);
         $this->assertStringContainsString('Peruntukan: Dokter', $invoiceHtml);
         $this->assertStringContainsString('Peruntukan: Karyawan', $invoiceHtml);
-        $this->assertStringContainsString('Pak Iwan', $invoiceHtml);
+        $this->assertStringContainsString('Iwan', $invoiceHtml);
         $this->assertStringContainsString('Pihak Rumah Sakit', $invoiceHtml);
         $this->assertStringContainsString($rs->name, $invoiceHtml);
         $this->assertStringNotContainsString($cancelledOrder->nota_number, $invoiceHtml);

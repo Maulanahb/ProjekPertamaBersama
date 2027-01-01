@@ -337,7 +337,7 @@ def test_portal_history_pages_and_invoice_fit_mobile(page: Page, login_as):
 
     def eleven_orders(props):
         first = props["orders"][0]
-        props["orders"] = [dict(first, id=i, order_number=f"TEST-PO-{i:02d}") for i in range(1, 12)]
+        props["orders"] = [dict(first, id=i, order_number=f"TEST-PO-{i:02d}", order_date=f"2026-12-{12-i:02d}", delivery_date="2026-12-20") for i in range(1, 12)]
 
     _inject_document_props(page, "**/portal/orders", eleven_orders)
     page.goto("/portal/orders")
@@ -350,6 +350,11 @@ def test_portal_history_pages_and_invoice_fit_mobile(page: Page, login_as):
     page.get_by_role("button", name="Sebelumnya").click()
     page.locator("main select").filter(has=page.locator('option[value="asc"]')).select_option("asc")
     expect(rows.first).to_have_text("TEST-PO-11")
+    page.locator("#order-date").fill("05/12/2026")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_have_text("TEST-PO-07")
+    page.get_by_role("link", name="Kembali ke Dashboard").click()
+    expect(page).to_have_url(re.compile(r"/portal/dashboard$"))
     for path in ["/portal/orders", "/portal/invoices", "/portal/catalog", "/portal/orders/create"]:
         page.goto(path)
         expect(page.get_by_role("main")).to_be_visible()

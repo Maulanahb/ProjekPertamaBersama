@@ -181,7 +181,7 @@ class MonthlyInvoicePeriodExportTest extends TestCase
         $this->assertStringContainsString('112.500,00', $html);
         $this->assertStringContainsString('9,5', $html);
         $this->assertStringContainsString('6,25', $html);
-        $this->assertStringContainsString('Pak Iwan', $html);
+        $this->assertStringContainsString('Iwan', $html);
         $this->assertStringContainsString('Pihak Rumah Sakit', $html);
         $this->assertStringContainsString($rsA->name, $html);
         foreach (['SO-PEND-A', 'SO-CONF-A', 'SO-PREP-A', 'SO-CANC-A', 'SO-DISP-A', 'SO-OTHER-B', '011226-HSBL', 'SO-NOV-A', 'RAHASIA ADMIN INTERNAL', 'bukti-rahasia.jpg', '31.000', '99.999', '88.888'] as $forbidden) {

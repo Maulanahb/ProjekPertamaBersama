@@ -271,10 +271,10 @@
                 <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
                 <div class="sign-space">
                     @if (!$summary['is_draft_banner'] && !empty($ownerSignatureDataUri))
-                        <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Pak Iwan" class="sign-img">
+                        <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Iwan" class="sign-img">
                     @endif
                 </div>
-                <div class="sign-line">Pak Iwan</div>
+                <div class="sign-line">Iwan</div>
                 <div class="sign-role">Pemilik PT MAS Supply</div>
             </td>
             <td>

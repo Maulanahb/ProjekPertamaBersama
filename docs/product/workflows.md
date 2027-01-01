@@ -62,7 +62,7 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 ## FR-06 · Realisasi pengiriman
 
-Draf PO tetap tersedia melalui Lihat Semua Pesanan. Dashboard RS menampilkan lima pesanan terbaru. Dashboard dan riwayat diurutkan menurut tanggal PO terbaru, lalu ID terbesar jika tanggal sama. Riwayat memuat sepuluh pesanan per halaman. Duplikasi PO diperiksa untuk tanggal kirim yang sama. Riwayat dapat difilter menurut tanggal kirim. Katalog dan invoice dapat difilter per bulan. Jika kontrak bulan ini belum terbit, katalog menampilkan harga terakhir yang sudah terbit beserta periodenya.
+Draf PO tetap tersedia melalui Lihat Semua Pesanan. Dashboard RS menampilkan lima pesanan terbaru. Dashboard dan riwayat diurutkan menurut tanggal PO terbaru, lalu ID terbesar jika tanggal sama. Riwayat memuat sepuluh pesanan per halaman. Duplikasi PO diperiksa untuk tanggal kirim yang sama. Riwayat dapat difilter menurut tanggal PO dan menyediakan tautan Kembali ke Dashboard. Katalog dan invoice dapat difilter per bulan. Jika kontrak bulan ini belum terbit, katalog menampilkan harga terakhir yang sudah terbit beserta periodenya.
 
 Di portal RS, buka **Dashboard → Lihat Semua Pesanan → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
 

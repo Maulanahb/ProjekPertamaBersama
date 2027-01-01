@@ -63,15 +63,15 @@ class DocumentWebSignaturePrintTest extends TestCase
         // Guest dialihkan ke login
         $this->get(route('supply-orders.nota-print', $order))->assertRedirect(route('login'));
 
-        // Super Admin & Admin melihat harga, kanvas tanda tangan Pak Iwan + RS
+        // Super Admin & Admin melihat harga, kanvas tanda tangan Iwan + RS
         foreach ([$superAdmin, $admin] as $actor) {
             $res = $this->actingAs($actor)->get(route('supply-orders.nota-print', $order));
             $res->assertOk();
             $res->assertSee('digitalSignatureApp', false);
             $res->assertSee('signatureCanvas', false);
-            $res->assertSee('Pak Iwan');
+            $res->assertSee('Iwan')->assertDontSee('Pak Iwan');
             $res->assertSee('RS Hermina Pasuruan');
-            $res->assertSee('Ttd Pak Iwan');
+            $res->assertSee('Ttd Iwan');
             $res->assertSee('Ttd Rumah Sakit');
             $res->assertSee('Rp 425.000');
             $res->assertSee('CATATAN INTERNAL PENGIRIMAN');
@@ -90,7 +90,7 @@ class DocumentWebSignaturePrintTest extends TestCase
         // Customer pemilik RS melihat nota tanpa catatan internal; Customer RS lain ditolak 403
         $custARes = $this->actingAs($custA)->get(route('supply-orders.nota-print', $order));
         $custARes->assertOk();
-        $custARes->assertSee('Pak Iwan');
+        $custARes->assertSee('Iwan');
         $custARes->assertSee('RS Hermina Pasuruan');
         $custARes->assertDontSee('CATATAN INTERNAL PENGIRIMAN');
         $custARes->assertDontSee('CATATAN BARIS INTERNAL');
@@ -179,7 +179,7 @@ class DocumentWebSignaturePrintTest extends TestCase
             $single->assertOk();
             $single->assertSee('digitalSignatureApp', false);
             $single->assertSee('signatureCanvas', false);
-            $single->assertSee('Pak Iwan');
+            $single->assertSee('Iwan');
             $single->assertSee('RS Hermina Kepanjen Malang');
             $single->assertSee('220.000,00');
             $single->assertDontSee('CATATAN RAHASIA ADMIN INVOICE');
@@ -191,7 +191,7 @@ class DocumentWebSignaturePrintTest extends TestCase
             $period->assertOk();
             $period->assertSee('digitalSignatureApp', false);
             $period->assertSee('signatureCanvas', false);
-            $period->assertSee('Pak Iwan');
+            $period->assertSee('Iwan');
             $period->assertSee('RS Hermina Kepanjen Malang');
             $period->assertSee('021226-HKPN');
             $period->assertDontSee('CATATAN RAHASIA ADMIN INVOICE');
@@ -207,7 +207,7 @@ class DocumentWebSignaturePrintTest extends TestCase
         // Customer hanya boleh cetak invoice final miliknya sendiri
         $this->actingAs($custA)->get(route('monthly-invoices.print', $issuedInvoice))
             ->assertOk()
-            ->assertSee('Pak Iwan')
+            ->assertSee('Iwan')
             ->assertSee('RS Hermina Kepanjen Malang');
         $this->actingAs($custA)->get(route('monthly-invoices.print', $draftInvoice))->assertForbidden();
         $this->actingAs($custB)->get(route('monthly-invoices.print', $issuedInvoice))->assertForbidden();
@@ -370,7 +370,7 @@ class DocumentWebSignaturePrintTest extends TestCase
             'created_by' => $superAdmin->id,
         ]);
 
-        // 0. Kondisi bawaan (belum ada TTD tersimpan): PDF final & web print kosong (0 sign-img) di kolom Pak Iwan maupun RS, namun memuat 1 kop logo base64
+        // 0. Kondisi bawaan (belum ada TTD tersimpan): PDF final & web print kosong (0 sign-img) di kolom Iwan maupun RS, namun memuat 1 kop logo base64
         $this->assertNull($service->resolveDataUri());
         $defaultNotaHtml = view('pdf.ptmas-nota', [
             'draft' => false,
@@ -454,7 +454,7 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->assertOfficialPdfKop($notaDraftHtml);
         $this->assertStringContainsString('Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.', $notaDraftHtml);
         $this->assertStringContainsString('<table class="sign-table">', $notaDraftHtml);
-        $this->assertStringContainsString('Pak Iwan', $notaDraftHtml);
+        $this->assertStringContainsString('Iwan', $notaDraftHtml);
         $this->assertEmptyHospitalSignLine($notaDraftHtml, $rs->name);
 
         // Draft Surat Jalan Gudang: 0 prices, 0 owner signature images, no signature table
@@ -689,7 +689,7 @@ class DocumentWebSignaturePrintTest extends TestCase
     private function assertOwnerSignatureCount(int $expected, string $html): void
     {
         $this->assertSame($expected, substr_count($html, 'class="sign-img"'));
-        $this->assertSame($expected, substr_count($html, 'alt="Tanda tangan Pak Iwan"'));
+        $this->assertSame($expected, substr_count($html, 'alt="Tanda tangan Iwan"'));
     }
 
     private function assertOfficialPdfKop(string $html): void
@@ -726,7 +726,7 @@ class DocumentWebSignaturePrintTest extends TestCase
     private function assertEmptyHospitalWebSigner(string $html, string $hospitalName): void
     {
         $this->assertStringContainsString($hospitalName, $html);
-        $this->assertMatchesRegularExpression('/digitalSignatureApp\((?:&apos;|&#039;|\')Pak Iwan(?:&apos;|&#039;|\'),\s*(?:&apos;|&#039;|\'){2},/', $html);
+        $this->assertMatchesRegularExpression('/digitalSignatureApp\((?:&apos;|&#039;|\')Iwan(?:&apos;|&#039;|\'),\s*(?:&apos;|&#039;|\'){2},/', $html);
         $this->assertStringContainsString('( ............................................ )', $html);
     }
 
