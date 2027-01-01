@@ -106,7 +106,7 @@ class CustomerPortalIsolationTest extends TestCase
                 $line + ['source_index' => 2, 'po_unit_price' => 11000],
                 $line + ['source_index' => null],
             ],
-        ])->assertRedirect(route('portal.dashboard'));
+        ])->assertRedirect(route('portal.intakes.review', $draft));
         $payload = $draft->refresh()->parsed_payload;
         $this->assertSame('2026-01-30', $payload['order_date']);
         $this->assertFalse($payload['verified_items'][0]['price_discrepancy']);
@@ -356,7 +356,7 @@ class CustomerPortalIsolationTest extends TestCase
                     'notes' => 'potong dadu',
                 ],
             ],
-        ])->assertRedirect(route('portal.dashboard'));
+        ])->assertRedirect(route('portal.intakes.review', $draft));
 
         $draft->refresh();
         $this->assertSame('needs_review', $draft->status);
@@ -490,5 +490,123 @@ class CustomerPortalIsolationTest extends TestCase
         $rs->update(['is_active' => true]);
         $customerUser->update(['status' => UserStatus::TidakAktif]);
         $this->actingAs($customerUser)->get(route('order-intakes.file', $pdfIntake))->assertRedirect(route('login'));
+    }
+
+    public function test_customer_draft_autosaves_to_database_and_persists_after_relogin(): void
+    {
+        $customerA = Customer::factory()->create(['name' => 'RS Draft A', 'is_active' => true]);
+        $customerB = Customer::factory()->create(['name' => 'RS Draft B', 'is_active' => true]);
+        $userA = User::factory()->customer($customerA->id)->create();
+        $userB = User::factory()->customer($customerB->id)->create();
+
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Draft', 'unit' => 'kg', 'standard_price' => 29000, 'selling_price' => 40000, 'is_active' => true]);
+        $wortel = Ingredient::factory()->create(['name' => 'Wortel Draft', 'unit' => 'kg', 'standard_price' => 9000, 'selling_price' => 14000, 'is_active' => true]);
+        $this->publishTestPrices([$ayam->id => 40000, $wortel->id => 14000], $customerA->id);
+
+        $deliveryDate = today()->addDays(2)->toDateString();
+        $draft = OrderIntake::query()->create([
+            'customer_id' => $customerA->id,
+            'uploaded_by' => $userA->id,
+            'source_type' => 'text',
+            'status' => 'customer_draft',
+            'delivery_date' => $deliveryDate,
+            'parsed_payload' => [
+                'po_number' => 'PO-AUTOSAVE-A1',
+                'items' => [
+                    ['raw_name' => 'Ayam PO', 'unit' => 'kg', 'quantity' => 5, 'po_unit_price' => 38000],
+                    ['raw_name' => 'Barang Hapus', 'unit' => 'pcs', 'quantity' => 2, 'po_unit_price' => 15000],
+                ],
+            ],
+        ]);
+
+        // Tamu dan RS lain tidak dapat mengubah draf RS A
+        $this->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])->assertUnauthorized();
+        $this->actingAs($userB)
+            ->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])
+            ->assertForbidden();
+
+        // RS A menghapus baris 1, mengubah qty baris 0, mengosongkan satuan (WIP), menambah baris baru, dan mencoba spoof harga
+        $this->actingAs($userA)
+            ->patchJson(route('portal.intakes.save-draft', $draft), [
+                'delivery_date' => $deliveryDate,
+                'notes' => 'Kirim jam 7 pagi',
+                'items' => [
+                    [
+                        'source_index' => 0,
+                        'raw_name' => 'Ayam Fillet Revisi',
+                        'ingredient_id' => $ayam->id,
+                        'unit' => '',
+                        'quantity' => 7.5,
+                        'po_unit_price' => 1,
+                        'contract_price' => 1,
+                        'notes' => 'Potong dadu',
+                    ],
+                    [
+                        'source_index' => null,
+                        'raw_name' => 'Wortel Tambahan',
+                        'ingredient_id' => $wortel->id,
+                        'unit' => 'kg',
+                        'quantity' => 3,
+                        'po_unit_price' => 999,
+                        'notes' => null,
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('items_count', 2);
+
+        // Logout lalu login ulang: koreksi tersimpan di database, harga tidak ter-spoof, draf tampil di Kirim Pesanan
+        $this->post(route('logout'));
+        $this->actingAs($userA)
+            ->get(route('portal.orders.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('draftIntakes', 1)
+                ->where('draftIntakes.0.id', $draft->id)
+                ->where('draftIntakes.0.items_count', 2)
+            );
+
+        $this->actingAs($userA)
+            ->get(route('portal.intakes.review', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('intake.notes', 'Kirim jam 7 pagi')
+                ->where('matchedItems.0.source_index', 0)
+                ->where('matchedItems.0.raw_name', 'Ayam Fillet Revisi')
+                ->where('matchedItems.0.unit', '')
+                ->where('matchedItems.0.quantity', 7.5)
+                ->where('matchedItems.0.po_unit_price', 38000)
+                ->where('matchedItems.0.contract_price', 40000)
+                ->where('matchedItems.0.notes', 'Potong dadu')
+                ->where('matchedItems.1.source_index', null)
+                ->where('matchedItems.1.po_unit_price', null)
+                ->where('matchedItems.1.ingredient_id', $wortel->id)
+                ->missing('matchedItems.0.cost_price')
+            );
+
+        // Lengkapi satuan & kirim; tampil di pendingIntakes Dashboard, autosave ditolak 409 Conflict
+        $this->actingAs($userA)
+            ->post(route('portal.intakes.submit', $draft), [
+                'delivery_date' => $deliveryDate,
+                'notes' => 'Kirim jam 7 pagi',
+                'items' => [
+                    ['source_index' => 0, 'raw_name' => 'Ayam Fillet Revisi', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 7.5, 'notes' => 'Potong dadu'],
+                    ['source_index' => null, 'raw_name' => 'Wortel Tambahan', 'ingredient_id' => $wortel->id, 'unit' => 'kg', 'quantity' => 3],
+                ],
+            ])
+            ->assertRedirect(route('portal.intakes.review', $draft));
+
+        $this->actingAs($userA)
+            ->get(route('portal.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('pendingIntakes', 1)
+                ->where('pendingIntakes.0.id', $draft->id)
+                ->missing('draftIntakes')
+            );
+
+        $this->actingAs($userA)
+            ->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])
+            ->assertStatus(409);
     }
 }

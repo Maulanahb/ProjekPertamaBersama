@@ -90,6 +90,7 @@ Gunakan ulang komponen berikut sebelum membuat elemen baru:
    - Jangan pernah merender kolom harga beli (`standard_price`/`unit_price`) atau tombol kelola PO vendor bagi role `gudang`.
    - Split-screen review intake ([OrderIntakes/Review.tsx](resources/js/Pages/OrderIntakes/Review.tsx)) menampilkan dokumen asli di panel kiri dan tabel pemetaan item + catatan di panel kanan.
 2. **Portal Rumah Sakit (`CustomerPortal/*`)**:
+   - Dashboard RS memakai navigasi biru dan dua kartu ringkasan. Login menampilkan logo dan nama lengkap perusahaan.
    - Alur pengiriman PO memakai indikator progres 2 langkah (`1. Unggah / Tempel PO` -> `2. Crosscheck & Revisi Tabel` -> `3. Diverifikasi Admin PT MAS`) pada [CreateOrder.tsx](resources/js/Pages/CustomerPortal/CreateOrder.tsx) dan [ReviewIntake.tsx](resources/js/Pages/CustomerPortal/ReviewIntake.tsx).
    - Hanya tampilkan **Harga Kontrak**; jangan tampilkan informasi HPP/harga beli internal PT MAS.
 

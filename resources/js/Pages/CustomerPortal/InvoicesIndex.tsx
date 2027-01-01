@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { MonthInput } from '@/Components/Forms/FormInputs';
+import Button from '@/Components/Ui/Button';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Card from '@/Components/Ui/Card';
@@ -20,7 +23,10 @@ interface Props {
 }
 
 export default function CustomerPortalInvoicesIndex({ customerName, invoices, paymentGuide }: Props) {
-    const published = invoices.filter((inv) => ['issued', 'sent', 'paid'].includes(inv.status));
+    const [month, setMonth] = useState('');
+    const published = invoices.filter((inv) =>
+        ['issued', 'sent', 'paid'].includes(inv.status) && (!month || inv.billing_period === month),
+    );
     const company = paymentGuide?.company_name || 'PT MAS Supply';
     const contact = [paymentGuide?.phone_display, paymentGuide?.email].filter(Boolean).join(' atau ');
 
@@ -55,6 +61,11 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                 <h2 id="published-invoices" className="border-b border-line px-5 py-4 font-semibold text-ink">
                     {`Daftar Invoice (${published.length})`}
                 </h2>
+                <div className="flex flex-wrap items-center gap-3 px-5 py-3">
+                    <label htmlFor="billing-period" className="text-sm font-medium text-ink">Bulan tagihan</label>
+                    <MonthInput id="billing-period" value={month} onChange={setMonth} />
+                    <Button variant="outline" onClick={() => setMonth('')}>Semua bulan</Button>
+                </div>
                 <div className="table-region max-h-[70vh] overflow-x-auto" tabIndex={0} role="region" aria-labelledby="published-invoices">
                     <table className="w-full min-w-[900px] text-left text-sm text-ink">
                         <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted [&_th]:px-4 [&_th]:py-3">
@@ -72,11 +83,11 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                             {published.length === 0 && (
                                 <tr>
                                     <td colSpan={7} className="py-8 text-center text-muted">
-                                        <p className="font-medium text-ink">Belum ada invoice bulanan yang diterbitkan.</p>
+                                        <p className="font-medium text-ink">{month ? 'Tidak ada invoice untuk bulan ini.' : 'Belum ada invoice bulanan yang diterbitkan.'}</p>
                                         <p className="mt-1 text-xs text-muted">
                                             Invoice diterbitkan oleh {company} setelah nota pengiriman terealisasi direkap pada akhir periode.{' '}
                                             <AppLink href="/portal/orders" routeName="portal.orders.index" className="font-semibold text-primary underline">
-                                                Lihat Riwayat &amp; Nota
+                                                Lihat Semua Pesanan
                                             </AppLink>
                                         </p>
                                     </td>

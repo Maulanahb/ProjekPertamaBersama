@@ -42,6 +42,16 @@ export function FormField({
     );
 }
 
+export function RequiredFieldsLegend() {
+    return (
+        <p className="text-xs text-muted">
+            Kolom bertanda{' '}
+            <span aria-hidden="true" className="font-semibold text-danger-text">*</span>{' '}
+            wajib diisi.
+        </p>
+    );
+}
+
 export function TextInput({
     className = '',
     ...rest

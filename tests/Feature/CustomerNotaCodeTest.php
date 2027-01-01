@@ -180,7 +180,7 @@ class CustomerNotaCodeTest extends TestCase
             'supply_order_id' => $historicOrder->id,
         ]);
 
-        $this->assertSame('PO-011226-HTKP', $historicOrder->order_number);
+        $this->assertSame('011226-HTKP', $historicOrder->order_number);
         $this->assertSame('011226-HTKP', $historicOrder->nota_number);
 
         $this->actingAs($this->admin)->put(route('customers.update', $customer), [
@@ -193,11 +193,11 @@ class CustomerNotaCodeTest extends TestCase
         $historicIntake->refresh();
         $customer->refresh();
 
-        $this->assertSame('PO-011226-HTKP', $historicOrder->order_number);
+        $this->assertSame('011226-HTKP', $historicOrder->order_number);
         $this->assertSame('011226-HTKP', $historicOrder->nota_number);
-        $this->assertSame('PO-011226-HTKP', $historicIntake->parsed_payload['po_number']);
+        $this->assertSame('011226-HTKP', $historicIntake->parsed_payload['po_number']);
 
-        $this->assertSame('PO-011226-HTK2', OrderIntake::poNumber($customer));
+        $this->assertSame('011226-HTK2', OrderIntake::poNumber($customer));
         $this->assertSame('011226-HTK2', SupplyOrder::generateNotaNumber($customer));
     }
 

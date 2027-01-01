@@ -1,0 +1,49 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\Customer;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+class CarryDecemberHospitalPricesSeeder extends Seeder
+{
+    public function run(): void
+    {
+        if (! app()->environment('local', 'testing') && ! (app()->environment('staging')
+            && getenv('PTMAS_JANUARY_PRICES') === 'develop' && DB::getDriverName() === 'pgsql'
+            && preg_match('/(^|[_-])(dev|develop|staging)([_-]|$)/i', DB::getDatabaseName()))) {
+            throw new RuntimeException('Hanya untuk data lokal dan develop.');
+        }
+
+        DB::transaction(function (): void {
+            foreach (['HTKP', 'HKPN', 'HPSN', 'HBBD'] as $code) {
+                $customer = Customer::where('nota_code', $code)->where('is_active', true)->lockForUpdate()->sole();
+                $published = DB::table('price_periods')->where('customer_id', $customer->id)->whereNotNull('published_at');
+                $december = (clone $published)->where('starts_on', '<=', '2026-12-31')
+                    ->where('ends_on', '>=', '2026-12-31')->lockForUpdate()->sole();
+                $prices = json_decode($december->prices, true, 512, JSON_THROW_ON_ERROR);
+                if (! $prices) {
+                    throw new RuntimeException('Harga Desember kosong.');
+                }
+                $january = (clone $published)->where('starts_on', '<=', '2027-01-31')
+                    ->where('ends_on', '>=', '2027-01-01')->lockForUpdate()->get();
+                foreach ($january as $period) {
+                    if ($period->starts_on !== '2027-01-01' || $period->ends_on !== '2027-01-31') {
+                        throw new RuntimeException('Periode Januari parsial harus ditinjau.');
+                    }
+                    if (json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR) == $prices) {
+                        continue 2;
+                    }
+                }
+                DB::table('price_periods')->whereIn('id', $january->pluck('id'))->update(['published_at' => null, 'updated_at' => now()]);
+                DB::table('price_periods')->insert([
+                    'customer_id' => $customer->id, 'starts_on' => '2027-01-01', 'ends_on' => '2027-01-31',
+                    'prices' => $december->prices, 'published_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+        });
+        $this->command?->info('Empat kontrak RS Januari 2027 sesuai Desember 2026.');
+    }
+}

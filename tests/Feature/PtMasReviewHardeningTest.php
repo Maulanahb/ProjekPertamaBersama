@@ -122,6 +122,7 @@ class PtMasReviewHardeningTest extends TestCase
 
     public function test_critical_3_fulfill_prevents_double_stock_deduction_revert_and_post_invoice_mutation(): void
     {
+        $this->travelTo('2026-12-16 10:00:00');
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $rs = Customer::query()->create(['name' => 'RS Malang', 'email' => 'rs2@m.test', 'is_active' => true]);

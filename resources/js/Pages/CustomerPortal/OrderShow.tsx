@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -30,6 +31,7 @@ interface Props {
 }
 
 export default function CustomerPortalOrderShow({ order }: Props) {
+    const fromDashboard = new URLSearchParams(usePage().url.split('?')[1]).get('from') === 'dashboard';
     const meta = getSupplyOrderStatus(order.status);
     return (
         <ErpLayout title={`Detail Pesanan ${order.order_number}`}>
@@ -47,7 +49,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="printer" className="h-4 w-4" />
-                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota Final PDF'}</span>
+                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota PDF'}</span>
                             </a>
                         )}
                         {order.invoice_pdf_url && (
@@ -62,12 +64,12 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                             </a>
                         )}
                         <AppLink
-                            href="/portal/orders"
-                            routeName="portal.orders.index"
+                            href={fromDashboard ? '/portal/dashboard' : '/portal/orders'}
+                            routeName={fromDashboard ? 'portal.dashboard' : 'portal.orders.index'}
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali ke Pesanan
+                            Kembali ke {fromDashboard ? 'Dashboard' : 'Riwayat'}
                         </AppLink>
                     </div>
                 }
