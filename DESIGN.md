@@ -128,4 +128,4 @@ Setiap perubahan pada `resources/js/` atau `resources/css/` wajib melalui:
 3. `npm run build` (build Vite bersih).
 4. Uji fitur Inertia (`php artisan test --compact`) serta pengecekan tampilan desktop & mobile.
 
-Portal RS dan halaman masuk memakai palet biru. Dashboard RS menampilkan dua kartu dan lima pesanan terbaru.
+Portal RS dan halaman masuk memakai palet biru. Panel masuk menampilkan simbol putih di atas ilustrasi armada pada desktop dan simbol berwarna pada ponsel. Animasi masuk mengikuti preferensi pengurangan gerak. Dashboard RS menampilkan dua kartu dan lima pesanan terbaru.

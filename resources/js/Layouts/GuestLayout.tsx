@@ -2,7 +2,6 @@ import { Head } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 
-
 export interface GuestLayoutProps {
     title?: string;
     back?: ReactNode;
@@ -18,7 +17,6 @@ export default function GuestLayout({
     hideAccountRequestFooter = false,
     children,
 }: GuestLayoutProps) {
-
     const currentYear = new Date().getFullYear();
 
     return (
@@ -26,11 +24,22 @@ export default function GuestLayout({
             <Head title={title} />
 
             <div data-portal="rs" className="min-h-screen lg:grid lg:grid-cols-2">
-                <aside className="hidden min-h-screen flex-col justify-center gap-8 bg-gradient-to-br from-slate-900 via-blue-950 to-blue-900 px-16 text-white lg:flex">
-                    <img className="w-64 rounded-xl bg-white p-4" src="/images/logo-ptmas.png" alt="PT MAS" />
-                    <div className="max-w-lg">
-                        <p className="text-3xl font-bold leading-tight">PT. Manggala Areta Solusindo</p>
-                        <p className="mt-4 text-lg leading-relaxed text-blue-100">Portal pemesanan dan pengiriman bahan makanan untuk rumah sakit.</p>
+                <aside className="relative isolate hidden min-h-screen overflow-hidden bg-[#102650] text-white lg:block">
+                    <img
+                        src="/images/login-hero-trucks.jpg"
+                        alt=""
+                        className="login-fleet absolute inset-x-0 bottom-0 -z-20 h-[68%] w-full object-cover object-[center_47%]"
+                    />
+                    <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,#102650_0%,#173b76_32%,rgba(23,59,118,0.94)_40%,rgba(20,48,94,0.5)_58%,rgba(13,34,73,0.08)_78%)]" />
+                    <div className="login-brand px-[9%] pt-[clamp(3rem,9vh,7rem)] pb-12">
+                        <img src="/images/logo-ptmas-mark.png" alt="PT MAS" width="363" height="108"
+                            className="mb-8 w-36 brightness-0 invert xl:w-44" />
+                        <p className="text-[clamp(2.25rem,3.65vw,4.25rem)] font-bold leading-[1.08] tracking-[-0.035em]">
+                            PT. Manggala<br />Areta Solusindo
+                        </p>
+                        <p className="mt-5 max-w-[36ch] text-base leading-relaxed text-blue-50 xl:text-lg">
+                            Kami memasok bahan makanan untuk dapur rumah sakit, dari pemesanan hingga pengiriman.
+                        </p>
                     </div>
                 </aside>
 
@@ -44,8 +53,8 @@ export default function GuestLayout({
                     <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 sm:py-10">
                         <div className="w-full max-w-md">
                             <div className="mb-6 flex items-center gap-3 lg:hidden">
-                                <img src="/images/logo-ptmas.png" className="w-28 shrink-0" alt="PT MAS" />
-                                <span className="text-base font-bold text-ink">PT. Manggala Areta Solusindo</span>
+                                <img src="/images/logo-ptmas-mark.png" className="w-20 shrink-0 sm:w-24" alt="" />
+                                <span className="text-base font-bold leading-tight text-ink">PT. Manggala Areta Solusindo</span>
                             </div>
 
                             {intro && <div className="mb-6">{intro}</div>}
