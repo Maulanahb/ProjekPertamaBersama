@@ -73,7 +73,7 @@ class PortalController extends Controller
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
-            ->latest('created_at')
+            ->latest('order_date')
             ->latest('id')
             ->limit(5)
             ->get()
@@ -304,16 +304,15 @@ class PortalController extends Controller
         $customer = $this->requireCustomer($request);
         $period = $request->validate(['period' => ['nullable', 'date_format:Y-m']])['period'] ?? today()->format('Y-m');
         $month = Carbon::createFromFormat('!Y-m', $period);
-        $prices = DB::table('price_periods')
+        $pricePeriod = DB::table('price_periods')
             ->whereNotNull('published_at')
             ->where(function (Builder $query) use ($customer): void {
                 $query->where('customer_id', $customer->id)->orWhereNull('customer_id');
             })
             ->orderByRaw('CASE WHEN customer_id IS NULL THEN 1 ELSE 0 END')
-            ->where('starts_on', '<=', $month->copy()->endOfMonth()->toDateString())
-            ->where('ends_on', '>=', $month->toDateString())
-            ->latest('starts_on')->value('prices');
-        $prices = json_decode($prices ?? '[]', true, 512, JSON_THROW_ON_ERROR);
+            ->where('starts_on', '<=', $month->isCurrentMonth() ? today()->toDateString() : $month->copy()->endOfMonth()->toDateString())
+            ->latest('starts_on')->first(['prices', 'starts_on', 'ends_on', 'customer_id']);
+        $prices = json_decode($pricePeriod?->prices ?? '[]', true, 512, JSON_THROW_ON_ERROR);
         $search = strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
 
@@ -349,6 +348,12 @@ class PortalController extends Controller
         return Inertia::render('CustomerPortal/Catalog', [
             'customerName' => $customer->name,
             'period' => $period,
+            'priceSource' => $pricePeriod ? [
+                'start' => $pricePeriod->starts_on,
+                'end' => $pricePeriod->ends_on,
+                'fallback' => $pricePeriod->ends_on < ($month->isCurrentMonth() ? today() : $month)->toDateString(),
+                'global' => $pricePeriod->customer_id === null,
+            ] : null,
             'items' => $items,
             'categories' => $categories,
             'filters' => [
@@ -367,7 +372,7 @@ class PortalController extends Controller
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
-            ->latest('created_at')
+            ->latest('order_date')
             ->latest('id')
             ->get()
             ->map(static function (SupplyOrder $o) use ($customer): array {
@@ -685,7 +690,7 @@ class PortalController extends Controller
             } else {
                 // PENTING: Jangan pernah kirim cost_price (harga beli modal PT MAS) ke Customer!
                 $matchedItems = array_map(static function (array $row): array {
-                    unset($row['cost_price']);
+                    unset($row['cost_price'], $row['notes']);
 
                     return $row;
                 }, $this->matcher->matchItems($customer->id, $rawItems, $period, $contractPrices));

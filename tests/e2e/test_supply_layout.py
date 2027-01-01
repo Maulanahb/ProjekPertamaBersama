@@ -311,13 +311,40 @@ def test_admin_margin_three_tabs_inline_rs_and_form_errors(page: Page, login_as)
     check_layout(page)
 
 
+def test_portal_history_pages_and_invoice_fit_mobile(page: Page, login_as):
+    login_as("customer")
+    page.set_viewport_size({"width": 390, "height": 844})
+
+    def eleven_orders(props):
+        first = props["orders"][0]
+        props["orders"] = [dict(first, id=i, order_number=f"TEST-PO-{i:02d}") for i in range(1, 12)]
+
+    _inject_document_props(page, "**/portal/orders", eleven_orders)
+    page.goto("/portal/orders")
+    rows = page.locator("main").get_by_text(re.compile(r"^TEST-PO-")).filter(visible=True)
+    expect(rows).to_have_count(10)
+    expect(rows.first).to_have_text("TEST-PO-01")
+    page.get_by_role("button", name="Berikutnya").click()
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_have_text("TEST-PO-11")
+    page.get_by_role("button", name="Sebelumnya").click()
+    page.locator("main select").filter(has=page.locator('option[value="asc"]')).select_option("asc")
+    expect(rows.first).to_have_text("TEST-PO-11")
+    for path in ["/portal/orders", "/portal/invoices", "/portal/catalog", "/portal/orders/create"]:
+        page.goto(path)
+        expect(page.get_by_role("main")).to_be_visible()
+        page.wait_for_function("document.documentElement.scrollWidth <= 390", timeout=3000)
+
+
 def test_portal_dashboard_mobile_cards_at_390(page: Page, login_as):
     login_as("customer")
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto("/portal/dashboard")
     page.evaluate("document.fonts.ready")
     expect(page.locator("dl")).to_be_visible()
-    expect(page.get_by_text("Menunggu Verifikasi")).to_be_visible()
+    expect(page.get_by_text("Pengiriman Selesai", exact=True)).to_be_visible()
+    expect(page.get_by_text("Menunggu Verifikasi", exact=True)).to_have_count(0)
+    expect(page.get_by_role("link", name="Lihat Semua Pesanan")).to_be_visible()
     expect(page.locator("table:visible")).to_have_count(0)
     page.wait_for_function("document.documentElement.scrollWidth <= 390", timeout=3000)
 

@@ -147,7 +147,7 @@ export default function CustomerPortalOrdersIndex({
                     <DateInput id="delivery-date" value={deliveryDate} onChange={value => { setDeliveryDate(value); setPage(1); }} />
                 </div>
                 <label className="grid gap-1 text-sm font-medium text-ink">
-                    Urutkan pesanan
+                    Urutkan tanggal PO
                     <select className="rounded-lg border-line text-sm" value={newestFirst ? 'desc' : 'asc'}
                         onChange={(event) => { setNewestFirst(event.target.value === 'desc'); setPage(1); }}>
                         <option value="desc">Terbaru</option>
@@ -180,8 +180,9 @@ export default function CustomerPortalOrdersIndex({
                                             {order.nota_number && (
                                                 <p className="text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</p>
                                             )}
+                                            {order.external_po_number && <p className="break-all text-muted">{order.external_po_number}</p>}
                                             <p className="mt-0.5 text-muted tabular-nums">
-                                                {`PO: ${order.external_po_number?.trim() || '-'} · Kirim ${formatCompactDate(order.delivery_date)} · ${order.items_count} item`}
+                                                {`PO ${formatCompactDate(order.order_date)} · Kirim ${formatCompactDate(order.delivery_date)} · ${order.items_count} item`}
                                             </p>
                                         </div>
                                         <Badge variant={meta.variant}>{meta.label}</Badge>
@@ -225,7 +226,7 @@ export default function CustomerPortalOrdersIndex({
                             <tr>
                                 <th scope="col" className="px-4 py-3">Pesanan / Nota</th>
                                 <th scope="col" className="px-4 py-3">No. PO RS</th>
-                                <th scope="col" className="px-4 py-3">Tgl Kirim</th>
+                                <th scope="col" className="px-4 py-3">Tanggal PO / Kirim</th>
                                 <th scope="col" className="px-4 py-3 text-right">Item</th>
                                 <th scope="col" className="px-4 py-3 text-right">Total Harga Jual</th>
                                 <th scope="col" className="px-4 py-3">Status</th>
@@ -251,7 +252,10 @@ export default function CustomerPortalOrdersIndex({
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>
-                                            <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(order.delivery_date)}</td>
+                                            <td className="px-4 py-3 text-xs tabular-nums">
+                                                <span className="block font-semibold text-ink">{formatCompactDate(order.order_date)}</span>
+                                                <span className="text-muted">Kirim {formatCompactDate(order.delivery_date)}</span>
+                                            </td>
                                             <td className="px-4 py-3 text-right tabular-nums">{order.items_count}</td>
                                             <td className="px-4 py-3 text-right font-semibold tabular-nums">
                                                 {formatRupiah(order.total_sell_amount ?? 0)}

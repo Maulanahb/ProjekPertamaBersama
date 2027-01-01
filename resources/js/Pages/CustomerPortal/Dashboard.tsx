@@ -74,7 +74,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
     return (
         <ErpLayout title="Dashboard">
             <PageHeader
-                eyebrow={`Portal Klien RS · ${customer.city ?? 'Jawa Timur & Bali'}`}
+                eyebrow={`Dashboard RS · ${customer.city ?? 'Jawa Timur & Bali'}`}
                 title={customer.name}
                 subtitle="Kirim PO (PDF, foto, teks WA, atau Excel) dan pantau status kirim serta nota di satu tempat."
                 actions={
@@ -122,6 +122,119 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 </div>
             </dl>
 
+            <div className="bento-card mb-5 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+                    <h2 className="text-base font-semibold text-ink">Pesanan &amp; Nota Terbaru</h2>
+                    <AppLink
+                        href="/portal/orders"
+                        routeName="portal.orders.index"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-blue-50 px-4 text-sm font-semibold text-blue-800 hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        Lihat Semua Pesanan <Icon name="arrow-right" className="h-4 w-4" />
+                    </AppLink>
+                </div>
+
+                {/* Mobile cards (< md) */}
+                <div className="divide-y divide-line md:hidden">
+                    {recentOrders.length === 0 ? (
+                        <p className="px-4 py-8 text-center text-sm text-muted">
+                            Belum ada riwayat pesanan. Klik &ldquo;Kirim Pesanan Baru&rdquo; untuk memulai.
+                        </p>
+                    ) : (
+                        recentOrders.map((order) => {
+                            const meta = getSupplyOrderStatus(order.status);
+                            return (
+                                <div key={order.id} className="space-y-2.5 p-4 text-xs">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="font-semibold text-ink tabular-nums">{order.order_number}</p>
+                                            {order.nota_number && (
+                                                <p className="text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</p>
+                                            )}
+                                            {order.external_po_number && <p className="break-all text-muted">{order.external_po_number}</p>}
+                                            <p className="mt-0.5 text-muted tabular-nums">
+                                                {`PO ${formatCompactDate(order.order_date)} · Kirim ${formatCompactDate(order.delivery_date)}`}
+                                            </p>
+                                        </div>
+                                        <Badge variant={meta.variant}>{meta.label}</Badge>
+                                    </div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <span className="text-sm font-semibold text-ink tabular-nums">
+                                            {formatRupiah(order.total_sell_amount)}
+                                        </span>
+                                        <AppLink
+                                            href={`/portal/orders/${order.id}`}
+                                            routeName="portal.orders.show"
+                                            className="inline-flex min-h-9 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                        >
+                                            Lihat Detail
+                                        </AppLink>
+                                    </div>
+                                </div>
+                            );
+                        })
+                    )}
+                </div>
+
+                {/* Desktop table (>= md) */}
+                <div role="region" aria-label="Pesanan dan nota terbaru" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 md:block">
+                    <table className="w-full min-w-[700px] text-left text-sm">
+                        <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
+                            <tr>
+                                <th scope="col" className="px-4 py-3">Pesanan / Nota</th>
+                                <th scope="col" className="px-4 py-3">No. PO RS</th>
+                                <th scope="col" className="px-4 py-3">Tanggal PO / Kirim</th>
+                                <th scope="col" className="px-4 py-3 text-right">Total Harga Jual</th>
+                                <th scope="col" className="px-4 py-3">Status</th>
+                                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                            {recentOrders.length === 0 ? (
+                                <tr>
+                                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted">
+                                        Belum ada riwayat pesanan. Klik &ldquo;Kirim Pesanan Baru&rdquo; untuk memulai.
+                                    </td>
+                                </tr>
+                            ) : (
+                                recentOrders.map((order) => {
+                                    const meta = getSupplyOrderStatus(order.status);
+                                    return (
+                                        <tr key={order.id} className="hover:bg-surface-low/50">
+                                            <td className="px-4 py-3">
+                                                <div className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</div>
+                                                {order.nota_number && (
+                                                    <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>
+                                            <td className="px-4 py-3 text-xs tabular-nums">
+                                                <span className="block font-semibold text-ink">{formatCompactDate(order.order_date)}</span>
+                                                <span className="text-muted">Kirim {formatCompactDate(order.delivery_date)}</span>
+                                            </td>
+                                            <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                                                {formatRupiah(order.total_sell_amount)}
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <Badge variant={meta.variant}>{meta.label}</Badge>
+                                            </td>
+                                            <td className="px-4 py-3 text-right">
+                                                <AppLink
+                                                    href={`/portal/orders/${order.id}`}
+                                                    routeName="portal.orders.show"
+                                                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                                >
+                                                    Lihat Detail
+                                                </AppLink>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
             <ActionQueueCard
                 items={safeActionQueue}
                 title="Perlu Tindak Lanjut"
@@ -159,118 +272,6 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                     </div>
                 </div>
             )}
-
-
-
-            <div className="bento-card overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
-                    <h2 className="text-base font-semibold text-ink">Pesanan &amp; Nota Terbaru</h2>
-                    <AppLink
-                        href="/portal/orders"
-                        routeName="portal.orders.index"
-                        className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 inline-flex items-center text-xs font-semibold text-mas-green hover:underline"
-                    >
-                        Lihat Semua Pesanan
-                    </AppLink>
-                </div>
-
-                {/* Mobile cards (< md) */}
-                <div className="divide-y divide-line md:hidden">
-                    {recentOrders.length === 0 ? (
-                        <p className="px-4 py-8 text-center text-sm text-muted">
-                            Belum ada riwayat pesanan. Klik &ldquo;Kirim Pesanan Baru&rdquo; untuk memulai.
-                        </p>
-                    ) : (
-                        recentOrders.map((order) => {
-                            const meta = getSupplyOrderStatus(order.status);
-                            return (
-                                <div key={order.id} className="space-y-2.5 p-4 text-xs">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <p className="font-semibold text-ink tabular-nums">{order.order_number}</p>
-                                            {order.nota_number && (
-                                                <p className="text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</p>
-                                            )}
-                                            <p className="mt-0.5 text-muted tabular-nums">
-                                                {`PO: ${order.external_po_number?.trim() || '-'} · Kirim ${formatCompactDate(order.delivery_date)}`}
-                                            </p>
-                                        </div>
-                                        <Badge variant={meta.variant}>{meta.label}</Badge>
-                                    </div>
-                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                        <span className="text-sm font-semibold text-ink tabular-nums">
-                                            {formatRupiah(order.total_sell_amount)}
-                                        </span>
-                                        <AppLink
-                                            href={`/portal/orders/${order.id}`}
-                                            routeName="portal.orders.show"
-                                            className="inline-flex min-h-9 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
-                                        >
-                                            Lihat Detail
-                                        </AppLink>
-                                    </div>
-                                </div>
-                            );
-                        })
-                    )}
-                </div>
-
-                {/* Desktop table (>= md) */}
-                <div role="region" aria-label="Pesanan dan nota terbaru" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 md:block">
-                    <table className="w-full min-w-[700px] text-left text-sm">
-                        <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
-                            <tr>
-                                <th scope="col" className="px-4 py-3">Pesanan / Nota</th>
-                                <th scope="col" className="px-4 py-3">No. PO RS</th>
-                                <th scope="col" className="px-4 py-3">Tgl Kirim</th>
-                                <th scope="col" className="px-4 py-3 text-right">Total Harga Jual</th>
-                                <th scope="col" className="px-4 py-3">Status</th>
-                                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                            {recentOrders.length === 0 ? (
-                                <tr>
-                                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted">
-                                        Belum ada riwayat pesanan. Klik &ldquo;Kirim Pesanan Baru&rdquo; untuk memulai.
-                                    </td>
-                                </tr>
-                            ) : (
-                                recentOrders.map((order) => {
-                                    const meta = getSupplyOrderStatus(order.status);
-                                    return (
-                                        <tr key={order.id} className="hover:bg-surface-low/50">
-                                            <td className="px-4 py-3">
-                                                <div className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</div>
-                                                {order.nota_number && (
-                                                    <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>
-                                            <td className="px-4 py-3 text-xs tabular-nums">{formatCompactDate(order.delivery_date)}</td>
-                                            <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                                                {formatRupiah(order.total_sell_amount)}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <Badge variant={meta.variant}>{meta.label}</Badge>
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
-                                                <AppLink
-                                                    href={`/portal/orders/${order.id}`}
-                                                    routeName="portal.orders.show"
-                                                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
-                                                >
-                                                    Lihat Detail
-                                                </AppLink>
-                                            </td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
         </ErpLayout>
     );
 }

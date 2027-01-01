@@ -111,25 +111,6 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                 </Card>
             </dl>
 
-            <Card className="mb-5">
-                <h2 className="font-semibold text-ink">Panduan Pembayaran &amp; Konfirmasi</h2>
-                <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-ink">
-                    <li>Unduh PDF invoice dan cocokkan tagihannya dengan Nota Kirim rumah sakit Anda.</li>
-                    <li>
-                        {`Bayar sesuai termin (TOP) dan tanggal jatuh tempo di invoice. Gunakan rekening resmi ${company} yang tercantum pada invoice atau kontrak. Cantumkan nomor invoice pada berita transfer.`}
-                    </li>
-                    <li>
-                        {`Kirim bukti transfer ke tim keuangan ${company}`}
-                        {contact ? (
-                            <> melalui <strong className="break-words">{contact}</strong>{paymentGuide?.hours_label ? ` (${paymentGuide.hours_label})` : ''}</>
-                        ) : (
-                            ' melalui kanal kontak resmi yang tercantum pada dokumen invoice/kontrak'
-                        )}.
-                        Pengunggahan bukti transfer tidak otomatis melunasi invoice; status berubah menjadi Lunas setelah dana diverifikasi.
-                    </li>
-                </ol>
-            </Card>
-
             <Card padding={false} className="overflow-hidden">
                 <h2 id="published-invoices" className="border-b border-line px-5 py-4 font-semibold text-ink">
                     {`Daftar Invoice (${published.length})`}
@@ -273,6 +254,13 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                     </table>
                 </div>
             </Card>
+            <details className="mt-4 rounded-xl border border-line bg-white px-5 py-3 text-sm">
+                <summary className="cursor-pointer font-semibold text-ink">Cara bayar dan konfirmasi</summary>
+                <p className="mt-2 leading-relaxed text-muted">
+                    Transfer ke rekening resmi {company} pada invoice. Cantumkan nomor invoice, lalu kirim bukti ke {contact || 'tim keuangan PT MAS'}.
+                    Status berubah menjadi Lunas setelah verifikasi.
+                </p>
+            </details>
         </ErpLayout>
     );
 }

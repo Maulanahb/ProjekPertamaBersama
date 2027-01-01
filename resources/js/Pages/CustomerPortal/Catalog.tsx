@@ -7,7 +7,7 @@ import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatPeriodMonth, formatRupiah } from '@/lib/units';
 import type { Paginated } from '@/types/pagination';
 
 interface CatalogRow {
@@ -21,12 +21,13 @@ interface CatalogRow {
 interface Props {
     customerName: string;
     period: string;
+    priceSource: { start: string; end: string; fallback: boolean; global: boolean } | null;
     items: Paginated<CatalogRow>;
     categories: string[];
     filters: { search: string; category: string };
 }
 
-export default function CustomerPortalCatalog({ customerName, period, items, categories, filters }: Props) {
+export default function CustomerPortalCatalog({ customerName, period, priceSource, items, categories, filters }: Props) {
     const [month, setMonth] = useState(period);
     const [search, setSearch] = useState(filters.search);
     const [category, setCategory] = useState(filters.category);
@@ -39,7 +40,7 @@ export default function CustomerPortalCatalog({ customerName, period, items, cat
     return (
         <ErpLayout title="Daftar Harga Jual">
             <PageHeader
-                eyebrow={`Katalog Aktif Periode ${formatPeriodMonth(period)}`}
+                eyebrow={`Periode pilihan ${formatPeriodMonth(period)}`}
                 title={`Daftar Harga Jual — ${customerName}`}
                 subtitle={`Menampilkan ${items.total} item bahan baku aktif PT MAS yang berlaku untuk rumah sakit Anda.`}
                 actions={
@@ -64,6 +65,13 @@ export default function CustomerPortalCatalog({ customerName, period, items, cat
                 }
             />
 
+            {priceSource && (priceSource.fallback || priceSource.global) && (
+                <p role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                    {priceSource.fallback ? 'Harga periode ini belum tersedia. ' : ''}
+                    {priceSource.global ? 'Harga umum PT MAS' : 'Harga kontrak terakhir RS'} berlaku dari {formatCompactDate(priceSource.start)} sampai {formatCompactDate(priceSource.end)}.
+                    {priceSource.fallback && ' Harga ini menjadi acuan sementara sampai admin mengonfirmasi pesanan.'}
+                </p>
+            )}
             <form onSubmit={applyFilter} className="bento-card mb-5 flex flex-wrap items-center gap-3 p-4">
                 <MonthInput aria-label="Periode harga" value={month} onChange={setMonth} required />
                 <input

@@ -478,7 +478,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             </div>
 
             {isEditable && issueCount > 0 && (
-                <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm text-amber-950">
+                <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-l-4 border-yellow-400 bg-yellow-100 px-5 py-4 text-sm text-amber-950">
                     <div role="status" className="min-w-0 flex-1 basis-72 space-y-1">
                         <p className="font-semibold">{issueCount} dari {rows.length} baris perlu diperiksa</p>
                         {(missingNames > 0 || missingUnits > 0 || invalidQty > 0) && (
@@ -850,6 +850,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 {rows.map((row, idx) => {
                                     const qtyNum = parseLocaleDecimal(row.quantity);
                                     const price = linePrices[idx];
+                                    const listedPrice = periodPricing && row.ingredient_id ? prices[row.ingredient_id] : undefined;
                                     const subtotal = qtyNum * (price ?? 0);
                                     if (reviewRows && !reviewRows.has(idx)) return null;
                                     const suggestedUnit = row.ingredient_id ? catalogById.get(row.ingredient_id)?.unit : null;
@@ -862,7 +863,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             className="border-b border-line last:border-0"
                                         >
                                             <tr
-                                                className={isEditable && needsReview(row, idx) ? 'bg-amber-50/60' : ''}
+                                                className={isEditable && needsReview(row, idx) ? 'bg-yellow-50' : ''}
                                             >
                                                 <td className="px-3 py-2 align-top">
                                                     <input
@@ -881,7 +882,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-2 text-right align-top font-mono tabular-nums font-semibold text-mas-green-dark">
-                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : prices[row.ingredient_id] ? 'Cek satuan' : 'Belum tersedia'}
+                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : listedPrice ? `${formatRupiah(listedPrice.price)} / ${listedPrice.unit} (cek satuan)` : 'Belum tersedia'}
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <Combobox

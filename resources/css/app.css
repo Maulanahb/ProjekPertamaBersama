@@ -631,8 +631,8 @@ progress.mas-progress::-moz-progress-bar {
         animation: login-arrive 600ms ease-out both;
     }
 
-    .login-fleet {
-        animation: login-settle 4s ease-out both;
+    .login-glow {
+        animation: login-drift 12s ease-in-out infinite alternate;
     }
 }
 
@@ -641,7 +641,7 @@ progress.mas-progress::-moz-progress-bar {
     to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes login-settle {
-    from { transform: scale(1.045); }
-    to { transform: scale(1); }
+@keyframes login-drift {
+    from { transform: translate(-6%, -4%); }
+    to { transform: translate(6%, 4%); }
 }

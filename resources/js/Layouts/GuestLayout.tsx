@@ -24,21 +24,16 @@ export default function GuestLayout({
             <Head title={title} />
 
             <div data-portal="rs" className="min-h-screen lg:grid lg:grid-cols-2">
-                <aside className="relative isolate hidden min-h-screen overflow-hidden bg-[#102650] text-white lg:block">
-                    <img
-                        src="/images/login-hero-trucks.jpg"
-                        alt=""
-                        className="login-fleet absolute inset-x-0 bottom-0 -z-20 h-[68%] w-full object-cover object-[center_47%]"
-                    />
-                    <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,#102650_0%,#173b76_32%,rgba(23,59,118,0.94)_40%,rgba(20,48,94,0.5)_58%,rgba(13,34,73,0.08)_78%)]" />
-                    <div className="login-brand px-[9%] pt-[clamp(3rem,9vh,7rem)] pb-12">
+                <aside className="relative isolate hidden min-h-screen overflow-hidden bg-[#102650] text-white lg:grid lg:place-items-center">
+                    <div aria-hidden="true" className="login-glow absolute -inset-1/4 -z-10 bg-[radial-gradient(ellipse_at_35%_35%,#285da8,transparent_55%),radial-gradient(ellipse_at_80%_85%,#18488e,transparent_50%)]" />
+                    <div className="login-brand px-10 text-center">
                         <img src="/images/logo-ptmas-mark.png" alt="PT MAS" width="363" height="108"
-                            className="mb-8 w-36 brightness-0 invert xl:w-44" />
+                            className="mx-auto mb-8 w-36 brightness-0 invert xl:w-44" />
                         <p className="text-[clamp(2.25rem,3.65vw,4.25rem)] font-bold leading-[1.08] tracking-[-0.035em]">
                             PT. Manggala<br />Areta Solusindo
                         </p>
-                        <p className="mt-5 max-w-[36ch] text-base leading-relaxed text-blue-50 xl:text-lg">
-                            Kami memasok bahan makanan untuk dapur rumah sakit, dari pemesanan hingga pengiriman.
+                        <p className="mx-auto mt-5 max-w-[36ch] text-base leading-relaxed text-blue-50 xl:text-lg">
+                            Pesan bahan makanan untuk rumah sakit, pantau pengiriman, dan unduh nota.
                         </p>
                     </div>
                 </aside>
@@ -52,7 +47,7 @@ export default function GuestLayout({
 
                     <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 sm:py-10">
                         <div className="w-full max-w-md">
-                            <div className="mb-6 flex items-center gap-3 lg:hidden">
+                            <div className="login-brand mb-6 flex items-center gap-3 lg:hidden">
                                 <img src="/images/logo-ptmas-mark.png" className="w-20 shrink-0 sm:w-24" alt="" />
                                 <span className="text-base font-bold leading-tight text-ink">PT. Manggala Areta Solusindo</span>
                             </div>

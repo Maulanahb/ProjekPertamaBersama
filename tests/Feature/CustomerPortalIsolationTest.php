@@ -35,9 +35,10 @@ class CustomerPortalIsolationTest extends TestCase
         ]);
 
         $this->get(route('portal.catalog'))->assertInertia(fn (Assert $page) => $page
-            ->where('period', '2027-01')->has('items.data', 0));
+            ->where('period', '2027-01')->where('priceSource.fallback', true)
+            ->where('priceSource.start', '2026-12-01')->where('items.data.0.contract_price', 12500));
         $this->get(route('portal.catalog', ['period' => '2026-12']))->assertInertia(fn (Assert $page) => $page
-            ->where('period', '2026-12')->where('items.data.0.contract_price', 12500));
+            ->where('period', '2026-12')->where('priceSource.fallback', false)->where('items.data.0.contract_price', 12500));
     }
 
     public function test_dashboard_limits_recent_orders_and_pending_documents_to_the_current_hospital(): void
@@ -49,7 +50,7 @@ class CustomerPortalIsolationTest extends TestCase
             $customerId = $index === 12 ? Customer::factory()->create()->id : $customer->id;
             SupplyOrder::query()->create([
                 'customer_id' => $customerId, 'order_number' => 'SO-'.$index,
-                'order_date' => today(), 'delivery_date' => today(), 'status' => 'pending',
+                'order_date' => today()->subDays($index), 'delivery_date' => today()->addDays($index), 'status' => 'pending',
             ]);
             OrderIntake::query()->create([
                 'customer_id' => $customerId, 'source_type' => 'text', 'status' => 'needs_review',
@@ -58,14 +59,14 @@ class CustomerPortalIsolationTest extends TestCase
         }
 
         $this->get(route('portal.dashboard'))->assertInertia(fn (Assert $page) => $page
-            ->has('recentOrders', 5)->where('recentOrders.0.order_number', 'SO-11')
-            ->where('recentOrders.4.order_number', 'SO-7')
+            ->has('recentOrders', 5)->where('recentOrders.0.order_number', 'SO-1')
+            ->where('recentOrders.4.order_number', 'SO-5')
             ->has('pendingIntakes', 5)->where('pendingIntakes.0.external_po_number', 'PO-11')
             ->where('pendingIntakes.4.external_po_number', 'PO-7')
             ->component('CustomerPortal/Dashboard'));
 
         $this->get(route('portal.orders.index'))->assertInertia(fn (Assert $page) => $page
-            ->has('orders', 11)->where('orders.0.order_number', 'SO-11'));
+            ->has('orders', 11)->where('orders.0.order_number', 'SO-1'));
     }
 
     public function test_matching_po_only_warns_for_the_same_delivery_date(): void
