@@ -25,7 +25,7 @@ class PtMasMarginAndSecurityTest extends TestCase
 
     public function test_admin_margin_dashboard_calculates_net_profit_logs_market_price_updates_and_blocks_other_roles(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $rs = Customer::query()->create(['name' => 'RS Malang', 'email' => 'rs@malang.test', 'city' => 'Malang', 'is_active' => true]);
         $customer = User::factory()->create(['role' => UserRole::Customer, 'customer_id' => $rs->id]);
@@ -130,7 +130,7 @@ class PtMasMarginAndSecurityTest extends TestCase
 
     public function test_bi_analytics_calculates_market_trend_top_items_and_return_discrepancies(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $rsMalang = Customer::query()->create(['name' => 'RS Malang', 'email' => 'bi-a@rs.test', 'city' => 'Malang', 'is_active' => true]);
         $rsBali = Customer::query()->create(['name' => 'RS Bali', 'email' => 'bi-b@rs.test', 'city' => 'Denpasar', 'is_active' => true]);
 
@@ -272,7 +272,7 @@ class PtMasMarginAndSecurityTest extends TestCase
 
     public function test_gudang_cannot_see_purchase_prices_on_material_receipt_show_or_print_report(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
 
         $ayam = Ingredient::query()->create([
@@ -337,7 +337,7 @@ class PtMasMarginAndSecurityTest extends TestCase
         Carbon::setTestNow(Carbon::create(2026, 1, 31, 12, 0, 0));
 
         try {
-            $admin = User::factory()->create(['role' => UserRole::Admin]);
+            $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
             $rs = Customer::query()->create(['name' => 'RS Malang', 'email' => 'pipe@rs.test', 'city' => 'Malang', 'is_active' => true]);
 
             // Order 1: delivered di Feb 2026 -> masuk realisasi

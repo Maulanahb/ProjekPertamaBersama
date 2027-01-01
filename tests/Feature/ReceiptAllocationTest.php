@@ -22,14 +22,14 @@ class ReceiptAllocationTest extends TestCase
     public function test_duplicate_drafts_guard_retries_identical_files_and_distinct_manual_purchases(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $item = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $data = ['submission_id' => str_repeat('a', 32), 'receipt_date' => today()->toDateString(),
             'items' => [['ingredient_id' => $item->id, 'unit' => 'kg', 'good_quantity' => 2, 'unit_price' => 10000]]];
         $this->actingAs($admin)->post('/material-receipts', $data)->assertSessionHasNoErrors();
         $this->post('/material-receipts', $data)->assertSessionHasErrors('submission_id');
         $data['submission_id'] = str_repeat('b', 32);
-        $this->actingAs(User::factory()->admin()->create())->post('/material-receipts', $data)->assertSessionHasErrors('separate_purchase');
+        $this->actingAs(User::factory()->superAdmin()->create())->post('/material-receipts', $data)->assertSessionHasErrors('separate_purchase');
         $this->assertDatabaseCount('material_receipts', 1);
         $this->post('/material-receipts', $data + ['separate_purchase' => true])->assertSessionHasNoErrors();
         $data['submission_id'] = str_repeat('c', 32);
@@ -43,7 +43,7 @@ class ReceiptAllocationTest extends TestCase
     public function test_manual_receipt_requires_explicit_difference_review_and_keeps_purchase_prices_private(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $payload = ['shop' => 'Pasar A', 'purchase_date' => today()->toDateString(), 'receipt_date' => today()->toDateString(), 'invoice_total' => 19000, 'items' => [['ingredient_id' => $rice->id, 'unit' => 'kg', 'bought' => 2, 'good_quantity' => 2, 'unit_price' => 10000, 'written' => 20000]]];
         $this->actingAs($admin)->post('/material-receipts', $payload)->assertSessionHasErrors('invoice_total');
@@ -63,17 +63,18 @@ class ReceiptAllocationTest extends TestCase
         config(['services.gemini.api_key' => 'test']);
         $file = UploadedFile::fake()->create('nota.pdf', 30, 'application/pdf');
         $url = '/material-receipts/interpret';
-        $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])->assertForbidden();
+        $this->actingAs(User::factory()->admin()->create())->postJson($url, ['document' => $file])->assertForbidden();
+        $this->actingAs(User::factory()->customer()->create())->postJson($url, ['document' => $file])->assertForbidden();
         $draft = ['items' => [['name' => 'Beras', 'bought' => 10, 'price' => null, 'unit' => 'kg']]];
         Http::fakeSequence()->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])->push([], 503);
-        $this->actingAs(User::factory()->admin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', null);
+        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', null);
         $this->postJson($url, ['document' => $file])->assertUnprocessable();
         $this->assertDatabaseCount('material_receipts', 0);
     }
 
     public function test_confirmed_receipt_can_only_cover_open_lines_once_and_never_duplicates_stock(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $customer = User::factory()->customer(Customer::factory()->create()->id)->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 0]);

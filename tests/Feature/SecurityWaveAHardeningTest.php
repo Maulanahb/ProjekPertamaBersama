@@ -59,7 +59,7 @@ class SecurityWaveAHardeningTest extends TestCase
     {
         $admin = User::factory()->create([
             'name' => "O'Brien'); alert(1); //",
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::Aktif,
         ]);
 
@@ -86,7 +86,7 @@ class SecurityWaveAHardeningTest extends TestCase
         $this->assertSame('RSUD Dr. Saiful Anwar', ExportService::neutralizeCsvCell('RSUD Dr. Saiful Anwar'));
 
         $admin = User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::Aktif,
         ]);
 
@@ -121,7 +121,7 @@ class SecurityWaveAHardeningTest extends TestCase
         ]);
 
         $inactiveAdmin = User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::TidakAktif,
         ]);
 
@@ -156,7 +156,7 @@ class SecurityWaveAHardeningTest extends TestCase
         ]);
 
         $inactiveAdmin = User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::TidakAktif,
         ]);
 
@@ -176,7 +176,7 @@ class SecurityWaveAHardeningTest extends TestCase
     public function test_ingredient_csv_import_rejects_files_over_1000_rows_via_streaming(): void
     {
         $admin = User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::Aktif,
         ]);
 
@@ -196,7 +196,7 @@ class SecurityWaveAHardeningTest extends TestCase
 
     public function test_confirm_receipt_rejects_cancelled_or_already_received_purchase_order_without_mutating_stock(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => UserStatus::Aktif]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => UserStatus::Aktif]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang, 'status' => UserStatus::Aktif]);
         $vendor = Supplier::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['current_stock' => 10, 'unit' => 'kg']);
@@ -241,7 +241,7 @@ class SecurityWaveAHardeningTest extends TestCase
 
     public function test_po_cannot_be_marked_received_prematurely_or_cancelled_after_confirmed_receipt(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => UserStatus::Aktif]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => UserStatus::Aktif]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang, 'status' => UserStatus::Aktif]);
         $vendor = Supplier::factory()->create(['is_active' => true]);
         $ingredient = Ingredient::factory()->create(['current_stock' => 0, 'unit' => 'kg']);

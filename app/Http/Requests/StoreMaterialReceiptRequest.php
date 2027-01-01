@@ -21,7 +21,7 @@ class StoreMaterialReceiptRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && $user->isAdmin();
+        return $user !== null && $user->canAccessWarehouse();
     }
 
     /**

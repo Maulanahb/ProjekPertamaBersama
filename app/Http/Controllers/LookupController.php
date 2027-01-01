@@ -17,10 +17,20 @@ class LookupController extends Controller
         $q = trim((string) $request->input('q', ''));
         $limit = min(50, max(5, $request->integer('limit', 25)));
         $like = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-        $isAdmin = (bool) $request->user()?->isAdmin();
+        $user = $request->user();
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
+        $isAdmin = (bool) $user?->isAdmin();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
 
-        $columns = ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock', 'selling_price'];
+        $columns = ['id', 'name', 'category', 'unit'];
+        if ($canAccessWarehouse) {
+            $columns[] = 'current_stock';
+            $columns[] = 'minimum_stock';
+        }
         if ($isAdmin) {
+            $columns[] = 'selling_price';
+        }
+        if ($isSuperAdmin) {
             $columns[] = 'standard_price';
         }
 

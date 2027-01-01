@@ -45,9 +45,42 @@ class User extends Authenticatable
         ];
     }
 
+    public function isSuperAdmin(): bool
+    {
+        return $this->role === UserRole::SuperAdmin;
+    }
+
+    /**
+     * Mencakup Super Admin (Pemilik) maupun Admin Operasional.
+     */
     public function isAdmin(): bool
     {
+        return in_array($this->role, [UserRole::SuperAdmin, UserRole::Admin], true);
+    }
+
+    public function isOperationalAdminOnly(): bool
+    {
         return $this->role === UserRole::Admin;
+    }
+
+    public function canViewProfitAndMargin(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canManageAccounts(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canAccessWarehouse(): bool
+    {
+        return in_array($this->role, [UserRole::SuperAdmin, UserRole::Gudang], true);
+    }
+
+    public function canInputMarketPrice(): bool
+    {
+        return $this->canAccessWarehouse();
     }
 
     public function isGudang(): bool
@@ -223,6 +256,7 @@ class User extends Authenticatable
     public function getDashboardRoute(): string
     {
         return match ($this->role) {
+            UserRole::SuperAdmin, UserRole::Admin => 'admin.dashboard',
             UserRole::Gudang => 'gudang.dashboard',
             UserRole::Customer => 'portal.dashboard',
             default => 'admin.dashboard',
@@ -260,12 +294,37 @@ class User extends Authenticatable
             return false;
         }
 
+        if (
+            str_starts_with($path, '/admin/users')
+            || str_starts_with($path, '/admin/margin')
+            || str_starts_with($path, '/admin/expenses')
+            || str_starts_with($path, '/admin/market-prices')
+            || str_starts_with($path, '/admin/account-requests')
+            || str_starts_with($path, '/admin/password-resets')
+            || str_starts_with($path, '/purchase-orders')
+            || str_starts_with($path, '/reports/purchase-orders')
+            || str_starts_with($path, '/reports/suppliers')
+            || str_starts_with($path, '/operational-evidence')
+        ) {
+            return $this->isSuperAdmin();
+        }
+
         if (str_starts_with($path, '/admin')) {
             return $this->isAdmin();
         }
 
-        if (str_starts_with($path, '/gudang')) {
-            return $this->isGudang();
+        if (
+            str_starts_with($path, '/gudang')
+            || str_starts_with($path, '/shopping-list')
+            || str_starts_with($path, '/material-receipts')
+            || str_starts_with($path, '/stock-cards')
+            || str_starts_with($path, '/stock-adjustments')
+            || str_starts_with($path, '/suppliers')
+            || str_starts_with($path, '/reports/inventory')
+            || str_starts_with($path, '/reports/stock-cards')
+            || str_starts_with($path, '/reports/material-receipts')
+        ) {
+            return $this->canAccessWarehouse();
         }
 
         if (str_starts_with($path, '/portal')) {

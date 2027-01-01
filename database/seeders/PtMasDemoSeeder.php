@@ -90,11 +90,23 @@ class PtMasDemoSeeder extends Seeder
             );
         }
 
-        // 2. Seed akun demo 3 aktor (Admin/Owner, Gudang, dan Customer RS)
+        // 2. Seed akun demo 4 aktor (Super Admin/Pemilik, Admin Operasional, Gudang, dan Customer RS)
         $admin = User::withTrashed()->updateOrCreate(
             ['email' => 'admin@ptmas.test'],
             [
-                'name' => 'Pak Iwan (Admin & Pemilik PT MAS)',
+                'name' => 'Pak Iwan (Super Admin & Pemilik PT MAS)',
+                'password' => Hash::make('password123'),
+                'role' => UserRole::SuperAdmin,
+                'customer_id' => null,
+                'status' => UserStatus::Aktif,
+                'deleted_at' => null,
+            ],
+        );
+
+        User::withTrashed()->updateOrCreate(
+            ['email' => 'operasional@ptmas.test'],
+            [
+                'name' => 'Siti Aminah (Admin Operasional PT MAS)',
                 'password' => Hash::make('password123'),
                 'role' => UserRole::Admin,
                 'customer_id' => null,

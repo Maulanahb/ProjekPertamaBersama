@@ -42,7 +42,7 @@ class MarginAnalyticsService
      *
      * @return array<string, mixed>
      */
-    public function summary(?string $period = null): array
+    public function summary(?string $period = null, bool $includeProfit = true): array
     {
         $resolvedPeriod = ($period && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period))
             ? $period
@@ -304,7 +304,7 @@ class MarginAnalyticsService
         $operatingProfit = $business['estimated_operating_profit'];
         $operatingMarginPct = $business['estimated_operating_margin_pct'];
 
-        return [
+        $payload = [
             'period' => $resolvedPeriod,
             'today' => today()->toDateString(),
             'summary' => [
@@ -349,6 +349,90 @@ class MarginAnalyticsService
             'recentPriceLogs' => $recentPriceLogs,
             'expenses' => $expensesList,
             'volatileOptions' => $volatileOptions,
+        ];
+
+        return $includeProfit ? $payload : $this->stripProfitPayload($payload);
+    }
+
+    /**
+     * Buang seluruh kunci HPP, biaya, margin, laba, beban, tren pasar, dan audit harga beli
+     * agar Admin Operasional tidak menerima data sensitif pemilik.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function stripProfitPayload(array $payload): array
+    {
+        $summary = (array) $payload['summary'];
+        foreach ([
+            'total_cogs',
+            'known_cogs',
+            'gross_profit',
+            'gross_margin_pct',
+            'total_expenses',
+            'net_profit',
+            'net_margin_pct',
+            'operating_profit',
+            'operating_margin_pct',
+            'is_cost_complete',
+            'incomplete_lines_count',
+            'incomplete_revenue',
+            'period_purchases_total',
+            'period_purchases_count',
+            'purchases_missing_price_count',
+            'purchases_fallback_receipt_date_count',
+        ] as $key) {
+            unset($summary[$key]);
+        }
+
+        $timeReconciliation = (array) $payload['timeReconciliation'];
+        $timeReconciliation = array_intersect_key($timeReconciliation, array_flip([
+            'period',
+            'period_start',
+            'period_end',
+            'realized_revenue',
+            'realized_orders_count',
+            'cash_in_total',
+            'cash_in_count',
+            'period_end_receivables_total',
+            'period_end_receivables_count',
+        ]));
+
+        $stripTopItem = static function (array $row): array {
+            unset($row['total_cost'], $row['known_cost'], $row['total_margin'], $row['margin_pct'], $row['is_cost_complete']);
+
+            return $row;
+        };
+
+        $topItems = array_map($stripTopItem, (array) $payload['topItems']);
+        $topItemsByMetric = (array) $payload['topItemsByMetric'];
+        $topItemsByMetric = [
+            'revenue' => array_map($stripTopItem, (array) ($topItemsByMetric['revenue'] ?? [])),
+            'qty' => array_map($stripTopItem, (array) ($topItemsByMetric['qty'] ?? [])),
+        ];
+
+        $revenueByHospital = array_map(static function (array $row): array {
+            unset($row['cogs'], $row['known_cogs'], $row['margin'], $row['margin_pct'], $row['is_cost_complete']);
+
+            return $row;
+        }, (array) $payload['revenueByHospital']);
+
+        return [
+            'period' => $payload['period'],
+            'today' => $payload['today'],
+            'summary' => $summary,
+            'timeReconciliation' => $timeReconciliation,
+            'ownerReport' => null,
+            'purchasePriceAnalytics' => null,
+            'revenueByHospital' => $revenueByHospital,
+            'priceComparisonChart' => null,
+            'marketTrendAnalytics' => [],
+            'topItems' => $topItems,
+            'topItemsByMetric' => $topItemsByMetric,
+            'fulfillmentAnalytics' => $payload['fulfillmentAnalytics'],
+            'recentPriceLogs' => [],
+            'expenses' => [],
+            'volatileOptions' => [],
         ];
     }
 

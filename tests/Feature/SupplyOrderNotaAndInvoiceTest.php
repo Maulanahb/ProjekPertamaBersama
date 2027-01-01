@@ -25,7 +25,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_requires_confirmation_and_each_order_item_exactly_once(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $ingredient = Ingredient::factory()->sufficientStock()->create();
         $order = SupplyOrder::query()->create([
             'customer_id' => Customer::factory()->create()->id, 'order_number' => 'SO-CHECK',
@@ -61,7 +61,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_invoice_rejects_invalid_months_and_preserves_first_payment_time(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $customer = Customer::factory()->create();
         foreach (['2026-00', '2026-13'] as $invalidPeriod) {
             $this->post(route('monthly-invoices.generate'), [
@@ -99,7 +99,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 16)->startOfDay());
 
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $rs = Customer::query()->create([
             'name' => 'RSUD Bangil Pasuruan',
@@ -227,7 +227,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_gudang_supply_orders_and_receipts_hide_billing_and_admin_price_notes(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Isolasi Gudang', 'is_active' => true]);
         $ing = Ingredient::factory()->create(['name' => 'Sawi Hijau', 'unit' => 'kg']);
@@ -351,7 +351,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_requires_weight_confirmation_and_preserves_ordered_totals_for_preparing_drafts(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $ayam = Ingredient::query()->create([
@@ -497,7 +497,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_blocks_unmapped_items_on_finalization_but_allows_preparing_draft(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $mapped = Ingredient::query()->create([
@@ -589,7 +589,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Pecahan', 'is_active' => true]);
         $item = Ingredient::query()->create([
@@ -728,7 +728,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_correction_guard_requires_non_deleted_out_transaction_per_previously_delivered_sku(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
 
@@ -913,7 +913,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_exposes_order_version_for_admin_and_gudang_and_rejects_missing_or_stale_version(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $rice = Ingredient::factory()->create([
@@ -1057,7 +1057,7 @@ class SupplyOrderNotaAndInvoiceTest extends TestCase
 
     public function test_fulfillment_validates_weight_decimal_precision_without_silent_rounding_and_keeps_delta_check(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $itemIng = Ingredient::factory()->create([

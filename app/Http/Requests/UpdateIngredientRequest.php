@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\UserRole;
 use App\Models\Ingredient;
 use App\Models\User;
 use App\Rules\NoTestLabel;
@@ -20,7 +19,7 @@ class UpdateIngredientRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && in_array($user->role, [UserRole::Admin, UserRole::Gudang], true);
+        return $user !== null && $user->isAdmin();
     }
 
     /**

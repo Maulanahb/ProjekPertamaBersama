@@ -23,7 +23,7 @@ class MonthlyInvoiceFr07Test extends TestCase
     public function test_issue_date_cannot_precede_the_last_actual_delivery_across_all_attached_notes(): void
     {
         $this->travelTo('2026-12-21 09:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['payment_term_days' => 45]);
         foreach (['2026-12-14' => null, '2026-12-10' => '2026-12-18 18:30:00'] as $schedule => $actual) {
             SupplyOrder::query()->create([
@@ -63,7 +63,7 @@ class MonthlyInvoiceFr07Test extends TestCase
             'delivery_date' => '2026-12-14', 'delivered_at' => '2026-12-15 10:00:00',
             'status' => 'delivered', 'total_sell_amount' => 100000,
         ]);
-        $this->actingAs(User::factory()->admin()->create())->post(route('monthly-invoices.generate'), [
+        $this->actingAs(User::factory()->superAdmin()->create())->post(route('monthly-invoices.generate'), [
             'customer_id' => $rs->id, 'billing_period' => '2026-12',
         ])->assertSessionHasNoErrors();
         $invoice = MonthlyInvoice::sole();
@@ -77,7 +77,7 @@ class MonthlyInvoiceFr07Test extends TestCase
     public function test_billing_counters_only_include_ready_notes_from_active_hospitals_in_the_requested_month(): void
     {
         $this->travelTo('2026-12-21 09:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create();
         $inactive = Customer::factory()->create(['is_active' => false]);
         foreach ([
@@ -108,7 +108,7 @@ class MonthlyInvoiceFr07Test extends TestCase
 
     public function test_selection_classifies_all_nota_states_and_prevents_empty_invoice(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['payment_term_days' => 30]);
         $otherRs = Customer::factory()->create();
 
@@ -179,7 +179,7 @@ class MonthlyInvoiceFr07Test extends TestCase
 
     public function test_draft_refresh_multi_period_prices_dispute_block_and_drill_down_links(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['payment_term_days' => 14]);
         $ayam = Ingredient::factory()->create(['name' => 'Ayam', 'unit' => 'kg', 'standard_price' => 30000, 'selling_price' => 40000]);
 
@@ -294,7 +294,7 @@ class MonthlyInvoiceFr07Test extends TestCase
         Storage::fake('local');
         $this->travelTo(now()->setDate(2026, 2, 28)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['payment_term_days' => 10]);
         $order = SupplyOrder::query()->create([
             'order_number' => 'SO-LIFE-01', 'nota_number' => 'NT-LIFE-01', 'customer_id' => $rs->id,
@@ -425,7 +425,7 @@ class MonthlyInvoiceFr07Test extends TestCase
     public function test_role_isolation_blocks_gudang_and_hides_drafts_and_private_proofs_from_customers(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rsA = Customer::factory()->create();
         $rsB = Customer::factory()->create();
@@ -503,7 +503,7 @@ class MonthlyInvoiceFr07Test extends TestCase
         Storage::fake('local');
         $this->travelTo(now()->setDate(2026, 2, 1)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $inactiveRs = Customer::factory()->inactive()->create();
         $inactiveRsUser = User::factory()->customer($inactiveRs->id)->create();
         $inactiveInvoice = MonthlyInvoice::query()->create([
@@ -653,7 +653,7 @@ class MonthlyInvoiceFr07Test extends TestCase
         Storage::fake('local');
         $this->travelTo(now()->setDate(2026, 4, 10)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['name' => 'RS Proof Guard', 'payment_term_days' => 14, 'is_active' => true]);
 
         SupplyOrder::query()->create([
@@ -720,7 +720,7 @@ class MonthlyInvoiceFr07Test extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 4, 1)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Discard Draft', 'payment_term_days' => 14, 'is_active' => true]);
         $customerUser = User::factory()->customer($rs->id)->create();
@@ -808,7 +808,7 @@ class MonthlyInvoiceFr07Test extends TestCase
         Storage::fake('local');
         $this->travelTo(now()->setDate(2026, 12, 20)->startOfDay());
 
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs1 = Customer::factory()->create(['name' => 'RS Chron 1', 'payment_term_days' => 14, 'is_active' => true]);
         $rs2 = Customer::factory()->create(['name' => 'RS Chron 2', 'payment_term_days' => 14, 'is_active' => true]);
 

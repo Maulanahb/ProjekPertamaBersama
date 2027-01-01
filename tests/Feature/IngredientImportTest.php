@@ -23,7 +23,7 @@ class IngredientImportTest extends TestCase
         parent::setUp();
 
         $this->admin = User::factory()->create([
-            'role' => UserRole::Admin,
+            'role' => UserRole::SuperAdmin,
             'status' => UserStatus::Aktif,
             'password' => Hash::make('password'),
         ]);

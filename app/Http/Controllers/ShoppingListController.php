@@ -73,7 +73,7 @@ class ShoppingListController extends Controller
         }
 
         $sources = [];
-        $admin = $request->user()->isAdmin();
+        $admin = $request->user()->isSuperAdmin();
         if ($admin) {
             $earlier = $all ? collect() : SupplyOrderItem::query()
                 ->join('supply_orders as orders', 'orders.id', '=', 'supply_order_items.supply_order_id')

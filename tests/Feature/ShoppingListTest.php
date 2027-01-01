@@ -17,7 +17,7 @@ class ShoppingListTest extends TestCase
     public function test_reservations_are_shared_rechecked_and_released_after_revision(): void
     {
         $user = User::factory()->customer(Customer::factory()->create()->id)->create();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 5]);
         $this->publishTestPrices([$rice->id => 12000]);
         $this->actingAs($user)->get('/shopping-list')->assertForbidden();
@@ -55,7 +55,7 @@ class ShoppingListTest extends TestCase
 
     public function test_admin_shopping_list_handles_500_active_skus_across_multiple_orders(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $rsAlpha = Customer::factory()->create(['name' => 'RS Alpha Sehat']);
         $rsBeta = Customer::factory()->create(['name' => 'RS Beta Medika']);

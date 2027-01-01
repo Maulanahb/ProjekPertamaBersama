@@ -102,7 +102,13 @@ class ProcessIngredientImport implements ShouldQueue
                 return;
             }
 
-            $result = app(IngredientImportService::class)->importRows($rows, $header, $this->userId);
+            $result = app(IngredientImportService::class)->importRows(
+                $rows,
+                $header,
+                $this->userId,
+                allowStock: $actor->canAccessWarehouse(),
+                allowBuyPrice: $actor->isSuperAdmin(),
+            );
 
             Log::info("ProcessIngredientImport selesai: {$result['created']} baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati (User ID: {$this->userId})");
         } finally {

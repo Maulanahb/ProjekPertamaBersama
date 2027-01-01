@@ -32,7 +32,7 @@ class MaterialReceiptTest extends TestCase
     {
         parent::setUp();
 
-        $this->admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
 
@@ -57,9 +57,19 @@ class MaterialReceiptTest extends TestCase
 
     public function test_only_admin_can_access_create_receipt_page_and_gudang_is_forbidden(): void
     {
-        $this->actingAs($this->gudang)
+        $operationalAdmin = User::factory()->admin()->create();
+        $this->actingAs($operationalAdmin)
             ->get(route('material-receipts.create'))
             ->assertForbidden();
+
+        $this->actingAs($this->gudang)
+            ->get(route('material-receipts.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialReceipts/Create')
+                ->has('purchaseOrders', 0)
+                ->missing('activeIngredients.0.standard_price')
+            );
 
         $this->actingAs($this->admin)
             ->get(route('material-receipts.create'))

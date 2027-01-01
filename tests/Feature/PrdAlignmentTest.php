@@ -19,7 +19,7 @@ class PrdAlignmentTest extends TestCase
     public function test_selection_evidence_and_delivery_controls(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $warehouse = User::factory()->gudang()->create();
         $customer = User::factory()->customer(Customer::factory()->create()->id)->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true, 'current_stock' => 50]);
@@ -38,7 +38,9 @@ class PrdAlignmentTest extends TestCase
         $this->post('/shopping-list/selection', ['scope' => [$order->id], 'selected' => []])->assertSessionHasNoErrors();
         $this->actingAs($warehouse)->get('/shopping-list')->assertInertia(fn ($p) => $p->where('rows.0.selected', false));
         $this->get($url)->assertForbidden();
-        $this->post('/shopping-list/selection')->assertForbidden();
+        $operationalAdmin = User::factory()->admin()->create();
+        $this->actingAs($operationalAdmin)->post('/shopping-list/selection', ['scope' => [$order->id], 'selected' => []])->assertForbidden();
+        $this->actingAs($warehouse);
         $url = "/supply-orders/{$order->id}/fulfill";
         // Stok tidak cukup (>50) tetap ditolak
         $payload = ['version' => 1, 'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $line->id, 'delivered_quantity' => 55]]];

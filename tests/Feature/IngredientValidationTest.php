@@ -45,17 +45,21 @@ class IngredientValidationTest extends TestCase
 
     public function test_only_admin_and_warehouse_are_authorized_for_ingredient_requests(): void
     {
+        $superAdmin = new User(['role' => UserRole::SuperAdmin]);
         $admin = new User(['role' => UserRole::Admin]);
         $gudang = new User(['role' => UserRole::Gudang]);
         $customer = new User(['role' => UserRole::Customer]);
 
         $request = new StoreIngredientRequest;
 
+        $request->setUserResolver(fn () => $superAdmin);
+        $this->assertTrue($request->authorize());
+
         $request->setUserResolver(fn () => $admin);
         $this->assertTrue($request->authorize());
 
         $request->setUserResolver(fn () => $gudang);
-        $this->assertTrue($request->authorize());
+        $this->assertFalse($request->authorize());
 
         $request->setUserResolver(fn () => $customer);
         $this->assertFalse($request->authorize());

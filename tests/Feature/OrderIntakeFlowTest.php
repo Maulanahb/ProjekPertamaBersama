@@ -24,7 +24,11 @@ class OrderIntakeFlowTest extends TestCase
 
     public function test_gemini_fills_a_manual_draft_only_once_and_keeps_admin_fields(): void
     {
-        config(['services.gemini.api_key' => 'fake']);
+        config([
+            'services.ai.provider' => 'gemini',
+            'services.gemini.api_key' => 'fake',
+            'services.orcarouter.api_key' => '',
+        ]);
         Http::fakeSequence()->push(['candidates' => []])->push(['candidates' => [['content' => ['parts' => [['text' => json_encode([
             'external_po_number' => 'PO-OTHER', 'order_date' => '2026-12-20', 'items' => [['raw_name' => 'Sawi', 'quantity' => 3, 'unit' => 'kg']],
         ])]]]]]]);

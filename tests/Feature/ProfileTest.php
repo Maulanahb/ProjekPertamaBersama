@@ -82,7 +82,7 @@ class ProfileTest extends TestCase
 
     public function test_non_admins_cannot_delete_their_accounts(): void
     {
-        foreach ([User::factory()->gudang()->create(), User::factory()->customer()->create()] as $user) {
+        foreach ([User::factory()->admin()->create(), User::factory()->gudang()->create(), User::factory()->customer()->create()] as $user) {
             $this->actingAs($user)->delete('/profile', ['password' => 'password'])->assertForbidden();
             $this->assertNotSoftDeleted($user);
         }
@@ -90,9 +90,9 @@ class ProfileTest extends TestCase
 
     public function test_last_active_admin_cannot_delete_their_account(): void
     {
-        $admin = User::factory()->admin()->create();
-        User::factory()->admin()->inactive()->create();
-        User::factory()->admin()->create(['email' => 'old@archive.invalid']);
+        $admin = User::factory()->superAdmin()->create();
+        User::factory()->superAdmin()->inactive()->create();
+        User::factory()->superAdmin()->create(['email' => 'old@archive.invalid']);
 
         $this->actingAs($admin)->delete('/profile', ['password' => 'password'])
             ->assertSessionHasErrorsIn('userDeletion', 'password');
@@ -103,8 +103,8 @@ class ProfileTest extends TestCase
 
     public function test_admin_can_delete_their_account_when_another_active_admin_exists(): void
     {
-        User::factory()->admin()->create();
-        $user = User::factory()->admin()->create();
+        User::factory()->superAdmin()->create();
+        $user = User::factory()->superAdmin()->create();
         $user->createToken('old');
 
         $response = $this
@@ -127,7 +127,7 @@ class ProfileTest extends TestCase
 
     public function test_correct_password_must_be_provided_to_delete_account(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->superAdmin()->create();
 
         $response = $this
             ->actingAs($user)

@@ -20,7 +20,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_index_passes_selected_customer_id_only_for_valid_active_customer(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $active = Customer::factory()->create(['is_active' => true]);
         $inactive = Customer::factory()->create(['is_active' => false]);
         $deleted = Customer::factory()->create(['is_active' => true]);
@@ -78,7 +78,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_import_preview_validates_customer_and_dates_and_rejects_legacy_xls(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $inactive = Customer::factory()->create(['is_active' => false]);
         $active = Customer::factory()->create(['is_active' => true]);
         $deleted = Customer::factory()->create(['is_active' => true]);
@@ -127,7 +127,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_csv_preview_handles_preamble_indonesian_prices_duplicates_aliases_and_does_not_write(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rsA = Customer::factory()->create(['is_active' => true]);
         $rsB = Customer::factory()->create(['is_active' => true]);
 
@@ -255,7 +255,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_xlsx_multi_sheet_and_excel_date_header_and_save_publish_reuse(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $ayam = Ingredient::factory()->create(['name' => 'Ayam Dada', 'unit' => 'kg', 'is_active' => true]);
         $wortel = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'is_active' => true]);
@@ -361,7 +361,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_xlsx_rejects_xxe_doctype_and_path_traversal_targets(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
 
         $xxePath = tempnam(sys_get_temp_dir(), 'ptmas_xxe_').'.xlsx';
@@ -402,7 +402,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_csv_rejects_binary_content_and_unclosed_quotes(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
 
         $this->actingAs($admin)->postJson(route('admin.price-periods.import-preview'), [
@@ -422,7 +422,7 @@ class PricePeriodImportPreviewTest extends TestCase
 
     public function test_two_hospitals_import_different_prices_for_same_item_and_draft_does_not_leak_until_published(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rsA = Customer::factory()->create(['name' => 'RS Uji A', 'nota_code' => 'RSUA', 'is_active' => true]);
         $rsB = Customer::factory()->create(['name' => 'RS Uji B', 'nota_code' => 'RSUB', 'is_active' => true]);
         $tomat = Ingredient::factory()->create(['name' => 'Tomat Merah', 'unit' => 'kg', 'selling_price' => 10000, 'is_active' => true]);

@@ -91,7 +91,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_view_password_reset_requests_list(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->create(['name' => 'Budi Pemohon']);
         PasswordResetRequest::create([
             'user_id' => $user->id,
@@ -114,7 +114,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_filter_reset_requests_by_staff_name_and_see_google_link_without_its_id(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $staff = User::factory()->gudang()->create(['name' => 'Rani Gudang', 'google_id' => 'google-staff']);
         foreach ([$staff, $admin] as $user) {
             PasswordResetRequest::create([
@@ -162,7 +162,7 @@ class PasswordResetTest extends TestCase
 
     public function test_approval_rejects_non_pending_requests_and_archived_users(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $user = User::factory()->gudang()->create();
         $reset = $user->passwordResetRequests()->create(['email' => $user->email, 'status' => PasswordResetStatus::Gagal]);
         $url = route('admin.password-resets.approve', $reset);
@@ -179,7 +179,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_approve_password_reset_request_and_update_password(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->create([
             'email' => 'staff@foodflow.test',
             'password' => Hash::make('old-password'),
@@ -226,7 +226,7 @@ class PasswordResetTest extends TestCase
 
     public function test_generated_password_is_only_shown_on_the_first_visit_after_reset(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->gudang()->create();
         $reset = PasswordResetRequest::create([
             'user_id' => $user->id,
@@ -253,7 +253,7 @@ class PasswordResetTest extends TestCase
 
     public function test_admin_can_reject_password_reset_request(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $user = User::factory()->create();
 
         $resetRequest = PasswordResetRequest::create([

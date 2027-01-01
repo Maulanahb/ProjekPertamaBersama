@@ -34,7 +34,8 @@ class ProfileController extends Controller
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Pemilik PT MAS',
+            'super_admin' => 'Super Admin (Pemilik)',
+            'admin' => 'Admin Operasional',
             'gudang' => 'Staf Gudang & Pengiriman',
             'customer' => 'Portal Rumah Sakit',
         ][$roleValue] ?? ucfirst($roleValue);
@@ -74,8 +75,8 @@ class ProfileController extends Controller
                 'roleLabel' => $roleLabel,
                 'emailVerified' => $user->hasVerifiedEmail(),
                 'mustVerifyEmail' => $user instanceof MustVerifyEmail,
-                'canDeleteAccount' => $roleValue === 'admin',
-                'canViewUsers' => Route::has('admin.users.index'),
+                'canDeleteAccount' => $user->isSuperAdmin(),
+                'canViewUsers' => $user->isSuperAdmin() && Route::has('admin.users.index'),
             ],
             'status' => is_string($request->session()->get('status'))
                 ? $request->session()->get('status')
@@ -122,7 +123,7 @@ class ProfileController extends Controller
     public function destroy(Request $request, UserSessionRevocationService $revocation): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user->isAdmin(), 403, 'Hanya Admin yang dapat menghapus akun sendiri.');
+        abort_unless($user->isSuperAdmin(), 403, 'Hanya Super Admin yang dapat menghapus akun sendiri.');
 
         $request->validateWithBag('userDeletion', [
             'password' => ['bail', 'required', 'string', 'current_password'],
@@ -130,7 +131,7 @@ class ProfileController extends Controller
 
         DB::transaction(function () use ($user, $revocation): void {
             $adminIds = User::notArchived()
-                ->where('role', UserRole::Admin)
+                ->where('role', UserRole::SuperAdmin)
                 ->where('status', UserStatus::Aktif)
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -139,7 +140,7 @@ class ProfileController extends Controller
             abort_unless($adminIds->contains($user->id), 403);
             if ($adminIds->count() < 2) {
                 throw ValidationException::withMessages([
-                    'password' => 'Akun Admin aktif terakhir tidak dapat dihapus.',
+                    'password' => 'Akun Super Admin aktif terakhir tidak dapat dihapus.',
                 ])->errorBag('userDeletion');
             }
 

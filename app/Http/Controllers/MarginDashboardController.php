@@ -22,8 +22,12 @@ class MarginDashboardController extends Controller
     public function index(Request $request): InertiaResponse
     {
         $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $canViewProfit = $request->user()?->canViewProfitAndMargin() ?? false;
 
-        return Inertia::render('Dashboards/PtMasAdmin', $this->analytics->summary($period));
+        return Inertia::render('Dashboards/PtMasAdmin', [
+            ...$this->analytics->summary($period, $canViewProfit),
+            'canViewProfit' => $canViewProfit,
+        ]);
     }
 
     public function updateMarketPrice(Request $request): RedirectResponse
