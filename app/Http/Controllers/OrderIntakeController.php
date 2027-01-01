@@ -15,9 +15,11 @@ use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\PricePeriodService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -375,7 +377,7 @@ class OrderIntakeController extends Controller
         return $intake->parsed_payload['order_date'] ?? $intake->created_at?->toDateString();
     }
 
-    public function review(OrderIntake $orderIntake): InertiaResponse
+    public function review(Request $request, OrderIntake $orderIntake): InertiaResponse
     {
         if ($orderIntake->status === 'customer_draft') {
             abort(404, 'Draft PO ini masih dalam tahap crosscheck oleh pihak rumah sakit.');
@@ -430,6 +432,11 @@ class OrderIntakeController extends Controller
             $matchedItems = $this->matcher->matchItems($orderIntake->customer_id, $rawItems, $period, $prices);
         }
 
+        $canViewMargin = (bool) $request->user()?->canViewProfitAndMargin();
+        if (! $canViewMargin) {
+            $matchedItems = array_map(static fn (array $item): array => Arr::except($item, 'cost_price'), $matchedItems);
+        }
+
         $catalog = Ingredient::query()
             ->where('is_active', true)
             ->orderBy('name')
@@ -460,6 +467,8 @@ class OrderIntakeController extends Controller
 
         return Inertia::render('OrderIntakes/Review', [
             'geminiEnabled' => GeminiOrderParser::isConfigured(),
+            'canAddContractIngredient' => (bool) $request->user()?->isSuperAdmin(),
+            'canViewMargin' => $canViewMargin,
             'intake' => [
                 'id' => $orderIntake->id,
                 'customer_id' => $orderIntake->customer_id,
@@ -488,6 +497,7 @@ class OrderIntakeController extends Controller
                 'warnings' => $warnings,
                 'previous_url' => $previous ? route('order-intakes.review', $previous) : null,
                 'notes' => $orderIntake->notes,
+                'review_version' => $orderIntake->updated_at?->timestamp ?? 1,
             ],
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,
@@ -529,6 +539,7 @@ class OrderIntakeController extends Controller
             'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
             'items.*.po_unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.unit_sell_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.save_to_contract' => ['nullable', 'boolean'],
             'items.*.save_alias' => ['nullable', 'boolean'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
         ], [
@@ -537,6 +548,11 @@ class OrderIntakeController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
+        if (! $actor->isSuperAdmin() && collect($validated['items'])->contains(static fn (array $row): bool => ! empty($row['save_to_contract']))) {
+            throw ValidationException::withMessages([
+                'items' => 'Hanya Super Admin yang dapat menyimpan harga langsung ke kontrak RS.',
+            ]);
+        }
         $order = $this->approvalService->approve($orderIntake, $validated, $actor);
 
         return redirect()

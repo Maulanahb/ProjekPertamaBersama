@@ -54,7 +54,7 @@ class CustomerPortalIsolationTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $rice = Ingredient::factory()->create(['name' => 'Beras', 'unit' => 'kg', 'is_active' => true]);
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $this->post('/admin/price-periods', ['starts_on' => '2026-12-21', 'ends_on' => '2026-12-24', 'prices' => [$rice->id => 12500]])->assertSessionHasNoErrors();
         $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
         $this->actingAs(User::factory()->customer($customer->id)->create());
@@ -149,7 +149,7 @@ class CustomerPortalIsolationTest extends TestCase
 
     public function test_user_updates_revoke_tokens_when_only_role_or_status_changes(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $user = User::factory()->gudang()->create();
         $data = ['name' => $user->name, 'email' => $user->email, 'role' => UserRole::Admin->value];
 
@@ -162,7 +162,7 @@ class CustomerPortalIsolationTest extends TestCase
 
     public function test_reassignment_deactivation_and_archive_revoke_user_access(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $user = User::factory()->customer(Customer::factory()->create()->id)->create();
         $user->createToken('simrs');
         $user->createToken('mobile');
@@ -608,5 +608,41 @@ class CustomerPortalIsolationTest extends TestCase
         $this->actingAs($userA)
             ->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])
             ->assertStatus(409);
+    }
+
+    public function test_store_intake_order_uses_non_alarming_review_flash_wording(): void
+    {
+        config(['services.gemini.api_key' => '']);
+        $customer = Customer::factory()->create();
+        $user = User::factory()->customer($customer->id)->create();
+        Ingredient::factory()->create(['name' => 'Ayam', 'unit' => 'kg', 'is_active' => true]);
+
+        $deliveryDate = now()->addDay()->toDateString();
+
+        $normalRes = $this->actingAs($user)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'delivery_date' => $deliveryDate,
+            'external_po_number' => 'PO-FLASH-01',
+            'raw_text' => '- Ayam 5 kg',
+        ]);
+
+        $normalRes->assertSessionHas(
+            'success',
+            'PO berhasil dibaca menjadi tabel. Pastikan data sudah sesuai dengan pesanan Anda sebelum dikirim ke PT MAS.'
+        );
+
+        OrderIntake::query()->update(['status' => 'needs_review']);
+
+        $duplicateRes = $this->actingAs($user)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'delivery_date' => $deliveryDate,
+            'external_po_number' => 'PO-FLASH-01',
+            'raw_text' => '- Ayam 5 kg',
+        ]);
+
+        $duplicateRes->assertSessionHas(
+            'warning',
+            'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Pastikan data sudah sesuai dengan pesanan Anda sebelum mengirim ke PT MAS.'
+        );
     }
 }

@@ -34,6 +34,8 @@ class MonthlyInvoice extends Model
         'invoice_number',
         'customer_id',
         'billing_period',
+        'period_start',
+        'period_end',
         'issue_date',
         'due_date',
         'payment_term_days',
@@ -61,6 +63,8 @@ class MonthlyInvoice extends Model
     protected function casts(): array
     {
         return [
+            'period_start' => 'date',
+            'period_end' => 'date',
             'issue_date' => 'date',
             'due_date' => 'date',
             'payment_term_days' => 'integer',
@@ -97,6 +101,79 @@ class MonthlyInvoice extends Model
         }
 
         return $candidate;
+    }
+
+    private static function parseStrictBillingPeriod(?string $period): ?Carbon
+    {
+        $trimmed = trim((string) $period);
+        if (! preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $trimmed)) {
+            return null;
+        }
+
+        $parsed = Carbon::createFromFormat('!Y-m', $trimmed);
+
+        return $parsed !== false && $parsed->format('Y-m') === $trimmed ? $parsed : null;
+    }
+
+    public function hasValidPeriodWindow(): bool
+    {
+        return ($this->period_start !== null && $this->period_end !== null)
+            || self::parseStrictBillingPeriod($this->billing_period) !== null;
+    }
+
+    public function resolvedPeriodStart(): ?Carbon
+    {
+        if ($this->period_start !== null) {
+            return $this->period_start->copy();
+        }
+
+        return self::parseStrictBillingPeriod($this->billing_period)?->startOfMonth();
+    }
+
+    public function resolvedPeriodEnd(): ?Carbon
+    {
+        if ($this->period_end !== null) {
+            return $this->period_end->copy();
+        }
+
+        return self::parseStrictBillingPeriod($this->billing_period)?->endOfMonth();
+    }
+
+    public static function coversFullMonth(Carbon $start, Carbon $end): bool
+    {
+        return $start->isStartOfMonth() && $end->isSameDay($start->copy()->endOfMonth());
+    }
+
+    public function isCustomPeriod(): bool
+    {
+        $start = $this->resolvedPeriodStart();
+        $end = $this->resolvedPeriodEnd();
+        if ($start === null || $end === null) {
+            return false;
+        }
+
+        return ! self::coversFullMonth($start, $end);
+    }
+
+    public function periodLabel(): string
+    {
+        $start = $this->resolvedPeriodStart();
+        $end = $this->resolvedPeriodEnd();
+        if ($start === null || $end === null) {
+            $raw = trim((string) $this->billing_period);
+
+            return $raw !== '' ? $raw : '-';
+        }
+
+        $start = $start->locale('id');
+        $end = $end->locale('id');
+        if (self::coversFullMonth($start, $end)) {
+            return $start->translatedFormat('F Y');
+        }
+
+        $label = $start->translatedFormat('d M Y');
+
+        return $start->isSameDay($end) ? $label : $label.' s.d. '.$end->translatedFormat('d M Y');
     }
 
     public function isDraft(): bool

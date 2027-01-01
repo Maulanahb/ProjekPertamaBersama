@@ -1,7 +1,8 @@
 import { router, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Combobox from '@/Components/Ui/Combobox';
 import { getCsrfToken } from '@/lib/navigation';
+import { useFormDraft, useUnsavedChanges } from '@/lib/useFormDraft';
 import { formatCompactDateTime } from '@/lib/units';
 
 const actions = { add: 'Tambah', subtract: 'Kurangi', set: 'Ubah jadi', cancel: 'Batalkan barang' };
@@ -59,9 +60,49 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
     const [changes, setChanges] = useState<Change[]>([blank]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [formOpen, setFormOpen] = useState(false);
+
+    const pending = Boolean(data?.history.some(row => row.status === 'pending'));
+    const draftData = useMemo(() => ({ message, changes }), [message, changes]);
+    const hasCreateChanges = Boolean(
+        message.trim() ||
+            evidence ||
+            changes.length !== 1 ||
+            changes[0]?.line !== 0 ||
+            changes[0]?.action !== 'add' ||
+            changes[0]?.quantity !== '',
+    );
+
+    const { clearDraft, notice: draftNotice } = useFormDraft({
+        key: `order-revision:create:${orderId}`,
+        data: draftData,
+        dirty: Boolean(data && data.editable && !pending && hasCreateChanges),
+        enabled: Boolean(data && data.editable && !pending),
+        hasFiles: true,
+        version: data?.version,
+        restore: (saved) => {
+            setMessage(typeof saved.message === 'string' ? saved.message : '');
+            if (Array.isArray(saved.changes) && saved.changes.length > 0) {
+                const validActions = new Set<string>(Object.keys(actions));
+                const restored = saved.changes.filter(
+                    (c): c is Change =>
+                        Boolean(c) &&
+                        typeof c.line === 'number' &&
+                        validActions.has(c.action) &&
+                        typeof c.quantity === 'string',
+                );
+                if (restored.length > 0) {
+                    setChanges(restored);
+                }
+            }
+            setEvidence(null);
+            setFormOpen(true);
+        },
+    });
+    useUnsavedChanges(Boolean(data?.admin && pending && reason.trim()));
+
     if (!data) return null;
     const url = '/supply-orders/' + orderId + '/revisions';
-    const pending = data.history.some(row => row.status === 'pending');
     const items = [...data.lines, ...data.catalog.map(item => ({ ...item, id: -item.id, quantity: 0 }))];
     const options = items.map(item => ({
         value: String(item.id), keywords: item.name,
@@ -77,11 +118,16 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
         const cents = (value: number) => Math.round(value * item.price * 100);
         return [{ ...item, old, after, delta: after - old, difference: (cents(after) - cents(old)) / 100 }];
     });
-    function post(path: string, payload: { reason: string } | { version: number; changes: Change[]; message: string; evidence: File|null }) {
+    function post(
+        path: string,
+        payload: { reason: string } | { version: number; changes: Change[]; message: string; evidence: File|null },
+        onSuccess?: () => void,
+    ) {
         setBusy(true);
         setError('');
         router.post(url + path, payload, {
             preserveScroll: true, preserveState: 'errors',
+            onSuccess: () => onSuccess?.(),
             onError: errors => setError(String(Object.values(errors)[0])),
             onFinish: () => setBusy(false),
         });
@@ -106,12 +152,15 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
     return <section className="space-y-3 rounded-xl border border-line bg-white p-5 text-sm text-ink">
         <h2 className="font-semibold">Revisi pesanan · {data.po} · Versi {data.version}</h2>
         {!data.editable && <p>Pesanan terkunci. Hubungi admin untuk koreksi.</p>}
-        {data.editable && !pending && <details>
-            <summary className="cursor-pointer font-semibold text-blue-700">{data.admin ? 'Catat revisi dari WhatsApp' : 'Ajukan revisi'}</summary>
-            <form className="mt-4 space-y-3" onSubmit={e => {
-                e.preventDefault();
-                post('', { message, evidence, changes, version: data.version });
-            }}>
+        {data.editable && !pending && (
+            <>
+            {draftNotice}
+            <details open={formOpen} onToggle={e => setFormOpen(e.currentTarget.open)}>
+                <summary className="cursor-pointer font-semibold text-blue-700">{data.admin ? 'Catat revisi dari WhatsApp' : 'Ajukan revisi'}</summary>
+                <form className="mt-4 space-y-3" onSubmit={e => {
+                    e.preventDefault();
+                    post('', { message, evidence, changes, version: data.version }, clearDraft);
+                }}>
                 <label className="block">{data.admin ? 'Pesan asli dari RS' : 'Pesan permintaan perubahan'}
                     <textarea className={field + ' mt-1 block w-full'} required disabled={busy} maxLength={5000}
                         value={message} onChange={e => setMessage(e.target.value)} placeholder="Contoh: tambah beras 5 kg" />
@@ -139,7 +188,9 @@ export default function OrderRevision({ orderId }: { orderId: number }) {
                 {preview.length !== changes.length && <p>Pilih barang dan isi perubahan yang menghasilkan jumlah positif. Gunakan Batalkan barang untuk menghapusnya dari PO.</p>}
                 <button className={primary} disabled={busy || preview.length !== changes.length}>Ajukan untuk persetujuan admin</button>
             </form>
-        </details>}
+        </details>
+            </>
+        )}
         {data.history.map(entry => <details key={entry.id} open={entry.status === 'pending'} className="border-t border-line pt-3">
             <summary className="cursor-pointer font-medium">{statuses[entry.status]} · Versi asal {entry.version} · {entry.source === 'wa' ? 'WhatsApp' : 'Portal'} · {formatCompactDateTime(entry.created_at)}</summary>
             <p className="my-3 whitespace-pre-wrap break-words">{entry.message}</p>

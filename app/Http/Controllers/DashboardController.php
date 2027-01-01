@@ -28,9 +28,15 @@ class DashboardController extends Controller
 
     public function admin(Request $request, MarginAnalyticsService $analytics): InertiaResponse
     {
+        /** @var User $user */
+        $user = $request->user();
         $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $canViewProfit = $user->canViewProfitAndMargin();
 
-        return Inertia::render('Dashboards/PtMasAdmin', $analytics->summary($period));
+        return Inertia::render('Dashboards/PtMasAdmin', [
+            ...$analytics->summary($period, $canViewProfit),
+            'canViewProfit' => $canViewProfit,
+        ]);
     }
 
     public function gudang(): InertiaResponse

@@ -26,6 +26,8 @@ export default function Index({
 }: IngredientsIndexProps) {
     const { auth, errors } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const safeCriticalCount = criticalCount ?? 0;
 
     const [searchInput, setSearchInput] = useState(filters.search ?? '');
     const [importOpen, setImportOpen] = useState(
@@ -47,7 +49,7 @@ export default function Index({
     const search = filters.search ?? '';
     const category = filters.category ?? '';
     const status = filters.status ?? '';
-    const stockStatus = filters.stock_status ?? '';
+    const stockStatus = canViewStock ? (filters.stock_status ?? '') : '';
     const sort = filters.sort ?? 'name';
     const dir: SortDirection = filters.dir === 'desc' ? 'desc' : 'asc';
     const isCustomSort = sort !== 'name' || dir !== 'asc';
@@ -86,7 +88,7 @@ export default function Index({
         if (next.status !== '') {
             params.status = next.status;
         }
-        if (next.stock_status !== '') {
+        if (canViewStock && next.stock_status !== '') {
             params.stock_status = next.stock_status;
         }
         if (next.sort !== 'name' || next.dir !== 'asc') {
@@ -232,7 +234,7 @@ export default function Index({
                 <FlashAlert />
                 <ErrorSummary errors={errors} />
 
-                {criticalCount > 0 && (
+                {canViewStock && safeCriticalCount > 0 && (
                     <div
                         className="flex flex-col gap-3 rounded-input border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"
                         role="alert"
@@ -244,7 +246,7 @@ export default function Index({
                             <p className="mt-0.5 text-small text-amber-800">
                                 Terdapat{' '}
                                 <span className="font-semibold">
-                                    {criticalCount}
+                                    {safeCriticalCount}
                                 </span>{' '}
                                 bahan baku yang berada pada batas kritis atau di
                                 bawah stok minimum.
@@ -266,7 +268,7 @@ export default function Index({
                                 routeName="ingredients.index"
                                 className="inline-flex min-h-8 items-center text-small font-medium text-amber-900 transition hover:underline"
                             >
-                                {`Lihat ${criticalCount} bahan kritis`}
+                                {`Lihat ${safeCriticalCount} bahan kritis`}
                             </AppLink>
                         )}
                     </div>
@@ -315,26 +317,28 @@ export default function Index({
                                 ))}
                             </select>
 
-                            <select
-                                name="stock_status"
-                                value={stockStatus}
-                                onChange={(e) =>
-                                    visitWithFilters({
-                                        stock_status: e.target.value,
-                                    })
-                                }
-                                aria-label="Kondisi stok"
-                                className="rounded-full border-0 bg-primary/5 px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-52"
-                            >
-                                <option value="">Semua Kondisi Stok</option>
-                                <option value="low_stock">
-                                    Kritis / Menipis
-                                </option>
-                                <option value="out_of_stock">
-                                    Stok Habis (0)
-                                </option>
-                                <option value="sufficient">Stok Aman</option>
-                            </select>
+                            {canViewStock && (
+                                <select
+                                    name="stock_status"
+                                    value={stockStatus}
+                                    onChange={(e) =>
+                                        visitWithFilters({
+                                            stock_status: e.target.value,
+                                        })
+                                    }
+                                    aria-label="Kondisi stok"
+                                    className="rounded-full border-0 bg-primary/5 px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-52"
+                                >
+                                    <option value="">Semua Kondisi Stok</option>
+                                    <option value="low_stock">
+                                        Kritis / Menipis
+                                    </option>
+                                    <option value="out_of_stock">
+                                        Stok Habis (0)
+                                    </option>
+                                    <option value="sufficient">Stok Aman</option>
+                                </select>
+                            )}
 
                             <button type="submit" className="sr-only">
                                 Cari
@@ -412,27 +416,31 @@ export default function Index({
                                     >
                                         Satuan
                                     </th>
-                                    <SortableHeader
-                                        label="Stok Saat Ini"
-                                        column="current_stock"
-                                        currentSort={sort}
-                                        currentDir={dir}
-                                        onSort={handleSort}
-                                        align="right"
-                                        className="px-6 py-3.5"
-                                    />
-                                    <th
-                                        scope="col"
-                                        className="px-6 py-3.5 text-right text-label uppercase text-muted"
-                                    >
-                                        Batas Min
-                                    </th>
-                                    <th
-                                        scope="col"
-                                        className="px-6 py-3.5 text-left text-label uppercase text-muted"
-                                    >
-                                        Kondisi Stok
-                                    </th>
+                                    {canViewStock && (
+                                        <>
+                                            <SortableHeader
+                                                label="Stok Saat Ini"
+                                                column="current_stock"
+                                                currentSort={sort}
+                                                currentDir={dir}
+                                                onSort={handleSort}
+                                                align="right"
+                                                className="px-6 py-3.5"
+                                            />
+                                            <th
+                                                scope="col"
+                                                className="px-6 py-3.5 text-right text-label uppercase text-muted"
+                                            >
+                                                Batas Min
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="px-6 py-3.5 text-left text-label uppercase text-muted"
+                                            >
+                                                Kondisi Stok
+                                            </th>
+                                        </>
+                                    )}
                                     <SortableHeader
                                         label="Status"
                                         column="is_active"
@@ -473,48 +481,52 @@ export default function Index({
                                             <td className="whitespace-nowrap px-6 py-4 text-ink">
                                                 {item.unit}
                                             </td>
-                                            <td className="whitespace-nowrap px-6 py-4 text-right">
-                                                <span
-                                                    className={`font-medium ${
-                                                        item.is_out_of_stock
-                                                            ? 'text-danger-text'
-                                                            : item.is_low_stock
-                                                              ? 'text-amber-700'
-                                                              : 'text-ink'
-                                                    }`}
-                                                >
-                                                    {formatDecimal(item.is_out_of_stock ? 0 : item.current_stock, 2, 2)}
-                                                </span>{' '}
-                                                <span className="text-small text-muted">
-                                                    {item.unit}
-                                                </span>
-                                            </td>
-                                            <td className="whitespace-nowrap px-6 py-4 text-right">
-                                                <span className="font-medium text-ink">
-                                                    {formatDecimal(item.minimum_stock, 2, 2)}
-                                                </span>{' '}
-                                                <span className="text-small text-muted">
-                                                    {item.unit}
-                                                </span>
-                                            </td>
-                                            <td className="whitespace-nowrap px-6 py-4">
-                                                {item.is_out_of_stock ? (
-                                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-danger-text/20 bg-danger-bg px-2.5 py-1 text-small font-medium text-danger-text">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-danger-text" />
-                                                        Stok Habis
-                                                    </span>
-                                                ) : item.is_low_stock ? (
-                                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-small font-medium text-amber-800">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                                                        Stok Menipis
-                                                    </span>
-                                                ) : (
-                                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-success-text/20 bg-success-bg px-2.5 py-1 text-small font-medium text-success-text">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-success-text" />
-                                                        Stok Aman
-                                                    </span>
-                                                )}
-                                            </td>
+                                            {canViewStock && (
+                                                <>
+                                                    <td className="whitespace-nowrap px-6 py-4 text-right">
+                                                        <span
+                                                            className={`font-medium ${
+                                                                item.is_out_of_stock
+                                                                    ? 'text-danger-text'
+                                                                    : item.is_low_stock
+                                                                      ? 'text-amber-700'
+                                                                      : 'text-ink'
+                                                            }`}
+                                                        >
+                                                            {formatDecimal(item.is_out_of_stock ? 0 : (item.current_stock ?? 0), 2, 2)}
+                                                        </span>{' '}
+                                                        <span className="text-small text-muted">
+                                                            {item.unit}
+                                                        </span>
+                                                    </td>
+                                                    <td className="whitespace-nowrap px-6 py-4 text-right">
+                                                        <span className="font-medium text-ink">
+                                                            {formatDecimal(item.minimum_stock ?? 0, 2, 2)}
+                                                        </span>{' '}
+                                                        <span className="text-small text-muted">
+                                                            {item.unit}
+                                                        </span>
+                                                    </td>
+                                                    <td className="whitespace-nowrap px-6 py-4">
+                                                        {item.is_out_of_stock ? (
+                                                            <span className="inline-flex items-center gap-1.5 rounded-full border border-danger-text/20 bg-danger-bg px-2.5 py-1 text-small font-medium text-danger-text">
+                                                                <span className="h-1.5 w-1.5 rounded-full bg-danger-text" />
+                                                                Stok Habis
+                                                            </span>
+                                                        ) : item.is_low_stock ? (
+                                                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-small font-medium text-amber-800">
+                                                                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                                                                Stok Menipis
+                                                            </span>
+                                                        ) : (
+                                                            <span className="inline-flex items-center gap-1.5 rounded-full border border-success-text/20 bg-success-bg px-2.5 py-1 text-small font-medium text-success-text">
+                                                                <span className="h-1.5 w-1.5 rounded-full bg-success-text" />
+                                                                Stok Aman
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                </>
+                                            )}
                                             <td className="whitespace-nowrap px-6 py-4">
                                                 {item.is_active ? (
                                                     <span className="inline-flex items-center gap-1.5 rounded-full border border-success-text/20 bg-success-bg px-2.5 py-1 text-small font-medium text-success-text">
@@ -599,7 +611,7 @@ export default function Index({
                                 ) : (
                                     <tr>
                                         <td
-                                            colSpan={9}
+                                            colSpan={canViewStock ? 9 : 6}
                                             className="px-6 py-12 text-center text-muted"
                                         >
                                             <p className="font-medium text-ink">

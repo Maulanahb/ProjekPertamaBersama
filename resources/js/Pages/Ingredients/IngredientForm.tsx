@@ -1,5 +1,5 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
@@ -12,6 +12,7 @@ import {
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { Ingredient } from '@/types/ingredient';
 
 type UnitGroupKey = 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
@@ -73,7 +74,10 @@ export default function IngredientForm({
     commonCategories,
 }: IngredientFormProps) {
     const { auth } = usePage().props;
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
     const canManagePrices = Boolean(auth.permissions['ptmas.prices.manage']);
+    const canAdjustStock = Boolean(auth.permissions['stock-adjustments.create']);
     const isEdit = mode === 'edit' && ingredient !== undefined;
     const initialUnit = ingredient?.unit ?? 'kg';
     const initialGroup = detectUnitGroup(initialUnit);
@@ -85,18 +89,95 @@ export default function IngredientForm({
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const { data, setData, post, put, processing, errors } = useForm({
+    const initialValues = {
         name: ingredient?.name ?? '',
         category: ingredient?.category ?? '',
         unit: initialUnit,
-        minimum_stock: isEdit ? String(ingredient.minimum_stock) : '10.00',
-        current_stock: isEdit ? String(ingredient.current_stock) : '0.00',
+        minimum_stock: !canViewStock
+            ? ''
+            : isEdit
+                ? String(ingredient.minimum_stock ?? '0.00')
+                : '10.00',
+        current_stock: !canViewStock
+            ? ''
+            : isEdit
+                ? String(ingredient.current_stock ?? '0.00')
+                : '0.00',
         standard_price:
-            isEdit && ingredient.standard_price > 0
+            canViewBuyPrice && isEdit && (ingredient.standard_price ?? 0) > 0
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',
         is_active: isEdit ? ingredient.is_active : true,
+    };
+
+    const { data, setData, transform, post, put, processing, errors, isDirty } =
+        useForm(initialValues);
+
+    const draftData = useMemo(
+        () => ({
+            name: data.name,
+            category: data.category,
+            unit: data.unit,
+            ...(canViewStock
+                ? {
+                      minimum_stock: data.minimum_stock,
+                      ...(!isEdit ? { current_stock: data.current_stock } : {}),
+                  }
+                : {}),
+            ...(canViewBuyPrice ? { standard_price: data.standard_price } : {}),
+            notes: data.notes,
+            is_active: data.is_active,
+        }),
+        [canViewStock, canViewBuyPrice, isEdit, data],
+    );
+
+    const { clearDraft, notice } = useFormDraft<Partial<typeof initialValues>>({
+        key: isEdit ? `ingredient:edit:${ingredient.id}` : 'ingredient:create',
+        data: draftData,
+        dirty: isDirty,
+        restore: (saved) => {
+            const nextUnit =
+                typeof saved.unit === 'string'
+                    ? saved.unit
+                    : initialValues.unit;
+            const nextGroup = detectUnitGroup(nextUnit);
+            setUnitGroup(nextGroup);
+            setCustomUnit(nextGroup === 'lainnya' ? nextUnit : '');
+            setData({
+                name:
+                    typeof saved.name === 'string'
+                        ? saved.name
+                        : initialValues.name,
+                category:
+                    typeof saved.category === 'string'
+                        ? saved.category
+                        : initialValues.category,
+                unit: nextUnit,
+                minimum_stock:
+                    canViewStock && typeof saved.minimum_stock === 'string'
+                        ? saved.minimum_stock
+                        : initialValues.minimum_stock,
+                current_stock:
+                    canViewStock &&
+                    !isEdit &&
+                    typeof saved.current_stock === 'string'
+                        ? saved.current_stock
+                        : initialValues.current_stock,
+                standard_price:
+                    canViewBuyPrice && typeof saved.standard_price === 'string'
+                        ? saved.standard_price
+                        : initialValues.standard_price,
+                notes:
+                    typeof saved.notes === 'string'
+                        ? saved.notes
+                        : initialValues.notes,
+                is_active:
+                    typeof saved.is_active === 'boolean'
+                        ? saved.is_active
+                        : initialValues.is_active,
+            });
+        },
     });
 
     const handleGroupChange = (nextGroup: UnitGroupKey) => {
@@ -110,13 +191,36 @@ export default function IngredientForm({
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        transform((formData) => {
+            const payload: Record<string, unknown> = {
+                name: formData.name,
+                category: formData.category,
+                unit: formData.unit,
+                notes: formData.notes,
+                is_active: formData.is_active,
+            };
+            if (canViewStock) {
+                payload.minimum_stock = formData.minimum_stock;
+                if (!isEdit) {
+                    payload.current_stock = formData.current_stock;
+                }
+            }
+            if (canViewBuyPrice) {
+                payload.standard_price = formData.standard_price;
+            }
+            return payload;
+        });
         if (isEdit) {
             put(route('ingredients.update', ingredient.id), {
                 preserveScroll: true,
+                onSuccess: () => clearDraft(),
             });
             return;
         }
-        post(route('ingredients.store'), { preserveScroll: true });
+        post(route('ingredients.store'), {
+            preserveScroll: true,
+            onSuccess: () => clearDraft(),
+        });
     };
 
     const handleDelete = () => {
@@ -125,6 +229,7 @@ export default function IngredientForm({
         }
         setDeleting(true);
         router.delete(route('ingredients.destroy', ingredient.id), {
+            onSuccess: () => clearDraft(),
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -138,6 +243,7 @@ export default function IngredientForm({
                 <div className="mb-6">
                     <ErrorSummary errors={errors} />
                 </div>
+                {notice}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -275,133 +381,137 @@ export default function IngredientForm({
                             </div>
                         </div>
 
-                        <div>
-                            <FormField
-                                htmlFor="minimum_stock"
-                                label="Batas Stok Minimum"
-                                required
-                                error={errors.minimum_stock}
-                            >
-                                <TextInput
-                                    id="minimum_stock"
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    name="minimum_stock"
-                                    value={data.minimum_stock}
-                                    onChange={(e) =>
-                                        setData('minimum_stock', e.target.value)
-                                    }
-                                    required
-                                />
-                                <p className="mt-1 text-small text-muted">
-                                    Batas peringatan restock persediaan.
-                                </p>
-                            </FormField>
-                        </div>
+                        {canViewStock && (
+                            <>
+                                <div>
+                                    <FormField
+                                        htmlFor="minimum_stock"
+                                        label="Batas Stok Minimum"
+                                        required
+                                        error={errors.minimum_stock}
+                                    >
+                                        <TextInput
+                                            id="minimum_stock"
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            name="minimum_stock"
+                                            value={data.minimum_stock}
+                                            onChange={(e) =>
+                                                setData('minimum_stock', e.target.value)
+                                            }
+                                            required
+                                        />
+                                        <p className="mt-1 text-small text-muted">
+                                            Batas peringatan restock persediaan.
+                                        </p>
+                                    </FormField>
+                                </div>
 
-                        {isEdit ? (
+                                {isEdit ? (
+                                    <div>
+                                        <FormField
+                                            htmlFor="current_stock_display"
+                                            label="Saldo Stok Saat Ini (Read-Only)"
+                                        >
+                                            <input
+                                                type="text"
+                                                id="current_stock_display"
+                                                value={`${formatTrimmedDecimal(ingredient.current_stock ?? 0)} ${ingredient.unit}`}
+                                                readOnly
+                                                disabled
+                                                className="block w-full cursor-not-allowed rounded-input border border-line bg-slate-100 px-3 py-2.5 text-body font-semibold text-slate-600"
+                                            />
+                                            <p className="mt-1 text-small text-muted">
+                                                Saldo stok tidak dapat diubah langsung
+                                                di sini demi menjaga keutuhan jejak
+                                                audit.{' '}
+                                                {canAdjustStock ? (
+                                                    <>
+                                                        Gunakan{' '}
+                                                        <AppLink
+                                                            href={route(
+                                                                'stock-adjustments.create',
+                                                                {
+                                                                    ingredient_id:
+                                                                        ingredient.id,
+                                                                },
+                                                            )}
+                                                            routeName="stock-adjustments.create"
+                                                            className="font-medium text-primary hover:underline"
+                                                        >
+                                                            Penyesuaian Stok / Opname
+                                                        </AppLink>{' '}
+                                                        atau konfirmasi Penerimaan
+                                                        Bahan.
+                                                    </>
+                                                ) : (
+                                                    'Penyesuaian stok atau opname fisik dilakukan oleh petugas Gudang.'
+                                                )}
+                                            </p>
+                                        </FormField>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <FormField
+                                            htmlFor="current_stock"
+                                            label="Saldo Stok Awal Saat Ini"
+                                            error={errors.current_stock}
+                                        >
+                                            <TextInput
+                                                id="current_stock"
+                                                type="number"
+                                                step="0.01"
+                                                min="0"
+                                                name="current_stock"
+                                                value={data.current_stock}
+                                                onChange={(e) =>
+                                                    setData(
+                                                        'current_stock',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                            <p className="mt-1 text-small text-muted">
+                                                Jumlah stok fisik riil yang ada saat ini
+                                                di gudang.
+                                            </p>
+                                        </FormField>
+                                    </div>
+                                )}
+                            </>
+                        )}
+
+                        {canViewBuyPrice && (
                             <div>
                                 <FormField
-                                    htmlFor="current_stock_display"
-                                    label="Saldo Stok Saat Ini (Read-Only)"
-                                >
-                                    <input
-                                        type="text"
-                                        id="current_stock_display"
-                                        value={`${formatTrimmedDecimal(ingredient.current_stock)} ${ingredient.unit}`}
-                                        readOnly
-                                        disabled
-                                        className="block w-full cursor-not-allowed rounded-input border border-line bg-slate-100 px-3 py-2.5 text-body font-semibold text-slate-600"
-                                    />
-                                    <p className="mt-1 text-small text-muted">
-                                        Saldo stok tidak dapat diubah langsung
-                                        di sini demi menjaga keutuhan jejak
-                                        audit.{' '}
-                                        {auth.user?.role === 'gudang' ? (
-                                            <>
-                                                Gunakan{' '}
-                                                <AppLink
-                                                    href={route(
-                                                        'stock-adjustments.create',
-                                                        {
-                                                            ingredient_id:
-                                                                ingredient.id,
-                                                        },
-                                                    )}
-                                                    routeName="stock-adjustments.create"
-                                                    className="font-medium text-primary hover:underline"
-                                                >
-                                                    Penyesuaian Stok / Opname
-                                                </AppLink>{' '}
-                                                atau konfirmasi Penerimaan
-                                                Bahan.
-                                            </>
-                                        ) : (
-                                            'Penyesuaian stok atau opname fisik dilakukan oleh petugas Gudang.'
-                                        )}
-                                    </p>
-                                </FormField>
-                            </div>
-                        ) : (
-                            <div>
-                                <FormField
-                                    htmlFor="current_stock"
-                                    label="Saldo Stok Awal Saat Ini"
-                                    error={errors.current_stock}
+                                    htmlFor="standard_price"
+                                    label="Harga Beli Pasar / Modal (Rp)"
+                                    error={errors.standard_price}
                                 >
                                     <TextInput
-                                        id="current_stock"
+                                        id="standard_price"
                                         type="number"
-                                        step="0.01"
+                                        step="1"
                                         min="0"
-                                        name="current_stock"
-                                        value={data.current_stock}
+                                        name="standard_price"
+                                        value={data.standard_price}
                                         onChange={(e) =>
                                             setData(
-                                                'current_stock',
+                                                'standard_price',
                                                 e.target.value,
                                             )
                                         }
+                                        placeholder="Contoh: 35000"
                                     />
                                     <p className="mt-1 text-small text-muted">
-                                        Jumlah stok fisik riil yang ada saat ini
-                                        di gudang.
+                                        Harga beli internal PT MAS (terkunci dari Admin Operasional, Gudang &amp; Customer RS).
                                     </p>
                                 </FormField>
                             </div>
                         )}
-
                         {canManagePrices && (
-                            <>
-                                <div>
-                                    <FormField
-                                        htmlFor="standard_price"
-                                        label="Harga Beli Pasar / Modal (Rp)"
-                                        error={errors.standard_price}
-                                    >
-                                        <TextInput
-                                            id="standard_price"
-                                            type="number"
-                                            step="1"
-                                            min="0"
-                                            name="standard_price"
-                                            value={data.standard_price}
-                                            onChange={(e) =>
-                                                setData(
-                                                    'standard_price',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="Contoh: 35000"
-                                        />
-                                        <p className="mt-1 text-small text-muted">
-                                            Harga beli internal PT MAS (terkunci dari Gudang &amp; Customer RS).
-                                        </p>
-                                    </FormField>
-                                </div>
-                                <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
-                            </>
+                            <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
                         )}
 
                         <div className="md:col-span-2">

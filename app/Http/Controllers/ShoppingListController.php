@@ -73,7 +73,7 @@ class ShoppingListController extends Controller
         }
 
         $sources = [];
-        $admin = $request->user()->isAdmin();
+        $admin = $request->user()->isSuperAdmin();
         if ($admin) {
             $earlier = $all ? collect() : SupplyOrderItem::query()
                 ->join('supply_orders as orders', 'orders.id', '=', 'supply_order_items.supply_order_id')
@@ -99,7 +99,10 @@ class ShoppingListController extends Controller
             }
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
+        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all', 'sources', 'admin') + [
+            'isOwner' => $admin,
+            'tomorrow' => today()->addDay()->toDateString(),
+        ]);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

@@ -9,11 +9,13 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\PtMas\OrderRevisionService;
+use App\Services\PtMas\OwnerSignatureService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -26,6 +28,7 @@ class SupplyOrderController extends Controller
         /** @var User $user */
         $user = $request->user();
         $canViewFinancials = $user->isAdmin();
+        $canViewMargin = $user->canViewProfitAndMargin();
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
 
@@ -39,7 +42,7 @@ class SupplyOrderController extends Controller
             ->latest('delivery_date')
             ->latest('id');
 
-        if ($canViewFinancials) {
+        if ($canViewMargin) {
             $query->with('items:id,supply_order_id,quantity,delivered_quantity,unit_cost_price,unit_cost_snapshot,subtotal_cost,is_cost_complete');
         }
 
@@ -60,7 +63,7 @@ class SupplyOrderController extends Controller
             });
         }
 
-        $orders = $query->limit(60)->get()->map(static function (SupplyOrder $o) use ($canViewFinancials): array {
+        $orders = $query->limit(60)->get()->map(static function (SupplyOrder $o) use ($canViewFinancials, $canViewMargin): array {
             $row = [
                 'id' => $o->id,
                 'order_number' => $o->order_number,
@@ -80,6 +83,10 @@ class SupplyOrderController extends Controller
             if ($canViewFinancials) {
                 $row['monthly_invoice_id'] = $o->monthly_invoice_id;
                 $row['invoice_number'] = $o->monthlyInvoice?->invoice_number;
+                $row['total_sell_amount'] = (float) $o->total_sell_amount;
+            }
+
+            if ($canViewMargin) {
                 $sell = (float) $o->total_sell_amount;
                 $cost = (float) $o->total_cost_amount;
                 $orderComplete = $o->items->isEmpty()
@@ -87,7 +94,6 @@ class SupplyOrderController extends Controller
                     : $o->items->every(static fn (SupplyOrderItem $item): bool => $item->hasCompleteCost(useOrderedQuantity: $o->status === 'preparing'));
 
                 $row['is_cost_complete'] = $orderComplete;
-                $row['total_sell_amount'] = $sell;
                 $row['total_cost_amount'] = $orderComplete ? $cost : null;
                 $row['margin_amount'] = $orderComplete ? round($sell - $cost, 2) : null;
             }
@@ -111,6 +117,7 @@ class SupplyOrderController extends Controller
         return Inertia::render('SupplyOrders/Index', [
             'orders' => $orders,
             'canViewFinancials' => $canViewFinancials,
+            'canViewMargin' => $canViewMargin,
             'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
             'filters' => ['status' => $status, 'search' => $search],
             'stats' => $stats,
@@ -134,20 +141,29 @@ class SupplyOrderController extends Controller
         /** @var User $user */
         $user = $request->user();
         $canViewFinancials = $user->isAdmin();
+        $canViewMargin = $user->canViewProfitAndMargin();
+        $canAccessWarehouse = $user->canAccessWarehouse();
 
         $revisions = app(OrderRevisionService::class);
         // Read the version before the lines so a concurrent approval cannot label stale quantities as current.
         $version = $revisions->version($supplyOrder);
+        $ingredientRelation = $canAccessWarehouse
+            ? 'items.ingredient:id,name,unit,current_stock'
+            : 'items.ingredient:id,name,unit';
         $supplyOrder->load($canViewFinancials
-            ? ['customer:id,name,city,address,phone,payment_term_days', 'items.ingredient:id,name,unit,current_stock', 'monthlyInvoice:id,invoice_number']
-            : ['customer:id,name,city,address,phone', 'items.ingredient:id,name,unit,current_stock']);
+            ? ['customer:id,name,city,address,phone,payment_term_days', $ingredientRelation, 'monthlyInvoice:id,invoice_number']
+            : ['customer:id,name,city,address,phone', $ingredientRelation]);
 
-        $reservedElsewhere = SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id);
-        $sources = DB::table('receipt_allocations as a')
-            ->join('material_receipt_details as d', 'd.id', '=', 'a.material_receipt_detail_id')
-            ->join('material_receipts as r', 'r.id', '=', 'd.material_receipt_id')
-            ->whereIn('a.supply_order_item_id', $supplyOrder->items->modelKeys())
-            ->get(['a.supply_order_item_id', 'a.quantity', 'r.receipt_number'])->groupBy('supply_order_item_id');
+        $reservedElsewhere = $canAccessWarehouse
+            ? SupplyOrderItem::reservations($supplyOrder->items->pluck('ingredient_id')->filter()->all(), $supplyOrder->id)
+            : [];
+        $sources = $canAccessWarehouse
+            ? DB::table('receipt_allocations as a')
+                ->join('material_receipt_details as d', 'd.id', '=', 'a.material_receipt_detail_id')
+                ->join('material_receipts as r', 'r.id', '=', 'd.material_receipt_id')
+                ->whereIn('a.supply_order_item_id', $supplyOrder->items->modelKeys())
+                ->get(['a.supply_order_item_id', 'a.quantity', 'r.receipt_number'])->groupBy('supply_order_item_id')
+            : collect();
         $isPreparing = $supplyOrder->status === 'preparing';
         $revisionView = $canViewFinancials ? $revisions->view($supplyOrder, true) : null;
         $orderPayload = [
@@ -175,11 +191,8 @@ class SupplyOrderController extends Controller
                 'invoice_number' => $supplyOrder->monthlyInvoice?->invoice_number,
             ] : []),
             'nota_pdf_url' => $supplyOrder->nota_number && $supplyOrder->status !== 'cancelled' ? route('supply-orders.nota-pdf', $supplyOrder) : null,
-            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $reservedElsewhere, $sources, $isPreparing): array {
+            'items' => $supplyOrder->items->map(static function (SupplyOrderItem $it) use ($canViewFinancials, $canViewMargin, $canAccessWarehouse, $reservedElsewhere, $sources, $isPreparing): array {
                 $itemRow = [
-                    'sources' => $sources->get($it->id, collect())->values(),
-                    'reserved_quantity' => (float) $it->reserved_quantity,
-                    'available_quantity' => max(0, round((float) $it->ingredient?->current_stock - ($reservedElsewhere[$it->ingredient_id] ?? 0), 3)),
                     'id' => $it->id,
                     'ingredient_id' => $it->ingredient_id,
                     'ingredient_name' => $it->ingredient?->name,
@@ -191,16 +204,22 @@ class SupplyOrderController extends Controller
                     'notes' => $it->notes,
                 ];
 
-                if ($canViewFinancials) {
-                    $itemRow['po_unit_price'] = $it->po_unit_price !== null ? (float) $it->po_unit_price : null;
-                    $itemRow['has_price_discrepancy'] = (bool) $it->has_price_discrepancy;
+                if ($canAccessWarehouse) {
+                    $itemRow['sources'] = $sources->get($it->id, collect())->values();
+                    $itemRow['reserved_quantity'] = (float) $it->reserved_quantity;
+                    $itemRow['available_quantity'] = max(0, round((float) $it->ingredient?->current_stock - ($reservedElsewhere[$it->ingredient_id] ?? 0), 3));
                 }
 
                 if ($canViewFinancials) {
-                    $itemComplete = $it->hasCompleteCost(useOrderedQuantity: $isPreparing);
-                    $itemRow['is_cost_complete'] = $itemComplete;
+                    $itemRow['po_unit_price'] = $it->po_unit_price !== null ? (float) $it->po_unit_price : null;
+                    $itemRow['has_price_discrepancy'] = (bool) $it->has_price_discrepancy;
                     $itemRow['unit_sell_price'] = (float) $it->unit_sell_price;
                     $itemRow['subtotal_sell'] = (float) $it->subtotal_sell;
+                }
+
+                if ($canViewMargin) {
+                    $itemComplete = $it->hasCompleteCost(useOrderedQuantity: $isPreparing);
+                    $itemRow['is_cost_complete'] = $itemComplete;
                     $itemRow['unit_cost_price'] = $itemComplete ? $it->resolvedUnitCost() : null;
                     $itemRow['subtotal_cost'] = $itemComplete ? (float) $it->subtotal_cost : null;
                 }
@@ -210,6 +229,10 @@ class SupplyOrderController extends Controller
         ];
 
         if ($canViewFinancials) {
+            $orderPayload['total_sell_amount'] = (float) $supplyOrder->total_sell_amount;
+        }
+
+        if ($canViewMargin) {
             $sell = (float) $supplyOrder->total_sell_amount;
             $cost = (float) $supplyOrder->total_cost_amount;
             $orderComplete = $supplyOrder->items->isEmpty()
@@ -217,7 +240,6 @@ class SupplyOrderController extends Controller
                 : collect($orderPayload['items'])->every('is_cost_complete');
 
             $orderPayload['is_cost_complete'] = $orderComplete;
-            $orderPayload['total_sell_amount'] = $sell;
             $orderPayload['total_cost_amount'] = $orderComplete ? $cost : null;
             $orderPayload['margin_amount'] = $orderComplete ? round($sell - $cost, 2) : null;
         }
@@ -226,11 +248,12 @@ class SupplyOrderController extends Controller
             'revision' => $revisionView,
             'order' => $orderPayload,
             'canViewFinancials' => $canViewFinancials,
+            'canViewMargin' => $canViewMargin,
             'fallbackLabel' => $canViewFinancials && $supplyOrder->status === 'pending' ? $this->fallbackLabel($supplyOrder) : null,
             'canConfirm' => $user->isAdmin() && $supplyOrder->status === 'pending' && $supplyOrder->monthly_invoice_id === null,
-            'canFulfill' => ($user->isGudang() || $user->isAdmin())
+            'canFulfill' => $canAccessWarehouse
                 && $supplyOrder->monthly_invoice_id === null
-                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isAdmin() && $supplyOrder->status === 'delivered')),
+                && (in_array($supplyOrder->status, ['confirmed', 'preparing'], true) || ($user->isSuperAdmin() && $supplyOrder->status === 'delivered')),
             'corrections' => $user->isAdmin() ? DB::table('delivery_corrections')->where('supply_order_id', $supplyOrder->id)->latest('id')->get() : [],
         ]);
     }
@@ -341,7 +364,7 @@ class SupplyOrderController extends Controller
             }
 
             if ($lockedOrder->status === 'delivered') {
-                abort_unless($actor->isAdmin(), 403);
+                abort_unless($actor->isSuperAdmin(), 403);
             }
             if ($lockedOrder->status === 'delivered' && $validated['status'] === 'preparing') {
                 return 'Order yang sudah berstatus Terkirim tidak dapat dikembalikan ke status draft timbang.';
@@ -716,7 +739,8 @@ class SupplyOrderController extends Controller
         return back()->with('success', 'Qty timbang aktual dan status pengiriman berhasil disimpan.');
     }
 
-    public function notaPdf(Request $request, SupplyOrder $supplyOrder): Response
+    /** @return array{draft: bool, version: int|null, internal: bool, order: SupplyOrder, showPrices: bool, printedAt: Carbon, ownerSignatureDataUri: string|null} */
+    private function notaDocumentData(Request $request, SupplyOrder $supplyOrder): array
     {
         /** @var User $user */
         $user = $request->user();
@@ -745,16 +769,25 @@ class SupplyOrderController extends Controller
         $supplyOrder->load(['customer', 'items.ingredient']);
         $version = $draft ? app(OrderRevisionService::class)->version($supplyOrder) : null;
 
-        $pdf = Pdf::loadView('pdf.ptmas-nota', [
+        $showPrices = ! $user->isGudang();
+
+        return [
             'draft' => $draft,
             'version' => $version,
             'internal' => ! $user->isCustomer(),
             'order' => $supplyOrder,
-            'showPrices' => ! $user->isGudang(),
+            'showPrices' => $showPrices,
+            'ownerSignatureDataUri' => $showPrices && ! $draft ? app(OwnerSignatureService::class)->resolveDataUri() : null,
             'printedAt' => now(),
-        ])->setPaper('a4', 'portrait');
+        ];
+    }
 
-        $prefix = $draft ? "DRAF-v{$version}-" : '';
+    public function notaPdf(Request $request, SupplyOrder $supplyOrder): Response
+    {
+        $data = $this->notaDocumentData($request, $supplyOrder);
+        $pdf = Pdf::loadView('pdf.ptmas-nota', $data)->setPaper('a4', 'portrait');
+
+        $prefix = $data['draft'] ? "DRAF-v{$data['version']}-" : '';
         $filename = $prefix.$supplyOrder->nota_number.'.pdf';
         $response = $request->boolean('download')
             ? $pdf->download($filename)
@@ -762,6 +795,19 @@ class SupplyOrderController extends Controller
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;
+    }
+
+    public function notaPrint(Request $request, SupplyOrder $supplyOrder): Response
+    {
+        $user = $request->user();
+        $data = $this->notaDocumentData($request, $supplyOrder);
+        $data['canPersistOwnerSig'] = ! $data['draft'] && $data['showPrices']
+            && (method_exists($user, 'isSuperAdmin') ? $user->isSuperAdmin() : $user->isAdmin());
+        $data['backUrl'] = $user->isCustomer()
+            ? route('portal.orders.show', $supplyOrder)
+            : route('supply-orders.show', $supplyOrder);
+
+        return response()->view('reports.nota-print', $data)->header('Cache-Control', 'private, no-store');
     }
 
     public function updateBillingDispute(Request $request, SupplyOrder $supplyOrder): RedirectResponse

@@ -58,7 +58,7 @@ class PtMasFoundationTest extends TestCase
     public function test_gudang_cannot_modify_ingredient_buy_price_but_admin_can_with_audit_log(): void
     {
         $gudang = User::factory()->create(['role' => UserRole::Gudang]);
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
 
         $ingredient = Ingredient::query()->create([
             'name' => 'Ayam Dada/Paha',
@@ -111,6 +111,9 @@ class PtMasFoundationTest extends TestCase
 
     public function test_three_actor_navigation_hides_cooking_menus_for_admin_and_gudang_and_exposes_customer_portal(): void
     {
+        $superAdminLabels = collect(config('menu.super_admin'))
+            ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
+            ->all();
         $adminLabels = collect(config('menu.admin'))
             ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
             ->all();
@@ -121,14 +124,19 @@ class PtMasFoundationTest extends TestCase
             ->flatMap(fn (array $group): array => array_column($group['items'], 'label'))
             ->all();
 
-        $this->assertNotContains('Menu & Gizi', $adminLabels);
-        $this->assertNotContains('Monitoring Produksi', $adminLabels);
+        $this->assertNotContains('Menu & Gizi', $superAdminLabels);
+        $this->assertNotContains('Monitoring Produksi', $superAdminLabels);
+        $this->assertContains('Intake PO Masuk', $superAdminLabels);
+        $this->assertContains('Pesanan & Nota Kirim', $superAdminLabels);
+        $this->assertContains('Katalog Bahan (SKU)', $superAdminLabels);
+        $this->assertContains('Rumah Sakit (Klien)', $superAdminLabels);
+        $this->assertContains('Kelola Akun', $superAdminLabels);
+        $this->assertContains('Cetak Laporan', $superAdminLabels);
+
+        $this->assertNotContains('Kelola Akun', $adminLabels);
+        $this->assertNotContains('Daftar Belanja', $adminLabels);
         $this->assertContains('Intake PO Masuk', $adminLabels);
-        $this->assertContains('Pesanan & Nota Kirim', $adminLabels);
-        $this->assertContains('Katalog Bahan (SKU)', $adminLabels);
-        $this->assertContains('Rumah Sakit (Klien)', $adminLabels);
-        $this->assertContains('Kelola Akun', $adminLabels);
-        $this->assertContains('Cetak Laporan', $adminLabels);
+        $this->assertContains('Invoice Bulanan', $adminLabels);
 
         $this->assertNotContains('Verifikasi Permintaan', $gudangLabels);
         $this->assertContains('Antrean Kirim RS', $gudangLabels);
@@ -177,7 +185,10 @@ class PtMasFoundationTest extends TestCase
             ->assertDontSee('Harga Beli Pasar')
             ->assertDontSee('Estimasi Nilai Stok');
 
-        $this->actingAs($admin)->get(route('reports.inventory'))
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($admin)->get(route('reports.inventory'))->assertForbidden();
+
+        $this->actingAs($superAdmin)->get(route('reports.inventory'))
             ->assertOk()
             ->assertSee('Harga Beli Pasar');
     }

@@ -1,11 +1,12 @@
 import { router } from '@inertiajs/react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft } from '@/lib/useFormDraft';
 
 type Line = {
     id: number;
@@ -449,6 +450,41 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
     const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
     const [savingSelection, setSavingSelection] = useState(false);
 
+    const rowsSignature = `${from}|${to}|${all ? 1 : 0}|${rows.map((r) => `${r.id}:${r.selected ? 1 : 0}`).join(',')}`;
+    const prevRowsSignatureRef = useRef(rowsSignature);
+    useEffect(() => {
+        if (prevRowsSignatureRef.current !== rowsSignature) {
+            prevRowsSignatureRef.current = rowsSignature;
+            setSelected(rows.filter((o) => o.selected).map((o) => o.id));
+        }
+    }, [rowsSignature, rows]);
+
+    const draftContextKey = all ? 'all' : `${from}:${to}`;
+    const validOrderIds = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
+    const selectionDraftData = useMemo(() => ({ selectedIds: selected }), [selected]);
+    const allRowsSelectionDirty = rows.some((o) => selected.includes(o.id) !== o.selected);
+
+    const { clearDraft: clearSelectionDraft, notice: selectionDraftNotice } =
+        useFormDraft<{ selectedIds: number[] }>({
+            key: `shopping-list:selection:${draftContextKey}`,
+            data: selectionDraftData,
+            dirty: allRowsSelectionDirty,
+            version: rowsSignature,
+            restore: (saved) => {
+                if (!saved || typeof saved !== 'object' || !Array.isArray(saved.selectedIds)) {
+                    return;
+                }
+                const nextIds = Array.from(
+                    new Set(
+                        saved.selectedIds.filter(
+                            (id): id is number => typeof id === 'number' && validOrderIds.has(id),
+                        ),
+                    ),
+                );
+                setSelected(nextIds);
+            },
+        });
+
     const matches = rows.filter((o) => orderLabel(o).toLowerCase().includes(query.trim().toLowerCase()));
     const chosen = matches.filter((o) => (single ? o.id === one : selected.includes(o.id)));
 
@@ -565,6 +601,7 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
             </div>
 
             {/* Panel 1: Filter Jadwal & Seleksi PO */}
+            <div className="print:hidden">{selectionDraftNotice}</div>
             <section className="mb-5 overflow-hidden rounded-[20px] border border-line bg-white print:hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -762,6 +799,12 @@ export default function ShoppingList({ rows, today, tomorrow, from, to, all, sou
                                             {
                                                 preserveScroll: true,
                                                 preserveState: false,
+                                                onSuccess: (page) => {
+                                                    const flash = (page.props as { flash?: { error?: string } }).flash;
+                                                    if (!flash?.error) {
+                                                        clearSelectionDraft();
+                                                    }
+                                                },
                                                 onFinish: () => setSavingSelection(false),
                                             },
                                         );

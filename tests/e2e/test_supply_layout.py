@@ -16,7 +16,7 @@ def check_layout(page: Page) -> None:
         )
 
 
-@pytest.mark.parametrize("role", ["admin", "gudang"])
+@pytest.mark.parametrize("role", ["super_admin", "gudang"])
 def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, login_as, role):
     login_as(role)
     page.goto("/supply-orders?status=confirmed")
@@ -42,7 +42,7 @@ def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, 
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text(re.compile(r" v[1-9]\d*"))
     assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
-    if role == "admin":
+    if role == "super_admin":
         expect(dialog).to_contain_text("Estimasi PO")
         expect(dialog).to_contain_text("Estimasi timbang")
     else:
@@ -59,7 +59,7 @@ def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, 
 
 
 def test_admin_can_scroll_po_lines_without_moving_the_page(page: Page, login_as):
-    login_as("admin")
+    login_as("super_admin")
     page.goto("/order-intakes")
     page.get_by_role("link", name="Tinjau PO", exact=True).first.click()
     lines = page.get_by_role("region", name=re.compile("Hasil Ekstraksi"))
@@ -74,7 +74,8 @@ def test_admin_can_scroll_po_lines_without_moving_the_page(page: Page, login_as)
 @pytest.mark.parametrize(
     "role, path",
     [
-        ("admin", "/admin/margin?period=2026-12"),
+        ("super_admin", "/admin/margin?period=2026-12"),
+        ("admin", "/admin/dashboard"),
         ("gudang", "/material-receipts"),
         ("customer", "/portal/orders/create"),
     ],
@@ -84,7 +85,7 @@ def test_supply_pages_fit_desktop_and_phone(page: Page, login_as, role: str, pat
     response = page.goto(path)
     assert response and response.status == 200 and page.url.endswith(path)
     check_layout(page)
-    if role == "admin":
+    if role == "super_admin":
         page.get_by_text("Laporan Keuangan", exact=True).first.click()
         page.get_by_text("Per Barang", exact=True).first.click()
         page.get_by_role("button", name=re.compile("Rincian", re.I)).first.click()
@@ -119,7 +120,7 @@ def test_upload_and_correct_csv(page: Page, login_as, width, height):
 @pytest.mark.parametrize("width,height", [(390, 844), (1440, 900)])
 def test_shopping_modes(page: Page, login_as, width, height):
     page.set_viewport_size({"width": width, "height": height})
-    login_as("admin")
+    login_as("super_admin")
     page.goto("/shopping-list")
     search = page.get_by_label("Cari PO atau RS")
     search.fill("RS")

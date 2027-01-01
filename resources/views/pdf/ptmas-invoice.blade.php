@@ -8,9 +8,6 @@
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.45; }
         .draft { padding: 8px; border: 1px solid #b45309; background: #fffbeb; text-align: center; font-weight: bold; margin-bottom: 12px; }
         .draft, .overdue { color: #b45309; }
-        .top { border-bottom: 2px solid #1d4ed8; padding-bottom: 10px; margin-bottom: 14px; }
-        .brand { font-size: 14px; font-weight: bold; color: #1d4ed8; }
-        .doc-title { font-size: 16px; font-weight: bold; margin-top: 6px; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         thead { display: table-header-group; }
         tr, .note-box { page-break-inside: avoid; }
@@ -22,6 +19,13 @@
         .items .num { text-align: right; font-variant-numeric: tabular-nums; }
         .total td { background: #eff6ff; font-weight: bold; font-size: 11px; color: #1e3a8a; }
         .note-box { margin-top: 14px; padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 9px; }
+        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; page-break-inside: avoid; }
+        .sign-table td { width: 50%; text-align: center; vertical-align: top; padding: 0 12px; }
+        .sign-label { font-size: 9px; color: #334155; }
+        .sign-space { height: 54px; }
+        .sign-img { height: 50px; width: auto; max-width: 170px; display: block; margin: 2px auto; }
+        .sign-line { border-top: 1px solid #64748b; width: 78%; margin: 0 auto; padding-top: 4px; font-size: 9.5px; font-weight: bold; color: #0f172a; }
+        .sign-role { font-size: 8.5px; color: #475569; margin-top: 2px; }
         .printed { margin-top: 12px; font-size: 8px; color: #64748b; text-align: right; }
     </style>
 </head>
@@ -29,10 +33,10 @@
     @if ($invoice->isDraft())
         <div class="draft">DRAF INVOICE - BELUM DITERBITKAN</div>
     @endif
-    <div class="top">
-        <div class="brand">PT MAS Supply</div>
-        <div class="doc-title">INVOICE BULANAN {{ $invoice->invoice_number }}</div>
-    </div>
+    @include('pdf.partials.ptmas-kop', [
+        'subtitle' => 'PT MAS Supply — Supplier Bahan Makanan Rumah Sakit',
+        'docTitle' => 'INVOICE BULANAN '.$invoice->invoice_number,
+    ])
 
     <table class="meta">
         <tr>
@@ -43,7 +47,7 @@
                 {{ $invoice->customer?->city }}
             </td>
             <td>
-                <strong>Periode tagihan</strong> {{ $invoice->billing_period }}<br>
+                <strong>Periode tagihan</strong> {{ $invoice->periodLabel() }}<br>
                 <strong>{{ $invoice->isDraft() ? 'Rencana terbit' : 'Tanggal terbit' }}</strong> {{ $invoice->issue_date?->format('d/m/Y') ?? '-' }}<br>
                 <strong>Termin</strong> TOP {{ $invoice->resolvedPaymentTermDays() }} hari kalender sejak terbit<br>
                 <strong>Jatuh tempo</strong> {{ $invoice->due_date?->format('d/m/Y') ?? '-' }}<br>
@@ -104,6 +108,26 @@
         Silakan cocokkan nomor nota, referensi PO, dan nominal dengan dokumen penerimaan rumah sakit.
         Jika ada perbedaan, hubungi PT MAS Supply dengan menyertakan nomor invoice dan nota terkait.
     </div>
+    <table class="sign-table">
+        <tr>
+            <td>
+                <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                <div class="sign-space">
+                    @if (!$invoice->isDraft() && !empty($ownerSignatureDataUri))
+                        <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Iwan" class="sign-img">
+                    @endif
+                </div>
+                <div class="sign-line">Iwan</div>
+                <div class="sign-role">Pemilik PT MAS Supply</div>
+            </td>
+            <td>
+                <div class="sign-label">Mengetahui / Diterima oleh,<br>Pihak Rumah Sakit</div>
+                <div class="sign-space"></div>
+                <div class="sign-line">( ............................................ )</div>
+                <div class="sign-role">Perwakilan Rumah Sakit</div>
+            </td>
+        </tr>
+    </table>
     <div class="printed">Dicetak pada {{ $printedAt->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</div>
 </body>
 </html>

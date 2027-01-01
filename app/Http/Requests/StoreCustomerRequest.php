@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\UserRole;
 use App\Models\User;
 use App\Rules\ValidPhoneNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -20,7 +19,7 @@ class StoreCustomerRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && $user->role === UserRole::Admin;
+        return $user !== null && $user->isAdmin();
     }
 
     protected function prepareForValidation(): void

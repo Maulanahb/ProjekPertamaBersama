@@ -6,10 +6,6 @@
     <style>
         @page { margin: 20px 24px; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.45; }
-        .top { border-bottom: 2px solid #1d4ed8; padding-bottom: 10px; margin-bottom: 14px; }
-        .brand { font-size: 14px; font-weight: bold; color: #1d4ed8; letter-spacing: 0.4px; }
-        .sub { font-size: 9px; color: #475569; margin-top: 2px; }
-        .doc-title { font-size: 15px; font-weight: bold; margin-top: 8px; }
         .meta-table { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
         .meta-table td { padding: 3px 4px; vertical-align: top; }
         .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -17,9 +13,13 @@
         .items th { background: #eff6ff; color: #1e3a8a; font-size: 9px; text-transform: uppercase; text-align: left; }
         .num { text-align: right; font-variant-numeric: tabular-nums; }
         .total-row td { background: #f8fafc; font-weight: bold; font-size: 11px; }
-        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; }
-        .sign-table td { width: 33%; text-align: center; vertical-align: bottom; height: 70px; }
-        .sign-line { border-top: 1px solid #64748b; width: 75%; margin: 0 auto; padding-top: 4px; font-size: 9px; }
+        .sign-table { width: 100%; margin-top: 28px; border-collapse: collapse; page-break-inside: avoid; }
+        .sign-table td { text-align: center; vertical-align: top; padding: 0 12px; }
+        .sign-label { font-size: 9px; color: #334155; }
+        .sign-space { height: 54px; }
+        .sign-img { height: 50px; width: auto; max-width: 170px; display: block; margin: 2px auto; }
+        .sign-line { border-top: 1px solid #64748b; width: 78%; margin: 0 auto; padding-top: 4px; font-size: 9.5px; font-weight: bold; color: #0f172a; }
+        .sign-role { font-size: 8.5px; color: #475569; margin-top: 2px; }
     </style>
 </head>
 <body>
@@ -28,16 +28,11 @@
             DRAF – BELUM MENJADI TAGIHAN
         </div>
     @endif
-    <div class="top">
-        <div class="brand">PT MAS &mdash; SUPPLIER BAHAN MAKANAN RUMAH SAKIT</div>
-        <div class="sub">Pasokan Harian Bahan Segar, Hewani, Frozen &amp; Groceries &middot; Malang &middot; Kepanjen &middot; Pasuruan &middot; Bali</div>
-        <div class="doc-title">
-            {{ !$showPrices ? 'SURAT JALAN / PACKING LIST GUDANG' : ($draft ? 'BUKTI PESANAN DISETUJUI' : 'NOTA PENGIRIMAN & PENAGIHAN HARIAN') }}
-            @if ($draft)
-                <div style="color: #92400e; font-size: 11px;">DRAF – BELUM MENJADI TAGIHAN · Versi {{ $version }}</div>
-            @endif
-        </div>
-    </div>
+    @include('pdf.partials.ptmas-kop', [
+        'subtitle' => 'PT MAS Supply — Supplier Bahan Makanan Rumah Sakit · Pasokan Harian Bahan Segar, Hewani, Frozen & Groceries',
+        'docTitle' => !$showPrices ? 'SURAT JALAN / PACKING LIST GUDANG' : ($draft ? 'BUKTI PESANAN DISETUJUI' : 'NOTA PENGIRIMAN & PENAGIHAN HARIAN'),
+        'docMetaNote' => $draft ? 'DRAF – BELUM MENJADI TAGIHAN · Versi '.$version : null,
+    ])
 
     <table class="meta-table">
         <tr>
@@ -48,7 +43,6 @@
             </td>
             <td style="width: 45%;">
                 <strong>No. Nota:</strong> {{ $order->nota_number ?? '-' }}<br>
-                @if ($order->nota_category)<strong>Peruntukan</strong> {{ $order->nota_category }}<br>@endif
                 <strong>No. PO:</strong> {{ $order->order_number }}<br>
                 <strong>Ref. PO RS:</strong> {{ $order->external_po_number ?? '-' }}<br>
                 <strong>{{ $order->status === 'delivered' ? 'Tgl Realisasi' : 'DRAF · Jadwal Kirim' }}:</strong> {{ $order->realizationDate()->format('d/m/Y') }}
@@ -104,16 +98,53 @@
         </div>
     @endif
 
-    @if ($draft)
-        <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
+    @if ($showPrices)
+        @if ($draft)
+            <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
+        @endif
+        <table class="sign-table">
+            <tr>
+                <td style="width: 50%;">
+                    <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                    <div class="sign-space">
+                        @if (! $draft && !empty($ownerSignatureDataUri))
+                            <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Iwan" class="sign-img">
+                        @endif
+                    </div>
+                    <div class="sign-line">Iwan</div>
+                    <div class="sign-role">Pemilik PT MAS Supply</div>
+                </td>
+                <td style="width: 50%;">
+                    <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">( ............................................ )</div>
+                    <div class="sign-role">Instalasi Gizi / Penerima RS</div>
+                </td>
+            </tr>
+        </table>
     @else
-    <table class="sign-table">
-        <tr>
-            <td><div class="sign-line">Admin PT MAS</div></td>
-            <td><div class="sign-line">Bagian Gudang / Kurir</div></td>
-            <td><div class="sign-line">Penerima Instalasi Gizi RS</div></td>
-        </tr>
-    </table>
+        <table class="sign-table">
+            <tr>
+                <td style="width: 33.33%;">
+                    <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">Iwan</div>
+                    <div class="sign-role">Pemilik PT MAS Supply</div>
+                </td>
+                <td style="width: 33.33%;">
+                    <div class="sign-label">Pengirim,<br>PT MAS Supply</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">Bagian Gudang / Kurir</div>
+                    <div class="sign-role">Pengiriman</div>
+                </td>
+                <td style="width: 33.34%;">
+                    <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
+                    <div class="sign-space"></div>
+                    <div class="sign-line">( ............................................ )</div>
+                    <div class="sign-role">Instalasi Gizi / Penerima RS</div>
+                </td>
+            </tr>
+        </table>
     @endif
     <div style="margin-top: 14px; font-size: 8px; color: #64748b; text-align: right;">
         Dicetak otomatis dari Sistem PT MAS pada {{ $printedAt->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB

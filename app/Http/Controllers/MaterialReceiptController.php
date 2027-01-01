@@ -39,7 +39,7 @@ class MaterialReceiptController extends Controller
             ? $rawStatus
             : 'all';
 
-        $canViewPrices = (bool) $request->user()?->isAdmin();
+        $canViewPrices = (bool) $request->user()?->isSuperAdmin();
 
         $applySearchAndDate = function (Builder $q) use ($request, $canViewPrices): void {
             if ($request->filled('search')) {
@@ -200,12 +200,14 @@ class MaterialReceiptController extends Controller
      */
     public function create(Request $request): InertiaResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
+        if (! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin atau petugas Gudang yang dapat membuat input Penerimaan Bahan.');
         }
 
+        $owner = (bool) $request->user()?->isSuperAdmin();
+
         return Inertia::render('MaterialReceipts/Create', [
-            ...$this->formOptions(),
+            ...$this->formOptions($owner),
             'selectedPoId' => $request->integer('purchase_order_id') ?: null,
             'today' => now()->format('Y-m-d'),
         ]);
@@ -228,11 +230,14 @@ class MaterialReceiptController extends Controller
 
     public function store(StoreMaterialReceiptRequest $request): RedirectResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat membuat input Penerimaan Bahan.');
+        if (! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin atau petugas Gudang yang dapat membuat input Penerimaan Bahan.');
         }
 
         $data = $request->validated();
+        if (! $request->user()?->isSuperAdmin() && ! empty($data['purchase_order_id'])) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat mengaitkan penerimaan bahan dengan PO Vendor.');
+        }
         $file = $request->file('evidence');
         $key = isset($data['submission_id']) ? hash('sha256', $request->user()->id.'|'.$data['submission_id']) : null;
         $fingerprint = $file ? hash_file('sha256', $file->getPathname()) : $this->manualFingerprint($data);
@@ -265,8 +270,8 @@ class MaterialReceiptController extends Controller
      */
     public function edit(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat mengedit draft Penerimaan Bahan.');
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat mengedit draft Penerimaan Bahan.');
         }
 
         if (! $materialReceipt->isPendingConfirmation()) {
@@ -297,8 +302,8 @@ class MaterialReceiptController extends Controller
      */
     public function update(UpdateMaterialReceiptRequest $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat mengubah draft Penerimaan Bahan.');
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat mengubah draft Penerimaan Bahan.');
         }
 
         if (! $materialReceipt->isPendingConfirmation()) {
@@ -317,8 +322,8 @@ class MaterialReceiptController extends Controller
      */
     public function cancel(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isAdmin()) {
-            abort(403, 'Akses Ditolak: Hanya Admin yang dapat membatalkan draft Penerimaan Bahan.');
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin yang dapat membatalkan draft Penerimaan Bahan.');
         }
 
         if (! $materialReceipt->isPendingConfirmation()) {
@@ -345,7 +350,7 @@ class MaterialReceiptController extends Controller
      */
     public function show(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
-        $canViewPrices = (bool) $request->user()?->isAdmin();
+        $canViewPrices = (bool) $request->user()?->isSuperAdmin();
 
         $materialReceipt->load([
             'purchaseOrder.vendor',
@@ -423,8 +428,8 @@ class MaterialReceiptController extends Controller
      */
     public function confirm(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang berhak mengonfirmasi penerimaan bahan.');
+        if (! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin atau petugas Gudang yang berhak mengonfirmasi penerimaan bahan.');
         }
 
         $validated = $request->validate([
@@ -449,8 +454,8 @@ class MaterialReceiptController extends Controller
      */
     public function reject(Request $request, MaterialReceipt $materialReceipt): RedirectResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang berhak menolak penerimaan bahan.');
+        if (! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Hanya Super Admin atau petugas Gudang yang berhak menolak penerimaan bahan.');
         }
 
         $validated = $request->validate([
@@ -476,13 +481,14 @@ class MaterialReceiptController extends Controller
      * @return array{
      *     purchaseOrders: list<array<string, mixed>>,
      *     suppliers: list<array{id: int, name: string}>,
-     *     activeIngredients: list<array{id: int, name: string, unit: string, standard_price: string}>,
+     *     activeIngredients: list<array{id: int, name: string, unit: string, standard_price?: string}>,
      *     conditions: list<array{value: string, label: string}>
      * }
      */
-    private function formOptions(): array
+    private function formOptions(bool $owner = true): array
     {
         $purchaseOrders = PurchaseOrder::query()
+            ->when(! $owner, fn (Builder $query): Builder => $query->whereRaw('1 = 0'))
             ->with(['vendor', 'details.ingredient', 'materialReceipts.details'])
             ->whereIn('status', [
                 PurchaseOrderStatus::Ordered,
@@ -532,7 +538,7 @@ class MaterialReceiptController extends Controller
                 'id' => $ingredient->id,
                 'name' => $ingredient->name,
                 'unit' => $ingredient->unit,
-                'standard_price' => (float) $ingredient->standard_price > 0 ? (string) (float) $ingredient->standard_price : '',
+                ...($owner ? ['standard_price' => (float) $ingredient->standard_price > 0 ? (string) (float) $ingredient->standard_price : ''] : []),
             ])->all(),
             'conditions' => collect(MaterialCondition::cases())
                 ->reject(fn (MaterialCondition $condition): bool => $condition->isAccepted())

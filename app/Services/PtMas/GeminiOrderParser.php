@@ -245,7 +245,7 @@ class GeminiOrderParser
         try {
             $text = trim((string) data_get($response->json(), 'candidates.0.content.parts.0.text', ''));
 
-            return $this->decodeExtractionJson($text, 'gemini_flash', 'Gemini');
+            return $this->decodeExtractionJson($text, 'gemini_flash', 'Gemini', $filePath ? null : $rawText);
         } catch (Throwable $e) {
             $this->lastError = 'Gagal menghubungi Gemini API: '.$e->getMessage();
 
@@ -345,7 +345,7 @@ class GeminiOrderParser
             $rawContent = data_get($response->json(), 'choices.0.message.content', '');
             $text = is_string($rawContent) ? trim($rawContent) : '';
 
-            return $this->decodeExtractionJson($text, 'orcarouter_deepseek', 'OrcaRouter');
+            return $this->decodeExtractionJson($text, 'orcarouter_deepseek', 'OrcaRouter', $filePath ? null : $rawText);
         } catch (Throwable $e) {
             $this->lastError = 'Gagal memproses respons OrcaRouter API: '.$e->getMessage();
 
@@ -359,7 +359,9 @@ class GeminiOrderParser
             'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
             'Ekstrak daftar barang yang dipesan dari dokumen/teks berikut ke JSON valid dengan struktur EXACT:',
             '{"external_po_number": string|null, "customer_name": string|null, "order_date": "YYYY-MM-DD"|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
-            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris. Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); jangan mengarang item yang tidak ada.',
+            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris, nama dan satuan asli termasuk satuan tak dikenal. Jangan mengarang item atau mengonversi satuan.',
+            'Jumlah 1.035 dan 1,035 sama-sama desimal 1.035. Untuk jumlah nol atau negatif, isi quantity 0 dan catat jumlah asli di notes.',
+            'Untuk pesanan nominal rupiah seperti tahu 10rb, wortel Rp10.000 atau daun bawang 10 ribu, isi quantity 0, unit null dan notes "Pesanan nominal Rp10.000". Harga satuan setelah @ tetap po_unit_price.',
         ]);
     }
 
@@ -374,7 +376,7 @@ class GeminiOrderParser
      *     warnings: list<string>
      * }|null
      */
-    private function decodeExtractionJson(string $text, string $parserEngine, string $providerLabel): ?array
+    private function decodeExtractionJson(string $text, string $parserEngine, string $providerLabel, ?string $sourceText): ?array
     {
         if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/is', $text, $m)) {
             $text = $m[1];
@@ -387,26 +389,67 @@ class GeminiOrderParser
             return null;
         }
 
+        $sourceLines = preg_split('/\R/u', (string) $sourceText) ?: [];
+        $warnings = [];
         $items = [];
         foreach ($decoded['items'] as $row) {
             if (! is_array($row)) {
                 continue;
             }
             $name = trim((string) ($row['raw_name'] ?? ''));
-            $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
+            $rawQty = $row['quantity'] ?? null;
+            $number = is_string($rawQty) ? str_replace(',', '.', $rawQty) : $rawQty;
+            $qty = is_numeric($number) ? round((float) $number, 3) : 0.0;
             if ($name === '' && $qty <= 0) {
                 continue;
             }
             $poPrice = isset($row['po_unit_price']) && is_numeric($row['po_unit_price'])
                 ? round((float) $row['po_unit_price'], 2)
                 : null;
+            $rawUnit = trim((string) ($row['unit'] ?? ''));
+            $unit = UnitNormalizer::normalize($rawUnit, '');
+            $notes = trim((string) ($row['notes'] ?? ''));
+            $nominal = null;
+            if ($name !== '') {
+                // Consume each source line once when a PO repeats a name with different quantities.
+                $pattern = '/^\s*(?:[-*•]+\s+|\d+[.)]\s+)?('.preg_quote($name, '/').'\s*[:=]?\s*-?\s*(?:rp|rupiah|\d).*?)\s*(?:\([^)]*\))?$/iu';
+                foreach ($sourceLines as $index => $line) {
+                    if (preg_match($pattern, $line, $match)) {
+                        $nominal = LocalTextOrderParser::rupiahOrder($match[1]);
+                        unset($sourceLines[$index]);
+                        break;
+                    }
+                }
+            }
+            if ($nominal !== null) {
+                $warnings[] = $nominal['warning'];
+                if (! str_contains($notes, 'Pesanan nominal')) {
+                    $notes = ($notes !== '' ? $notes.' · ' : '').$nominal['note'];
+                }
+                $qty = 0.0;
+                $unit = '';
+                $poPrice = null;
+            } else {
+                if ($qty <= 0) {
+                    $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                    if ($qty < 0) {
+                        $notes = ($notes !== '' ? $notes.' · ' : '')."Jumlah asli tidak valid: {$rawQty}";
+                    }
+                    $qty = 0.0;
+                }
+                if ($unit === '') {
+                    $warnings[] = "Satuan belum tercantum pada «{$name}». Lengkapi satuan sebelum menyetujui.";
+                } elseif (! UnitNormalizer::isKnown($unit)) {
+                    $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan kontrak.";
+                }
+            }
 
             $items[] = [
                 'raw_name' => $name,
-                'quantity' => round($qty, 3),
-                'unit' => trim((string) ($row['unit'] ?? '')) === '' ? '' : UnitNormalizer::normalize($row['unit']),
+                'quantity' => $qty,
+                'unit' => $unit,
                 'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
-                'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
+                'notes' => $notes !== '' ? $notes : null,
             ];
         }
 
@@ -422,7 +465,7 @@ class GeminiOrderParser
             'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
             'items' => $items,
             'parser_engine' => $parserEngine,
-            'warnings' => [],
+            'warnings' => $warnings,
         ];
     }
 }

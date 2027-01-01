@@ -2,20 +2,20 @@
 
 $dashboard = ['label' => 'Beranda', 'route' => 'dashboard', 'icon' => 'grid'];
 $kartuStok = ['label' => 'Kartu Stok', 'route' => ['stock-cards.index'], 'icon' => 'bar'];
-$purchaseOrder = ['label' => 'PO Vendor', 'route' => ['purchase-orders.index', 'purchase-orders.create'], 'icon' => 'file'];
 $penerimaan = ['label' => 'Penerimaan Bahan', 'route' => ['material-receipts.index'], 'icon' => 'inbox'];
 $laporan = ['label' => 'Cetak Laporan', 'route' => ['reports.index'], 'icon' => 'printer'];
 
 return [
 
-    // 1. Admin & Pemilik PT MAS — Menu inti terkelompok rapi tanpa dropdown
-    'admin' => [
+    // 1. Super Admin (Pemilik PT MAS) — Menu inti terkelompok rapi tanpa dropdown
+    'super_admin' => [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
             ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
+            ['label' => 'Harga Beli', 'route' => ['admin.purchase-prices.index'], 'icon' => 'book'],
             ['label' => 'Harga Jual / Kontrak', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
         ]],
         ['title' => 'Persediaan', 'items' => [
@@ -31,7 +31,25 @@ return [
         ]],
     ],
 
-    // 2. Gudang & Pengiriman — Operasional Fisik, Timbang Aktual & Retur (Harga Beli & Margin Dikunci)
+    // 2. Admin Operasional PT MAS — Fokus Operasional RS (Tanpa Gudang, Pengadaan, Laba & Manajemen Akun)
+    'admin' => [
+        ['title' => 'Utama', 'items' => [
+            ['label' => 'Beranda Operasional', 'route' => 'dashboard', 'icon' => 'activity'],
+        ]],
+        ['title' => 'Operasional RS', 'items' => [
+            ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
+            ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
+            ['label' => 'Invoice Bulanan', 'route' => ['monthly-invoices.index'], 'icon' => 'clipboard'],
+            ['label' => 'Harga Jual / Kontrak', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
+        ]],
+        ['title' => 'Master & Laporan', 'items' => [
+            ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
+            ['label' => 'Rumah Sakit (Klien)', 'route' => ['customers.index'], 'icon' => 'user'],
+            $laporan,
+        ]],
+    ],
+
+    // 3. Gudang & Pengiriman — Operasional Fisik, Timbang Aktual & Retur (Harga Beli & Margin Dikunci)
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
         ['title' => 'Pengiriman RS', 'items' => [
@@ -46,7 +64,7 @@ return [
         ['title' => 'Laporan', 'items' => [$laporan]],
     ],
 
-    // 3. Customer (Portal Rumah Sakit — Isolasi Data per customer_id)
+    // 4. Customer (Portal Rumah Sakit — Isolasi Data per customer_id)
     'customer' => [
         ['title' => 'Portal Rumah Sakit', 'items' => [
             ['label' => 'Dashboard', 'route' => ['portal.dashboard'], 'icon' => 'grid'],

@@ -5,7 +5,10 @@ from playwright.sync_api import Page, expect
 @pytest.mark.parametrize(
     ("role", "forbidden_path"),
     [
-        ("admin", "/portal/dashboard"),
+        ("super_admin", "/portal/dashboard"),
+        ("admin", "/admin/margin"),
+        ("admin", "/admin/purchase-prices"),
+        ("admin", "/material-receipts"),
         ("gudang", "/admin/dashboard"),
         ("customer", "/ingredients"),
     ],
@@ -24,14 +27,13 @@ def test_invalid_credentials(page: Page, submit_login):
 
 
 def test_spa_navigation_and_logout(page: Page, login_as):
-    login_as("admin")
-    page.get_by_role("button", name="Master Data").click()
+    login_as("super_admin")
     with page.expect_response("**/ingredients") as navigation:
         page.get_by_role("link", name="Katalog Bahan (SKU)").click()
     assert navigation.value.request.headers.get("x-inertia") == "true"
     expect(page.get_by_role("heading", name="Master Data Bahan Baku")).to_be_visible()
     page.get_by_title("Keluar Sistem", exact=True).click()
     page.get_by_role("button", name="Ya, Keluar").click()
-    expect(page.get_by_label("Alamat Email", exact=True)).to_be_visible()
+    expect(page.get_by_label("Email atau ID Pengguna", exact=True)).to_be_visible()
     page.goto("/dashboard")
-    expect(page.get_by_label("Alamat Email", exact=True)).to_be_visible()
+    expect(page.get_by_label("Email atau ID Pengguna", exact=True)).to_be_visible()

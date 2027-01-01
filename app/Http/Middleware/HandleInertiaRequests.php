@@ -113,7 +113,8 @@ class HandleInertiaRequests extends Middleware
 
         $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
         $roleLabel = [
-            'admin' => 'Admin & Pemilik',
+            'super_admin' => 'Super Admin (Pemilik)',
+            'admin' => 'Admin Operasional',
             'gudang' => 'Staf Gudang',
             'customer' => 'Portal RS',
         ][$roleValue] ?? ucfirst($roleValue);
@@ -125,9 +126,11 @@ class HandleInertiaRequests extends Middleware
             ->map(static fn (string $word): string => Str::upper(Str::substr($word, 0, 1)))
             ->join('');
 
+        $isSuperAdmin = $user->isSuperAdmin();
         $isAdmin = $user->isAdmin();
         $isGudang = $user->isGudang();
         $isCustomer = $user->isCustomer();
+        $canAccessWarehouse = $user->canAccessWarehouse();
 
         return [
             'user' => [
@@ -141,29 +144,36 @@ class HandleInertiaRequests extends Middleware
                 'initials' => $initials !== '' ? $initials : Str::upper(Str::substr($user->name, 0, 1)),
             ],
             'permissions' => [
+                'warehouse.access' => $canAccessWarehouse,
                 'ptmas.intake.manage' => $isAdmin,
                 'ptmas.orders.view' => $isAdmin || $isGudang,
-                'ptmas.orders.fulfill' => $isAdmin || $isGudang,
+                'ptmas.orders.fulfill' => $canAccessWarehouse,
                 'ptmas.invoices.manage' => $isAdmin,
-                'ptmas.margin.view' => $isAdmin,
+                'ptmas.invoices.mark_paid' => $isSuperAdmin,
+                'ptmas.margin.view' => $isSuperAdmin,
                 'ptmas.prices.manage' => $isAdmin,
+                'ptmas.prices.publish' => $isSuperAdmin,
+                'ptmas.market_price.input' => $user->canInputMarketPrice(),
                 'portal.access' => $isCustomer,
                 'customers.view' => $isAdmin,
                 'customers.create' => $isAdmin,
                 'customers.update' => $isAdmin,
                 'customers.toggle' => $isAdmin,
                 'customers.delete' => $isAdmin,
-                'suppliers.view' => $isAdmin || $isGudang,
-                'suppliers.manage' => $isAdmin,
+                'suppliers.view' => $canAccessWarehouse,
+                'suppliers.manage' => $isSuperAdmin,
                 'ingredients.view' => $isAdmin || $isGudang,
                 'ingredients.manage' => $isAdmin,
-                'admin.users.manage' => $isAdmin,
-                'purchase-orders.view' => $isAdmin,
-                'purchase-orders.manage' => $isAdmin,
-                'material-receipts.view' => $isAdmin || $isGudang,
-                'material-receipts.create' => $isAdmin,
-                'material-receipts.confirm' => $isGudang,
-                'stock-cards.view' => $isAdmin || $isGudang,
+                'ingredients.stock.view' => $canAccessWarehouse,
+                'ingredients.buy_price.view' => $isSuperAdmin,
+                'admin.users.manage' => $isSuperAdmin,
+                'purchase-orders.view' => $isSuperAdmin,
+                'purchase-orders.manage' => $isSuperAdmin,
+                'material-receipts.view' => $canAccessWarehouse,
+                'material-receipts.create' => $canAccessWarehouse,
+                'material-receipts.confirm' => $canAccessWarehouse,
+                'material-receipts.edit' => $isSuperAdmin,
+                'stock-cards.view' => $canAccessWarehouse,
                 'stock-adjustments.create' => $isGudang,
                 'profile.edit' => Route::has('profile.edit'),
             ],

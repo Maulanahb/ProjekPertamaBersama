@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { type FormEvent, useState } from 'react';
 import Icon from '@/Components/Ui/Icon';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { ProfileUser } from '@/types/auth';
 
 export interface UpdateProfileFormProps {
@@ -17,12 +18,31 @@ export default function UpdateProfileForm({
         email: profileUser.email,
     });
 
+    const { clearDraft, notice } = useFormDraft({
+        key: 'profile:update',
+        data: form.data,
+        dirty: form.isDirty,
+        restore: (saved) => {
+            form.setData({
+                name:
+                    typeof saved.name === 'string'
+                        ? saved.name
+                        : profileUser.name,
+                email:
+                    typeof saved.email === 'string'
+                        ? saved.email
+                        : profileUser.email,
+            });
+        },
+    });
+
     const [sendingVerification, setSendingVerification] = useState(false);
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         form.patch(route('profile.update'), {
             preserveScroll: true,
+            onSuccess: () => clearDraft(),
         });
     };
 
@@ -52,6 +72,8 @@ export default function UpdateProfileForm({
                     masuk ke sistem.
                 </p>
             </header>
+
+            {notice && <div className="mt-4">{notice}</div>}
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 <div>

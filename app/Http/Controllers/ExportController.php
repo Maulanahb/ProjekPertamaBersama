@@ -37,10 +37,17 @@ class ExportController extends Controller
             abort(403, 'Akses Ditolak: Data rumah sakit/klien hanya dapat diekspor oleh Admin.');
         }
 
-        $includeBuyPrice = (bool) $request->user()?->isAdmin();
+        if ($module === 'suppliers' && ! $request->user()?->canAccessWarehouse()) {
+            abort(403, 'Akses Ditolak: Data pemasok hanya dapat diekspor oleh Super Admin atau Gudang.');
+        }
+
+        $user = $request->user();
+        $includeStock = (bool) $user?->canAccessWarehouse();
+        $includeSellPrice = (bool) $user?->isAdmin();
+        $includeBuyPrice = (bool) $user?->isSuperAdmin();
 
         if ($format === 'queue') {
-            ExportDataJob::dispatch($module, 'csv', (int) auth()->id(), $search, $includeBuyPrice);
+            ExportDataJob::dispatch($module, 'csv', (int) auth()->id(), $search, $includeBuyPrice, $includeStock, $includeSellPrice);
 
             return back()->with('success', "Permintaan ekspor data {$module} telah dijadwalkan ke Background Worker.");
         }
@@ -56,8 +63,8 @@ class ExportController extends Controller
                 'ingredients' => $this->exportService->streamCsv(
                     'katalog-bahan-baku-'.now()->format('Ymd'),
                     $this->exportService->ingredientQuery($search),
-                    $this->exportService->ingredientHeaders($includeBuyPrice),
-                    fn ($i) => $this->exportService->mapIngredient($i, $includeBuyPrice)
+                    $this->exportService->ingredientHeaders($includeBuyPrice, $includeStock, $includeSellPrice),
+                    fn ($i) => $this->exportService->mapIngredient($i, $includeBuyPrice, $includeStock, $includeSellPrice)
                 ),
                 'suppliers' => $this->exportService->streamCsv(
                     'data-vendor-'.now()->format('Ymd'),
@@ -75,9 +82,9 @@ class ExportController extends Controller
                 'data' => $this->exportService->exportCustomers($search),
             ],
             'ingredients' => [
-                'title' => 'Laporan Rekapitulasi Katalog & Stok Bahan Baku',
+                'title' => $includeStock ? 'Laporan Rekapitulasi Katalog & Stok Bahan Baku' : 'Laporan Rekapitulasi Katalog Bahan Baku',
                 'filename' => 'katalog-bahan-baku-'.now()->format('Ymd'),
-                'data' => $this->exportService->exportIngredients($search, $includeBuyPrice),
+                'data' => $this->exportService->exportIngredients($search, $includeBuyPrice, $includeStock, $includeSellPrice),
             ],
             'suppliers' => [
                 'title' => 'Laporan Rekapitulasi Vendor / Pasar Pemasok',

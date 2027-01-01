@@ -92,12 +92,12 @@ jobs:
             echo "RESOLVED_PATH=$RESOLVED_PATH"
           } >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           sparse-checkout: deploy/scripts
 
       - name: Download Vite build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: vite-build
           path: public/build

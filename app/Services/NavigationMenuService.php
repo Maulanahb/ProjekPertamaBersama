@@ -54,7 +54,7 @@ class NavigationMenuService
         $totalMenuItems = collect($rawGroups)->sum(
             static fn (array $group): int => count($group['items'] ?? [])
         );
-        $isDropdownRole = $role !== 'admin' && $totalMenuItems > 8;
+        $isDropdownRole = ! in_array($role, ['super_admin', 'admin'], true) && $totalMenuItems > 8;
 
         /** @var list<string> $migratedRoutes */
         $migratedRoutes = config('inertia_migration.migrated_routes', []);
@@ -121,7 +121,7 @@ class NavigationMenuService
         $receiptPendingVals = MaterialReceiptStatus::pendingValues();
         $receiptPendingIn = implode(',', array_fill(0, count($receiptPendingVals), '?'));
 
-        if ($role === 'admin') {
+        if ($role === 'super_admin') {
             $row = DB::selectOne(
                 "SELECT
                     (SELECT COUNT(*) FROM account_requests WHERE status = ?) AS account_requests,
@@ -129,7 +129,7 @@ class NavigationMenuService
                     (SELECT COUNT(*) FROM material_receipts WHERE deleted_at IS NULL AND status IN ({$receiptPendingIn})) AS material_receipts,
                     (SELECT COUNT(*) FROM ingredients WHERE deleted_at IS NULL AND is_active = ? AND current_stock <= minimum_stock) AS low_ingredients,
                     (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
-                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('pending', 'confirmed')) AS active_supply_orders",
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('pending', 'confirmed', 'preparing')) AS active_supply_orders",
                 array_merge(
                     [AccountRequestStatus::Diajukan->value, PasswordResetStatus::Diajukan->value],
                     $receiptPendingVals,
@@ -138,10 +138,24 @@ class NavigationMenuService
             );
 
             return array_filter([
+                'admin.users.index' => (int) ($row->account_requests ?? 0) + (int) ($row->password_resets ?? 0),
                 'admin.account-requests.index' => (int) ($row->account_requests ?? 0),
                 'admin.password-resets.index' => (int) ($row->password_resets ?? 0),
                 'material-receipts.index' => (int) ($row->material_receipts ?? 0),
                 'ingredients.index' => (int) ($row->low_ingredients ?? 0),
+                'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
+                'supply-orders.index' => (int) ($row->active_supply_orders ?? 0),
+            ], static fn (int $count): bool => $count > 0);
+        }
+
+        if ($role === 'admin') {
+            $row = DB::selectOne(
+                "SELECT
+                    (SELECT COUNT(*) FROM order_intakes WHERE status = 'needs_review') AS pending_intakes,
+                    (SELECT COUNT(*) FROM supply_orders WHERE deleted_at IS NULL AND status IN ('pending', 'confirmed', 'preparing')) AS active_supply_orders",
+            );
+
+            return array_filter([
                 'order-intakes.index' => (int) ($row->pending_intakes ?? 0),
                 'supply-orders.index' => (int) ($row->active_supply_orders ?? 0),
             ], static fn (int $count): bool => $count > 0);

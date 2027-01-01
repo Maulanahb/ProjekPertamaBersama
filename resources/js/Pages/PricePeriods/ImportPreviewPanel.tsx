@@ -14,12 +14,13 @@ import {
 import Icon from '@/Components/Ui/Icon';
 import { getCsrfToken } from '@/lib/navigation';
 import { formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 
 export type CatalogItem = {
     id: number;
     name: string;
     unit: string;
-    selling_price: string | null;
+    selling_price?: string | null;
 };
 
 type ImportPreviewApiRow = {
@@ -82,13 +83,64 @@ const PREVIEW_ENDPOINT = '/admin/price-periods/import-preview';
 const PREVIEW_PAGE_SIZE = 25;
 const SKU_PICKER_LIMIT = 50;
 const MAX_PRICE = 999999999999;
+const FILE_FINGERPRINT_PATTERN = /^fp:[0-9a-f]{16}:\d+:-?\d+$/;
+const LEGACY_FILE_KEY_PATTERN = /^(.*):(\d+):(-?\d+)$/;
 
 function normalizeText(value: string): string {
     return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function hashFileFingerprint(input: string): string {
+    let fnv = 0x811c9dc5;
+    let djb = 5381;
+    for (let i = 0; i < input.length; i += 1) {
+        const code = input.charCodeAt(i);
+        fnv = Math.imul(fnv ^ code, 0x01000193);
+        djb = Math.imul(djb, 33) ^ code;
+    }
+    return `${(fnv >>> 0).toString(16).padStart(8, '0')}${(djb >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+// Sidik jari deterministik agar nama berkas mentah tidak tertulis ke sessionStorage.
+function buildFileKey(name: string, size: number | string, lastModified: number | string): string {
+    const hashHex = hashFileFingerprint(`${name}\0${size}\0${lastModified}`);
+    return `fp:${hashHex}:${size}:${lastModified}`;
+}
+
 function getFileKey(file: File): string {
-    return `${file.name}:${file.size}:${file.lastModified}`;
+    return buildFileKey(file.name, file.size, file.lastModified);
+}
+
+function normalizeSavedPreviewContext(value: unknown): PreviewContext | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const candidate = value as Record<string, unknown>;
+    if (
+        typeof candidate.customer_id !== 'string' ||
+        typeof candidate.starts_on !== 'string' ||
+        typeof candidate.ends_on !== 'string' ||
+        typeof candidate.fileKey !== 'string'
+    ) {
+        return null;
+    }
+
+    const rawFileKey = candidate.fileKey;
+    let fileKey = rawFileKey;
+    if (rawFileKey && !FILE_FINGERPRINT_PATTERN.test(rawFileKey)) {
+        const legacyMatch = LEGACY_FILE_KEY_PATTERN.exec(rawFileKey);
+        fileKey = legacyMatch
+            ? buildFileKey(legacyMatch[1], legacyMatch[2], legacyMatch[3])
+            : `fp:${hashFileFingerprint(rawFileKey)}:0:0`;
+    }
+
+    return {
+        customer_id: candidate.customer_id,
+        starts_on: candidate.starts_on,
+        ends_on: candidate.ends_on,
+        fileKey,
+    };
 }
 
 function isSupportedFile(file: File): boolean {
@@ -236,6 +288,8 @@ export default function ImportPreviewPanel({
     const [skuQuery, setSkuQuery] = useState('');
     const [confirmClearBad, setConfirmClearBad] = useState(false);
 
+    const clearImportDraftRef = useRef<() => void>(() => {});
+
     const cancelActiveRequest = () => {
         requestIdRef.current += 1;
         if (abortRef.current) {
@@ -273,6 +327,7 @@ export default function ImportPreviewPanel({
             const hadPreview = hasPreviewRef.current || loadingRef.current;
             cancelActiveRequest();
             setLoading(false);
+            clearImportDraftRef.current();
             clearPreviewData(
                 hadPreview
                     ? 'Rumah sakit berubah, sehingga pratinjau sebelumnya dibersihkan untuk mencegah pencampuran data. Klik Muat Pratinjau untuk membaca ulang.'
@@ -463,13 +518,77 @@ export default function ImportPreviewPanel({
         };
     }, [catalog, skuQuery]);
 
+    const importDraftData = useMemo(
+        () => ({
+            sheets,
+            selectedSheet,
+            rows,
+            previewContext,
+            replaceUnlisted,
+            search,
+            statusFilter,
+        }),
+        [sheets, selectedSheet, rows, previewContext, replaceUnlisted, search, statusFilter],
+    );
+
+    const importDraftDirty = rows.length > 0 || previewContext !== null;
+
+    const { clearDraft: clearImportDraft, notice: importDraftNotice } = useFormDraft<
+        typeof importDraftData
+    >({
+        key: `price-period:import:${customerId || 'all'}`,
+        data: importDraftData,
+        dirty: importDraftDirty,
+        hasFiles: true,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            if (Array.isArray(saved.sheets)) {
+                setSheets(saved.sheets);
+            }
+            if (typeof saved.selectedSheet === 'number') {
+                setSelectedSheet(saved.selectedSheet);
+            }
+            if (Array.isArray(saved.rows)) {
+                setRows(saved.rows);
+            }
+            const restoredContext = normalizeSavedPreviewContext(saved.previewContext);
+            if (restoredContext) {
+                setPreviewContext(restoredContext);
+                hasPreviewRef.current = true;
+            }
+            if (typeof saved.replaceUnlisted === 'boolean') {
+                setReplaceUnlisted(saved.replaceUnlisted);
+            }
+            if (typeof saved.search === 'string') {
+                setSearch(saved.search);
+            }
+            if (typeof saved.statusFilter === 'string') {
+                setStatusFilter(saved.statusFilter as RowFilter);
+            }
+        },
+        onDiscard: () => {
+            cancelActiveRequest();
+            setLoading(false);
+            setSelectedFile(null);
+            if (fileInputRef.current) {
+                fileInputRef.current.value = '';
+            }
+            clearPreviewData('');
+        },
+    });
+    clearImportDraftRef.current = clearImportDraft;
+
     const currentFileKey = selectedFile ? getFileKey(selectedFile) : '';
+    const fileMismatch =
+        selectedFile !== null && previewContext !== null && previewContext.fileKey !== currentFileKey;
     const isStale =
         previewContext !== null &&
         (previewContext.customer_id !== customerId ||
             previewContext.starts_on !== startsOn ||
             previewContext.ends_on !== endsOn ||
-            previewContext.fileKey !== currentFileKey);
+            fileMismatch);
 
     const validatePreviewPrerequisites = (file: File | null): string | null => {
         if (!customerId) {
@@ -623,6 +742,7 @@ export default function ImportPreviewPanel({
         if (fileInputRef.current) {
             fileInputRef.current.value = '';
         }
+        clearImportDraft();
         clearPreviewData('');
     };
 
@@ -728,6 +848,9 @@ export default function ImportPreviewPanel({
             entries,
             replaceUnlisted,
         });
+        if (result.ok) {
+            clearImportDraft();
+        }
         setApplyFeedback(result);
     };
 
@@ -762,6 +885,8 @@ export default function ImportPreviewPanel({
                     </Badge>
                 )}
             </div>
+
+            {importDraftNotice}
 
             <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end">
                 <div className="min-w-0 flex-1">

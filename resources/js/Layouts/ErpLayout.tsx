@@ -245,7 +245,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
             <div className="flex min-h-screen">
                 {/* Sidebar Gelap */}
                 <aside
-                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 ${
+                    className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-64 flex-col overflow-hidden border-r border-white/10 bg-[#141D2B] text-[#EEF2F7] shadow-2xl transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-h-dvh lg:shrink-0 lg:self-start lg:translate-x-0 print:hidden ${
                         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                     }`}
                     aria-label="Navigasi utama"
@@ -379,7 +379,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
 
                 {/* Konten Utama */}
                 <div className="flex min-w-0 flex-1 flex-col">
-                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:px-6">
+                    <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:px-6 print:hidden">
                         <div className="flex min-w-0 items-center gap-3">
                             <button
                                 type="button"

@@ -24,7 +24,11 @@ class OrderIntakeFlowTest extends TestCase
 
     public function test_gemini_fills_a_manual_draft_only_once_and_keeps_admin_fields(): void
     {
-        config(['services.gemini.api_key' => 'fake']);
+        config([
+            'services.ai.provider' => 'gemini',
+            'services.gemini.api_key' => 'fake',
+            'services.orcarouter.api_key' => '',
+        ]);
         Http::fakeSequence()->push(['candidates' => []])->push(['candidates' => [['content' => ['parts' => [['text' => json_encode([
             'external_po_number' => 'PO-OTHER', 'order_date' => '2026-12-20', 'items' => [['raw_name' => 'Sawi', 'quantity' => 3, 'unit' => 'kg']],
         ])]]]]]]);
@@ -186,6 +190,48 @@ class OrderIntakeFlowTest extends TestCase
         $this->assertEquals((12.5 * 42500) + (4 * 23500), (float) $order->total_sell_amount);
         $this->assertEquals((12.5 * 35500) + (4 * 18500), (float) $order->total_cost_amount);
         $this->assertTrue((bool) $order->items->firstWhere('ingredient_id', $sawi->id)->has_price_discrepancy);
+    }
+
+    public function test_approval_requires_positive_quantity_and_matching_catalog_and_contract_units(): void
+    {
+        $this->travelTo(now()->setDate(2027, 1, 2));
+        $admin = User::factory()->admin()->create();
+        $intake = OrderIntake::query()->create([
+            'customer_id' => Customer::factory()->create()->id,
+            'source_type' => 'text', 'status' => 'needs_review',
+        ]);
+        $sawi = Ingredient::factory()->create(['name' => 'Sawi', 'unit' => 'ikat', 'is_active' => true]);
+        $tahu = Ingredient::factory()->create(['name' => 'Tahu', 'unit' => 'pcs', 'is_active' => true]);
+        $this->publishTestPrices([$sawi->id => 5000, $tahu->id => 1500]);
+        $url = route('order-intakes.approve', $intake);
+        $dates = ['order_date' => '2027-01-02', 'delivery_date' => '2027-01-03'];
+        $row = ['ingredient_id' => $sawi->id, 'raw_name' => 'Sawi', 'quantity' => 1.035, 'unit' => 'ikat'];
+
+        $this->actingAs($admin);
+        foreach (['satuan-X', 'kg'] as $unit) {
+            $this->post($url, $dates + ['items' => [['unit' => $unit] + $row]])->assertSessionHasErrors('items');
+        }
+        foreach ([0, -2] as $quantity) {
+            $this->post($url, $dates + ['items' => [['quantity' => $quantity] + $row]])->assertSessionHasErrors('items.0.quantity');
+        }
+        $sawi->update(['unit' => 'kg']);
+        $this->post($url, $dates + ['items' => [['unit' => 'kg'] + $row]])->assertSessionHasErrors('items');
+        $sawi->update(['unit' => 'ikat']);
+        try {
+            app(OrderIntakeApprovalService::class)->approve($intake, $dates + ['items' => [
+                ['ingredient_id' => $tahu->id, 'raw_name' => 'Tahu', 'unit' => '', 'quantity' => 2],
+            ]], $admin);
+            $this->fail('An empty unit cannot default to pcs during approval.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('items', $exception->errors());
+        }
+        $this->assertDatabaseCount('supply_orders', 0);
+        $this->assertSame('needs_review', $intake->refresh()->status);
+
+        $this->post($url, $dates + ['items' => [$row]])->assertRedirect()->assertSessionHasNoErrors();
+        $order = SupplyOrder::sole();
+        $this->assertSame('ikat', $order->items()->sole()->unit);
+        $this->assertSame(5175.0, (float) $order->total_sell_amount);
     }
 
     public function test_approval_checks_the_persisted_status_even_if_the_intake_was_loaded_before_rejection(): void

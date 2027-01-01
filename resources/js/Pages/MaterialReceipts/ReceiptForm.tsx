@@ -1,6 +1,7 @@
-import { useForm } from '@inertiajs/react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useForm, usePage } from '@inertiajs/react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { getCsrfToken } from '@/lib/navigation';
+import { useFormDraft } from '@/lib/useFormDraft';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
@@ -15,6 +16,8 @@ import { convertUnitFactor } from '@/lib/units';
 import type { ReceiptCreateProps, ReceiptEditProps, ReceiptItem } from '@/types/inventory';
 
 export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps) {
+    const { auth } = usePage().props;
+    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
     const { purchaseOrders, suppliers, activeIngredients, conditions } = props;
     const receipt = 'receipt' in props ? props.receipt : null;
     const poId = 'selectedPoId' in props ? props.selectedPoId : props.receipt.purchase_order_id;
@@ -41,7 +44,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         source: receipt?.purchase_review?.source ?? 'manual',
         checked_difference: false,
         evidence: null as File | null,
-        invoice_total: String(receipt?.purchase_review?.total ?? ''),
+        invoice_total: canViewBuyPrice ? String(receipt?.purchase_review?.total ?? '') : '',
         purchase_date: 'today' in props ? (selectedPo?.order_date ?? props.today) : (props.receipt.purchase_date ?? ''),
         receipt_date: 'today' in props ? props.today : (props.receipt.receipt_date ?? ''),
         notes: receipt?.notes ?? '',
@@ -50,10 +53,98 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
     const { data, setData, errors, processing } = form;
     const [reading,setReading]=useState(false);
     const [notice,setNotice]=useState('');
-    const subtotal=(row:ReceiptItem)=>Math.round(Number(row.bought || (Number(row.good_quantity)+Number(row.damaged_quantity))) * Number(row.unit_price)*100)/100;
-    const calculated=data.items.reduce((sum,item)=>sum+subtotal(item),0);
-    const discrepancy=data.items.some(item=>String(item.written??'')!=='' && Math.abs(Number(item.written)-subtotal(item))>=0.005)
-        || (data.invoice_total!=='' && Math.abs(Number(data.invoice_total)-calculated)>=0.005);
+    const initialPoId = 'selectedPoId' in props ? props.selectedPoId : null;
+    const draftKey = receipt
+        ? `material-receipt:edit:${receipt.id}`
+        : initialPoId
+          ? `material-receipt:create:po:${initialPoId}`
+          : 'material-receipt:create';
+
+    const sanitizeDraftItem = (row: ReceiptItem): ReceiptItem => {
+        if (canViewBuyPrice) {
+            return row;
+        }
+        const copy = { ...row };
+        delete copy.unit_price;
+        delete copy.written;
+        return copy;
+    };
+
+    const draftData = useMemo(
+        () => ({
+            purchase_order_id: data.purchase_order_id,
+            supplier_id: data.supplier_id,
+            shop: data.shop,
+            source: data.source,
+            ...(canViewBuyPrice ? { invoice_total: data.invoice_total } : {}),
+            purchase_date: data.purchase_date,
+            receipt_date: data.receipt_date,
+            notes: data.notes,
+            items: data.items.map(sanitizeDraftItem),
+        }),
+        [
+            canViewBuyPrice,
+            data.purchase_order_id,
+            data.supplier_id,
+            data.shop,
+            data.source,
+            data.invoice_total,
+            data.purchase_date,
+            data.receipt_date,
+            data.notes,
+            data.items,
+        ],
+    );
+
+    const { clearDraft, notice: draftNotice } = useFormDraft({
+        key: draftKey,
+        data: draftData,
+        dirty: Boolean(form.isDirty),
+        hasFiles: !receipt,
+        restore: (saved) => {
+            const restoredItems =
+                Array.isArray(saved.items) && saved.items.length > 0
+                    ? saved.items
+                          .filter((row): row is ReceiptItem => Boolean(row && typeof row === 'object'))
+                          .map(sanitizeDraftItem)
+                    : [];
+            setData((prev) => ({
+                ...prev,
+                purchase_order_id:
+                    typeof saved.purchase_order_id === 'string'
+                        ? saved.purchase_order_id
+                        : prev.purchase_order_id,
+                supplier_id:
+                    typeof saved.supplier_id === 'string'
+                        ? saved.supplier_id
+                        : prev.supplier_id,
+                shop: typeof saved.shop === 'string' ? saved.shop : prev.shop,
+                source: typeof saved.source === 'string' ? saved.source : prev.source,
+                invoice_total:
+                    canViewBuyPrice && typeof saved.invoice_total === 'string'
+                        ? saved.invoice_total
+                        : prev.invoice_total,
+                purchase_date:
+                    typeof saved.purchase_date === 'string'
+                        ? saved.purchase_date
+                        : prev.purchase_date,
+                receipt_date:
+                    typeof saved.receipt_date === 'string'
+                        ? saved.receipt_date
+                        : prev.receipt_date,
+                notes: typeof saved.notes === 'string' ? saved.notes : prev.notes,
+                items: restoredItems.length > 0 ? restoredItems : [blankRow()],
+                evidence: null,
+                checked_difference: false,
+                separate_purchase: false,
+                submission_id: prev.submission_id,
+            }));
+        },
+    });
+    const subtotal=(row:ReceiptItem)=>Math.round(Number(row.bought || (Number(row.good_quantity)+Number(row.damaged_quantity))) * Number(row.unit_price || 0)*100)/100;
+    const calculated=canViewBuyPrice ? data.items.reduce((sum,item)=>sum+subtotal(item),0) : 0;
+    const discrepancy=canViewBuyPrice && (data.items.some(item=>String(item.written??'')!=='' && Math.abs(Number(item.written)-subtotal(item))>=0.005)
+        || (data.invoice_total!=='' && Math.abs(Number(data.invoice_total)-calculated)>=0.005));
     const pendingRead = useRef<AbortController | null>(null);
     const [suggestion, setSuggestion] = useState<Pick<typeof data, 'items' | 'shop' | 'invoice_total' | 'purchase_date'> | null>(null);
 
@@ -121,10 +212,15 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         if (reading || processing || suggestion) return;
         const fields = new FormData(event.currentTarget);
         form.transform(values=>({...values,checked_difference: fields.has('checked_difference'), separate_purchase: fields.has('separate_purchase')}));
+        const options = {
+            onSuccess: () => {
+                clearDraft();
+            },
+        };
         if (receipt) {
-            form.put(route('material-receipts.update', receipt.id));
+            form.put(route('material-receipts.update', receipt.id), options);
         } else {
-            form.post(route('material-receipts.store'));
+            form.post(route('material-receipts.store'), options);
         }
     }
 
@@ -169,6 +265,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 }
             />
             <form onSubmit={submit} className="space-y-5">
+                {draftNotice}
                 {!data.purchase_order_id && <Card className="space-y-3 text-sm">
                     <h2 className="font-semibold">Nota belanja pasar</h2>
                     {!receipt && <label className="block">Baca foto atau PDF dengan Gemini (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
@@ -178,8 +275,8 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                     {data.evidence && <p>Bukti yang akan disimpan · {data.evidence.name} <button type="button" onClick={()=>{keepManual();setData('evidence',null);}}>Lepas</button></p>}
                     {reading && <Button type="button" variant="outline" onClick={keepManual}>Hentikan AI dan lanjut manual</Button>}
                     {suggestion && <div className="space-y-2 rounded-lg border border-line p-3">
-                        <p>{suggestion.items.length} baris dari nota. Jika diterapkan, daftar barang, toko, tanggal beli dan total akan diganti.</p>
-                        <ul className="max-h-40 overflow-auto">{suggestion.items.map((row, index) => <li key={index}>{row.original} ? {row.bought} ? Rp {row.unit_price}</li>)}</ul>
+                        <p>{suggestion.items.length} baris dari nota. Jika diterapkan, daftar barang, toko, tanggal beli{canViewBuyPrice ? ' dan total' : ''} akan diganti.</p>
+                        <ul className="max-h-40 overflow-auto">{suggestion.items.map((row, index) => <li key={index}>{row.original} · {row.bought}{canViewBuyPrice ? ` · Rp ${row.unit_price}` : ''}</li>)}</ul>
                         <Button type="button" variant="outline" onClick={keepManual}>Pertahankan isian manual</Button>
                         <Button type="button" onClick={() => {
                             setData({...data, ...suggestion, source: 'document', checked_difference: false});
@@ -191,9 +288,9 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                     <p role="status">{reading?'Membaca nota…':notice}</p>
                     <div className="grid gap-3 sm:grid-cols-2">
                         {!data.supplier_id && <label>Nama toko (opsional)<input className={FORM_INPUT_CLASS} value={data.shop} maxLength={150} onChange={e=>setData('shop',e.target.value)}/></label>}
-                        <label>Total tertulis (opsional)<input type="number" min="0" step="0.01" className={FORM_INPUT_CLASS} value={data.invoice_total} onChange={e=>setData('invoice_total',e.target.value)}/></label>
+                        {canViewBuyPrice && <label>Total tertulis (opsional)<input type="number" min="0" step="0.01" className={FORM_INPUT_CLASS} value={data.invoice_total} onChange={e=>setData('invoice_total',e.target.value)}/></label>}
                     </div>
-                    <p>Hasil hitung Rp {calculated.toLocaleString('id-ID')}</p>
+                    {canViewBuyPrice && <p>Hasil hitung Rp {calculated.toLocaleString('id-ID')}</p>}
                     {discrepancy && <label className="block text-amber-900"><input name="checked_difference" required type="checkbox" key={calculated+':'+data.invoice_total+':'+data.items.map(i=>i.written).join(',')}/> Saya sudah memeriksa selisih nota. Selisih tidak dibagikan ke harga barang.</label>}
                 </Card>}
                 <FlashAlert />
@@ -326,10 +423,10 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                 {!data.purchase_order_id && <div className="mb-4 grid gap-3 text-sm sm:grid-cols-3">
                                     {item.original && <p className="sm:col-span-3">Teks nota · {item.original}</p>}
                                     <label>Jumlah dibeli<input className={FORM_INPUT_CLASS} required type="number" step="0.001" min="0.001" value={item.bought??''} onChange={e=>updateItem(index,{bought:e.target.value})}/></label>
-                                    <label>Subtotal tertulis (opsional)<input type="number" min="0" step="0.01" className={FORM_INPUT_CLASS} value={item.written??''} onChange={e=>updateItem(index,{written:e.target.value})}/></label>
+                                    {canViewBuyPrice && <label>Subtotal tertulis (opsional)<input type="number" min="0" step="0.01" className={FORM_INPUT_CLASS} value={item.written??''} onChange={e=>updateItem(index,{written:e.target.value})}/></label>}
                                     <div>Kurang {Number((Number(item.bought||0)-Number(item.good_quantity)-Number(item.damaged_quantity)).toFixed(3))} {item.unit}
-                                        <p>Hitung Rp {subtotal(item).toLocaleString('id-ID')}</p>
-                                        {String(item.written??'')!=='' && Math.abs(Number(item.written)-subtotal(item))>=0.005 && <strong className="text-amber-800">Periksa selisih subtotal</strong>}
+                                        {canViewBuyPrice && <p>Hitung Rp {subtotal(item).toLocaleString('id-ID')}</p>}
+                                        {canViewBuyPrice && String(item.written??'')!=='' && Math.abs(Number(item.written)-subtotal(item))>=0.005 && <strong className="text-amber-800">Periksa selisih subtotal</strong>}
                                     </div>
                                 </div>}
                                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
@@ -367,7 +464,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                                             : {
                                                                   ingredient_id: id,
                                                                   unit: next?.unit ?? '',
-                                                                  unit_price: item.original ? item.unit_price : '',
+                                                                  unit_price: item.original ? (item.unit_price ?? '') : '',
                                                               },
                                                     );
                                                 }}
@@ -442,30 +539,32 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                             </p>
                                         )}
                                     </FormField>
-                                    <div className="xl:col-span-2">
-                                        <FormField
-                                            htmlFor={`${prefix}.unit_price`}
-                                            label={data.purchase_order_id ? 'Harga satuan PO (opsional)' : 'Harga beli aktual (Rp)'}
-                                            error={errors[`${prefix}.unit_price`]}
-                                        >
-                                            <TextInput
-                                                id={`${prefix}.unit_price`}
-                                                required={!data.purchase_order_id}
-                                                type="number"
-                                                step="0.01"
-                                                min="0"
-                                                value={item.unit_price}
-                                                onChange={(event) =>
-                                                    updateItem(index, { unit_price: event.target.value })
-                                                }
-                                            />
-                                            {data.purchase_order_id && item.unit_price === '' && (
-                                                <p className="mt-1 text-xs text-muted">
-                                                    Kosongkan untuk memakai konversi otomatis harga PO sesuai satuan ini.
-                                                </p>
-                                            )}
-                                        </FormField>
-                                    </div>
+                                    {canViewBuyPrice && (
+                                        <div className="xl:col-span-2">
+                                            <FormField
+                                                htmlFor={`${prefix}.unit_price`}
+                                                label={data.purchase_order_id ? 'Harga satuan PO (opsional)' : 'Harga beli aktual (Rp)'}
+                                                error={errors[`${prefix}.unit_price`]}
+                                            >
+                                                <TextInput
+                                                    id={`${prefix}.unit_price`}
+                                                    required={!data.purchase_order_id}
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0"
+                                                    value={item.unit_price ?? ''}
+                                                    onChange={(event) =>
+                                                        updateItem(index, { unit_price: event.target.value })
+                                                    }
+                                                />
+                                                {data.purchase_order_id && (item.unit_price ?? '') === '' && (
+                                                    <p className="mt-1 text-xs text-muted">
+                                                        Kosongkan untuk memakai konversi otomatis harga PO sesuai satuan ini.
+                                                    </p>
+                                                )}
+                                            </FormField>
+                                        </div>
+                                    )}
                                     <div className="xl:col-span-3">
                                         <FormField
                                             htmlFor={`${prefix}.notes`}

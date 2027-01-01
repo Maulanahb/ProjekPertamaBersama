@@ -19,6 +19,7 @@ import {
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft, useUnsavedChanges } from '@/lib/useFormDraft';
 import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
 import type { ReceiptDetail } from '@/types/inventory';
 
@@ -34,10 +35,16 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
     const label = reject ? 'Tolak Penerimaan' : 'Batalkan Draf';
     const [open, setOpen] = useState(false);
     const form = useForm<Record<string, string>>({ [field]: '' });
+    useUnsavedChanges(form.isDirty);
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const options = { onSuccess: () => setOpen(false) };
+        const options = {
+            onSuccess: () => {
+                form.reset();
+                setOpen(false);
+            },
+        };
         if (reject) {
             form.post(route('material-receipts.reject', receipt.id), options);
         } else {
@@ -114,6 +121,17 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
 function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
     const [confirming, setConfirming] = useState(false);
     const form = useForm({ confirmation_notes: '' });
+    const { clearDraft, notice } = useFormDraft({
+        key: `material-receipt:confirm:${receipt.id}`,
+        data: form.data,
+        dirty: form.isDirty,
+        enabled: receipt.status === 'pending_confirmation',
+        restore: (saved) => {
+            if (typeof saved.confirmation_notes === 'string') {
+                form.setData('confirmation_notes', saved.confirmation_notes);
+            }
+        },
+    });
 
     return (
         <Card className="space-y-4">
@@ -124,6 +142,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                     saldo di Kartu Stok.
                 </p>
             </div>
+            {notice}
             <FormField
                 htmlFor="confirmation_notes"
                 label="Catatan Konfirmasi Gudang (Opsional)"
@@ -153,6 +172,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                 onCancel={() => setConfirming(false)}
                 onConfirm={() =>
                     form.post(route('material-receipts.confirm', receipt.id), {
+                        onSuccess: () => clearDraft(),
                         onFinish: () => setConfirming(false),
                     })
                 }
@@ -172,22 +192,25 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
 }
 
 export default function Show({
-    allocations, purchaseReview, evidenceId,
+    allocations = [],
+    purchaseReview = null,
+    evidenceId = null,
     receipt,
     canViewPrices = false,
 }: {
-    evidenceId: number | null;
-    allocations: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
-    purchaseReview: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
+    evidenceId?: number | null;
+    allocations?: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
+    purchaseReview?: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
     receipt: ReceiptDetail;
     canViewPrices?: boolean;
 }) {
     const { auth, errors } = usePage().props;
     const pending = receipt.status === 'pending_confirmation';
-    const canEdit = pending && auth.permissions['material-receipts.create'];
-    const canDecide = pending && auth.permissions['material-receipts.confirm'];
+    const canEdit = pending && Boolean(auth.permissions['material-receipts.edit']);
+    const canDecide = pending && Boolean(auth.permissions['material-receipts.confirm']);
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
-    const showPriceColumn = canViewPrices && canViewPo;
+    const showPrices = canViewPrices && Boolean(auth.permissions['ingredients.buy_price.view']);
+    const showPriceColumn = showPrices && canViewPo;
     const editButton = (
         <Button
             variant="outline"
@@ -203,7 +226,7 @@ export default function Show({
             {evidenceId && <a href={'/operational-evidence/'+evidenceId} className="text-blue-700 underline">Unduh bukti nota asli</a>}
             {purchaseReview && <Card className="mb-3 text-sm">
                 <h2 className="font-semibold">Pembelian · {purchaseReview.source==='document'?'Dokumen':'Manual'}</h2>
-                {purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
+                {showPrices && purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
                 {purchaseReview.rows.map((r,i)=><p key={i}>Bahan #{r.ingredient_id} · Dibeli {r.bought} · Kurang {r.short}</p>)}
             </Card>}
             {allocations.length>0 && <Card className="mb-3 text-sm">
@@ -305,7 +328,7 @@ export default function Show({
                                 {receipt.canceller_name}
                             </AuditField>
                         )}
-                        {canViewPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
+                        {showPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
                         {receipt.confirmation_notes && (
                             <AuditField label="Catatan Konfirmasi Gudang">
                                 {receipt.confirmation_notes}
@@ -353,7 +376,7 @@ export default function Show({
                                             </td>
                                         )}
                                         <td className="whitespace-pre-wrap text-small text-muted">
-                                            {(canViewPrices && item.notes) ||
+                                            {(showPrices && item.notes) ||
                                                 (item.accepted
                                                     ? 'Layak masuk stok gudang'
                                                     : 'Tidak menambah stok gudang')}

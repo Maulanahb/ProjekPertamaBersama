@@ -21,7 +21,7 @@ class PricePeriodTest extends TestCase
     public function test_po_sequence_and_one_purpose_per_order_determine_document_numbers(): void
     {
         $this->travelTo('2026-12-22 10:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rs = Customer::factory()->create(['nota_code' => 'HPSN', 'nota_categories' => ['Pasien']]);
         $other = Customer::factory()->create(['nota_code' => 'HKPN']);
         $item = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
@@ -53,7 +53,7 @@ class PricePeriodTest extends TestCase
         $draft = OrderIntake::create(['customer_id' => Customer::factory()->create()->id, 'source_type' => 'manual', 'status' => 'needs_review']);
         $url = route('order-intakes.ingredient', $draft);
         $data = ['name' => 'Selada Romaine', 'category' => 'Sayuran', 'unit' => 'kg', 'selling_price' => 25000, 'order_date' => '2027-01-05'];
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $this->post('/admin/price-periods', ['starts_on' => '2027-01-01', 'ends_on' => '2027-01-07', 'prices' => [$item->id => 42000]])->assertSessionHasNoErrors();
         $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
         $this->post($url, ['order_date' => '2027-01-08'] + $data)->assertSessionHasErrors('order_date');
@@ -70,7 +70,7 @@ class PricePeriodTest extends TestCase
 
     public function test_gap_checks_latest_past_period_and_never_uses_future_prices(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $item = Ingredient::factory()->create(['unit' => 'kg', 'selling_price' => 30000, 'is_active' => true]);
         foreach ([1 => 41000, 2 => 42000, 3 => 44000] as $month => $amount) {
             $this->post('/admin/price-periods', ['starts_on' => "2027-0{$month}-01", 'ends_on' => "2027-0{$month}-07", 'prices' => [$item->id => $amount]])->assertSessionHasNoErrors();
@@ -91,7 +91,7 @@ class PricePeriodTest extends TestCase
     public function test_pending_order_retains_previous_price_after_a_new_publication(): void
     {
         $this->travelTo(Carbon::parse('2027-01-09 10:00'));
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $item = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $this->actingAs($admin)->post('/admin/price-periods', ['starts_on' => '2027-01-01', 'ends_on' => '2027-01-07', 'prices' => [$item->id => 41000]])->assertSessionHasNoErrors();
         $this->post('/admin/price-periods/1/publish')->assertSessionHasNoErrors();
@@ -108,7 +108,7 @@ class PricePeriodTest extends TestCase
     public function test_original_po_date_controls_price_even_after_month_changes(): void
     {
         $this->travelTo('2026-12-31 10:00:00');
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $item = Ingredient::create(['name' => 'Ayam', 'category' => 'Hewani', 'unit' => 'kg', 'current_stock' => 0, 'minimum_stock' => 0, 'is_active' => true]);
         $this->actingAs($admin);
         foreach ([1 => 42500, 2 => 44000] as $month => $amount) {
@@ -125,7 +125,7 @@ class PricePeriodTest extends TestCase
 
     public function test_admin_publishes_inclusive_prices_and_conflicting_draft_is_preserved(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $item = Ingredient::create(['name' => 'Ayam', 'category' => 'Hewani', 'unit' => 'kg', 'current_stock' => 0, 'minimum_stock' => 0, 'is_active' => true]);
         $data = ['starts_on' => '2027-01-01', 'ends_on' => '2027-01-07', 'prices' => [$item->id => 42500]];
         $this->actingAs(User::factory()->create(['role' => UserRole::Gudang]))->post('/admin/price-periods', $data)->assertForbidden();
@@ -144,7 +144,7 @@ class PricePeriodTest extends TestCase
 
     public function test_per_hospital_price_periods_and_hermina_nota_number_format(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $item = Ingredient::create(['name' => 'ayam dada', 'category' => 'Hewani', 'unit' => 'kg', 'current_stock' => 50, 'minimum_stock' => 10, 'is_active' => true]);
 
         $htkp = Customer::factory()->create(['name' => 'RS Hermina Tangkuban Perahu Malang', 'nota_code' => 'HTKP', 'nota_categories' => null]);

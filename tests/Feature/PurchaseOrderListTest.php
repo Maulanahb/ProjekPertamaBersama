@@ -31,7 +31,7 @@ class PurchaseOrderListTest extends TestCase
     {
         parent::setUp();
 
-        $this->admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
         $this->gudang = User::factory()->create(['role' => UserRole::Gudang]);
         $this->customerUser = User::factory()->create(['role' => UserRole::Customer]);
 

@@ -84,14 +84,14 @@ export type ReceiptItem = {
     damaged_quantity: number | string;
     damaged_condition: string;
     unit: string;
-    unit_price: string;
+    unit_price?: string;
     notes: string;
 };
 
 interface ReceiptOptions {
     purchaseOrders: (PurchaseOrder & { order_date?: string | null; vendor_id: number | null; items: ReceiptItem[] })[];
     suppliers: { id: number; name: string }[];
-    activeIngredients: { id: number; name: string; unit: string; standard_price: string }[];
+    activeIngredients: { id: number; name: string; unit: string; standard_price?: string }[];
     conditions: { value: string; label: string }[];
 }
 

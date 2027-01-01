@@ -10,6 +10,7 @@ import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { AdjustmentProps } from '@/types/inventory';
 
 const stockFormat = new Intl.NumberFormat('id-ID', {
@@ -18,11 +19,36 @@ const stockFormat = new Intl.NumberFormat('id-ID', {
 });
 
 export default function Adjustment({ ingredients, selectedIngredientId, today }: AdjustmentProps) {
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, processing, errors, isDirty } = useForm({
         ingredient_id: String(selectedIngredientId ?? ''),
         physical_count: '',
         adjustment_date: today,
         notes: '',
+    });
+    const draftKey = selectedIngredientId
+        ? `stock-adjustment:create:ingredient:${selectedIngredientId}`
+        : 'stock-adjustment:create';
+    const { clearDraft, notice } = useFormDraft({
+        key: draftKey,
+        data,
+        dirty: isDirty,
+        restore: (saved) => {
+            setData({
+                ingredient_id:
+                    typeof saved.ingredient_id === 'string'
+                        ? saved.ingredient_id
+                        : String(selectedIngredientId ?? ''),
+                physical_count:
+                    typeof saved.physical_count === 'string'
+                        ? saved.physical_count
+                        : '',
+                adjustment_date:
+                    typeof saved.adjustment_date === 'string'
+                        ? saved.adjustment_date
+                        : today,
+                notes: typeof saved.notes === 'string' ? saved.notes : '',
+            });
+        },
     });
     const ingredient = ingredients.find((entry) => String(entry.id) === data.ingredient_id);
     const currentStock = ingredient?.current_stock ?? 0;
@@ -34,7 +60,9 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        post(route('stock-adjustments.store'));
+        post(route('stock-adjustments.store'), {
+            onSuccess: () => clearDraft(),
+        });
     }
 
     return (
@@ -61,6 +89,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
             />
             <div className="mx-auto max-w-4xl space-y-5">
                 <FlashAlert />
+                {notice}
                 <ErrorSummary errors={errors} />
                 <Card>
                     <div className="mb-6 flex items-start gap-3 rounded-input bg-info-bg p-4 text-small text-info-text">

@@ -1,9 +1,19 @@
-import { router, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { router, useForm, usePage } from '@inertiajs/react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { FormField, TextareaInput } from '@/Components/Forms/FormInputs';
+import {
+    clearFormDraftKeys,
+    useFormDraft,
+    useUnsavedChanges,
+} from '@/lib/useFormDraft';
 import type { GeneratedPasswordProps, PasswordReset, RequestsIndexProps } from '@/types/admin';
-import { RejectDialog, RequestList } from '../AccountRequests/Index';
-import { ActionDialog, PasswordFields } from '../Users/UserForm';
+import {
+    DraftActionDialog,
+    getRequestDraftKeys,
+    RejectDialog,
+    RequestList,
+} from '../AccountRequests/Index';
+import { PasswordFields } from '../Users/UserForm';
 
 export function GeneratedPassword({ generatedPassword, generatedPasswordUser }: GeneratedPasswordProps) {
     const { flash } = usePage();
@@ -53,41 +63,146 @@ export function GeneratedPassword({ generatedPassword, generatedPasswordUser }: 
     );
 }
 
-export function ResetDialog({ name, action, request = false, onClose }: {
-    name: string; action: string; request?: boolean; onClose: () => void;
+type ResetMode = 'auto' | 'manual';
+
+interface ResetDraftData {
+    mode: ResetMode;
+    notes?: string;
+}
+
+export function ResetDialog({
+    name,
+    action,
+    draftKey,
+    request = false,
+    requestId,
+    onClose,
+}: {
+    name: string;
+    action: string;
+    draftKey?: string;
+    request?: boolean;
+    requestId?: number;
+    onClose: () => void;
 }) {
-    const [mode, setMode] = useState('auto');
+    const { auth } = usePage().props;
+    const { data, setData, transform, put, processing, errors, reset } = useForm<{
+        mode: ResetMode;
+        password: string;
+        password_confirmation: string;
+        notes: string;
+    }>({
+        mode: 'auto',
+        password: '',
+        password_confirmation: '',
+        notes: '',
+    });
+
+    const draftData = useMemo<ResetDraftData>(
+        () => (request ? { mode: data.mode, notes: data.notes } : { mode: data.mode }),
+        [request, data.mode, data.notes],
+    );
+    const isSafeDirty = data.mode !== 'auto' || (request && data.notes !== '');
+    const hasPasswordInput =
+        data.mode === 'manual' &&
+        (data.password !== '' || data.password_confirmation !== '');
+
+    const { clearDraft, notice } = useFormDraft<ResetDraftData>({
+        key: draftKey ?? (requestId != null ? `password-reset:approve:${requestId}` : 'password-reset:direct'),
+        enabled: Boolean(draftKey || requestId != null),
+        data: draftData,
+        dirty: isSafeDirty,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            setData((current) => ({
+                ...current,
+                mode: saved.mode === 'manual' || saved.mode === 'auto' ? saved.mode : current.mode,
+                notes: request && typeof saved.notes === 'string' ? saved.notes : current.notes,
+            }));
+        },
+        onDiscard: () => reset(),
+    });
+
+    useUnsavedChanges(hasPasswordInput && !isSafeDirty);
+
+    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        transform((values) => {
+            const payload: Record<string, string> = {
+                mode: values.mode,
+            };
+            if (request) {
+                payload.notes = values.notes;
+            }
+            if (values.mode === 'manual') {
+                payload.password = values.password;
+                payload.password_confirmation = values.password_confirmation;
+            }
+            return payload;
+        });
+        put(action, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const flash = (page.props as { flash?: { error?: string } }).flash;
+                if (flash?.error) return;
+                clearDraft();
+                if (request && requestId != null) {
+                    clearFormDraftKeys(
+                        getRequestDraftKeys('password-reset', requestId),
+                        auth.user?.id,
+                        auth.user?.role,
+                    );
+                }
+                reset();
+                onClose();
+            },
+        });
+    };
+
     return (
-        <ActionDialog variant={request ? 'request' : 'reset'} title={request ? 'Buat Kata Sandi Baru' : 'Atur Ulang Kata Sandi Pengguna'}
-            action={action} method="put" noValidate onClose={onClose}
+        <DraftActionDialog variant={request ? 'request' : 'reset'} title={request ? 'Buat Kata Sandi Baru' : 'Atur Ulang Kata Sandi Pengguna'}
+            noValidate onClose={onClose} processing={processing} errors={errors} notice={notice} onSubmit={handleSubmit}
             confirm={request ? 'Konfirmasi & Aktifkan Kata Sandi' : 'Simpan Kata Sandi Baru'}>
             <p className="mb-4 mt-1 text-small text-muted">
                 Masukkan kata sandi baru untuk <strong className="text-ink">{name}</strong>.
             </p>
             <div className="grid grid-cols-2 gap-2 rounded-input bg-primary/5 p-1">
                 {Object.entries({ auto: 'Otomatis Sistem', manual: 'Ketik Manual' }).map(([value, label]) => (
-                    <button type="button" key={value} onClick={() => setMode(value)} aria-pressed={mode === value}
-                        className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${mode === value
+                    <button type="button" key={value} onClick={() => setData('mode', value as ResetMode)} aria-pressed={data.mode === value}
+                        className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${data.mode === value
                             ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'}`}>
                         {label}
                     </button>
                 ))}
             </div>
-            <input type="hidden" name="mode" value={mode} />
-            {mode === 'auto' ? (
+            <input type="hidden" name="mode" value={data.mode} />
+            {data.mode === 'auto' ? (
                 <div className="space-y-1 rounded-input border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
                     <div className="font-semibold">Kata Sandi Sementara Dibuat Otomatis oleh Sistem</div>
                     <p className="text-blue-800/90">{request
                         ? 'Admin tidak perlu mengetik kata sandi manual. Sistem akan membuat kata sandi kuat 12 karakter (huruf besar, huruf kecil, dan angka) dan menampilkannya satu kali setelah disetujui.'
                         : 'Sistem akan membuat kata sandi kuat 12 karakter dan menampilkannya satu kali setelah disimpan.'}</p>
                 </div>
-            ) : <PasswordFields suffix=" Baru" directReset={!request} />}
+            ) : (
+                <PasswordFields
+                    suffix=" Baru"
+                    directReset={!request}
+                    password={data.password}
+                    passwordConfirmation={data.password_confirmation}
+                    onPasswordChange={(value) => setData('password', value)}
+                    onPasswordConfirmationChange={(value) => setData('password_confirmation', value)}
+                />
+            )}
             {request && (
                 <FormField htmlFor="approve_notes" label="Catatan Admin (Opsional)">
-                    <TextareaInput name="notes" id="approve_notes" rows={2} placeholder="Contoh: Kata sandi sementara telah dikirimkan via WA/Email" />
+                    <TextareaInput name="notes" id="approve_notes" rows={2} value={data.notes}
+                        onChange={(event) => setData('notes', event.target.value)}
+                        placeholder="Contoh: Kata sandi sementara telah dikirimkan via WA/Email" />
                 </FormField>
             )}
-        </ActionDialog>
+        </DraftActionDialog>
     );
 }
 
@@ -107,8 +222,14 @@ export default function Index(props: RequestsIndexProps<PasswordReset> & Generat
             </div>
         )}>
             {dialog && (dialog.approve ? (
-                <ResetDialog request name={`${dialog.item.name ?? '-'} (${dialog.item.email})`}
-                    action={route('admin.password-resets.approve', dialog.item.id)} onClose={close} />
+                <ResetDialog
+                    request
+                    requestId={dialog.item.id}
+                    draftKey={`password-reset:approve:${dialog.item.id}`}
+                    name={`${dialog.item.name ?? '-'} (${dialog.item.email})`}
+                    action={route('admin.password-resets.approve', dialog.item.id)}
+                    onClose={close}
+                />
             ) : <RejectDialog item={dialog.item} onClose={close} />)}
         </RequestList>
     );

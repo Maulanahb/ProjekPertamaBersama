@@ -18,7 +18,7 @@ class StoreUserRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() ?? false;
+        return $this->user()?->isSuperAdmin() ?? false;
     }
 
     protected function prepareForValidation(): void
@@ -38,7 +38,19 @@ class StoreUserRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
+            'email' => [
+                'required',
+                'string',
+                'lowercase',
+                'email',
+                'max:255',
+                'unique:users,email',
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (str_ends_with(Str::lower((string) $value), '.invalid')) {
+                        $fail('Alamat email tidak boleh menggunakan domain arsip (.invalid).');
+                    }
+                },
+            ],
             'auth_mode' => ['required', 'in:hybrid,google_only'],
             'password' => [
                 'exclude_if:auth_mode,google_only',

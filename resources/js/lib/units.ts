@@ -261,6 +261,29 @@ export function formatPeriodMonth(value: string | null | undefined): string {
     return raw;
 }
 
+// Match UnitNormalizer aliases without converting quantities between distinct contract units.
+const contractUnits = new Map<string, string>();
+for (const group of [
+    'kg kilo kilogram', 'gram gr g', 'pack pak px pck', 'btl botol', 'pcs pc', 'ikat ikt',
+    'bks bungkus', 'liter ltr l', 'sisir', 'dus karton', 'box', 'slop', 'kaleng klg',
+    'buah bh bj', 'galon', 'sak', 'renteng rtg', 'roll rol', 'kotak ktk', 'butir btr',
+    'ons hg', 'mg miligram', 'ml mililiter cc', 'batang btg', 'siung', 'lembar lbr',
+    'sachet sct', 'porsi', 'pax', 'biji', 'ekor', 'potong ptg', 'papan', 'tray',
+]) {
+    const aliases = group.split(' ');
+    for (const alias of aliases) contractUnits.set(alias, aliases[0]);
+}
+
+export function normalizeContractUnit(unit: string): string {
+    const clean = unit.trim().toLowerCase().replace(/\s+/g, ' ');
+    return contractUnits.get(clean.replace(/ /g, '')) ?? clean;
+}
+
+export function isKnownContractUnit(unit: string): boolean {
+    return contractUnits.has(normalizeContractUnit(unit));
+}
+
+/** A single dot or comma is decimal. Only 1.250,5 or repeated groups like 1.000.000 imply thousands. */
 export function parseLocaleDecimal(raw: string | number | null | undefined): number {
     if (typeof raw === 'number') {
         return Number.isFinite(raw) ? raw : 0;

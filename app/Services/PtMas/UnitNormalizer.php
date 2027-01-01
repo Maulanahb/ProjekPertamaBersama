@@ -49,15 +49,44 @@ class UnitNormalizer
         'kotak' => 'kotak',
         'btr' => 'butir',
         'butir' => 'butir',
+        'ons' => 'ons',
+        'hg' => 'ons',
+        'mg' => 'mg',
+        'miligram' => 'mg',
+        'ml' => 'ml',
+        'mililiter' => 'ml',
+        'cc' => 'ml',
+        'batang' => 'batang',
+        'btg' => 'batang',
+        'siung' => 'siung',
+        'lembar' => 'lembar',
+        'lbr' => 'lembar',
+        'sachet' => 'sachet',
+        'sct' => 'sachet',
+        'porsi' => 'porsi',
+        'pax' => 'pax',
+        'biji' => 'biji',
+        'ekor' => 'ekor',
+        'potong' => 'potong',
+        'ptg' => 'potong',
+        'papan' => 'papan',
+        'tray' => 'tray',
     ];
 
-    public static function normalize(?string $unit): string
+    public static function normalize(?string $unit, string $default = 'pcs'): string
     {
-        $clean = strtolower(trim((string) preg_replace('/\s+/', '', str_replace("\u{00A0}", '', (string) $unit))));
-        if ($clean === '') {
-            return 'pcs';
-        }
+        $clean = strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) $unit)));
 
-        return self::MAP[$clean] ?? $clean;
+        return self::MAP[str_replace(' ', '', $clean)] ?? ($clean === '' ? $default : $clean);
+    }
+
+    public static function isKnown(?string $unit): bool
+    {
+        return isset(self::MAP[self::normalize($unit, '')]);
+    }
+
+    public static function unitPattern(): string
+    {
+        return implode('|', array_keys(self::MAP));
     }
 }

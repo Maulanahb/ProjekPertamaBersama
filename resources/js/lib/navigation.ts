@@ -1,4 +1,5 @@
 import { router } from '@inertiajs/react';
+import { clearAllFormDrafts } from '@/lib/useFormDraft';
 
 const FULL_RELOAD_PATH_PREFIXES = [
     '/export/',
@@ -221,6 +222,8 @@ export function performSafeLogout(
     logoutUrl: string,
     callbacks?: SafeLogoutCallbacks,
 ): void {
+    clearAllFormDrafts();
+
     try {
         router.clearHistory();
     } catch {

@@ -7,7 +7,8 @@ from playwright.sync_api import BrowserType, Page, expect
 expect.set_options(timeout=15000)
 
 ACCOUNTS = {
-    "admin": ("admin@ptmas.test", "/admin/dashboard"),
+    "super_admin": ("admin@ptmas.test", "/admin/dashboard"),
+    "admin": ("operasional@ptmas.test", "/admin/dashboard"),
     "gudang": ("gudang@ptmas.test", "/gudang/dashboard"),
     "customer": (os.getenv("E2E_CUSTOMER_EMAIL", "customer@rsmalang.test"), "/portal/dashboard"),
 }
@@ -42,7 +43,7 @@ def browser_type_launch_args(browser_type_launch_args: dict, browser_type: Brows
 def submit_login(page: Page):
     def submit(email: str, password: str) -> None:
         page.goto("/login")
-        page.get_by_label("Alamat Email", exact=True).fill(email)
+        page.get_by_label("Email atau ID Pengguna", exact=True).fill(email)
         page.get_by_label("Kata Sandi", exact=True).fill(password)
         page.get_by_role("button", name="Masuk ke Sistem", exact=True).click()
 
